@@ -2225,3 +2225,144 @@ export interface ConfigMigrationExportResult {
   envelope: EncryptedConfigMigrationEnvelope;
 }
 
+export type RuntimeIncidentCause =
+  | 'NETWORK_LOSS'
+  | 'SOCKET_FAILURE'
+  | 'PLUGIN_FAULT'
+  | 'EVENT_LOOP_STALL'
+  | 'MEMORY_PRESSURE'
+  | 'PROCESS_CRASH'
+  | 'STARTUP_FAILURE'
+  | 'THERMAL_THROTTLE'
+  | 'UNKNOWN';
+
+export type RuntimeRecoveryAction =
+  | 'AUTO'
+  | 'RECONNECT_WA'
+  | 'RECOVER_PLUGINS'
+  | 'SAFE_RUNTIME_RESTART'
+  | 'SYNC_STATE'
+  | 'THROTTLE_QUEUES';
+
+export interface RuntimeIncidentRecord {
+  id: string;
+  timestampMs: number;
+  subsystem: 'RUNTIME' | 'WHATSAPP' | 'PLUGIN' | 'API' | 'ANDROID_HOST';
+  cause: RuntimeIncidentCause;
+  message: string;
+  actionTaken: RuntimeRecoveryAction | null;
+  outcome: 'RECORDED' | 'SUCCESS' | 'PARTIAL' | 'SKIPPED' | 'LOCKED' | 'FAILED';
+  durationMs: number;
+  attempt: number;
+}
+
+export interface RuntimeHealthDeduction {
+  code: string;
+  component: 'RUNTIME' | 'MEMORY' | 'STORAGE' | 'LATENCY' | 'WHATSAPP' | 'PLUGINS' | 'CRASH_LOOP' | 'THERMAL';
+  points: number;
+  reasonId: string;
+  reasonEn: string;
+}
+
+export interface RuntimeHealthRecommendation {
+  id: string;
+  severity: 'CRITICAL' | 'WARNING' | 'INFO';
+  titleId: string;
+  titleEn: string;
+  detailId: string;
+  detailEn: string;
+  actionLabelId?: string;
+  actionLabelEn?: string;
+  suggestedRecovery?: RuntimeRecoveryAction;
+}
+
+export interface RuntimeResourceMetrics {
+  cpuPercent: number;
+  cpuCores: number;
+  loadAvg1m: number;
+  memoryRssMb: number;
+  heapUsedMb: number;
+  heapTotalMb: number;
+  osTotalRamMb: number;
+  osFreeRamMb: number;
+  osRamUsedPercent: number;
+  storageDataMb: number;
+  storageFreeMb: number | null;
+  storageTotalMb: number | null;
+  eventLoopLagMs: number;
+}
+
+export interface RuntimeApiLatencySummary {
+  totalRequests: number;
+  avgMs: number;
+  p95Ms: number;
+  maxMs: number;
+  slowRequestsCount: number;
+  errorResponsesCount: number;
+  lastRecordedAtMs: number | null;
+}
+
+export interface RuntimeCrashLoopStatus {
+  locked: boolean;
+  lockReason: string | null;
+  attemptsInWindow: number;
+  maxAttemptsInWindow: number;
+  windowMs: number;
+  nextRetryDelayMs: number;
+  cooldownUntilMs: number | null;
+  backoffAttempt: number;
+  lastCrashAtMs: number | null;
+  totalAutoRecoveries: number;
+  lastRecoveryAction: RuntimeRecoveryAction | null;
+  lastRecoveryAtMs: number | null;
+  lastFailureCause: RuntimeIncidentCause | null;
+}
+
+export interface RuntimeIntelligenceSnapshot {
+  capturedAtMs: number;
+  uptimeMs: number;
+  instanceId: string;
+  lifecycleState: 'STARTING' | 'READY' | 'RECOVERING' | 'RESTARTING' | 'ERROR';
+  bootReason: string;
+  healthScore: number;
+  healthGrade: 'OPTIMAL' | 'DEGRADED' | 'CRITICAL';
+  deductions: RuntimeHealthDeduction[];
+  recommendations: RuntimeHealthRecommendation[];
+  resources: RuntimeResourceMetrics;
+  apiLatency: RuntimeApiLatencySummary;
+  subsystems: {
+    waTotalAccounts: number;
+    waConnectedAccounts: number;
+    waReconnectingAccounts: number;
+    waErrorAccounts: number;
+    pluginsTotal: number;
+    pluginsEnabled: number;
+    pluginsErrored: number;
+    thermalState: ThermalState;
+    batteryPercent: number | null;
+  };
+  crashLoopProtection: RuntimeCrashLoopStatus;
+  incidents: RuntimeIncidentRecord[];
+}
+
+export interface RuntimeIntelligenceRecoveryResult {
+  ok: boolean;
+  blockedByCrashLoop: boolean;
+  action: RuntimeRecoveryAction;
+  resolvedAction: Exclude<RuntimeRecoveryAction, 'AUTO'>;
+  cause: RuntimeIncidentCause;
+  detail: string;
+  incident: RuntimeIncidentRecord;
+  snapshot: RuntimeIntelligenceSnapshot;
+}
+
+export interface RuntimeIntelligenceDiagnosticReport {
+  generatedAtIso: string;
+  product: 'CUYARA Core';
+  packageName: 'com.cuyara.core';
+  excludesCredentials: true;
+  snapshot: RuntimeIntelligenceSnapshot;
+  sanitizedNotes: string[];
+}
+
+

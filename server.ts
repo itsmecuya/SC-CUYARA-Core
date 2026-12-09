@@ -94,6 +94,20 @@ export async function startCuyaraServer(options?: {
   const ownerSecurity = multiBotManager.getLocalOwnerSecurity();
   const lanTokens = new LanDashboardTokenManager(multiBotManager.getStorageRootDir());
   const runtime = multiBotManager.getDefaultRuntime();
+  const runtimeIntelligence = multiBotManager.getRuntimeIntelligence();
+  runtimeIntelligence.setHooks({
+    getLifecycleStatus: () => supervisor.getSnapshot(),
+    requestSafeRuntimeRestart: async (reason) => {
+      supervisor.markRecovering(reason);
+      const reconnected = await multiBotManager.reconnectEnabledBots();
+      const resumed = await multiBotManager.autoResumeEnabledBots();
+      supervisor.markReady(primaryBoundPort || port);
+      return {
+        ok: true,
+        detail: `Pemulihan aman selesai (${reconnected.reconnectedIds.length} reconnect, ${resumed.length} resume).`,
+      };
+    },
+  });
   const app = express();
   app.disable('x-powered-by');
 
@@ -542,6 +556,11 @@ export async function startCuyaraServer(options?: {
     });
     if (!classified.fatal) {
       supervisor.recordNonFatalWarning(source, err);
+      runtimeIntelligence.recordIncident({
+        subsystem: 'RUNTIME',
+        message: `[${source}] ${classified.sanitizedMessage}`,
+        countTowardCrashLoop: false,
+      });
       try {
         getAndroidHost()?.notifyRuntimeWarning?.(
           `[${source}] ${classified.sanitizedMessage}`
@@ -553,6 +572,11 @@ export async function startCuyaraServer(options?: {
     }
 
     supervisor.markError(classified.sanitizedMessage);
+    runtimeIntelligence.recordIncident({
+      subsystem: 'RUNTIME',
+      message: `[${source}] ${classified.sanitizedMessage}`,
+      countTowardCrashLoop: true,
+    });
     console.error(`[CUYARA] Fatal ${source}:`, classified.sanitizedMessage);
     try {
       getAndroidHost()?.notifyServerError?.(classified.sanitizedMessage);

@@ -309,6 +309,11 @@ class LocalNodeRuntimeEngine(
     }
 
     fun buildStatusJson(): JSONObject {
+        val freeStorageMb = try {
+            storage.botDataDir.usableSpace / (1024L * 1024L)
+        } catch (_: Throwable) {
+            -1L
+        }
         return JSONObject().apply {
             put("instanceId", currentInstanceId)
             put("state", currentState.name)
@@ -323,6 +328,11 @@ class LocalNodeRuntimeEngine(
             put("restartReason", lastRestartReason ?: JSONObject.NULL)
             put("warningCount", warningCount)
             put("lastWarningMessage", lastWarningMessage ?: JSONObject.NULL)
+            put("rapidCrashCount", consecutiveRapidCrashes)
+            put("maxRapidCrashes", MAX_CONSECUTIVE_RAPID_CRASHES)
+            put("crashLoopLocked", consecutiveRapidCrashes >= MAX_CONSECUTIVE_RAPID_CRASHES)
+            put("cpuCores", Runtime.getRuntime().availableProcessors())
+            put("freeStorageMb", freeStorageMb)
             put("runtimeEngine", "Javet 6.0.4 (Node.js arm64-v8a)")
         }
     }
@@ -645,6 +655,7 @@ class LocalNodeRuntimeEngine(
             put("CUYARA_STATIC_DIST_DIR", webDir.absolutePath)
             put("CUYARA_LOCAL_RPC_TOKEN", token)
             put("CUYARA_RUNTIME_INSTANCE_ID", instanceId)
+            put("CUYARA_BOOT_REASON", lastRestartReason ?: "android_service_start")
             if (keystoreMasterKeyBase64.isNotBlank()) {
                 put("CUYARA_KEYSTORE_MASTER_KEY", keystoreMasterKeyBase64)
             }

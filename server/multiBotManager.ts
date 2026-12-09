@@ -15,6 +15,7 @@ import {
   LocalOwnerSecurityManager,
   type LanDashboardController,
 } from './localSecurityManager.ts';
+import { RuntimeIntelligenceService } from './runtimeIntelligence.ts';
 import { UserAuthManager } from './userAuthManager.ts';
 import type {
   AutoReadStoryConfig,
@@ -73,6 +74,7 @@ export class MultiBotManager {
   private readonly sharedPaymentManager: PaymentManager;
   private readonly userAuthManager: UserAuthManager;
   private readonly localOwnerSecurity: LocalOwnerSecurityManager;
+  private readonly runtimeIntelligence: RuntimeIntelligenceService;
   private lanDashboardController: LanDashboardController | null = null;
   private readonly tenantScopes = new Map<string, TenantScope>();
   private readonly runtimes = new Map<string, WhatsAppBotRuntime>();
@@ -133,6 +135,35 @@ export class MultiBotManager {
     for (const rec of this.registryRecords) {
       this.createRuntimeForRecord(rec);
     }
+
+    this.runtimeIntelligence = new RuntimeIntelligenceService(this.storageRootDir, {
+      getAccountsSnapshot: () =>
+        this.registryRecords.map((rec) => ({
+          botId: rec.id,
+          enabled: rec.enabled,
+          info: this.runtimes.get(rec.id)?.getInfo() ?? this.getDefaultRuntime().getInfo(),
+        })),
+      getPluginsSnapshots: () =>
+        Array.from(this.runtimes.values()).map((rt) => rt.getPluginRegistry()),
+      reconnectWhatsAppAccounts: () => this.reconnectEnabledBots(),
+      recoverPlugins: async () => {
+        const recoveredPluginIds: string[] = [];
+        const isolatedPluginIds: string[] = [];
+        for (const rt of this.runtimes.values()) {
+          const res = await rt.recoverErroredPlugins();
+          recoveredPluginIds.push(...res.recoveredIds);
+          isolatedPluginIds.push(...res.isolatedIds);
+        }
+        return {
+          recoveredPluginIds: Array.from(new Set(recoveredPluginIds)),
+          isolatedPluginIds: Array.from(new Set(isolatedPluginIds)),
+        };
+      },
+      syncStateAndAutoResume: async () => {
+        const resumedIds = await this.autoResumeEnabledBots();
+        return { resumedIds };
+      },
+    });
 
     this.unsubSharedLogger = this.sharedLogger.subscribe((entry) => {
       let targetBotId: string | undefined;
@@ -495,6 +526,10 @@ export class MultiBotManager {
 
   getLocalOwnerSecurity(): LocalOwnerSecurityManager {
     return this.localOwnerSecurity;
+  }
+
+  getRuntimeIntelligence(): RuntimeIntelligenceService {
+    return this.runtimeIntelligence;
   }
 
   setLanDashboardController(controller: LanDashboardController | null): void {
@@ -1094,6 +1129,7 @@ export class MultiBotManager {
   }
 
   async shutdownAll(): Promise<void> {
+    this.runtimeIntelligence.dispose();
     if (this.unsubSharedLogger) {
       this.unsubSharedLogger();
       this.unsubSharedLogger = null;

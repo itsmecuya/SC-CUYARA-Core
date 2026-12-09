@@ -1770,6 +1770,29 @@ export class WhatsAppBotRuntime {
     return this.openPluginHost.getSnapshot();
   }
 
+  async recoverErroredPlugins(): Promise<{ recoveredIds: string[]; isolatedIds: string[] }> {
+    const before = this.openPluginHost.getSnapshot().plugins.filter((p) => Boolean(p.lastError));
+    await this.openPluginHost.initializeAll();
+    const after = this.openPluginHost.getSnapshot().plugins;
+    const stillErrored = new Set(after.filter((p) => Boolean(p.lastError)).map((p) => p.id));
+    const recoveredIds: string[] = [];
+    const isolatedIds: string[] = [];
+    for (const p of before) {
+      if (stillErrored.has(p.id)) {
+        try {
+          await this.openPluginHost.setPluginEnabled(p.id, false);
+        } catch {
+          // Non-fatal
+        }
+        isolatedIds.push(p.id);
+      } else {
+        recoveredIds.push(p.id);
+      }
+    }
+    this.emitStatusUpdate();
+    return { recoveredIds, isolatedIds };
+  }
+
   async setPluginEnabled(id: string, enabled: boolean): Promise<PluginRegistrySnapshot> {
     const snap = await this.openPluginHost.setPluginEnabled(id, enabled);
     this.emitStatusUpdate();

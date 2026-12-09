@@ -397,6 +397,20 @@ export function createBotApiRouter(
   const userAuth = manager ? manager.getUserAuthManager() : null;
   const ownerSecurity = manager ? manager.getLocalOwnerSecurity() : null;
   const lanDashboard = options?.lanDashboard ?? manager?.getLanDashboardController() ?? null;
+  const runtimeIntelligence = manager?.getRuntimeIntelligence() ?? null;
+
+  router.use((_req: Request, res: Response, next: NextFunction) => {
+    if (!runtimeIntelligence) {
+      next();
+      return;
+    }
+    const startNs = process.hrtime.bigint();
+    res.on('finish', () => {
+      const elapsedMs = Number(process.hrtime.bigint() - startNs) / 1_000_000;
+      runtimeIntelligence.recordApiLatency(elapsedMs, res.statusCode);
+    });
+    next();
+  });
   const getLifecycleStatus = (): ApiServerLifecycleInfo =>
     options?.getLifecycleStatus?.() ?? {
       ready: true,
@@ -1585,6 +1599,12 @@ export function createBotApiRouter(
     try {
       if (manager) {
         const result = await manager.reconnectEnabledBots();
+        runtimeIntelligence?.recordIncident({
+          subsystem: 'WHATSAPP',
+          cause: 'NETWORK_LOSS',
+          message: `Pemulihan jaringan otomatis (${result.reconnectedIds.length} tersambung ulang).`,
+          countTowardCrashLoop: false,
+        });
         res.json({ ok: true, ...result });
         return;
       }
@@ -4170,6 +4190,77 @@ export function createBotApiRouter(
 
   router.get('/bot/monitor', (req: Request, res: Response) => {
     res.json(resolveRuntime(req).getSystemMonitorSnapshot());
+  });
+
+  // --- Runtime Intelligence & Self-Healing ---
+  router.get('/system/intelligence', (_req: AuthenticatedRequest, res: Response) => {
+    if (!runtimeIntelligence) {
+      res.status(404).json({ error: 'Runtime Intelligence hanya tersedia pada host Multi-Bot Core.' });
+      return;
+    }
+    res.json(runtimeIntelligence.getSnapshot());
+  });
+
+  router.get('/system/intelligence/report', (req: AuthenticatedRequest, res: Response) => {
+    if (!runtimeIntelligence) {
+      res.status(404).json({ error: 'Runtime Intelligence hanya tersedia pada host Multi-Bot Core.' });
+      return;
+    }
+    const report = runtimeIntelligence.buildSanitizedDiagnosticReport();
+    if (req.query.download === '1' || req.query.download === 'true') {
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="cuyara-core-diagnostics-${Date.now()}.json"`
+      );
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.send(JSON.stringify(report, null, 2));
+      return;
+    }
+    res.json(report);
+  });
+
+  router.post('/system/intelligence/recover', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!runtimeIntelligence) {
+      res.status(404).json({ error: 'Runtime Intelligence hanya tersedia pada host Multi-Bot Core.' });
+      return;
+    }
+    try {
+      const actionRaw = String(req.body?.action ?? 'AUTO').toUpperCase();
+      const allowedActions = new Set([
+        'AUTO',
+        'RECONNECT_WA',
+        'RECOVER_PLUGINS',
+        'SAFE_RUNTIME_RESTART',
+        'SYNC_STATE',
+        'THROTTLE_QUEUES',
+      ]);
+      const action = (allowedActions.has(actionRaw) ? actionRaw : 'AUTO') as
+        | 'AUTO'
+        | 'RECONNECT_WA'
+        | 'RECOVER_PLUGINS'
+        | 'SAFE_RUNTIME_RESTART'
+        | 'SYNC_STATE'
+        | 'THROTTLE_QUEUES';
+      const result = await runtimeIntelligence.executeRecovery({
+        action,
+        forceOverride: Boolean(req.body?.forceOverride),
+        reason: typeof req.body?.reason === 'string' ? req.body.reason : undefined,
+      });
+      res.status(result.blockedByCrashLoop ? 423 : 200).json(result);
+    } catch (err) {
+      sendRouteError(res, err, 500, 'Gagal menjalankan pemulihan runtime otomatis.');
+    }
+  });
+
+  router.post('/system/intelligence/crash-loop/override', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!runtimeIntelligence) {
+      res.status(404).json({ error: 'Runtime Intelligence hanya tersedia pada host Multi-Bot Core.' });
+      return;
+    }
+    const note = typeof req.body?.note === 'string' ? req.body.note : 'Manual crash-loop override from Control Center';
+    res.json({ ok: true, snapshot: runtimeIntelligence.manualOverrideCrashLoop(note) });
   });
 
   // --- CUYARA Plugins Store ---
