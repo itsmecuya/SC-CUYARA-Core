@@ -1078,7 +1078,7 @@ export class QrPdfPlugin {
       if (cmd === 'qr') {
         const text = argsText.trim();
         if (!text) {
-          await sendReply({ text: 'Contoh: #qr https://github.com/itsmeecuya/CUYARA-Core atau #qr 6281234567890' });
+          await sendReply({ text: 'Contoh: #qr https://github.com/itsmecuya/CUYARA-Core atau #qr 6281234567890' });
           return true;
         }
         const normalizedContent = /^\+?\d{8,15}$/.test(text)

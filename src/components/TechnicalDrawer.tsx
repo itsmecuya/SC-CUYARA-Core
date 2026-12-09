@@ -208,7 +208,7 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <CoreStatTile
                   label={isId ? 'Siklus Runtime' : 'Runtime Lifecycle'}
-                  value={botInfo.runtimeLifecycleState ?? reliabilitySnap.lifecycleState}
+                  value={botInfo.runtimeState ?? reliabilitySnap.lifecycleState}
                   tone="cyan"
                 />
                 <CoreStatTile
@@ -236,13 +236,16 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                 </p>
                 {systemMonitor ? (
                   <div className="grid grid-cols-2 gap-2 font-mono text-[11px] text-[#CBD5E1] tabular-nums">
-                    <div>Story Queue: {systemMonitor.queue.storyPending}</div>
-                    <div>Media Queue: {systemMonitor.queue.mediaPending}</div>
-                    <div>Background Tasks: {systemMonitor.queue.backgroundPending}</div>
-                    <div>AI Queue: {systemMonitor.queue.aiPending}</div>
+                    <div>Story Queue: {systemMonitor.performance?.queues.story.pending ?? 0}</div>
+                    <div>Media Queue: {systemMonitor.performance?.queues.media.pending ?? 0}</div>
+                    <div>Background Tasks: {systemMonitor.performance?.queues.background.pending ?? 0}</div>
+                    <div>AI Queue: {systemMonitor.performance?.queues.aiReply.pending ?? 0}</div>
                     <div className="col-span-2 text-[#94A3B8]">
-                      Throttle Factor: {systemMonitor.powerThermal.throttleFactor}x · Active Workers:{' '}
-                      {systemMonitor.runtimeSupervisor.activeOperations}
+                      Thermal: {systemMonitor.powerThermal?.thermalState ?? 'NORMAL'} · Active Workers:{' '}
+                      {(systemMonitor.performance?.queues.story.active ?? 0) +
+                        (systemMonitor.performance?.queues.media.active ?? 0) +
+                        (systemMonitor.performance?.queues.background.active ?? 0) +
+                        (systemMonitor.performance?.queues.aiReply.active ?? 0)}
                     </div>
                   </div>
                 ) : (
@@ -271,7 +274,7 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                 />
                 <CoreStatTile
                   label={isId ? 'Percobaan Reconnect' : 'Reconnect Attempts'}
-                  value={`${botInfo.reconnectAttempts ?? 0} / ${botInfo.maxReconnectAttempts ?? 5}`}
+                  value={`${botInfo.reconnectAttempts ?? 0} / ${botInfo.maxReconnectAttempts ?? 12}`}
                 />
                 <CoreStatTile
                   label={isId ? 'Mode Transport' : 'Transport Mode'}
@@ -286,7 +289,7 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                 <dl className="space-y-1.5 font-mono text-[11px]">
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#94A3B8]">Bot Profile ID:</dt>
-                    <dd className="text-[#F1F5F9]">{botInfo.activeBotId ?? 'default'}</dd>
+                    <dd className="text-[#F1F5F9]">{botInfo.botId ?? 'default'}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#94A3B8]">Detailed State:</dt>
@@ -364,13 +367,28 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <CoreStatTile
                   label="Native Mode"
-                  value={localRuntimeStatus?.isNativeAndroid ? 'Android APK Bridge' : 'Web Browser'}
+                  value={localRuntimeStatus?.runtimeEngine === 'ANDROID_NATIVE' ? 'Android APK Bridge' : 'Web Browser'}
                   tone="cyan"
                 />
                 <CoreStatTile
                   label="Local Runtime"
-                  value={localRuntimeStatus?.state ?? 'READY'}
-                  tone={localRuntimeStatus?.state === 'ERROR' ? 'error' : 'emerald'}
+                  value={
+                    localRuntimeStatus?.state ??
+                    (isMockMode ? 'MOCK_PREVIEW' : reliabilitySnap.lifecycleState)
+                  }
+                  tone={
+                    localRuntimeStatus?.state === 'ERROR' ||
+                    (!localRuntimeStatus &&
+                      !isMockMode &&
+                      (!reliabilitySnap.reachable || reliabilitySnap.lifecycleState === 'UNAVAILABLE'))
+                      ? 'error'
+                      : !localRuntimeStatus &&
+                          !isMockMode &&
+                          (reliabilitySnap.lifecycleState === 'STARTING' ||
+                            reliabilitySnap.lifecycleState === 'RESTARTING')
+                        ? 'warning'
+                        : 'emerald'
+                  }
                 />
               </div>
 
@@ -385,12 +403,23 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#94A3B8]">Loopback Port:</dt>
-                    <dd className="text-[#F1F5F9]">{localRuntimeStatus?.port ?? '3000 (dev)'}</dd>
+                    <dd className="text-[#F1F5F9]">
+                      {localRuntimeStatus?.port ??
+                        (isMockMode
+                          ? 'Mock Preview'
+                          : typeof window !== 'undefined' && window.location.port
+                            ? window.location.port
+                            : 'HTTP Origin')}
+                    </dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#94A3B8]">Server Running:</dt>
                     <dd className="text-[#F1F5F9]">
-                      {localRuntimeStatus?.running !== false ? 'true' : 'false'}
+                      {localRuntimeStatus
+                        ? String(localRuntimeStatus.state === 'LISTENING')
+                        : isMockMode
+                          ? 'false (mock)'
+                          : String(reliabilitySnap.ready && reliabilitySnap.reachable)}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">
@@ -417,8 +446,8 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                     {reliabilitySnap.diagnostics.slice(0, 12).map((d) => (
                       <li key={d.id} className="py-2 space-y-1">
                         <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                          <span className={d.outcome === 'RECOVERED' ? 'text-[#34D399]' : 'text-[#FB7185]'}>
-                            {d.method} {d.endpoint}
+                          <span className={d.lifecycleState === 'READY' ? 'text-[#34D399]' : 'text-[#FB7185]'}>
+                            {d.domain} {d.endpoint}
                           </span>
                           <span className="text-[#64748B]">{d.localTime}</span>
                         </div>

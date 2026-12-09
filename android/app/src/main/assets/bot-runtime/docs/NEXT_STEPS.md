@@ -1,37 +1,31 @@
-# CUYARA Lite — Next Steps (Sync, CI Build & Publish `v1.1.0` Build 7)
+# CUYARA Core — Next Steps (Post-Control Center Build & Device Verification)
 
-Source preparation, asset bundling, automated tests, and release documentation for **CUYARA Lite v1.1.0 (Build 7)** are complete, and physical device / live WhatsApp verification has been confirmed complete by the project owner. Because this Linux web container has no Git remote credentials, Android SDK, Gradle binary, or permanent release keystore, follow the steps below to build and publish `v1.1.0`:
+Status saat ini: **GitHub Identity Audit (`itsmecuya`), Build Produksi (`dist/`), Asset Bundling (`android/app/src/main/assets/`), Regresi Penuh (`260/260 PASS`), dan Verifikasi Browser Chromium (14 area Control Center) telah SELESAI.** Repository Git lokal telah diinisialisasi pada branch `main` dengan remote `origin -> https://github.com/itsmecuya/SC-CUYARA-Core.git`.
 
-## 1. Sync Workspace to `itsmecuya/SC-CUYARA-Lite` (`main`)
-1. In AI Studio, execute **Save → Pull Changes → Sync** to push the `CUYARA-LITE-STABLE-RELEASE-1.1.0` + `CUYARA-GITHUB-IDENTITY-MIGRATION-01` changes from base commit `afe924dd881283345fd996b3ffba623c814bde7a` to `itsmecuya/SC-CUYARA-Lite` branch `main` (recommended commit message: `fix: migrate GitHub identity from itsme-cuya to itsmecuya`).
-2. Ensure the permanent release signing secrets (`273a5e0f60529062b0a81863138ca2463b4914d406b2d1057be809be8fe075fe`) are intact in repository secrets:
-   - `CUYARA_LITE_KEYSTORE_BASE64` (or `CUYARA_KEYSTORE_BASE64`)
-   - `CUYARA_LITE_STORE_PASSWORD` (or `CUYARA_STORE_PASSWORD`)
-   - `CUYARA_LITE_KEY_ALIAS` (or `CUYARA_KEY_ALIAS`)
-   - `CUYARA_LITE_KEY_PASSWORD` (or `CUYARA_KEY_PASSWORD`)
+## 1. Sinkronisasi GitHub & Signing Secrets (Diperlukan Aksi Owner)
+1. Push branch lokal `main` ke repository source yang sudah ada (`itsmecuya/SC-CUYARA-Core`) menggunakan kredensial owner (PAT / SSH).
+2. Buat repository rilis publik baru di akun **`itsmecuya`**:
+   - Public release repository: `https://github.com/itsmecuya/CUYARA-Core` (saat ini HTTP `404` / belum dibuat).
+3. Siapkan keystore permanen khusus **CUYARA Core** dengan alias **`cuyara-core`** (jangan pernah memakai keystore CUYARA Lite `com.cuyara.lite`).
+4. Konfigurasikan GitHub Secrets di `itsmecuya/SC-CUYARA-Core`:
+   - `CUYARA_CORE_KEYSTORE_BASE64`
+   - `CUYARA_CORE_STORE_PASSWORD`
+   - `CUYARA_CORE_KEY_ALIAS` (`cuyara-core`)
+   - `CUYARA_CORE_KEY_PASSWORD`
+   - `CUYARA_CORE_RELEASE_TOKEN`
+   - *(Opsional setelah rilis perdana terverifikasi)* `CUYARA_CORE_EXPECTED_CERT_SHA256` di GitHub Variables.
 
-## 2. Verify GitHub Actions CI Run (`CUYARA Lite CI & Android Build`)
-1. Wait for `.github/workflows/ci-build.yml` on the synced `main` commit (or trigger manually via `workflow_dispatch` with `require_release_signing = true`).
-2. Confirm both jobs pass:
-   - `Web Build, Tests & Asset Bundle` (`backend-and-frontend`)
-   - `Build Android Debug & Release APK` (`android-apk`)
-3. Download artifact **`cuyara-lite-release-apk`** containing:
-   - `CUYARA.Lite.v1.1.0.7.apk`
-   - `CUYARA.Lite.v1.1.0.7.apk.sha256`
-4. Confirm in CI logs / Step Summary:
-   - Package ID: `com.cuyara.lite`
-   - Version: `v1.1.0` (`versionCode: 7`)
-   - ABI: `arm64-v8a` only & 16 KB ELF LOAD alignment verified
-   - APK Signature Scheme v2 & v3 verified against permanent certificate SHA-256 `273a5e0f60529062b0a81863138ca2463b4914d406b2d1057be809be8fe075fe`
-   - Zero leaked keystores/secrets in APK assets
+## 2. Kompilasi Debug & Release APK + Verifikasi Signing & 16 KB (Blocked di Sandbox)
+Jalankan di environment yang memiliki **JDK + Android SDK + Gradle 9.3.1** (atau melalui GitHub Actions setelah push & setup secret):
+1. Kompilasi Debug APK (`./gradlew :app:assembleDebug`) dan Release APK (`./gradlew :app:assembleRelease`).
+2. Verifikasi menggunakan `apksigner verify --verbose --print-certs` & `aapt2`:
+   - `packageName === "com.cuyara.core"` (`versionCode = 1`, `versionName = "1.0.0"`), Debug `.debug`
+   - Signature v2 & v3 valid dari sertifikat alias **`cuyara-core`**
+   - ABI `arm64-v8a` + 16 KB ELF page-size alignment + `0` kebocoran keystore/env di dalam APK.
 
-## 3. Ensure Public Release Repository Exists & Publish `v1.1.0` on `itsmecuya/CUYARA-Lite`
-1. Confirm [`https://github.com/itsmecuya/CUYARA-Lite`](https://github.com/itsmecuya/CUYARA-Lite) exists and is set to **Public** (during live verification on 2026-12-09, `itsmecuya/CUYARA-Lite` returned HTTP `404` while `itsmecuya/SC-CUYARA-Lite` returned HTTP `200`).
-2. **Only after** `CUYARA.Lite.v1.1.0.7.apk` passes Step 2 verification, open [`https://github.com/itsmecuya/CUYARA-Lite/releases/new`](https://github.com/itsmecuya/CUYARA-Lite/releases/new).
-3. Configure the release:
-   - **Tag**: `v1.1.0`
-   - **Title**: `CUYARA Lite v1.1.0`
-   - **Artifacts**: Upload `CUYARA.Lite.v1.1.0.7.apk` and `CUYARA.Lite.v1.1.0.7.apk.sha256` ONLY (never upload `1.1.0-rc.1` or old APKs).
-   - **Pre-release**: Unchecked (mark as latest stable release).
-   - **Existing Releases**: Keep `v1.0.0` untouched.
-4. Paste the `v1.1.0` release notes (including `versionCode: 7`, APK SHA-256 checksum, feature highlights from `CHANGELOG.md` / `README-RILIS.MD`, and in-place upgrade instructions), update `cuyara-welcome.json` & `README.md` on `itsmecuya/CUYARA-Lite` if needed, and publish.
+## 3. Pengujian Perangkat Android Fisik (Side-by-Side dengan CUYARA Lite)
+Uji APK **CUYARA Core** di perangkat Android fisik berdampingan dengan **CUYARA Lite** (`com.cuyara.lite`):
+1. Pemasangan *side-by-side* sukses tanpa konflik `FileProvider`, `NotificationChannel`, atau Intent.
+2. Isolasi penyimpanan (`filesDir/core_bot/`, `core_data/`, `core_downloads/`) serta session WhatsApp Core tidak bercampur dengan Lite.
+3. Pairing QR & 8-digit Pairing Code, koneksi WhatsApp nyata, eksekusi FFmpegKit (`#s`, `#sa`, `#brat`), `#pdf`, `#qris`, Personal Tools, serta migrasi konfigurasi terenkripsi (`CUYARA_ENC_BACKUP_V1` -> Core).
+4. Uji `BotForegroundService`, pemulihan jaringan Wi-Fi <-> Seluler, restart aplikasi, crash recovery, dan `BootCompletedReceiver`.

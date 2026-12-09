@@ -223,7 +223,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
       <div
         role="tablist"
         aria-label="Scheduler & Broadcast Mode"
-        className="inline-flex rounded-xl border border-[#302833] bg-[#141217] p-1"
+        className="inline-flex rounded-xl border border-[#1E293B] bg-[#0E1523] p-1"
       >
         <button
           type="button"
@@ -232,8 +232,8 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
           onClick={() => setActiveTab('SCHEDULED')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
             activeTab === 'SCHEDULED'
-              ? 'bg-[#E92E9A] text-[#F6F2F6]'
-              : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+              ? 'bg-[#10B981] text-[#052E16]'
+              : 'text-[#94A3B8] hover:text-[#F1F5F9]'
           }`}
         >
           <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -246,8 +246,8 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
           onClick={() => setActiveTab('BROADCAST')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
             activeTab === 'BROADCAST'
-              ? 'bg-[#E92E9A] text-[#F6F2F6]'
-              : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+              ? 'bg-[#10B981] text-[#052E16]'
+              : 'text-[#94A3B8] hover:text-[#F1F5F9]'
           }`}
         >
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
@@ -257,24 +257,24 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
 
       {activeTab === 'SCHEDULED' ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 lg:col-span-5">
-            <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-5">
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
               Create Scheduled Task
             </h2>
-            <p className="mt-1 text-xs text-[#AAA1AC]">
+            <p className="mt-1 text-xs text-[#94A3B8]">
               Every task executes strictly through its bound account runtime. Story posting is excluded.
             </p>
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-4">
               <div>
-                <label htmlFor="sched-account" className="block text-xs font-medium text-[#AAA1AC]">
+                <label htmlFor="sched-account" className="block text-xs font-medium text-[#94A3B8]">
                   Executing WhatsApp Account
                 </label>
                 <select
                   id="sched-account"
                   value={effectiveAccountId}
                   onChange={(e) => setAccountId(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-sm text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-sm text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 >
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -285,7 +285,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
               </div>
 
               <div>
-                <label htmlFor="sched-title" className="block text-xs font-medium text-[#AAA1AC]">
+                <label htmlFor="sched-title" className="block text-xs font-medium text-[#94A3B8]">
                   Task Title
                 </label>
                 <input
@@ -294,12 +294,12 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Evening Summary Broadcast"
-                  className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-sm text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-sm text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label htmlFor="sched-jid" className="block text-xs font-medium text-[#AAA1AC]">
+                <label htmlFor="sched-jid" className="block text-xs font-medium text-[#94A3B8]">
                   Target Chat / Group JID
                 </label>
                 <input
@@ -308,13 +308,13 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                   value={targetJid}
                   onChange={(e) => setTargetJid(e.target.value)}
                   placeholder="120363000000000001@g.us"
-                  className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="sched-msg" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="sched-msg" className="block text-xs font-medium text-[#94A3B8]">
                     Message Payload &amp; Template Variables
                   </label>
                 </div>
@@ -328,7 +328,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                           prev ? `${prev.trimEnd()} ${token}` : token
                         )
                       }
-                      className="rounded border border-[#302833] bg-[#1C1720] px-2 py-0.5 font-mono text-[11px] text-[#F44BAA] hover:border-[#E92E9A]"
+                      className="rounded border border-[#1E293B] bg-[#131D2E] px-2 py-0.5 font-mono text-[11px] text-[#22D3EE] hover:border-[#10B981]"
                     >
                       + {token}
                     </button>
@@ -340,10 +340,10 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                   value={messagePayload}
                   onChange={(e) => setMessagePayload(e.target.value)}
                   placeholder="Ringkasan {akun} pada {hari}, {tanggal} ({jam})."
-                  className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-sm text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-sm text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 />
-                <p className="mt-1.5 rounded-md border border-[#302833]/80 bg-[#09090B] px-2.5 py-1.5 text-[11px] text-[#AAA1AC]">
-                  Preview: <span className="text-[#F6F2F6]">{previewPayload}</span>
+                <p className="mt-1.5 rounded-md border border-[#1E293B]/80 bg-[#070B12] px-2.5 py-1.5 text-[11px] text-[#94A3B8]">
+                  Preview: <span className="text-[#F1F5F9]">{previewPayload}</span>
                 </p>
               </div>
 
@@ -354,7 +354,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
               />
 
               <div>
-                <label htmlFor="sched-interval" className="block text-xs font-medium text-[#AAA1AC]">
+                <label htmlFor="sched-interval" className="block text-xs font-medium text-[#94A3B8]">
                   Interval (minutes)
                 </label>
                 <input
@@ -363,26 +363,26 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                   min={1}
                   value={intervalMinutes}
                   onChange={(e) => setIntervalMinutes(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-sm text-[#F6F2F6] tabular-nums focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-sm text-[#F1F5F9] tabular-nums focus:border-[#10B981] focus:outline-none"
                 />
               </div>
 
-              <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3 space-y-3">
-                <label className="flex items-center gap-2 text-xs font-medium text-[#F6F2F6] cursor-pointer">
+              <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3 space-y-3">
+                <label className="flex items-center gap-2 text-xs font-medium text-[#F1F5F9] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={quietHoursEnabled}
                     onChange={(e) => setQuietHoursEnabled(e.target.checked)}
-                    className="h-4 w-4 accent-[#E92E9A]"
+                    className="h-4 w-4 accent-[#10B981]"
                   />
-                  <Moon className="h-3.5 w-3.5 text-[#F0B44D]" aria-hidden="true" />
+                  <Moon className="h-3.5 w-3.5 text-[#FBBF24]" aria-hidden="true" />
                   <span>Enable Quiet Hours (Jam Tenang)</span>
                 </label>
 
                 {quietHoursEnabled && (
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="quiet-start" className="block text-[11px] text-[#AAA1AC]">
+                      <label htmlFor="quiet-start" className="block text-[11px] text-[#94A3B8]">
                         Start Time
                       </label>
                       <input
@@ -390,11 +390,11 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                         type="time"
                         value={quietStart}
                         onChange={(e) => setQuietStart(e.target.value)}
-                        className="mt-1 w-full rounded border border-[#302833] bg-[#141217] px-2.5 py-1.5 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                        className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label htmlFor="quiet-end" className="block text-[11px] text-[#AAA1AC]">
+                      <label htmlFor="quiet-end" className="block text-[11px] text-[#94A3B8]">
                         End Time
                       </label>
                       <input
@@ -402,7 +402,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                         type="time"
                         value={quietEnd}
                         onChange={(e) => setQuietEnd(e.target.value)}
-                        className="mt-1 w-full rounded border border-[#302833] bg-[#141217] px-2.5 py-1.5 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                        className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -410,14 +410,14 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
               </div>
 
               {error && (
-                <p role="alert" className="text-xs text-[#F06476]">
+                <p role="alert" className="text-xs text-[#FB7185]">
                   {error}
                 </p>
               )}
 
               <button
                 type="submit"
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-sm font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-sm font-semibold text-[#052E16] hover:bg-[#34D399]"
               >
                 <CalendarClock className="h-4 w-4" aria-hidden="true" />
                 <span>Schedule Task</span>
@@ -425,20 +425,20 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
             </form>
           </section>
 
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 lg:col-span-7">
-            <div className="border-b border-[#302833] pb-4">
-              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-7">
+            <div className="border-b border-[#1E293B] pb-4">
+              <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                 Scheduled Tasks ({tasks.length})
               </h2>
-              <p className="text-xs text-[#AAA1AC]">
+              <p className="text-xs text-[#94A3B8]">
                 Dry-run evaluation expands template variables, checks Quiet Hours, and logs execution history.
               </p>
             </div>
 
             {tasks.length === 0 ? (
-              <p className="py-10 text-center text-sm text-[#AAA1AC]">No scheduled tasks created.</p>
+              <p className="py-10 text-center text-sm text-[#94A3B8]">No scheduled tasks created.</p>
             ) : (
-              <div className="divide-y divide-[#302833]">
+              <div className="divide-y divide-[#1E293B]">
                 {tasks.map((task) => {
                   const boundAccount = accounts.find((a) => a.id === task.accountId);
                   return (
@@ -446,9 +446,9 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-semibold text-[#F6F2F6]">{task.title}</h3>
+                            <h3 className="text-sm font-semibold text-[#F1F5F9]">{task.title}</h3>
                             {task.media && (
-                              <span className="inline-flex items-center gap-1 rounded border border-[#E92E9A]/40 bg-[#E92E9A]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#F44BAA]">
+                              <span className="inline-flex items-center gap-1 rounded border border-[#10B981]/40 bg-[#10B981]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#22D3EE]">
                                 {task.media.kind === 'VIDEO' ? (
                                   <Video className="h-3 w-3" aria-hidden="true" />
                                 ) : (
@@ -458,7 +458,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                               </span>
                             )}
                             {task.quietHoursEnabled && (
-                              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#F0B44D]">
+                              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#FBBF24]">
                                 <Moon className="h-3 w-3" aria-hidden="true" />
                                 <span>
                                   Quiet {task.quietStart}–{task.quietEnd}
@@ -466,9 +466,9 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-[#AAA1AC]">
+                          <p className="text-xs text-[#94A3B8]">
                             Account:{' '}
-                            <span className="text-[#F6F2F6]">{boundAccount?.label ?? task.accountId}</span>{' '}
+                            <span className="text-[#F1F5F9]">{boundAccount?.label ?? task.accountId}</span>{' '}
                             · Every <span className="tabular-nums">{task.intervalMinutes}m</span>
                           </p>
                         </div>
@@ -478,8 +478,8 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                             onClick={() => onToggleTask(task.id)}
                             className={`inline-flex min-h-[34px] items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-medium ${
                               task.enabled
-                                ? 'border-[#35C98A]/40 bg-[#35C98A]/10 text-[#35C98A]'
-                                : 'border-[#302833] bg-[#1C1720] text-[#AAA1AC]'
+                                ? 'border-[#34D399]/40 bg-[#34D399]/10 text-[#34D399]'
+                                : 'border-[#1E293B] bg-[#131D2E] text-[#94A3B8]'
                             }`}
                           >
                             <PulseStatusDot
@@ -492,7 +492,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                             type="button"
                             onClick={() => onEvaluateNow(task.id)}
                             aria-label={`Evaluate ${task.title}`}
-                            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#302833] bg-[#1C1720] px-2.5 py-1 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#1E293B] bg-[#131D2E] px-2.5 py-1 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60"
                           >
                             <Play className="h-3 w-3" aria-hidden="true" />
                             <span>Run Check</span>
@@ -501,59 +501,59 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                             type="button"
                             onClick={() => onDeleteTask(task.id)}
                             aria-label={`Delete task ${task.title}`}
-                            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md border border-[#302833] bg-[#1C1720] text-[#AAA1AC] hover:text-[#F06476]"
+                            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md border border-[#1E293B] bg-[#131D2E] text-[#94A3B8] hover:text-[#FB7185]"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         </div>
                       </div>
-                      <p className="font-mono text-xs text-[#AAA1AC]">
+                      <p className="font-mono text-xs text-[#94A3B8]">
                         Target: {task.targetJid} · Payload: &ldquo;{task.messagePayload}&rdquo;
                       </p>
                       {task.media && (
-                        <div className="flex items-center gap-3 rounded-lg border border-[#302833] bg-[#09090B] p-2">
-                          <div className="h-12 w-16 shrink-0 overflow-hidden rounded border border-[#302833]">
+                        <div className="flex items-center gap-3 rounded-lg border border-[#1E293B] bg-[#070B12] p-2">
+                          <div className="h-12 w-16 shrink-0 overflow-hidden rounded border border-[#1E293B]">
                             {task.media.kind === 'VIDEO' ? (
                               <video src={task.media.sourceUrl} muted className="h-full w-full object-cover" />
                             ) : (
                               <img src={task.media.sourceUrl} alt={task.media.fileName} className="h-full w-full object-cover" />
                             )}
                           </div>
-                          <span className="truncate font-mono text-[11px] text-[#AAA1AC]">
+                          <span className="truncate font-mono text-[11px] text-[#94A3B8]">
                             Lampiran: {task.media.fileName}
                           </span>
                         </div>
                       )}
                       {task.lastResultNote && (
-                        <p className="text-xs text-[#F0B44D]">{task.lastResultNote}</p>
+                        <p className="text-xs text-[#FBBF24]">{task.lastResultNote}</p>
                       )}
 
                       {task.history && task.history.length > 0 && (
-                        <div className="rounded-lg border border-[#302833]/80 bg-[#09090B]/70 p-3 space-y-1.5">
-                          <p className="text-[11px] font-semibold text-[#AAA1AC]">
+                        <div className="rounded-lg border border-[#1E293B]/80 bg-[#070B12]/70 p-3 space-y-1.5">
+                          <p className="text-[11px] font-semibold text-[#94A3B8]">
                             Recent Execution History ({task.history.length})
                           </p>
                           <div className="space-y-1">
                             {task.history.slice(0, 4).map((item) => {
                               const statusColor =
                                 item.status === 'EXECUTED'
-                                  ? 'text-[#35C98A]'
+                                  ? 'text-[#34D399]'
                                   : item.status === 'FAILED'
-                                  ? 'text-[#F06476]'
-                                  : 'text-[#F0B44D]';
+                                  ? 'text-[#FB7185]'
+                                  : 'text-[#FBBF24]';
                               return (
                                 <div
                                   key={item.id}
                                   className="flex flex-wrap items-baseline justify-between gap-2 text-[11px]"
                                 >
-                                  <span className="font-mono text-[#AAA1AC]">
+                                  <span className="font-mono text-[#94A3B8]">
                                     <span className={`font-semibold ${statusColor}`}>
                                       {item.status}
                                     </span>{' '}
                                     ·{' '}
                                     {formatIndonesianTimeOnly(item.timestampMs)}
                                   </span>
-                                  <span className="text-[#F6F2F6] flex-1 min-w-[180px]">
+                                  <span className="text-[#F1F5F9] flex-1 min-w-[180px]">
                                     {item.note}
                                   </span>
                                 </div>
@@ -572,42 +572,42 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
       ) : (
         /* Broadcast & Anti-Ban Throttling Workspace */
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 lg:col-span-6 space-y-5">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-6 space-y-5">
             <div>
-              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+              <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                 Template Broadcast &amp; Anti-Ban Throttling
               </h2>
-              <p className="mt-1 text-xs text-[#AAA1AC]">
+              <p className="mt-1 text-xs text-[#94A3B8]">
                 Antrean broadcast dengan jeda acak (jitter), batas pesan/menit, rotasi multi-akun, dan lampiran foto/gambar/video.
               </p>
             </div>
 
             {/* Saved Template Library */}
-            <div className="rounded-xl border border-[#302833] bg-[#09090B]/80 p-4 space-y-3">
+            <div className="rounded-xl border border-[#1E293B] bg-[#070B12]/80 p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#F6F2F6]">
+                <span className="text-xs font-semibold text-[#F1F5F9]">
                   Template Tersimpan ({templates.length})
                 </span>
-                <span className="text-[11px] text-[#AAA1AC]">Klik untuk memuat ke editor</span>
+                <span className="text-[11px] text-[#94A3B8]">Klik untuk memuat ke editor</span>
               </div>
               {templates.length === 0 ? (
-                <p className="text-xs text-[#AAA1AC]">Belum ada template tersimpan.</p>
+                <p className="text-xs text-[#94A3B8]">Belum ada template tersimpan.</p>
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {templates.map((tpl) => (
                     <div
                       key={tpl.id}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#302833] bg-[#141217] pl-2.5 pr-1 py-1 text-xs"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#0E1523] pl-2.5 pr-1 py-1 text-xs"
                     >
                       <button
                         type="button"
                         onClick={() => handleApplyTemplate(tpl)}
-                        className="inline-flex items-center gap-1.5 text-[#F6F2F6] hover:text-[#E92E9A]"
+                        className="inline-flex items-center gap-1.5 text-[#F1F5F9] hover:text-[#10B981]"
                       >
-                        <Sparkles className="h-3 w-3 text-[#E92E9A]" aria-hidden="true" />
+                        <Sparkles className="h-3 w-3 text-[#10B981]" aria-hidden="true" />
                         <span>{tpl.name}</span>
                         {tpl.media && (
-                          <span className="font-mono text-[10px] text-[#35C98A]">
+                          <span className="font-mono text-[10px] text-[#34D399]">
                             [{tpl.media.kind}]
                           </span>
                         )}
@@ -616,7 +616,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                         type="button"
                         onClick={() => onDeleteTemplate(tpl.id)}
                         aria-label={`Hapus template ${tpl.name}`}
-                        className="ml-1 rounded p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                        className="ml-1 rounded p-1 text-[#94A3B8] hover:text-[#FB7185]"
                       >
                         <Trash2 className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -629,14 +629,14 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
             <form onSubmit={handleRunBroadcastSimulation} className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="bc-account" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="bc-account" className="block text-xs font-medium text-[#94A3B8]">
                     Akun Utama Pengirim
                   </label>
                   <select
                     id="bc-account"
                     value={effectiveBcAccountId}
                     onChange={(e) => setBcAccountId(e.target.value)}
-                    className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   >
                     {accounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
@@ -646,7 +646,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="bc-max-pm" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="bc-max-pm" className="block text-xs font-medium text-[#94A3B8]">
                     Batas Maksimal Pesan / Menit
                   </label>
                   <input
@@ -661,14 +661,14 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                         maxMessagesPerMinute: Math.max(1, Number(e.target.value) || 1),
                       })
                     }
-                    className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="bc-min-delay" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="bc-min-delay" className="block text-xs font-medium text-[#94A3B8]">
                     Jeda Min Acak (detik)
                   </label>
                   <input
@@ -683,11 +683,11 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                         minDelaySec: Math.max(1, Number(e.target.value) || 1),
                       })
                     }
-                    className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label htmlFor="bc-max-delay" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="bc-max-delay" className="block text-xs font-medium text-[#94A3B8]">
                     Jeda Max Acak (detik)
                   </label>
                   <input
@@ -705,13 +705,13 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                         ),
                       })
                     }
-                    className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="flex flex-wrap gap-4 text-xs">
-                <label className="flex cursor-pointer items-center gap-2 text-[#F6F2F6]">
+                <label className="flex cursor-pointer items-center gap-2 text-[#F1F5F9]">
                   <input
                     type="checkbox"
                     checked={throttleConfig.rotateAccounts}
@@ -721,11 +721,11 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                         rotateAccounts: e.target.checked,
                       })
                     }
-                    className="h-4 w-4 accent-[#E92E9A]"
+                    className="h-4 w-4 accent-[#10B981]"
                   />
                   <span>Rotasi Multi-Akun Otomatis</span>
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-[#F6F2F6]">
+                <label className="flex cursor-pointer items-center gap-2 text-[#F1F5F9]">
                   <input
                     type="checkbox"
                     checked={throttleConfig.pauseOnQuietHours}
@@ -735,14 +735,14 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                         pauseOnQuietHours: e.target.checked,
                       })
                     }
-                    className="h-4 w-4 accent-[#E92E9A]"
+                    className="h-4 w-4 accent-[#10B981]"
                   />
                   <span>Jeda saat Quiet Hours (22:00–06:00)</span>
                 </label>
               </div>
 
               <div>
-                <label htmlFor="bc-recipients" className="block text-xs font-medium text-[#AAA1AC]">
+                <label htmlFor="bc-recipients" className="block text-xs font-medium text-[#94A3B8]">
                   Daftar Penerima (Nomor WA atau JID, pisahkan baris baru / koma)
                 </label>
                 <textarea
@@ -751,12 +751,12 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                   value={bcRecipientsRaw}
                   onChange={(e) => setBcRecipientsRaw(e.target.value)}
                   placeholder="6281200001111@s.whatsapp.net"
-                  className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label htmlFor="bc-message" className="block text-xs font-medium text-[#AAA1AC]">
+                <label htmlFor="bc-message" className="block text-xs font-medium text-[#94A3B8]">
                   Pesan Broadcast (mendukung &#123;akun&#125;, &#123;hari&#125;, &#123;tanggal&#125;, &#123;jam&#125;)
                 </label>
                 <textarea
@@ -764,7 +764,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                   rows={3}
                   value={bcMessage}
                   onChange={(e) => setBcMessage(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 />
               </div>
 
@@ -775,36 +775,36 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
               />
 
               {/* Save as reusable template row */}
-              <div className="flex flex-col gap-2 rounded-lg border border-[#302833] bg-[#09090B] p-3 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] p-3 sm:flex-row sm:items-center">
                 <input
                   type="text"
                   value={bcTemplateName}
                   onChange={(e) => setBcTemplateName(e.target.value)}
                   placeholder="Nama template baru (mis. Promo Weekend)"
-                  className="flex-1 rounded-lg border border-[#302833] bg-[#141217] px-3 py-1.5 text-xs text-[#F6F2F6] placeholder-[#AAA1AC]/50 focus:border-[#E92E9A] focus:outline-none"
+                  className="flex-1 rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-1.5 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/50 focus:border-[#10B981] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleSaveBroadcastTemplate}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60 whitespace-nowrap"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60 whitespace-nowrap"
                 >
-                  <BookmarkPlus className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+                  <BookmarkPlus className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
                   <span>Simpan Template</span>
                 </button>
               </div>
 
               {bcError && (
-                <p role="alert" className="text-xs font-medium text-[#F06476]">
+                <p role="alert" className="text-xs font-medium text-[#FB7185]">
                   {bcError}
                 </p>
               )}
               {bcSavedNote && (
-                <p className="text-xs font-medium text-[#35C98A]">{bcSavedNote}</p>
+                <p className="text-xs font-medium text-[#34D399]">{bcSavedNote}</p>
               )}
 
               <button
                 type="submit"
-                className="cuyara-btn-interactive inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                className="cuyara-btn-interactive inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Susun &amp; Simulasikan Antrean Broadcast</span>
@@ -812,32 +812,32 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
             </form>
           </section>
 
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 lg:col-span-6">
-            <div className="flex items-center justify-between border-b border-[#302833] pb-4">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-6">
+            <div className="flex items-center justify-between border-b border-[#1E293B] pb-4">
               <div>
-                <h3 className="font-display text-lg font-semibold text-[#F6F2F6]">
+                <h3 className="font-display text-lg font-semibold text-[#F1F5F9]">
                   Antrean Anti-Ban &amp; Jadwal Pengiriman
                 </h3>
-                <p className="text-xs text-[#AAA1AC]">
+                <p className="text-xs text-[#94A3B8]">
                   Menampilkan urutan penerima, rotasi akun, jeda jitter acak, dan estimasi total durasi.
                 </p>
               </div>
               {bcPlan && (
-                <span className="font-mono text-xs font-semibold text-[#35C98A] tabular-nums">
+                <span className="font-mono text-xs font-semibold text-[#34D399] tabular-nums">
                   ETA ~{bcPlan.estimatedTotalSec}s
                 </span>
               )}
             </div>
 
             {!bcPlan ? (
-              <div className="py-12 text-center text-xs text-[#AAA1AC]">
+              <div className="py-12 text-center text-xs text-[#94A3B8]">
                 Isi daftar penerima &amp; pesan di sebelah kiri lalu klik{' '}
-                <strong className="text-[#F6F2F6]">Susun &amp; Simulasikan Antrean Broadcast</strong>.
+                <strong className="text-[#F1F5F9]">Susun &amp; Simulasikan Antrean Broadcast</strong>.
               </div>
             ) : (
               <div className="mt-4 space-y-4">
                 {bcPlan.warnings.length > 0 && (
-                  <div className="space-y-1 rounded-lg border border-[#F0B44D]/40 bg-[#F0B44D]/10 p-3 text-xs text-[#F0B44D]">
+                  <div className="space-y-1 rounded-lg border border-[#FBBF24]/40 bg-[#FBBF24]/10 p-3 text-xs text-[#FBBF24]">
                     {bcPlan.warnings.map((w) => (
                       <p key={w} className="flex items-center gap-1.5">
                         <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -847,36 +847,36 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                   </div>
                 )}
 
-                <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+                <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
                   {bcPlan.items.map((item) => (
                     <div key={`${item.index}_${item.recipientJid}`} className="p-3.5 space-y-1.5 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-[#F6F2F6]">
+                        <span className="font-mono font-semibold text-[#F1F5F9]">
                           #{item.index} · {item.recipientJid}
                         </span>
-                        <span className="font-mono text-[11px] text-[#35C98A] tabular-nums">
+                        <span className="font-mono text-[11px] text-[#34D399] tabular-nums">
                           +{item.delayBeforeSendSec}s (ETA {item.cumulativeEtaSec}s)
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#AAA1AC]">
-                        Pengirim: <span className="text-[#F6F2F6]">{item.assignedAccountLabel}</span> ·{' '}
+                      <p className="text-[11px] text-[#94A3B8]">
+                        Pengirim: <span className="text-[#F1F5F9]">{item.assignedAccountLabel}</span> ·{' '}
                         <span
                           className={
                             item.status === 'SKIPPED'
-                              ? 'text-[#F06476]'
+                              ? 'text-[#FB7185]'
                               : item.status === 'DRY_RUN'
-                              ? 'text-[#F0B44D]'
-                              : 'text-[#35C98A]'
+                              ? 'text-[#FBBF24]'
+                              : 'text-[#34D399]'
                           }
                         >
                           {item.note}
                         </span>
                       </p>
-                      <p className="rounded border border-[#302833]/70 bg-[#141217] px-2.5 py-1.5 text-[11px] text-[#F6F2F6]">
+                      <p className="rounded border border-[#1E293B]/70 bg-[#0E1523] px-2.5 py-1.5 text-[11px] text-[#F1F5F9]">
                         {item.resolvedMessage}
                       </p>
                       {item.media && (
-                        <div className="flex items-center gap-2 text-[11px] text-[#F44BAA]">
+                        <div className="flex items-center gap-2 text-[11px] text-[#22D3EE]">
                           {item.media.kind === 'VIDEO' ? (
                             <Video className="h-3.5 w-3.5" aria-hidden="true" />
                           ) : (

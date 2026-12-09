@@ -247,9 +247,9 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
 
   if (isMock) {
     return (
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-        <h2 className="font-display text-lg font-bold text-[#F6F2F6]">Automation Studio</h2>
-        <p className="mt-2 text-sm text-[#AAA1AC]">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+        <h2 className="font-display text-lg font-bold text-[#F1F5F9]">Automation Studio</h2>
+        <p className="mt-2 text-sm text-[#94A3B8]">
           {language === 'id'
             ? 'Automation Studio memerlukan backend Node.js aktif untuk mengeksekusi trigger dan menyimpan workflows.json.'
             : 'Automation Studio requires the active Node.js backend to run triggers and persist workflows.json.'}
@@ -264,49 +264,49 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
       <SmartResponderPanel isMock={isMock} />
 
       {/* Header + Presets */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#302833] pb-4">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E293B] pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <Workflow className="h-5 w-5 text-[#E92E9A]" />
-              <h2 className="font-display text-xl font-extrabold text-[#F6F2F6]">
+              <Workflow className="h-5 w-5 text-[#10B981]" />
+              <h2 className="font-display text-xl font-extrabold text-[#F1F5F9]">
                 CUYARA Automation Studio
               </h2>
             </div>
-            <p className="mt-1 text-xs text-[#AAA1AC]">
+            <p className="mt-1 text-xs text-[#94A3B8]">
               {language === 'id'
                 ? 'Susun otomasi visual IF (Trigger + Conditions) -> THEN (Actions) dengan proteksi anti-loop MAX_DEPTH = 3.'
                 : 'Build visual IF (Trigger + Conditions) -> THEN (Actions) rules with MAX_DEPTH = 3 loop protection.'}
             </p>
           </div>
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#35C98A]/35 bg-[#35C98A]/10 px-3 py-1.5 font-mono text-[11px] text-[#35C98A]">
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#10B981]/35 bg-[#10B981]/10 px-3 py-1.5 font-mono text-[11px] text-[#34D399]">
             <ShieldAlert className="h-3.5 w-3.5" />
             <span>Anti-Loop Guard: Max Depth 3</span>
           </div>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-[#AAA1AC]">
+          <span className="text-xs text-[#94A3B8]">
             {language === 'id' ? 'Template Cepat:' : 'Quick Templates:'}
           </span>
           <button
             type="button"
             onClick={() => applyPreset('priority-forward')}
-            className="rounded-md border border-[#302833] bg-[#09090B] px-2.5 py-1 text-xs text-[#F6F2F6] hover:border-[#E92E9A]/60"
+            className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] hover:border-[#10B981]/60"
           >
             + Priority Forward
           </button>
           <button
             type="button"
             onClick={() => applyPreset('keyword-reply')}
-            className="rounded-md border border-[#302833] bg-[#09090B] px-2.5 py-1 text-xs text-[#F6F2F6] hover:border-[#E92E9A]/60"
+            className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] hover:border-[#10B981]/60"
           >
             + Keyword Reply
           </button>
           <button
             type="button"
             onClick={() => applyPreset('story-alert')}
-            className="rounded-md border border-[#302833] bg-[#09090B] px-2.5 py-1 text-xs text-[#F6F2F6] hover:border-[#E92E9A]/60"
+            className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] hover:border-[#10B981]/60"
           >
             + Story Notification
           </button>
@@ -316,8 +316,8 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
           <div
             className={`mt-4 flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs ${
               errorMsg
-                ? 'border-[#F06476]/45 bg-[#F06476]/10 text-[#F06476]'
-                : 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
+                ? 'border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FB7185]'
+                : 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
             }`}
           >
             {errorMsg ? <XCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
@@ -328,41 +328,41 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Rule Builder Form */}
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-5">
-          <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-5">
+          <h3 className="font-display text-base font-bold text-[#F1F5F9]">
             {editingId ? 'Edit Workflow' : language === 'id' ? 'Buat Workflow Baru' : 'New Workflow'}
           </h3>
           <form onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
             <div>
-              <label className="block text-xs font-medium text-[#AAA1AC]">Nama Workflow</label>
+              <label className="block text-xs font-medium text-[#94A3B8]">Nama Workflow</label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Contoh: Forward Pesan Penting"
-                className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#AAA1AC]">Deskripsi</label>
+              <label className="block text-xs font-medium text-[#94A3B8]">Deskripsi</label>
               <input
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Catatan singkat fungsi workflow"
-                className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#AAA1AC]">Trigger Event</label>
+                <label className="block text-xs font-medium text-[#94A3B8]">Trigger Event</label>
                 <select
                   value={trigger}
                   onChange={(e) => setTrigger(e.target.value as AutomationTriggerType)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 font-mono text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 font-mono text-xs text-[#F1F5F9]"
                 >
                   {TRIGGER_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -372,22 +372,22 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                 </select>
               </div>
               <div className="flex items-end">
-                <label className="flex w-full items-center justify-between rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]">
+                <label className="flex w-full items-center justify-between rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]">
                   <span>Aktifkan</span>
                   <input
                     type="checkbox"
                     checked={enabled}
                     onChange={(e) => setEnabled(e.target.checked)}
-                    className="h-4 w-4 accent-[#E92E9A]"
+                    className="h-4 w-4 accent-[#10B981]"
                   />
                 </label>
               </div>
             </div>
 
             {/* Conditions */}
-            <div className="space-y-2 border-t border-[#302833] pt-3">
+            <div className="space-y-2 border-t border-[#1E293B] pt-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#F6F2F6]">
+                <span className="text-xs font-semibold text-[#F1F5F9]">
                   Conditions ({conditions.length})
                 </span>
                 <button
@@ -398,7 +398,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                       { field: 'keyword', operator: 'contains', value: '' },
                     ])
                   }
-                  className="inline-flex items-center gap-1 text-xs text-[#F44BAA]"
+                  className="inline-flex items-center gap-1 text-xs text-[#34D399]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Tambah Kondisi</span>
@@ -415,7 +415,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                         )
                       )
                     }
-                    className="col-span-4 rounded border border-[#302833] bg-[#09090B] px-2 py-1.5 font-mono text-[11px] text-[#F6F2F6]"
+                    className="col-span-4 rounded border border-[#1E293B] bg-[#070B12] px-2 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
                   >
                     {CONDITION_FIELDS.map((f) => (
                       <option key={f} value={f}>
@@ -434,7 +434,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                         )
                       )
                     }
-                    className="col-span-3 rounded border border-[#302833] bg-[#09090B] px-1.5 py-1.5 font-mono text-[11px] text-[#F6F2F6]"
+                    className="col-span-3 rounded border border-[#1E293B] bg-[#070B12] px-1.5 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
                   >
                     {CONDITION_OPERATORS.map((op) => (
                       <option key={op} value={op}>
@@ -451,12 +451,12 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                       )
                     }
                     placeholder="value"
-                    className="col-span-4 rounded border border-[#302833] bg-[#09090B] px-2 py-1.5 font-mono text-[11px] text-[#F6F2F6]"
+                    className="col-span-4 rounded border border-[#1E293B] bg-[#070B12] px-2 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
                   />
                   <button
                     type="button"
                     onClick={() => setConditions((prev) => prev.filter((_, i) => i !== idx))}
-                    className="col-span-1 text-[#F06476]"
+                    className="col-span-1 text-[#FB7185]"
                     aria-label="Remove condition"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -466,9 +466,9 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
             </div>
 
             {/* Actions */}
-            <div className="space-y-2 border-t border-[#302833] pt-3">
+            <div className="space-y-2 border-t border-[#1E293B] pt-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#F6F2F6]">Actions ({actions.length})</span>
+                <span className="text-xs font-semibold text-[#F1F5F9]">Actions ({actions.length})</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -477,14 +477,14 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                       { type: 'SEND_MESSAGE', template: 'Halo {pengirim}' },
                     ])
                   }
-                  className="inline-flex items-center gap-1 text-xs text-[#F44BAA]"
+                  className="inline-flex items-center gap-1 text-xs text-[#34D399]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Tambah Aksi</span>
                 </button>
               </div>
               {actions.map((act, idx) => (
-                <div key={idx} className="space-y-1.5 rounded-lg border border-[#302833] bg-[#09090B] p-2.5">
+                <div key={idx} className="space-y-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <select
                       value={act.type}
@@ -495,7 +495,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                           )
                         )
                       }
-                      className="flex-1 rounded border border-[#302833] bg-[#141217] px-2 py-1.5 font-mono text-[11px] text-[#F6F2F6]"
+                      className="flex-1 rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
                     >
                       {ACTION_TYPES.map((t) => (
                         <option key={t} value={t}>
@@ -506,7 +506,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                     <button
                       type="button"
                       onClick={() => setActions((prev) => prev.filter((_, i) => i !== idx))}
-                      className="text-[#F06476]"
+                      className="text-[#FB7185]"
                       aria-label="Remove action"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -524,7 +524,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                         )
                       }
                       placeholder="delayMs (100-10000)"
-                      className="w-full rounded border border-[#302833] bg-[#141217] px-2 py-1 font-mono text-[11px] text-[#F6F2F6]"
+                      className="w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 font-mono text-[11px] text-[#F1F5F9]"
                     />
                   ) : (
                     <>
@@ -537,7 +537,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                           )
                         }
                         placeholder="Target (kosongkan = pengirim / owner)"
-                        className="w-full rounded border border-[#302833] bg-[#141217] px-2 py-1 font-mono text-[11px] text-[#F6F2F6]"
+                        className="w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 font-mono text-[11px] text-[#F1F5F9]"
                       />
                       <input
                         type="text"
@@ -548,7 +548,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                           )
                         }
                         placeholder="Template pesan ({pengirim}, {pesan}, {jam})"
-                        className="w-full rounded border border-[#302833] bg-[#141217] px-2 py-1 text-[11px] text-[#F6F2F6]"
+                        className="w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[11px] text-[#F1F5F9]"
                       />
                     </>
                   )}
@@ -561,7 +561,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-2 text-xs text-[#AAA1AC]"
+                  className="rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-2 text-xs text-[#94A3B8]"
                 >
                   Batal Edit
                 </button>
@@ -569,7 +569,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
               <button
                 type="submit"
                 disabled={busy || actions.length === 0}
-                className="flex-1 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+                className="flex-1 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
               >
                 {editingId ? 'Simpan Perubahan' : 'Simpan Workflow'}
               </button>
@@ -580,10 +580,10 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
         {/* Workflow List + Dry-Run Simulator + Logs */}
         <div className="space-y-6 lg:col-span-7">
           {/* Dry-Run Input Bar */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5">
-            <div className="flex items-center gap-2 pb-3 border-b border-[#302833]">
-              <FlaskConical className="h-4 w-4 text-[#E92E9A]" />
-              <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5">
+            <div className="flex items-center gap-2 pb-3 border-b border-[#1E293B]">
+              <FlaskConical className="h-4 w-4 text-[#22D3EE]" />
+              <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
                 Dry-Run Context Simulator
               </h3>
             </div>
@@ -593,22 +593,22 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                 value={sampleSender}
                 onChange={(e) => setSampleSender(e.target.value)}
                 placeholder="6281234567890"
-                className="rounded border border-[#302833] bg-[#09090B] px-2.5 py-1.5 font-mono text-xs text-[#F6F2F6]"
+                className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-xs text-[#F1F5F9]"
               />
               <input
                 type="text"
                 value={sampleName}
                 onChange={(e) => setSampleName(e.target.value)}
                 placeholder="Nama Pengirim"
-                className="rounded border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-xs text-[#F6F2F6]"
+                className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-xs text-[#F1F5F9]"
               />
-              <label className="flex items-center justify-between rounded border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-xs text-[#F6F2F6]">
+              <label className="flex items-center justify-between rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-xs text-[#F1F5F9]">
                 <span>isPriority</span>
                 <input
                   type="checkbox"
                   checked={samplePriority}
                   onChange={(e) => setSamplePriority(e.target.checked)}
-                  className="accent-[#E92E9A]"
+                  className="accent-[#10B981]"
                 />
               </label>
             </div>
@@ -617,15 +617,15 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
               value={sampleText}
               onChange={(e) => setSampleText(e.target.value)}
               placeholder="Contoh isi pesan untuk diuji..."
-              className="mt-2 w-full rounded border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-xs text-[#F6F2F6]"
+              className="mt-2 w-full rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-xs text-[#F1F5F9]"
             />
 
             {dryRunResult && (
               <div
                 className={`mt-3 rounded-lg border p-3 text-xs ${
                   dryRunResult.matched
-                    ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
-                    : 'border-[#F0B44D]/45 bg-[#F0B44D]/10 text-[#F0B44D]'
+                    ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                    : 'border-[#F59E0B]/45 bg-[#F59E0B]/10 text-[#FBBF24]'
                 }`}
               >
                 <p className="font-semibold">
@@ -644,25 +644,25 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
           </section>
 
           {/* Workflows List */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5">
-            <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5">
+            <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
               Workflows ({snapshot?.workflows.length ?? 0})
             </h3>
-            <div className="mt-3 divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="mt-3 divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {(snapshot?.workflows ?? []).length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">Belum ada workflow tersimpan.</p>
+                <p className="p-4 text-xs text-[#94A3B8]">Belum ada workflow tersimpan.</p>
               ) : (
                 snapshot?.workflows.map((wf) => (
                   <div key={wf.id} className="p-3.5 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-display text-sm font-bold text-[#F6F2F6]">
+                        <span className="font-display text-sm font-bold text-[#F1F5F9]">
                           {wf.name}
                         </span>
-                        <span className="rounded border border-[#302833] bg-[#141217] px-2 py-0.5 font-mono text-[10px] text-[#F44BAA]">
+                        <span className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-0.5 font-mono text-[10px] text-[#22D3EE]">
                           {wf.trigger}
                         </span>
-                        <span className="font-mono text-[11px] text-[#AAA1AC] tabular-nums">
+                        <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
                           {wf.executionCount}x run
                         </span>
                       </div>
@@ -670,14 +670,14 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                         <button
                           type="button"
                           onClick={() => void handleDryRun(wf)}
-                          className="rounded border border-[#302833] bg-[#141217] px-2 py-1 text-[11px] text-[#F6F2F6]"
+                          className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[11px] text-[#F1F5F9]"
                         >
                           Test Dry-Run
                         </button>
                         <button
                           type="button"
                           onClick={() => loadIntoEditor(wf)}
-                          className="rounded border border-[#302833] bg-[#141217] px-2 py-1 text-[11px] text-[#F6F2F6]"
+                          className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[11px] text-[#F1F5F9]"
                         >
                           Edit
                         </button>
@@ -685,7 +685,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                           type="button"
                           onClick={() => void handleDuplicate(wf.id)}
                           aria-label="Duplicate workflow"
-                          className="rounded border border-[#302833] bg-[#141217] p-1 text-[#AAA1AC]"
+                          className="rounded border border-[#1E293B] bg-[#0E1523] p-1 text-[#94A3B8]"
                         >
                           <Copy className="h-3.5 w-3.5" />
                         </button>
@@ -694,8 +694,8 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                           onClick={() => void handleToggleEnabled(wf)}
                           className={`rounded border px-2 py-1 text-[11px] font-semibold ${
                             wf.enabled
-                              ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
-                              : 'border-[#302833] bg-[#1C1720] text-[#AAA1AC]'
+                              ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                              : 'border-[#1E293B] bg-[#131D2E] text-[#94A3B8]'
                           }`}
                         >
                           {wf.enabled ? 'ON' : 'OFF'}
@@ -704,13 +704,13 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                           type="button"
                           onClick={() => setPendingDeleteWf({ id: wf.id, name: wf.name })}
                           aria-label="Delete workflow"
-                          className="rounded border border-[#F06476]/40 bg-[#F06476]/10 p-1 text-[#F06476]"
+                          className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/10 p-1 text-[#FB7185]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
-                    {wf.description && <p className="text-xs text-[#AAA1AC]">{wf.description}</p>}
+                    {wf.description && <p className="text-xs text-[#94A3B8]">{wf.description}</p>}
                   </div>
                 ))
               )}
@@ -718,29 +718,29 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
           </section>
 
           {/* Execution Logs */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5">
-            <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5">
+            <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
               Execution Logs ({snapshot?.logs.length ?? 0})
             </h3>
-            <div className="mt-3 max-h-52 overflow-y-auto divide-y divide-[#302833]/70 text-xs">
+            <div className="mt-3 max-h-52 overflow-y-auto divide-y divide-[#1E293B]/70 text-xs">
               {(snapshot?.logs ?? []).slice(0, 20).map((log) => (
                 <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
                         log.status === 'SUCCESS'
-                          ? 'border-[#35C98A]/40 text-[#35C98A]'
+                          ? 'border-[#10B981]/40 text-[#34D399]'
                           : log.status === 'FAILED'
-                          ? 'border-[#F06476]/40 text-[#F06476]'
-                          : 'border-[#F0B44D]/40 text-[#F0B44D]'
+                          ? 'border-[#F43F5E]/40 text-[#FB7185]'
+                          : 'border-[#F59E0B]/40 text-[#FBBF24]'
                       }`}
                     >
                       {log.status}
                     </span>
-                    <span className="font-medium text-[#F6F2F6]">{log.workflowName}</span>
-                    <span className="text-[#AAA1AC] truncate">{log.detail}</span>
+                    <span className="font-medium text-[#F1F5F9]">{log.workflowName}</span>
+                    <span className="text-[#94A3B8] truncate">{log.detail}</span>
                   </div>
-                  <span className="font-mono text-[11px] text-[#AAA1AC] tabular-nums">
+                  <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
                     {formatIndonesianTimeOnly(log.timestampMs)}
                   </span>
                 </div>

@@ -112,27 +112,27 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
       <div className="space-y-6">
         {/* Monthly KPIs */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-[#302833] bg-[#141217] p-4">
-            <p className="text-xs text-[#AAA1AC]">Pemasukan ({ms.ym})</p>
+          <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-4">
+            <p className="text-xs text-[#94A3B8]">Pemasukan ({ms.ym})</p>
             <p className="mt-1 font-display text-lg font-bold text-[#3DD68C]">
               {formatRupiah(ms.income)}
             </p>
           </div>
-          <div className="rounded-xl border border-[#302833] bg-[#141217] p-4">
-            <p className="text-xs text-[#AAA1AC]">Pengeluaran ({ms.ym})</p>
-            <p className="mt-1 font-display text-lg font-bold text-[#F06476]">
+          <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-4">
+            <p className="text-xs text-[#94A3B8]">Pengeluaran ({ms.ym})</p>
+            <p className="mt-1 font-display text-lg font-bold text-[#FB7185]">
               {formatRupiah(ms.expense)}
             </p>
           </div>
-          <div className="rounded-xl border border-[#302833] bg-[#141217] p-4">
-            <p className="text-xs text-[#AAA1AC]">Saldo Bersih</p>
-            <p className="mt-1 font-display text-lg font-bold text-[#F6F2F6]">
+          <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-4">
+            <p className="text-xs text-[#94A3B8]">Saldo Bersih</p>
+            <p className="mt-1 font-display text-lg font-bold text-[#F1F5F9]">
               {formatRupiah(ms.balance)}
             </p>
           </div>
-          <div className="rounded-xl border border-[#302833] bg-[#141217] p-4">
-            <p className="text-xs text-[#AAA1AC]">Budget Bulanan</p>
-            <p className="mt-1 font-display text-lg font-bold text-[#F0B44D]">
+          <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-4">
+            <p className="text-xs text-[#94A3B8]">Budget Bulanan</p>
+            <p className="mt-1 font-display text-lg font-bold text-[#FBBF24]">
               {snapshot.finance.monthlyBudget > 0 ? `${ms.budgetUsedPercent}%` : 'Belum diatur'}
             </p>
           </div>
@@ -140,9 +140,9 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
 
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Add Transaction & Budget */}
-          <div className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-5 text-xs lg:col-span-5">
-            <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F6F2F6]">
-              <Wallet className="h-4 w-4 text-[#E92E9A]" />
+          <div className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 text-xs lg:col-span-5">
+            <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F1F5F9]">
+              <Wallet className="h-4 w-4 text-[#10B981]" />
               <span>{isId ? 'Catat Keuangan Mahasiswa' : 'Log Student Finance'}</span>
             </h3>
 
@@ -152,8 +152,8 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
                 onClick={() => setTxType('EXPENSE')}
                 className={`rounded-lg border py-2 font-bold ${
                   txType === 'EXPENSE'
-                    ? 'border-[#F06476] bg-[#F06476]/20 text-[#F06476]'
-                    : 'border-[#302833] text-[#AAA1AC]'
+                    ? 'border-[#FB7185] bg-[#FB7185]/20 text-[#FB7185]'
+                    : 'border-[#1E293B] text-[#94A3B8]'
                 }`}
               >
                 {isId ? 'Pengeluaran' : 'Expense'}
@@ -164,7 +164,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
                 className={`rounded-lg border py-2 font-bold ${
                   txType === 'INCOME'
                     ? 'border-[#3DD68C] bg-[#3DD68C]/20 text-[#3DD68C]'
-                    : 'border-[#302833] text-[#AAA1AC]'
+                    : 'border-[#1E293B] text-[#94A3B8]'
                 }`}
               >
                 {isId ? 'Pemasukan' : 'Income'}
@@ -177,7 +177,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
               value={txAmount}
               onChange={(e) => setTxAmount(e.target.value)}
               placeholder="Nominal (Rp), mis: 25000"
-              className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+              className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
@@ -185,13 +185,13 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
                 value={txCategory}
                 onChange={(e) => setTxCategory(e.target.value)}
                 placeholder="Kategori (Makan/Buku/Kos)"
-                className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+                className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
               />
               <input
                 type="date"
                 value={txDate}
                 onChange={(e) => setTxDate(e.target.value)}
-                className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+                className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
               />
             </div>
             <input
@@ -199,7 +199,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
               value={txNote}
               onChange={(e) => setTxNote(e.target.value)}
               placeholder="Catatan transaksi"
-              className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+              className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
             />
             <button
               type="button"
@@ -215,25 +215,25 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
                 setTxAmount('');
                 setTxNote('');
               }}
-              className="w-full rounded-lg bg-[#E92E9A] py-2.5 font-bold text-white disabled:opacity-50"
+              className="w-full rounded-lg bg-[#10B981] py-2.5 font-bold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
             >
               {isId ? 'Simpan Transaksi' : 'Save Transaction'}
             </button>
 
-            <div className="flex gap-2 border-t border-[#302833] pt-4">
+            <div className="flex gap-2 border-t border-[#1E293B] pt-4">
               <input
                 type="number"
                 min={0}
                 value={budgetInput}
                 onChange={(e) => setBudgetInput(e.target.value)}
                 placeholder="Budget bulanan"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-[#F1F5F9]"
               />
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void onUpdateFinanceBudget(Number(budgetInput) || 0)}
-                className="shrink-0 rounded-lg border border-[#E92E9A]/45 bg-[#E92E9A]/15 px-3 py-1.5 font-semibold text-[#F6F2F6]"
+                className="shrink-0 rounded-lg border border-[#10B981]/45 bg-[#10B981]/15 px-3 py-1.5 font-semibold text-[#F1F5F9]"
               >
                 Set Budget
               </button>
@@ -241,16 +241,16 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
           </div>
 
           {/* Analytics Bar Chart + History + CSV */}
-          <div className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-5 text-xs lg:col-span-7">
+          <div className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 text-xs lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+              <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
                 {isId ? 'Ringkasan Kategori & Riwayat' : 'Category Breakdown & History'}
               </h4>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void onDownloadFinanceCsv()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 font-semibold text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 font-semibold text-[#F1F5F9] hover:border-[#10B981]/60"
               >
                 <Download className="h-3.5 w-3.5 text-[#3DD68C]" />
                 <span>Export CSV</span>
@@ -258,7 +258,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
             </div>
 
             {expenseByCategory.entries.length > 0 && (
-              <div className="space-y-2 rounded-lg border border-[#302833] bg-[#09090B] p-3">
+              <div className="space-y-2 rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
                 {expenseByCategory.entries.slice(0, 5).map(([cat, amt]) => {
                   const pct =
                     expenseByCategory.total > 0
@@ -267,11 +267,11 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
                   return (
                     <div key={cat} className="space-y-1">
                       <div className="flex justify-between text-[11px]">
-                        <span className="text-[#F6F2F6]">{cat}</span>
-                        <span className="font-mono text-[#F06476]">{formatRupiah(amt)}</span>
+                        <span className="text-[#F1F5F9]">{cat}</span>
+                        <span className="font-mono text-[#FB7185]">{formatRupiah(amt)}</span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-[#1C1720]">
-                        <div className="h-full rounded-full bg-[#E92E9A]" style={{ width: `${pct}%` }} />
+                      <div className="h-1.5 w-full rounded-full bg-[#131D2E]">
+                        <div className="h-full rounded-full bg-[#10B981]" style={{ width: `${pct}%` }} />
                       </div>
                     </div>
                   );
@@ -283,18 +283,18 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
               {snapshot.finance.transactions.map((tx) => (
                 <div
                   key={tx.id}
-                  className="flex items-center justify-between rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2"
+                  className="flex items-center justify-between rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2"
                 >
                   <div>
-                    <p className="font-semibold text-[#F6F2F6]">
+                    <p className="font-semibold text-[#F1F5F9]">
                       {tx.category} {tx.note ? `· ${tx.note}` : ''}
                     </p>
-                    <p className="text-[11px] text-[#AAA1AC]">{tx.dateYmd}</p>
+                    <p className="text-[11px] text-[#94A3B8]">{tx.dateYmd}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <span
                       className={`font-mono font-bold ${
-                        tx.type === 'INCOME' ? 'text-[#3DD68C]' : 'text-[#F06476]'
+                        tx.type === 'INCOME' ? 'text-[#3DD68C]' : 'text-[#FB7185]'
                       }`}
                     >
                       {tx.type === 'INCOME' ? '+' : '-'}
@@ -303,7 +303,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => void onDeleteFinanceTx(tx.id)}
-                      className="text-[#AAA1AC] hover:text-[#F06476]"
+                      className="text-[#94A3B8] hover:text-[#FB7185]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -328,16 +328,16 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
     <div className="grid gap-6 lg:grid-cols-12">
       {/* Safe Announcement Composer + Offline Queue */}
       <div className="space-y-5 lg:col-span-6">
-        <div className="space-y-3 rounded-xl border border-[#302833] bg-[#141217] p-5 text-xs">
-          <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F6F2F6]">
-            <Megaphone className="h-4 w-4 text-[#E92E9A]" />
+        <div className="space-y-3 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 text-xs">
+          <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F1F5F9]">
+            <Megaphone className="h-4 w-4 text-[#10B981]" />
             <span>
               {isId
                 ? `Pengumuman Grup Aman (#pengumuman · Bot: ${snapshot.activeBotId})`
                 : `Safe Group Announcement (Bot: ${snapshot.activeBotId})`}
             </span>
           </h3>
-          <p className="text-[11px] text-[#AAA1AC]">
+          <p className="text-[11px] text-[#94A3B8]">
             {isId
               ? 'Wajib target grup eksplisit (@g.us) dan konfirmasi token sebelum dikirim. Otomatis masuk antrean offline jika bot terputus.'
               : 'Requires explicit @g.us group targets and preview/confirm token. Auto-queues safely if offline.'}
@@ -347,14 +347,14 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
             value={annGroups}
             onChange={(e) => setAnnGroups(e.target.value)}
             placeholder="Target JID Grup (@g.us, pisah koma)"
-            className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+            className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
           />
           <textarea
             rows={3}
             value={annMsg}
             onChange={(e) => setAnnMsg(e.target.value)}
             placeholder="Isi pengumuman grup..."
-            className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+            className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
           />
           <button
             type="button"
@@ -367,34 +367,34 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
               await onCreateAnnouncementDraft(jids, annMsg);
               setAnnMsg('');
             }}
-            className="w-full rounded-lg bg-[#E92E9A] py-2 font-bold text-white disabled:opacity-50"
+            className="w-full rounded-lg bg-[#10B981] py-2 font-bold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
           >
             {isId ? 'Buat Preview Pengumuman (Butuh Konfirmasi)' : 'Create Draft Preview'}
           </button>
 
           {snapshot.waQueue.announcements.length > 0 && (
-            <div className="space-y-2 border-t border-[#302833] pt-3">
+            <div className="space-y-2 border-t border-[#1E293B] pt-3">
               {snapshot.waQueue.announcements.slice(0, 6).map((d) => (
                 <div
                   key={d.id}
-                  className="rounded-lg border border-[#302833] bg-[#09090B] p-3 space-y-2"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3 space-y-2"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-[#E92E9A]">
+                    <span className="font-mono font-bold text-[#10B981]">
                       TOKEN: {d.token} · {d.status}
                     </span>
-                    <span className="text-[11px] text-[#AAA1AC]">
+                    <span className="text-[11px] text-[#94A3B8]">
                       {d.targetGroupJids.length} grup
                     </span>
                   </div>
-                  <p className="text-[#F6F2F6]">{d.messageText}</p>
+                  <p className="text-[#F1F5F9]">{d.messageText}</p>
                   {d.status === 'PENDING_CONFIRM' && (
                     <div className="flex gap-2">
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void onConfirmAnnouncementDraft(d.token)}
-                        className="inline-flex items-center gap-1 rounded bg-[#3DD68C] px-3 py-1 font-bold text-[#09090B]"
+                        className="inline-flex items-center gap-1 rounded bg-[#3DD68C] px-3 py-1 font-bold text-[#070B12]"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         <span>Konfirmasi Kirim</span>
@@ -403,7 +403,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void onCancelAnnouncementDraft(d.token)}
-                        className="inline-flex items-center gap-1 rounded border border-[#F06476]/40 px-3 py-1 text-[#F06476]"
+                        className="inline-flex items-center gap-1 rounded border border-[#FB7185]/40 px-3 py-1 text-[#FB7185]"
                       >
                         <XCircle className="h-3.5 w-3.5" />
                         <span>Batalkan</span>
@@ -417,9 +417,9 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
         </div>
 
         {/* Outbox Offline Queue */}
-        <div className="space-y-3 rounded-xl border border-[#302833] bg-[#141217] p-5 text-xs">
+        <div className="space-y-3 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 text-xs">
           <div className="flex items-center justify-between">
-            <h4 className="flex items-center gap-2 font-display text-sm font-bold text-[#F6F2F6]">
+            <h4 className="flex items-center gap-2 font-display text-sm font-bold text-[#F1F5F9]">
               <Send className="h-4 w-4 text-[#3DD68C]" />
               <span>Antrean Pesan Offline ({snapshot.waQueue.queue.length})</span>
             </h4>
@@ -439,14 +439,14 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
               value={waTarget}
               onChange={(e) => setWaTarget(e.target.value)}
               placeholder="Nomor/JID tujuan"
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-[#F1F5F9]"
             />
             <input
               type="text"
               value={waMsg}
               onChange={(e) => setWaMsg(e.target.value)}
               placeholder="Pesan cepat..."
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-[#F1F5F9]"
             />
             <button
               type="button"
@@ -455,7 +455,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
                 await onQueueWaMessage(waTarget, waMsg);
                 setWaMsg('');
               }}
-              className="rounded-lg bg-[#E92E9A] px-2.5 py-1.5 font-semibold text-white disabled:opacity-45"
+              className="rounded-lg bg-[#10B981] px-2.5 py-1.5 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
             >
               Kirim/Antre
             </button>
@@ -464,19 +464,19 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
             {snapshot.waQueue.queue.map((q) => (
               <div
                 key={q.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2"
+                className="flex items-center justify-between gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2"
               >
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-[#F6F2F6]">{q.targetJid}</p>
-                  <p className="truncate text-[11px] text-[#AAA1AC]">{q.messageText}</p>
+                  <p className="truncate font-semibold text-[#F1F5F9]">{q.targetJid}</p>
+                  <p className="truncate text-[11px] text-[#94A3B8]">{q.messageText}</p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-[10px] text-[#E92E9A]">{q.status}</span>
+                  <span className="font-mono text-[10px] text-[#10B981]">{q.status}</span>
                   {q.status === 'PENDING' && (
                     <button
                       type="button"
                       onClick={() => void onCancelWaQueue(q.id)}
-                      className="text-[#F06476] hover:underline"
+                      className="text-[#FB7185] hover:underline"
                     >
                       Batal
                     </button>
@@ -489,10 +489,10 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
       </div>
 
       {/* Archive */}
-      <div className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-5 text-xs lg:col-span-6">
+      <div className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 text-xs lg:col-span-6">
         <div className="flex items-center justify-between">
-          <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F6F2F6]">
-            <Archive className="h-4 w-4 text-[#E92E9A]" />
+          <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F1F5F9]">
+            <Archive className="h-4 w-4 text-[#10B981]" />
             <span>{isId ? `Arsip Akademik & Chat (${combinedArchives.length})` : `Archive (${combinedArchives.length})`}</span>
           </h3>
           <input
@@ -500,16 +500,16 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
             value={arcSearch}
             onChange={(e) => setArcSearch(e.target.value)}
             placeholder="Cari arsip..."
-            className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-[#F6F2F6]"
+            className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-[#F1F5F9]"
           />
         </div>
 
-        <div className="space-y-2 rounded-lg border border-[#302833] bg-[#09090B] p-3">
+        <div className="space-y-2 rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
           <div className="flex gap-2">
             <select
               value={arcScope}
               onChange={(e) => setArcScope(e.target.value as 'TENANT' | 'BOT')}
-              className="rounded border border-[#302833] bg-[#141217] px-2 py-1.5 text-[#F6F2F6]"
+              className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 text-[#F1F5F9]"
             >
               <option value="BOT">Per-Bot ({snapshot.activeBotId})</option>
               <option value="TENANT">Workspace Umum</option>
@@ -519,7 +519,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
               value={arcTitle}
               onChange={(e) => setArcTitle(e.target.value)}
               placeholder="Judul arsip"
-              className="w-full rounded border border-[#302833] bg-[#141217] px-2.5 py-1.5 text-[#F6F2F6]"
+              className="w-full rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 text-[#F1F5F9]"
             />
           </div>
           <textarea
@@ -527,7 +527,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
             value={arcContent}
             onChange={(e) => setArcContent(e.target.value)}
             placeholder="Isi catatan / pesan penting yang diarsipkan..."
-            className="w-full rounded border border-[#302833] bg-[#141217] px-2.5 py-1.5 text-[#F6F2F6]"
+            className="w-full rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 text-[#F1F5F9]"
           />
           <button
             type="button"
@@ -542,7 +542,7 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
               setArcTitle('');
               setArcContent('');
             }}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#E92E9A] px-3 py-1.5 font-semibold text-white disabled:opacity-45"
+            className="inline-flex items-center gap-1 rounded-lg bg-[#10B981] px-3 py-1.5 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Simpan Arsip</span>
@@ -553,22 +553,22 @@ export const StudentFinanceArchiveWaPanel: React.FC<Props> = ({
           {combinedArchives.map((a) => (
             <div
               key={a.id}
-              className="rounded-lg border border-[#302833] bg-[#09090B] p-3 space-y-1"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3 space-y-1"
             >
               <div className="flex items-center justify-between gap-2">
-                <p className="font-semibold text-[#F6F2F6]">{a.title}</p>
+                <p className="font-semibold text-[#F1F5F9]">{a.title}</p>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-[10px] text-[#E92E9A]">{a.kind}</span>
+                  <span className="font-mono text-[10px] text-[#10B981]">{a.kind}</span>
                   <button
                     type="button"
                     onClick={() => void onDeleteArchive(a.id)}
-                    className="text-[#AAA1AC] hover:text-[#F06476]"
+                    className="text-[#94A3B8] hover:text-[#FB7185]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
-              <p className="text-[#AAA1AC] whitespace-pre-wrap">{a.content}</p>
+              <p className="text-[#94A3B8] whitespace-pre-wrap">{a.content}</p>
             </div>
           ))}
         </div>

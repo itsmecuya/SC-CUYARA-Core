@@ -255,7 +255,7 @@ const MediaThumbCard: React.FC<MediaThumbCardProps> = memo(
       <article
         ref={cardRef}
         data-media-card={item.id}
-        className="group flex flex-col overflow-hidden rounded-xl border border-[#302833] bg-[#09090B] transition-colors hover:border-[#E92E9A]/60"
+        className="group flex flex-col overflow-hidden rounded-xl border border-[#1E293B] bg-[#070B12] transition-colors hover:border-[#10B981]/60"
       >
         <button
           type="button"
@@ -263,7 +263,7 @@ const MediaThumbCard: React.FC<MediaThumbCardProps> = memo(
           aria-label={
             lang === 'id' ? `Lihat media ${titleText}` : `Preview media ${titleText}`
           }
-          className="relative aspect-square w-full overflow-hidden bg-[#141217] text-left focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#E92E9A]"
+          className="relative aspect-square w-full overflow-hidden bg-[#0E1523] text-left focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#10B981]"
         >
           {item.kind === 'IMAGE' && activeImageSrc ? (
             <img
@@ -276,8 +276,8 @@ const MediaThumbCard: React.FC<MediaThumbCardProps> = memo(
             />
           ) : item.kind === 'IMAGE' && imgStage === 'broken' ? (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-3 text-center">
-              <ImageOff className="h-6 w-6 text-[#AAA1AC]" aria-hidden="true" />
-              <span className="text-[11px] leading-tight text-[#AAA1AC]">
+              <ImageOff className="h-6 w-6 text-[#94A3B8]" aria-hidden="true" />
+              <span className="text-[11px] leading-tight text-[#94A3B8]">
                 {lang === 'id' ? 'Thumbnail tidak tersedia' : 'Thumbnail unavailable'}
               </span>
               {(thumbUrl || inlineUrl) && (
@@ -292,7 +292,7 @@ const MediaThumbCard: React.FC<MediaThumbCardProps> = memo(
                       setRetryTick((t) => t + 1);
                     }
                   }}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#302833] bg-[#09090B] px-2 py-0.5 text-[10px] font-medium text-[#F6F2F6] hover:border-[#E92E9A]"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#1E293B] bg-[#070B12] px-2 py-0.5 text-[10px] font-medium text-[#F1F5F9] hover:border-[#10B981]"
                 >
                   <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
                   {lang === 'id' ? 'Coba lagi' : 'Retry'}
@@ -300,11 +300,11 @@ const MediaThumbCard: React.FC<MediaThumbCardProps> = memo(
               )}
             </div>
           ) : item.kind === 'IMAGE' ? (
-            <div className="flex h-full w-full items-center justify-center bg-[#141217]">
-              <ImageIcon className="h-6 w-6 text-[#302833]" aria-hidden="true" />
+            <div className="flex h-full w-full items-center justify-center bg-[#0E1523]">
+              <ImageIcon className="h-6 w-6 text-[#1E293B]" aria-hidden="true" />
             </div>
           ) : item.kind === 'VIDEO' ? (
-            <div className="relative flex h-full w-full items-center justify-center bg-[#141217]">
+            <div className="relative flex h-full w-full items-center justify-center bg-[#0E1523]">
               {activeImageSrc ? (
                 <img
                   src={activeImageSrc}
@@ -315,41 +315,41 @@ const MediaThumbCard: React.FC<MediaThumbCardProps> = memo(
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <div className="flex flex-col items-center gap-1.5 text-[#AAA1AC]">
-                  <Video className="h-7 w-7 text-[#E92E9A]/80" aria-hidden="true" />
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-[#AAA1AC]">
+                <div className="flex flex-col items-center gap-1.5 text-[#94A3B8]">
+                  <Video className="h-7 w-7 text-[#10B981]/80" aria-hidden="true" />
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-[#94A3B8]">
                     {lang === 'id' ? 'Ketuk untuk putar' : 'Tap to play'}
                   </span>
                 </div>
               )}
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[#F6F2F6]/30 bg-[#09090B]/80 text-[#F6F2F6]">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[#F1F5F9]/30 bg-[#070B12]/80 text-[#F1F5F9]">
                   <Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
                 </span>
               </div>
             </div>
           ) : item.kind === 'AUDIO' ? (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#141217] p-3 text-center">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#E92E9A]/40 bg-[#E92E9A]/15 text-[#F44BAA]">
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#0E1523] p-3 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#10B981]/40 bg-[#10B981]/15 text-[#22D3EE]">
                 <Music className="h-5 w-5" aria-hidden="true" />
               </div>
-              <span className="line-clamp-2 text-[11px] font-medium text-[#F6F2F6]">
+              <span className="line-clamp-2 text-[11px] font-medium text-[#F1F5F9]">
                 {item.fileName}
               </span>
             </div>
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#141217] p-3 text-center">
-              <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#302833] bg-[#09090B] text-[#AAA1AC]">
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#0E1523] p-3 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#1E293B] bg-[#070B12] text-[#94A3B8]">
                 <FileText className="h-5 w-5" aria-hidden="true" />
               </div>
-              <span className="line-clamp-2 text-[11px] font-medium text-[#F6F2F6]">
+              <span className="line-clamp-2 text-[11px] font-medium text-[#F1F5F9]">
                 {item.fileName}
               </span>
             </div>
           )}
 
           {/* Top-left kind badge */}
-          <span className="absolute left-2 top-2 rounded-md border border-[#302833] bg-[#09090B]/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-[#F6F2F6]">
+          <span className="absolute left-2 top-2 rounded-md border border-[#1E293B] bg-[#070B12]/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-[#F1F5F9]">
             {kindBadgeText}
           </span>
 
@@ -357,7 +357,7 @@ const MediaThumbCard: React.FC<MediaThumbCardProps> = memo(
           {item.source === 'VIEW_ONCE' && (
             <span
               title="View Once"
-              className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md border border-[#E92E9A]/50 bg-[#09090B]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#F44BAA]"
+              className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md border border-[#10B981]/50 bg-[#070B12]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#22D3EE]"
             >
               <ScanEye className="h-3 w-3" aria-hidden="true" />
               <span>1x</span>
@@ -365,12 +365,12 @@ const MediaThumbCard: React.FC<MediaThumbCardProps> = memo(
           )}
         </button>
 
-        <div className="flex items-start justify-between gap-2 border-t border-[#302833] px-2.5 py-2">
+        <div className="flex items-start justify-between gap-2 border-t border-[#1E293B] px-2.5 py-2">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-[#F6F2F6]" title={titleText}>
+            <p className="truncate text-xs font-medium text-[#F1F5F9]" title={titleText}>
               {titleText}
             </p>
-            <p className="mt-0.5 truncate text-[10px] text-[#AAA1AC]">
+            <p className="mt-0.5 truncate text-[10px] text-[#94A3B8]">
               {item.senderName} · {formatCompactDate(timestamp, lang)}
             </p>
           </div>
@@ -380,7 +380,7 @@ const MediaThumbCard: React.FC<MediaThumbCardProps> = memo(
               download={item.fileName}
               aria-label={lang === 'id' ? `Unduh ${item.fileName}` : `Download ${item.fileName}`}
               title={lang === 'id' ? 'Unduh' : 'Download'}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#302833] bg-[#141217] text-[#AAA1AC] transition-colors hover:border-[#E92E9A] hover:text-[#F6F2F6]"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#1E293B] bg-[#0E1523] text-[#94A3B8] transition-colors hover:border-[#10B981] hover:text-[#F1F5F9]"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
@@ -417,39 +417,39 @@ const ContactGridCard: React.FC<ContactGridCardProps> = memo(
     return (
       <article
         data-contact-card={contact.jid}
-        className="flex flex-col justify-between gap-3 rounded-xl border border-[#302833] bg-[#09090B] p-3.5 transition-colors hover:border-[#E92E9A]/45"
+        className="flex flex-col justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12] p-3.5 transition-colors hover:border-[#10B981]/45"
       >
         <div className="flex items-start gap-3">
           <div
             aria-hidden="true"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#302833] bg-[#141217] font-display text-xs font-semibold text-[#F44BAA]"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-[#0E1523] font-display text-xs font-semibold text-[#22D3EE]"
           >
             {initials}
           </div>
           <div className="min-w-0 flex-1">
-            <h4 className="truncate text-sm font-semibold text-[#F6F2F6]" title={contact.name}>
+            <h4 className="truncate text-sm font-semibold text-[#F1F5F9]" title={contact.name}>
               {contact.name}
             </h4>
             {showNotify && (
-              <p className="truncate text-[11px] text-[#AAA1AC]" title={contact.notify}>
+              <p className="truncate text-[11px] text-[#94A3B8]" title={contact.notify}>
                 ~{contact.notify}
               </p>
             )}
-            <p className="mt-0.5 truncate font-mono text-[11px] text-[#AAA1AC]">
+            <p className="mt-0.5 truncate font-mono text-[11px] text-[#94A3B8]">
               {formattedPhone}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#302833]/80 pt-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#1E293B]/80 pt-2.5">
           <button
             type="button"
             onClick={() => onToggleList('blackList', contact.phoneNumber)}
             aria-pressed={isBlack}
             className={`inline-flex min-h-[30px] flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
               isBlack
-                ? 'border-[#E92E9A] bg-[#E92E9A]/15 text-[#F44BAA]'
-                : 'border-[#302833] bg-[#141217] text-[#AAA1AC] hover:border-[#E92E9A]/50 hover:text-[#F6F2F6]'
+                ? 'border-[#10B981] bg-[#10B981]/15 text-[#22D3EE]'
+                : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8] hover:border-[#10B981]/50 hover:text-[#F1F5F9]'
             }`}
           >
             <ShieldBan className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -462,8 +462,8 @@ const ContactGridCard: React.FC<ContactGridCardProps> = memo(
             aria-pressed={isWhite}
             className={`inline-flex min-h-[30px] flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
               isWhite
-                ? 'border-[#35C98A] bg-[#35C98A]/15 text-[#35C98A]'
-                : 'border-[#302833] bg-[#141217] text-[#AAA1AC] hover:border-[#35C98A]/50 hover:text-[#F6F2F6]'
+                ? 'border-[#34D399] bg-[#34D399]/15 text-[#34D399]'
+                : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8] hover:border-[#34D399]/50 hover:text-[#F1F5F9]'
             }`}
           >
             <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -477,7 +477,7 @@ const ContactGridCard: React.FC<ContactGridCardProps> = memo(
             className={`inline-flex min-h-[30px] flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
               isPriority
                 ? 'border-amber-400/80 bg-amber-400/15 text-amber-300'
-                : 'border-[#302833] bg-[#141217] text-[#AAA1AC] hover:border-amber-400/50 hover:text-[#F6F2F6]'
+                : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8] hover:border-amber-400/50 hover:text-[#F1F5F9]'
             }`}
           >
             <Star className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -532,14 +532,14 @@ const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#302833] bg-[#141217] shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#1E293B] bg-[#0E1523] shadow-2xl"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-[#302833] px-4 py-3">
+        <div className="flex items-center justify-between gap-3 border-b border-[#1E293B] px-4 py-3">
           <div className="min-w-0 flex-1">
-            <h3 className="truncate font-display text-sm font-semibold text-[#F6F2F6]">
+            <h3 className="truncate font-display text-sm font-semibold text-[#F1F5F9]">
               {item.fileName}
             </h3>
-            <p className="truncate text-[11px] text-[#AAA1AC]">
+            <p className="truncate text-[11px] text-[#94A3B8]">
               {item.senderName} · {item.sizeLabel} · {item.mimeType}
             </p>
           </div>
@@ -547,22 +547,22 @@ const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={lang === 'id' ? 'Tutup pratinjau' : 'Close preview'}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:border-[#E92E9A] hover:text-[#F6F2F6]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-[#070B12] text-[#94A3B8] hover:border-[#10B981] hover:text-[#F1F5F9]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex min-h-[220px] max-h-[62vh] items-center justify-center overflow-auto bg-[#09090B] p-4">
+        <div className="flex min-h-[220px] max-h-[62vh] items-center justify-center overflow-auto bg-[#070B12] p-4">
           {!inlineUrl || mediaFailed ? (
-            <div className="flex flex-col items-center gap-2 py-8 text-center text-[#AAA1AC]">
+            <div className="flex flex-col items-center gap-2 py-8 text-center text-[#94A3B8]">
               <ImageOff className="h-8 w-8" aria-hidden="true" />
-              <p className="text-xs font-medium text-[#F6F2F6]">
+              <p className="text-xs font-medium text-[#F1F5F9]">
                 {lang === 'id'
                   ? 'Pratinjau media tidak dapat dimuat.'
                   : 'Media preview could not be loaded.'}
               </p>
-              <p className="text-[11px] text-[#AAA1AC]">
+              <p className="text-[11px] text-[#94A3B8]">
                 {lang === 'id'
                   ? 'File mungkin sudah dihapus dari penyimpanan atau mode preview tidak menyediakan biner asli.'
                   : 'The file may have been removed from storage or preview mode has no local binary.'}
@@ -586,7 +586,7 @@ const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
             />
           ) : item.kind === 'AUDIO' ? (
             <div className="flex w-full max-w-md flex-col items-center gap-4 py-6">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#E92E9A]/40 bg-[#E92E9A]/15 text-[#F44BAA]">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#10B981]/40 bg-[#10B981]/15 text-[#22D3EE]">
                 <Music className="h-7 w-7" aria-hidden="true" />
               </div>
               <audio
@@ -598,18 +598,18 @@ const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
             </div>
           ) : (
             <div className="flex flex-col items-center gap-3 py-8 text-center">
-              <FileText className="h-10 w-10 text-[#AAA1AC]" aria-hidden="true" />
-              <p className="text-xs text-[#F6F2F6]">{item.fileName}</p>
+              <FileText className="h-10 w-10 text-[#94A3B8]" aria-hidden="true" />
+              <p className="text-xs text-[#F1F5F9]">{item.fileName}</p>
             </div>
           )}
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-[#302833] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-t border-[#1E293B] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1 text-xs">
             {item.caption && (
-              <p className="line-clamp-2 text-[#F6F2F6]">{item.caption}</p>
+              <p className="line-clamp-2 text-[#F1F5F9]">{item.caption}</p>
             )}
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#AAA1AC]">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#94A3B8]">
               <span>
                 {timestamp > 0
                   ? formatIndonesianDateTime(timestamp)
@@ -620,7 +620,7 @@ const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
               <span>·</span>
               <span>{item.source === 'VIEW_ONCE' ? 'View Once' : 'Status Story'}</span>
               {item.forwardedToOwner && (
-                <span className="inline-flex items-center gap-1 text-[#35C98A]">
+                <span className="inline-flex items-center gap-1 text-[#34D399]">
                   <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                   {lang === 'id' ? 'Diteruskan ke owner' : 'Forwarded to owner'}
                 </span>
@@ -632,7 +632,7 @@ const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
             <a
               href={downloadUrl}
               download={item.fileName}
-              className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E92E9A] px-3.5 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+              className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#10B981] px-3.5 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{lang === 'id' ? 'Unduh Media' : 'Download'}</span>
@@ -1297,13 +1297,13 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
   return (
     <div className="space-y-5" data-view="contacts-media">
       {/* Segmented Header Navigation — Mandatory order: 1. MEDIA, 2. KONTAK */}
-      <div className="rounded-xl border border-[#302833] bg-[#141217] p-3 sm:p-4">
+      <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-3 sm:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
               {lang === 'id' ? 'Media & Kontak' : 'Media & Contacts'}
             </h2>
-            <p className="text-xs text-[#AAA1AC]">
+            <p className="text-xs text-[#94A3B8]">
               {lang === 'id'
                 ? 'Kelola media tersimpan dan daftar kontak WhatsApp secara bertahap.'
                 : 'Browse captured WhatsApp media and synced contacts with incremental loading.'}
@@ -1313,7 +1313,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
           <div
             role="tablist"
             aria-label={lang === 'id' ? 'Pilih tampilan Media atau Kontak' : 'Select Media or Contacts view'}
-            className="grid w-full grid-cols-2 gap-1.5 rounded-lg border border-[#302833] bg-[#09090B] p-1 sm:w-auto sm:min-w-[290px]"
+            className="grid w-full grid-cols-2 gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] p-1 sm:w-auto sm:min-w-[290px]"
           >
             <button
               type="button"
@@ -1325,8 +1325,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               onClick={() => handleSwitchTab('media')}
               className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                 activeTab === 'media'
-                  ? 'bg-[#E92E9A] text-[#F6F2F6] shadow-sm'
-                  : 'text-[#AAA1AC] hover:bg-[#141217] hover:text-[#F6F2F6]'
+                  ? 'bg-[#10B981] text-[#052E16] shadow-sm'
+                  : 'text-[#94A3B8] hover:bg-[#0E1523] hover:text-[#F1F5F9]'
               }`}
             >
               <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1334,8 +1334,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               <span
                 className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
                   activeTab === 'media'
-                    ? 'bg-black/25 text-[#F6F2F6]'
-                    : 'bg-[#141217] text-[#AAA1AC]'
+                    ? 'bg-black/25 text-[#F1F5F9]'
+                    : 'bg-[#0E1523] text-[#94A3B8]'
                 }`}
               >
                 {mediaTotalDisplay.toLocaleString()}
@@ -1352,8 +1352,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               onClick={() => handleSwitchTab('contacts')}
               className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                 activeTab === 'contacts'
-                  ? 'bg-[#E92E9A] text-[#F6F2F6] shadow-sm'
-                  : 'text-[#AAA1AC] hover:bg-[#141217] hover:text-[#F6F2F6]'
+                  ? 'bg-[#10B981] text-[#052E16] shadow-sm'
+                  : 'text-[#94A3B8] hover:bg-[#0E1523] hover:text-[#F1F5F9]'
               }`}
             >
               <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1361,8 +1361,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               <span
                 className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
                   activeTab === 'contacts'
-                    ? 'bg-black/25 text-[#F6F2F6]'
-                    : 'bg-[#141217] text-[#AAA1AC]'
+                    ? 'bg-black/25 text-[#F1F5F9]'
+                    : 'bg-[#0E1523] text-[#94A3B8]'
                 }`}
               >
                 {contactsTotalDisplay.toLocaleString()}
@@ -1378,13 +1378,13 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
           id="panel-media"
           role="tabpanel"
           aria-labelledby="tab-media"
-          className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-4 sm:p-5"
+          className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-4 sm:p-5"
         >
           {/* Media Toolbar */}
-          <div className="flex flex-col gap-3 border-b border-[#302833] pb-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 border-b border-[#1E293B] pb-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="relative flex-1">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#AAA1AC]"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]"
                 aria-hidden="true"
               />
               <input
@@ -1397,14 +1397,14 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                     : 'Search media (filename, caption, sender, type)…'
                 }
                 aria-label={lang === 'id' ? 'Cari media' : 'Search media'}
-                className="min-h-[40px] w-full rounded-lg border border-[#302833] bg-[#09090B] py-2 pl-9 pr-9 text-xs text-[#F6F2F6] placeholder-[#AAA1AC]/70 focus:border-[#E92E9A] focus:outline-none"
+                className="min-h-[40px] w-full rounded-lg border border-[#1E293B] bg-[#070B12] py-2 pl-9 pr-9 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/70 focus:border-[#10B981] focus:outline-none"
               />
               {mediaSearch && (
                 <button
                   type="button"
                   onClick={() => setMediaSearch('')}
                   aria-label={lang === 'id' ? 'Hapus pencarian media' : 'Clear media search'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#AAA1AC] hover:text-[#F6F2F6]"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#94A3B8] hover:text-[#F1F5F9]"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -1413,7 +1413,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
 
             <div className="flex flex-wrap items-center gap-2">
               <div
-                className="inline-flex rounded-lg border border-[#302833] bg-[#09090B] p-0.5"
+                className="inline-flex rounded-lg border border-[#1E293B] bg-[#070B12] p-0.5"
                 role="group"
                 aria-label={lang === 'id' ? 'Kelompokkan media' : 'Group media by'}
               >
@@ -1422,8 +1422,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   onClick={() => setMediaGroupMode('DATE')}
                   className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                     mediaGroupMode === 'DATE'
-                      ? 'bg-[#302833] text-[#F6F2F6]'
-                      : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'bg-[#1E293B] text-[#F1F5F9]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   <Calendar className="h-3 w-3" aria-hidden="true" />
@@ -1434,8 +1434,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   onClick={() => setMediaGroupMode('KIND')}
                   className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                     mediaGroupMode === 'KIND'
-                      ? 'bg-[#302833] text-[#F6F2F6]'
-                      : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'bg-[#1E293B] text-[#F1F5F9]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   <FolderOpen className="h-3 w-3" aria-hidden="true" />
@@ -1446,8 +1446,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   onClick={() => setMediaGroupMode('FLAT')}
                   className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                     mediaGroupMode === 'FLAT'
-                      ? 'bg-[#302833] text-[#F6F2F6]'
-                      : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'bg-[#1E293B] text-[#F1F5F9]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   <LayoutGrid className="h-3 w-3" aria-hidden="true" />
@@ -1459,7 +1459,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                 type="button"
                 onClick={handleRefreshMedia}
                 disabled={mediaState.loadingInitial}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] transition-colors hover:border-[#E92E9A] disabled:opacity-50"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] transition-colors hover:border-[#10B981] disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${mediaState.loadingInitial ? 'animate-spin' : ''}`}
@@ -1480,8 +1480,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   aria-pressed={mediaKind === 'ALL'}
                   className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                     mediaKind === 'ALL'
-                      ? 'border-[#E92E9A] bg-[#E92E9A]/15 text-[#F44BAA]'
-                      : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'border-[#10B981] bg-[#10B981]/15 text-[#22D3EE]'
+                      : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   <span>{lang === 'id' ? 'Semua' : 'All'}</span>
@@ -1498,8 +1498,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                       aria-pressed={active}
                       className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                         active
-                          ? 'border-[#E92E9A] bg-[#E92E9A]/15 text-[#F44BAA]'
-                          : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                          ? 'border-[#10B981] bg-[#10B981]/15 text-[#22D3EE]'
+                          : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8] hover:text-[#F1F5F9]'
                       }`}
                     >
                       <span>{getMediaKindLabel(kind, lang)}</span>
@@ -1515,7 +1515,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                     aria-label={lang === 'id' ? 'Filter sumber media' : 'Filter media source'}
                     value={mediaSource}
                     onChange={(e) => setMediaSource(e.target.value as MediaFilterSource)}
-                    className="min-h-[32px] rounded-md border border-[#302833] bg-[#09090B] px-2.5 py-1 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="min-h-[32px] rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   >
                     <option value="ALL">
                       {lang === 'id' ? 'Semua Sumber' : 'All Sources'}
@@ -1530,7 +1530,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                 )}
               </div>
 
-              <p className="font-mono text-[11px] text-[#AAA1AC]">
+              <p className="font-mono text-[11px] text-[#94A3B8]">
                 {lang === 'id'
                   ? `Menampilkan ${mediaState.items.length} dari ${mediaFilteredDisplay} media`
                   : `Showing ${mediaState.items.length} of ${mediaFilteredDisplay} items`}
@@ -1542,15 +1542,15 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
           {mediaState.error && (
             <div
               role="alert"
-              className="flex flex-col gap-3 rounded-lg border border-[#E92E9A]/45 bg-[#E92E9A]/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-3 rounded-lg border border-[#10B981]/45 bg-[#10B981]/10 p-4 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex items-start gap-2.5 text-xs">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F44BAA]" aria-hidden="true" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#22D3EE]" aria-hidden="true" />
                 <div>
-                  <p className="font-semibold text-[#F6F2F6]">
+                  <p className="font-semibold text-[#F1F5F9]">
                     {lang === 'id' ? 'Gagal memuat daftar media' : 'Failed to load media'}
                   </p>
-                  <p className="mt-0.5 text-[#AAA1AC]">{mediaState.error}</p>
+                  <p className="mt-0.5 text-[#94A3B8]">{mediaState.error}</p>
                 </div>
               </div>
               <button
@@ -1558,7 +1558,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                 onClick={
                   mediaState.items.length > 0 ? handleLoadMoreMedia : handleRefreshMedia
                 }
-                className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-3.5 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-3.5 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{lang === 'id' ? 'Coba Lagi' : 'Retry'}</span>
@@ -1576,21 +1576,21 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               {Array.from({ length: 10 }).map((_, idx) => (
                 <div
                   key={`media-skel-${idx}`}
-                  className="overflow-hidden rounded-xl border border-[#302833] bg-[#09090B]"
+                  className="overflow-hidden rounded-xl border border-[#1E293B] bg-[#070B12]"
                 >
-                  <div className="aspect-square w-full animate-pulse bg-[#141217]" />
-                  <div className="space-y-1.5 border-t border-[#302833] p-2.5">
-                    <div className="h-3 w-3/4 animate-pulse rounded bg-[#141217]" />
-                    <div className="h-2.5 w-1/2 animate-pulse rounded bg-[#141217]" />
+                  <div className="aspect-square w-full animate-pulse bg-[#0E1523]" />
+                  <div className="space-y-1.5 border-t border-[#1E293B] p-2.5">
+                    <div className="h-3 w-3/4 animate-pulse rounded bg-[#0E1523]" />
+                    <div className="h-2.5 w-1/2 animate-pulse rounded bg-[#0E1523]" />
                   </div>
                 </div>
               ))}
             </div>
           ) : !mediaState.error && mediaState.items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[#302833] bg-[#09090B] px-6 py-12 text-center">
-              <ImageIcon className="h-8 w-8 text-[#AAA1AC]/70" aria-hidden="true" />
+            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[#1E293B] bg-[#070B12] px-6 py-12 text-center">
+              <ImageIcon className="h-8 w-8 text-[#94A3B8]/70" aria-hidden="true" />
               <div className="max-w-md space-y-1">
-                <p className="text-sm font-semibold text-[#F6F2F6]">
+                <p className="text-sm font-semibold text-[#F1F5F9]">
                   {hasActiveMediaFilters
                     ? lang === 'id'
                       ? 'Media tidak ditemukan'
@@ -1599,7 +1599,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                       ? 'Belum ada media tersimpan'
                       : 'No captured media yet'}
                 </p>
-                <p className="text-xs text-[#AAA1AC]">
+                <p className="text-xs text-[#94A3B8]">
                   {hasActiveMediaFilters
                     ? lang === 'id'
                       ? 'Coba ubah kata kunci pencarian atau reset filter kategori.'
@@ -1617,7 +1617,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                     setMediaKind('ALL');
                     setMediaSource('ALL');
                   }}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#141217] px-3.5 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#0E1523] px-3.5 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{lang === 'id' ? 'Reset Filter' : 'Reset Filters'}</span>
@@ -1629,11 +1629,11 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               {mediaSections.map((section) => (
                 <div key={section.key} className="space-y-2.5">
                   {mediaGroupMode !== 'FLAT' && (
-                    <div className="flex items-center justify-between border-b border-[#302833]/70 pb-1.5">
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[#F6F2F6]">
+                    <div className="flex items-center justify-between border-b border-[#1E293B]/70 pb-1.5">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[#F1F5F9]">
                         {section.label}
                       </h3>
-                      <span className="font-mono text-[11px] text-[#AAA1AC]">
+                      <span className="font-mono text-[11px] text-[#94A3B8]">
                         {section.items.length}
                       </span>
                     </div>
@@ -1681,8 +1681,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               {/* Infinite scroll sentinel & manual Load More fallback */}
               <div ref={mediaSentinelRef} className="flex flex-col items-center gap-2 pt-2">
                 {mediaState.loadingMore && (
-                  <div className="inline-flex items-center gap-2 text-xs text-[#AAA1AC]">
-                    <Loader2 className="h-4 w-4 animate-spin text-[#E92E9A]" aria-hidden="true" />
+                  <div className="inline-flex items-center gap-2 text-xs text-[#94A3B8]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#10B981]" aria-hidden="true" />
                     <span>{lang === 'id' ? 'Memuat media berikutnya…' : 'Loading more media…'}</span>
                   </div>
                 )}
@@ -1690,7 +1690,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   <button
                     type="button"
                     onClick={handleLoadMoreMedia}
-                    className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#302833] bg-[#09090B] px-4 py-2 text-xs font-semibold text-[#F6F2F6] transition-colors hover:border-[#E92E9A]"
+                    className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-4 py-2 text-xs font-semibold text-[#F1F5F9] transition-colors hover:border-[#10B981]"
                   >
                     <span>
                       {lang === 'id'
@@ -1700,7 +1700,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   </button>
                 )}
                 {!mediaState.hasMore && mediaState.items.length > 0 && (
-                  <p className="text-[11px] text-[#AAA1AC]">
+                  <p className="text-[11px] text-[#94A3B8]">
                     {lang === 'id'
                       ? `Semua ${mediaState.items.length} media telah ditampilkan.`
                       : `All ${mediaState.items.length} media items loaded.`}
@@ -1718,13 +1718,13 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
           id="panel-contacts"
           role="tabpanel"
           aria-labelledby="tab-contacts"
-          className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-4 sm:p-5"
+          className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-4 sm:p-5"
         >
           {/* Contacts Toolbar */}
-          <div className="flex flex-col gap-3 border-b border-[#302833] pb-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 border-b border-[#1E293B] pb-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="relative flex-1">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#AAA1AC]"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]"
                 aria-hidden="true"
               />
               <input
@@ -1737,14 +1737,14 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                     : 'Search contacts (name, notify, or number)…'
                 }
                 aria-label={lang === 'id' ? 'Cari kontak' : 'Search contacts'}
-                className="min-h-[40px] w-full rounded-lg border border-[#302833] bg-[#09090B] py-2 pl-9 pr-9 text-xs text-[#F6F2F6] placeholder-[#AAA1AC]/70 focus:border-[#E92E9A] focus:outline-none"
+                className="min-h-[40px] w-full rounded-lg border border-[#1E293B] bg-[#070B12] py-2 pl-9 pr-9 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/70 focus:border-[#10B981] focus:outline-none"
               />
               {contactsSearch && (
                 <button
                   type="button"
                   onClick={() => setContactsSearch('')}
                   aria-label={lang === 'id' ? 'Hapus pencarian kontak' : 'Clear contact search'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#AAA1AC] hover:text-[#F6F2F6]"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#94A3B8] hover:text-[#F1F5F9]"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -1753,7 +1753,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
 
             <div className="flex flex-wrap items-center gap-2">
               <div
-                className="inline-flex rounded-lg border border-[#302833] bg-[#09090B] p-0.5"
+                className="inline-flex rounded-lg border border-[#1E293B] bg-[#070B12] p-0.5"
                 role="group"
                 aria-label={lang === 'id' ? 'Kelompokkan kontak' : 'Group contacts by'}
               >
@@ -1762,8 +1762,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   onClick={() => setContactsGroupMode('LETTER')}
                   className={`min-h-[34px] rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                     contactsGroupMode === 'LETTER'
-                      ? 'bg-[#302833] text-[#F6F2F6]'
-                      : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'bg-[#1E293B] text-[#F1F5F9]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   A–Z
@@ -1773,8 +1773,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   onClick={() => setContactsGroupMode('SAVED_STATUS')}
                   className={`min-h-[34px] rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                     contactsGroupMode === 'SAVED_STATUS'
-                      ? 'bg-[#302833] text-[#F6F2F6]'
-                      : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'bg-[#1E293B] text-[#F1F5F9]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   {lang === 'id' ? 'Status' : 'Status'}
@@ -1784,8 +1784,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   onClick={() => setContactsGroupMode('FLAT')}
                   className={`min-h-[34px] rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                     contactsGroupMode === 'FLAT'
-                      ? 'bg-[#302833] text-[#F6F2F6]'
-                      : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'bg-[#1E293B] text-[#F1F5F9]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   Grid
@@ -1796,7 +1796,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                 type="button"
                 onClick={handleRefreshContacts}
                 disabled={contactsState.loadingInitial}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] transition-colors hover:border-[#E92E9A] disabled:opacity-50"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] transition-colors hover:border-[#10B981] disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${contactsState.loadingInitial ? 'animate-spin' : ''}`}
@@ -1809,7 +1809,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                 type="button"
                 disabled={busy || syncingLocal}
                 onClick={() => void handleSyncContactsClick()}
-                className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#E92E9A] px-3.5 py-1.5 text-xs font-semibold text-[#F6F2F6] transition-colors hover:bg-[#F44BAA] disabled:opacity-45"
+                className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#10B981] px-3.5 py-1.5 text-xs font-semibold text-[#052E16] transition-colors hover:bg-[#34D399] disabled:opacity-45"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${busy || syncingLocal ? 'animate-spin' : ''}`}
@@ -1833,8 +1833,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                     aria-pressed={active}
                     className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                       active
-                        ? 'border-[#E92E9A] bg-[#E92E9A]/15 text-[#F44BAA]'
-                        : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                        ? 'border-[#10B981] bg-[#10B981]/15 text-[#22D3EE]'
+                        : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8] hover:text-[#F1F5F9]'
                     }`}
                   >
                     <span>{chip.label}</span>
@@ -1846,7 +1846,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               })}
             </div>
 
-            <p className="font-mono text-[11px] text-[#AAA1AC]">
+            <p className="font-mono text-[11px] text-[#94A3B8]">
               {lang === 'id'
                 ? `Menampilkan ${contactsState.items.length} dari ${contactsFilteredDisplay} kontak`
                 : `Showing ${contactsState.items.length} of ${contactsFilteredDisplay} contacts`}
@@ -1856,7 +1856,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
           {/* Compact A–Z Quick Index Strip (only letters actually present in dataset) */}
           {availableLetters.length > 1 && (
             <div
-              className="flex flex-wrap items-center gap-1 rounded-lg border border-[#302833] bg-[#09090B] p-1.5"
+              className="flex flex-wrap items-center gap-1 rounded-lg border border-[#1E293B] bg-[#070B12] p-1.5"
               role="group"
               aria-label={lang === 'id' ? 'Filter huruf awal kontak' : 'Filter contacts by initial letter'}
             >
@@ -1866,8 +1866,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                 aria-pressed={contactsLetter === ''}
                 className={`min-h-[26px] rounded px-2 text-[11px] font-semibold transition-colors ${
                   contactsLetter === ''
-                    ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                    : 'text-[#AAA1AC] hover:bg-[#141217] hover:text-[#F6F2F6]'
+                    ? 'bg-[#10B981] text-[#052E16]'
+                    : 'text-[#94A3B8] hover:bg-[#0E1523] hover:text-[#F1F5F9]'
                 }`}
               >
                 {lang === 'id' ? 'Semua' : 'All'}
@@ -1883,8 +1883,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                     aria-pressed={active}
                     className={`min-h-[26px] min-w-[26px] rounded px-1.5 font-mono text-[11px] font-semibold transition-colors ${
                       active
-                        ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                        : 'text-[#AAA1AC] hover:bg-[#141217] hover:text-[#F6F2F6]'
+                        ? 'bg-[#10B981] text-[#052E16]'
+                        : 'text-[#94A3B8] hover:bg-[#0E1523] hover:text-[#F1F5F9]'
                     }`}
                   >
                     {letter}
@@ -1898,15 +1898,15 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
           {(contactsState.error || syncError) && (
             <div
               role="alert"
-              className="flex flex-col gap-3 rounded-lg border border-[#E92E9A]/45 bg-[#E92E9A]/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-3 rounded-lg border border-[#10B981]/45 bg-[#10B981]/10 p-4 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex items-start gap-2.5 text-xs">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F44BAA]" aria-hidden="true" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#22D3EE]" aria-hidden="true" />
                 <div>
-                  <p className="font-semibold text-[#F6F2F6]">
+                  <p className="font-semibold text-[#F1F5F9]">
                     {lang === 'id' ? 'Gagal memuat atau menyinkronkan kontak' : 'Failed to load or sync contacts'}
                   </p>
-                  <p className="mt-0.5 text-[#AAA1AC]">{contactsState.error || syncError}</p>
+                  <p className="mt-0.5 text-[#94A3B8]">{contactsState.error || syncError}</p>
                 </div>
               </div>
               <button
@@ -1916,7 +1916,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                     ? handleLoadMoreContacts
                     : handleRefreshContacts
                 }
-                className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-3.5 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-3.5 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{lang === 'id' ? 'Coba Lagi' : 'Retry'}</span>
@@ -1934,24 +1934,24 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               {Array.from({ length: 9 }).map((_, idx) => (
                 <div
                   key={`contact-skel-${idx}`}
-                  className="space-y-3 rounded-xl border border-[#302833] bg-[#09090B] p-3.5"
+                  className="space-y-3 rounded-xl border border-[#1E293B] bg-[#070B12] p-3.5"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 animate-pulse rounded-lg bg-[#141217]" />
+                    <div className="h-10 w-10 animate-pulse rounded-lg bg-[#0E1523]" />
                     <div className="flex-1 space-y-1.5">
-                      <div className="h-3.5 w-2/3 animate-pulse rounded bg-[#141217]" />
-                      <div className="h-2.5 w-1/2 animate-pulse rounded bg-[#141217]" />
+                      <div className="h-3.5 w-2/3 animate-pulse rounded bg-[#0E1523]" />
+                      <div className="h-2.5 w-1/2 animate-pulse rounded bg-[#0E1523]" />
                     </div>
                   </div>
-                  <div className="h-7 w-full animate-pulse rounded bg-[#141217]" />
+                  <div className="h-7 w-full animate-pulse rounded bg-[#0E1523]" />
                 </div>
               ))}
             </div>
           ) : !contactsState.error && contactsState.items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[#302833] bg-[#09090B] px-6 py-12 text-center">
-              <Users className="h-8 w-8 text-[#AAA1AC]/70" aria-hidden="true" />
+            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[#1E293B] bg-[#070B12] px-6 py-12 text-center">
+              <Users className="h-8 w-8 text-[#94A3B8]/70" aria-hidden="true" />
               <div className="max-w-md space-y-1">
-                <p className="text-sm font-semibold text-[#F6F2F6]">
+                <p className="text-sm font-semibold text-[#F1F5F9]">
                   {hasActiveContactFilters
                     ? lang === 'id'
                       ? 'Kontak tidak ditemukan'
@@ -1960,7 +1960,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                       ? 'Belum ada kontak tersinkron'
                       : 'No synced contacts yet'}
                 </p>
-                <p className="text-xs text-[#AAA1AC]">
+                <p className="text-xs text-[#94A3B8]">
                   {hasActiveContactFilters
                     ? lang === 'id'
                       ? 'Coba ubah kata kunci pencarian atau reset filter huruf/grup.'
@@ -1978,7 +1978,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                     setContactsGroup('ALL');
                     setContactsLetter('');
                   }}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#141217] px-3.5 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#0E1523] px-3.5 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{lang === 'id' ? 'Reset Filter' : 'Reset Filters'}</span>
@@ -1990,11 +1990,11 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               {contactSections.map((section) => (
                 <div key={section.key} className="space-y-2.5">
                   {contactsGroupMode !== 'FLAT' && (
-                    <div className="flex items-center justify-between border-b border-[#302833]/70 pb-1.5">
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[#F6F2F6]">
+                    <div className="flex items-center justify-between border-b border-[#1E293B]/70 pb-1.5">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[#F1F5F9]">
                         {section.label}
                       </h3>
-                      <span className="font-mono text-[11px] text-[#AAA1AC]">
+                      <span className="font-mono text-[11px] text-[#94A3B8]">
                         {section.items.length}
                       </span>
                     </div>
@@ -2020,8 +2020,8 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
               {/* Infinite scroll sentinel & manual Load More fallback */}
               <div ref={contactsSentinelRef} className="flex flex-col items-center gap-2 pt-2">
                 {contactsState.loadingMore && (
-                  <div className="inline-flex items-center gap-2 text-xs text-[#AAA1AC]">
-                    <Loader2 className="h-4 w-4 animate-spin text-[#E92E9A]" aria-hidden="true" />
+                  <div className="inline-flex items-center gap-2 text-xs text-[#94A3B8]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#10B981]" aria-hidden="true" />
                     <span>
                       {lang === 'id' ? 'Memuat kontak berikutnya…' : 'Loading more contacts…'}
                     </span>
@@ -2031,7 +2031,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   <button
                     type="button"
                     onClick={handleLoadMoreContacts}
-                    className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#302833] bg-[#09090B] px-4 py-2 text-xs font-semibold text-[#F6F2F6] transition-colors hover:border-[#E92E9A]"
+                    className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-4 py-2 text-xs font-semibold text-[#F1F5F9] transition-colors hover:border-[#10B981]"
                   >
                     <span>
                       {lang === 'id'
@@ -2041,7 +2041,7 @@ export const ContactsMediaView: React.FC<ContactsMediaViewProps> = ({
                   </button>
                 )}
                 {!contactsState.hasMore && contactsState.items.length > 0 && (
-                  <p className="text-[11px] text-[#AAA1AC]">
+                  <p className="text-[11px] text-[#94A3B8]">
                     {lang === 'id'
                       ? `Semua ${contactsState.items.length} kontak telah ditampilkan.`
                       : `All ${contactsState.items.length} contacts loaded.`}

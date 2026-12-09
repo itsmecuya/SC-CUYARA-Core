@@ -1,20 +1,35 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type {
   AnalyticsSnapshot,
+  AutoReadStoryConfig,
   BackupRecord,
   BatteryMode,
   BotLanguage,
   BotRuntimeInfo,
+  PluginRegistrySnapshot,
   SecurityAuditLog,
   SystemMonitorSnapshot,
   WebhookDeliveryLog,
   WebhookEndpoint,
 } from '../core/autoReadStoryTypes';
-import { buildAuthenticatedMediaUrl } from '../core/apiBase';
+import { buildAuthenticatedMediaUrl, type LocalRuntimeStatusPayload } from '../core/apiBase';
+import {
+  backendReliability,
+  type BackendReliabilitySnapshot,
+} from '../core/backendReliability';
+import { DEFAULT_AUTOREADSTORY_CONFIG } from '../core/botBridge';
 import { controlApiClient } from '../core/controlApiClient';
+import {
+  DEFAULT_CORE_PREFERENCES,
+  type CoreUiPreferences,
+  type TechnicalDrawerTab,
+} from '../core/corePreferences';
 import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
-import { LocalSecurityLanPanel } from './LocalSecurityLanPanel';
+import { ActivityMonitorSection, ErrorRecoveryCenterSection } from './ActivityRecoveryPanel';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { CoreSettingsPanel } from './CoreSettingsPanel';
+import { EncryptedConfigMigrationPanel } from './EncryptedConfigMigrationPanel';
+import { LocalSecurityLanPanel } from './LocalSecurityLanPanel';
 import {
   Activity,
   BarChart3,
@@ -22,19 +37,53 @@ import {
   CheckCircle2,
   Cpu,
   Download,
+  FolderLock,
+  LifeBuoy,
   RefreshCw,
+  Settings,
   ShieldCheck,
+  Sliders,
   Thermometer,
   Trash2,
   Upload,
   Webhook,
   XCircle,
 } from 'lucide-react';
+import type { BotLogEntry } from '../core/autoReadStoryTypes';
+
+export type SystemControlTab =
+  | 'monitor'
+  | 'activity'
+  | 'recovery'
+  | 'analytics'
+  | 'migration'
+  | 'settings'
+  | 'security'
+  | 'webhooks';
 
 interface SystemControlViewProps {
   language: BotLanguage;
   isMock: boolean;
   info?: BotRuntimeInfo;
+  logs?: BotLogEntry[];
+  activeTab?: SystemControlTab;
+  onTabChange?: (tab: SystemControlTab) => void;
+  systemMonitorProp?: SystemMonitorSnapshot | null;
+  analyticsProp?: AnalyticsSnapshot | null;
+  pluginSnapshot?: PluginRegistrySnapshot | null;
+  localRuntimeStatus?: LocalRuntimeStatusPayload | null;
+  reliabilitySnap?: BackendReliabilitySnapshot;
+  preferences?: CoreUiPreferences;
+  onUpdatePreferences?: (patch: Partial<CoreUiPreferences>) => void;
+  onResetPreferences?: () => void;
+  config?: AutoReadStoryConfig;
+  onUpdateConfig?: (patch: Partial<AutoReadStoryConfig>) => Promise<void>;
+  onOpenTechnicalDrawer?: (tab?: TechnicalDrawerTab) => void;
+  onProbeBackend?: () => Promise<void>;
+  onReconnectWhatsApp?: () => Promise<void>;
+  onRestartLocalRuntime?: () => void;
+  onOpenDiagnostics?: () => void;
+  onOpenAbout?: () => void;
   batteryMode?: BatteryMode;
   onChangeBatteryMode?: (mode: BatteryMode) => Promise<void>;
   onSyncConfigState: () => Promise<void>;
@@ -42,8 +91,6 @@ interface SystemControlViewProps {
   onOwnerLocked?: () => void;
   onOpenAiSettings?: () => void;
 }
-
-type SysTab = 'monitor' | 'analytics' | 'security' | 'webhooks';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -55,6 +102,25 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
   language,
   isMock,
   info,
+  logs = [],
+  activeTab,
+  onTabChange,
+  systemMonitorProp = null,
+  analyticsProp = null,
+  pluginSnapshot = null,
+  localRuntimeStatus = null,
+  reliabilitySnap,
+  preferences,
+  onUpdatePreferences,
+  onResetPreferences,
+  config,
+  onUpdateConfig,
+  onOpenTechnicalDrawer,
+  onProbeBackend,
+  onReconnectWhatsApp,
+  onRestartLocalRuntime,
+  onOpenDiagnostics,
+  onOpenAbout,
   batteryMode = 'BALANCED',
   onChangeBatteryMode,
   onSyncConfigState,
@@ -62,9 +128,19 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
   onOwnerLocked,
   onOpenAiSettings,
 }) => {
-  const [tab, setTab] = useState<SysTab>('monitor');
-  const [monitor, setMonitor] = useState<SystemMonitorSnapshot | null>(null);
-  const [analytics, setAnalytics] = useState<AnalyticsSnapshot | null>(null);
+  const isId = language === 'id';
+  const [internalTab, setInternalTab] = useState<SystemControlTab>(activeTab ?? 'monitor');
+  const currentTab = activeTab ?? internalTab;
+  const setCurrentTab = useCallback(
+    (next: SystemControlTab) => {
+      setInternalTab(next);
+      onTabChange?.(next);
+    },
+    [onTabChange]
+  );
+
+  const [monitor, setMonitor] = useState<SystemMonitorSnapshot | null>(systemMonitorProp);
+  const [analytics, setAnalytics] = useState<AnalyticsSnapshot | null>(analyticsProp);
   const [securityLogs, setSecurityLogs] = useState<SecurityAuditLog[]>([]);
   const [backups, setBackups] = useState<BackupRecord[]>([]);
   const [webhooks, setWebhooks] = useState<{
@@ -72,22 +148,29 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     logs: WebhookDeliveryLog[];
   }>({ endpoints: [], logs: [] });
 
+  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [restoreJson, setRestoreJson] = useState('');
-  const [encExportPass, setEncExportPass] = useState('');
-  const [encRestorePass, setEncRestorePass] = useState('');
-  const [encRestoreText, setEncRestoreText] = useState('');
+  const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
 
-  // Webhook Form & Delete Confirmation
   const [whName, setWhName] = useState('');
   const [whUrl, setWhUrl] = useState('');
   const [whSecret, setWhSecret] = useState('');
-  const [pendingDeleteWebhook, setPendingDeleteWebhook] = useState<{ id: string; name: string } | null>(null);
+  const [pendingDeleteWebhook, setPendingDeleteWebhook] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+
+  const effectiveMonitor = monitor ?? systemMonitorProp;
+  const effectiveAnalytics = analytics ?? analyticsProp;
+  const effectivePrefs = preferences ?? DEFAULT_CORE_PREFERENCES;
+  const effectiveReliability = reliabilitySnap ?? backendReliability.getSnapshot();
 
   const loadAll = useCallback(async () => {
     if (isMock) return;
+    setLoading(true);
     setErrorMsg(null);
     try {
       const [mon, ana, sec, baks, wh] = await Promise.all([
@@ -104,6 +187,8 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
       setWebhooks(wh);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat monitor sistem.');
+    } finally {
+      setLoading(false);
     }
   }, [isMock]);
 
@@ -117,7 +202,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     try {
       const rec = await controlApiClient.createBackup();
       setBackups((prev) => [rec, ...prev]);
-      setNoticeMsg(`Backup ${rec.fileName} dibuat (tanpa credential sesi auth).`);
+      setNoticeMsg(`Backup ${rec.fileName} dibuat (tanpa kredensial sesi WA).`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat backup.');
     } finally {
@@ -125,7 +210,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     }
   };
 
-  const handleRestoreBackup = async () => {
+  const executeRestoreBackup = async () => {
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -133,11 +218,21 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
       const res = await controlApiClient.restoreBackup(parsed);
       await onSyncConfigState();
       setRestoreJson('');
+      setConfirmRestoreOpen(false);
       setNoticeMsg(`Restore selesai (${res.restoredSections.join(', ')}).`);
     } catch (err) {
+      setConfirmRestoreOpen(false);
       setErrorMsg(err instanceof Error ? err.message : 'JSON backup tidak valid.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = () => {
+    if (effectivePrefs.confirmRiskyActions) {
+      setConfirmRestoreOpen(true);
+    } else {
+      void executeRestoreBackup();
     }
   };
 
@@ -174,7 +269,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
       await onChangeBatteryMode(mode);
       await loadAll();
       setNoticeMsg(
-        language === 'id'
+        isId
           ? `Mode performa & baterai diubah ke ${mode}.`
           : `Battery & performance mode set to ${mode}.`
       );
@@ -201,147 +296,320 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     }
   };
 
-  if (isMock) {
-    return (
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-        <h2 className="font-display text-lg font-bold text-[#F6F2F6]">
-          System Monitor, Analytics, Security & Webhooks
-        </h2>
-        <p className="mt-2 text-sm text-[#AAA1AC]">
-          Telemetri memori Node.js, audit keamanan, backup JSON, dan webhook SSRF-safe memerlukan backend aktif.
-        </p>
-      </section>
-    );
-  }
+  const tabDefinitions: Array<{
+    id: SystemControlTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'monitor', label: isId ? 'Runtime' : 'Monitor', icon: Cpu },
+    { id: 'activity', label: isId ? 'Aktivitas' : 'Activity', icon: Activity },
+    { id: 'recovery', label: isId ? 'Pemulihan' : 'Recovery', icon: LifeBuoy },
+    { id: 'migration', label: isId ? 'Migrasi' : 'Migration', icon: FolderLock },
+    { id: 'settings', label: isId ? 'Setelan' : 'Settings', icon: Settings },
+    { id: 'analytics', label: isId ? 'Analitik' : 'Analytics', icon: BarChart3 },
+    { id: 'security', label: isId ? 'Keamanan' : 'Security', icon: ShieldCheck },
+    { id: 'webhooks', label: 'Webhooks', icon: Webhook },
+  ];
+
+  const fallbackBotInfo: BotRuntimeInfo = info ?? {
+    isMock,
+    runtimeLabel: isMock ? 'Mock Preview' : 'Node.js Runtime',
+    runtimeEnvironment: isMock ? 'MOCK_PREVIEW' : 'NODE_BACKEND',
+    sourceRepository: '',
+    connectionState: 'DISCONNECTED',
+    connectedPhone: null,
+    connectedName: null,
+    connectedJid: null,
+    sessionExists: false,
+    sessionDirectory: 'core_bot/auth_info_baileys',
+    lastQrData: null,
+    lastPairingCode: null,
+    lastUpdatedAtMs: Date.now(),
+    lastError: null,
+    stats: {
+      storiesRead: 0,
+      storiesLiked: 0,
+      mediaDownloaded: 0,
+      viewOnceCaptured: 0,
+      callsRejected: 0,
+      groupKicks: 0,
+      storiesPosted: 0,
+      messagesIn: 0,
+      messagesOut: 0,
+    },
+  };
 
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#302833] pb-4">
-          <div>
-            <h2 className="font-display text-xl font-extrabold text-[#F6F2F6]">
-              System Monitor, Analytics, Security & Webhooks
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E293B] pb-4">
+          <div className="min-w-0">
+            <h2 className="font-display text-xl font-extrabold text-[#F1F5F9]">
+              {isId ? 'Pusat Sistem & Kontrol CUYARA Core' : 'CUYARA Core System Control'}
             </h2>
-            <p className="mt-1 text-xs text-[#AAA1AC]">
-              Metrik aktual proses Node.js, analitik runtime, audit keamanan `#backup`, dan webhook keluar dengan proteksi SSRF.
+            <p className="mt-1 text-xs text-[#94A3B8]">
+              {isId
+                ? 'Monitor runtime Node.js, aktivitas nyata, pemulihan insiden, migrasi terenkripsi AES-256-GCM, preferensi aplikasi, keamanan LAN, dan webhook.'
+                : 'Node.js runtime monitor, observed activity, incident recovery, AES-256-GCM encrypted migration, app preferences, LAN security, and webhooks.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex flex-wrap rounded-lg border border-[#302833] bg-[#09090B] p-1">
-              {[
-                { id: 'monitor' as const, label: 'Monitor', icon: Cpu },
-                { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
-                { id: 'security' as const, label: 'Security & Backup', icon: ShieldCheck },
-                { id: 'webhooks' as const, label: 'Webhooks', icon: Webhook },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTab(item.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
-                      tab === item.id ? 'bg-[#E92E9A] text-[#F6F2F6]' : 'text-[#AAA1AC]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              onClick={() => void loadAll()}
-              aria-label="Refresh monitor"
-              className="rounded-lg border border-[#302833] bg-[#1C1720] p-2 text-[#AAA1AC] hover:text-[#F6F2F6]"
-            >
-              <RefreshCw className="h-4 w-4" />
-            </button>
+            {onOpenTechnicalDrawer && (
+              <button
+                type="button"
+                onClick={() => onOpenTechnicalDrawer('runtime')}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#06B6D4]/45 bg-[#06B6D4]/12 px-3 py-1.5 text-xs font-semibold text-[#22D3EE] hover:bg-[#06B6D4]/22"
+              >
+                <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isId ? 'Inspector Teknis' : 'Technical Drawer'}</span>
+              </button>
+            )}
+            {!isMock && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void loadAll()}
+                aria-label="Refresh monitor"
+                className="rounded-lg border border-[#1E293B] bg-[#131D2E] p-2 text-[#94A3B8] hover:border-[#10B981]/50 hover:text-[#F1F5F9] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#10B981]' : ''}`} />
+              </button>
+            )}
           </div>
+        </div>
+
+        {/* Control Center Sub-navigation */}
+        <div className="mt-4 flex flex-wrap gap-1.5 rounded-xl border border-[#1E293B] bg-[#070B12] p-1.5">
+          {tabDefinitions.map((item) => {
+            const Icon = item.icon;
+            const active = currentTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setCurrentTab(item.id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#10B981] text-[#052E16]'
+                    : 'text-[#94A3B8] hover:bg-[#131D2E] hover:text-[#F1F5F9]'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {(errorMsg || noticeMsg) && (
           <div
             className={`mt-4 flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs ${
               errorMsg
-                ? 'border-[#F06476]/45 bg-[#F06476]/10 text-[#F06476]'
-                : 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
+                ? 'border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FB7185]'
+                : 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
             }`}
           >
-            {errorMsg ? <XCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
+            {errorMsg ? (
+              <XCircle className="h-4 w-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            )}
             <span>{errorMsg || noticeMsg}</span>
           </div>
         )}
       </section>
 
-      {tab === 'monitor' && monitor && (
+      {/* TAB: ACTIVITY MONITOR */}
+      {currentTab === 'activity' && (
+        <ActivityMonitorSection
+          language={language}
+          logs={logs}
+          analytics={effectiveAnalytics}
+          systemMonitor={effectiveMonitor}
+          onRefreshAnalytics={isMock ? undefined : loadAll}
+        />
+      )}
+
+      {/* TAB: ERROR & RECOVERY CENTER */}
+      {currentTab === 'recovery' && (
+        <ErrorRecoveryCenterSection
+          language={language}
+          botInfo={fallbackBotInfo}
+          localRuntimeStatus={localRuntimeStatus}
+          reliabilitySnap={effectiveReliability}
+          pluginSnapshot={pluginSnapshot}
+          onProbeBackend={onProbeBackend ?? loadAll}
+          onReconnectWhatsApp={onReconnectWhatsApp ?? (async () => {})}
+          onRestartLocalRuntime={onRestartLocalRuntime}
+          onOpenMigration={() => setCurrentTab('migration')}
+        />
+      )}
+
+      {/* TAB: APPLICATION SETTINGS */}
+      {currentTab === 'settings' && (
+        <CoreSettingsPanel
+          language={language}
+          preferences={effectivePrefs}
+          onUpdatePreferences={onUpdatePreferences ?? (() => {})}
+          onResetPreferences={onResetPreferences ?? (() => {})}
+          config={config ?? DEFAULT_AUTOREADSTORY_CONFIG}
+          onUpdateConfig={onUpdateConfig ?? (async () => {})}
+          onOpenTechnicalDrawer={onOpenTechnicalDrawer ?? (() => {})}
+          onOpenMigrationTab={() => setCurrentTab('migration')}
+          onOpenDiagnostics={onOpenDiagnostics}
+          onOpenAbout={onOpenAbout}
+        />
+      )}
+
+      {/* TAB: ENCRYPTED CONFIGURATION MIGRATION */}
+      {currentTab === 'migration' &&
+        (isMock ? (
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-2">
+            <h3 className="font-display text-base font-bold text-[#F1F5F9]">
+              {isId ? 'Migrasi Konfigurasi Terenkripsi' : 'Encrypted Configuration Migration'}
+            </h3>
+            <p className="text-xs leading-relaxed text-[#94A3B8]">
+              {isId
+                ? 'Ekspor dan impor konfigurasi terenkripsi AES-256-GCM memerlukan backend Node.js aktif agar validasi skema, dekripsi, dan penulisan terisolasi berjalan aman.'
+                : 'AES-256-GCM encrypted export/import requires the active Node.js backend.'}
+            </p>
+          </section>
+        ) : (
+          <EncryptedConfigMigrationPanel
+            language={language}
+            onSyncConfigState={async () => {
+              await onSyncConfigState();
+              await loadAll();
+            }}
+          />
+        ))}
+
+      {/* MOCK FALLBACK FOR BACKEND-ONLY TABS */}
+      {isMock &&
+        (currentTab === 'monitor' ||
+          currentTab === 'analytics' ||
+          currentTab === 'security' ||
+          currentTab === 'webhooks') && (
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-2">
+            <h3 className="font-display text-lg font-bold text-[#F1F5F9]">
+              System Monitor, Analytics, Security &amp; Webhooks
+            </h3>
+            <p className="text-sm text-[#94A3B8]">
+              {isId
+                ? 'Telemetri memori Node.js, audit keamanan, backup JSON, dan webhook SSRF-safe memerlukan backend Node.js aktif. Gunakan tab Aktivitas, Pemulihan, atau Setelan di atas untuk simulasi preview.'
+                : 'Node.js memory telemetry, security audit, backups, and SSRF-safe webhooks require an active backend.'}
+            </p>
+          </section>
+        )}
+
+      {/* TAB: MONITOR */}
+      {!isMock && currentTab === 'monitor' && !effectiveMonitor && (
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
+              {loading
+                ? isId
+                  ? 'Memuat Telemetri Runtime Node.js...'
+                  : 'Loading Node.js Runtime Telemetry...'
+                : isId
+                  ? 'Telemetri Runtime Belum Tersedia'
+                  : 'Runtime Telemetry Unavailable'}
+            </h3>
+            <p className="text-xs text-[#94A3B8]">
+              {loading
+                ? isId
+                  ? 'Mengambil snapshot memori, thermal, antrean worker, dan koneksi loopback.'
+                  : 'Fetching live memory, thermal, worker queue, and loopback snapshot.'
+                : isId
+                  ? 'Pastikan backend CUYARA Core berjalan lalu muat ulang snapshot monitor.'
+                  : 'Ensure the CUYARA Core backend is reachable and retry loading the monitor snapshot.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void loadAll()}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>{loading ? (isId ? 'Memuat...' : 'Loading...') : isId ? 'Muat Ulang' : 'Retry'}</span>
+          </button>
+        </section>
+      )}
+      {!isMock && currentTab === 'monitor' && effectiveMonitor && (
         <div className="space-y-6">
           <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <div className="rounded-xl border border-[#302833] bg-[#141217] p-4">
-              <p className="text-[11px] uppercase text-[#AAA1AC]">Node RSS / Heap</p>
-              <p className="mt-1 font-mono text-lg font-bold text-[#F6F2F6] tabular-nums">
-                {monitor.memoryRssMb} / {monitor.heapUsedMb} MB
+            <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-4">
+              <p className="text-[11px] uppercase text-[#94A3B8]">Node RSS / Heap</p>
+              <p className="mt-1 font-mono text-lg font-bold text-[#F1F5F9] tabular-nums">
+                {effectiveMonitor.memoryRssMb} / {effectiveMonitor.heapUsedMb} MB
               </p>
             </div>
-            <div className="rounded-xl border border-[#302833] bg-[#141217] p-4">
-              <p className="text-[11px] uppercase text-[#AAA1AC]">OS Free / Total RAM</p>
-              <p className="mt-1 font-mono text-lg font-bold text-[#F6F2F6] tabular-nums">
-                {monitor.systemFreeMb} / {monitor.systemTotalMb} MB
+            <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-4">
+              <p className="text-[11px] uppercase text-[#94A3B8]">OS Free / Total RAM</p>
+              <p className="mt-1 font-mono text-lg font-bold text-[#F1F5F9] tabular-nums">
+                {effectiveMonitor.systemFreeMb} / {effectiveMonitor.systemTotalMb} MB
               </p>
             </div>
-            <div className="rounded-xl border border-[#302833] bg-[#141217] p-4">
-              <p className="text-[11px] uppercase text-[#AAA1AC]">Storage data/</p>
-              <p className="mt-1 font-mono text-lg font-bold text-[#35C98A] tabular-nums">
-                {formatBytes(monitor.storageUsedBytes)}
+            <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-4">
+              <p className="text-[11px] uppercase text-[#94A3B8]">Storage data/</p>
+              <p className="mt-1 font-mono text-lg font-bold text-[#34D399] tabular-nums">
+                {formatBytes(effectiveMonitor.storageUsedBytes)}
               </p>
             </div>
-            <div className="rounded-xl border border-[#302833] bg-[#141217] p-4">
-              <p className="text-[11px] uppercase text-[#AAA1AC]">Connected Uptime</p>
-              <p className="mt-1 font-mono text-lg font-bold text-[#F44BAA] tabular-nums">
-                {Math.floor(monitor.uptimeMs / 1000)}s
+            <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-4">
+              <p className="text-[11px] uppercase text-[#94A3B8]">Connected Uptime</p>
+              <p className="mt-1 font-mono text-lg font-bold text-[#22D3EE] tabular-nums">
+                {Math.floor(effectiveMonitor.uptimeMs / 1000)}s
               </p>
             </div>
           </section>
 
           <section className="grid gap-6 lg:grid-cols-2">
-            <div className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3 text-xs">
-              <div className="flex items-center gap-2 pb-2 border-b border-[#302833]">
-                <Activity className="h-4 w-4 text-[#E92E9A]" />
-                <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
-                  Runtime Environment & Active Queues
+            <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3 text-xs">
+              <div className="flex items-center gap-2 pb-2 border-b border-[#1E293B]">
+                <Activity className="h-4 w-4 text-[#10B981]" />
+                <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
+                  Runtime Environment &amp; Active Queues
                 </h3>
               </div>
               <div className="grid grid-cols-2 gap-2 font-mono">
-                <span className="text-[#AAA1AC]">CUYARA Core:</span>
-                <span className="text-[#F6F2F6]">v{monitor.cuyaraCoreVersion}</span>
-                <span className="text-[#AAA1AC]">Baileys Locked:</span>
-                <span className="text-[#F6F2F6]">{monitor.baileysVersion}</span>
-                <span className="text-[#AAA1AC]">Node.js:</span>
-                <span className="text-[#F6F2F6]">
-                  {monitor.nodeVersion} ({monitor.platform}/{monitor.arch})
+                <span className="text-[#94A3B8]">CUYARA Core:</span>
+                <span className="text-[#F1F5F9]">v{effectiveMonitor.cuyaraCoreVersion}</span>
+                <span className="text-[#94A3B8]">Baileys Locked:</span>
+                <span className="text-[#F1F5F9]">{effectiveMonitor.baileysVersion}</span>
+                <span className="text-[#94A3B8]">Node.js:</span>
+                <span className="text-[#F1F5F9]">
+                  {effectiveMonitor.nodeVersion} ({effectiveMonitor.platform}/
+                  {effectiveMonitor.arch})
                 </span>
-                <span className="text-[#AAA1AC]">Active Scheduler:</span>
-                <span className="text-[#F6F2F6] tabular-nums">{monitor.activeQueues.scheduler}</span>
-                <span className="text-[#AAA1AC]">Active Workflows:</span>
-                <span className="text-[#F6F2F6] tabular-nums">{monitor.activeQueues.workflows}</span>
-                <span className="text-[#AAA1AC]">Active Webhooks:</span>
-                <span className="text-[#F6F2F6] tabular-nums">{monitor.activeQueues.webhooks}</span>
+                <span className="text-[#94A3B8]">Active Scheduler:</span>
+                <span className="text-[#F1F5F9] tabular-nums">
+                  {effectiveMonitor.activeQueues.scheduler}
+                </span>
+                <span className="text-[#94A3B8]">Active Workflows:</span>
+                <span className="text-[#F1F5F9] tabular-nums">
+                  {effectiveMonitor.activeQueues.workflows}
+                </span>
+                <span className="text-[#94A3B8]">Active Webhooks:</span>
+                <span className="text-[#F1F5F9] tabular-nums">
+                  {effectiveMonitor.activeQueues.webhooks}
+                </span>
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3 text-xs">
-              <h3 className="font-display text-sm font-bold text-[#F6F2F6] border-b border-[#302833] pb-2">
-                Deteksi Dependensi & Kapabilitas
+            <div className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3 text-xs">
+              <h3 className="font-display text-sm font-bold text-[#F1F5F9] border-b border-[#1E293B] pb-2">
+                Deteksi Dependensi &amp; Kapabilitas
               </h3>
               <div className="flex flex-wrap items-center gap-2">
-                {Object.entries(monitor.dependencies).map(([k, ok]) => (
+                {Object.entries(effectiveMonitor.dependencies).map(([k, ok]) => (
                   <span
                     key={k}
                     className={`rounded border px-2.5 py-1 font-mono text-[11px] ${
                       ok
-                        ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
-                        : 'border-[#302833] bg-[#09090B] text-[#AAA1AC]'
+                        ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                        : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]'
                     }`}
                   >
                     {k}: {ok ? 'READY' : 'UNSET'}
@@ -351,50 +619,57 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenAiSettings}
-                    className="rounded border border-[#E92E9A]/45 bg-[#E92E9A]/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#F44BAA] hover:bg-[#E92E9A]/20"
+                    className="rounded border border-[#06B6D4]/45 bg-[#06B6D4]/12 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#22D3EE] hover:bg-[#06B6D4]/22"
                   >
                     Atur Gemini Global →
                   </button>
                 )}
               </div>
-              <p className="text-[#AAA1AC]">{monitor.runtimeCapabilities.docxConversionNote}</p>
-              <p className="text-[#AAA1AC]">{monitor.runtimeCapabilities.qrMediaUrlNote}</p>
-              <p className="text-[#AAA1AC]">{monitor.runtimeCapabilities.stickerAudioEngineNote}</p>
+              <p className="text-[#94A3B8]">
+                {effectiveMonitor.runtimeCapabilities.docxConversionNote}
+              </p>
+              <p className="text-[#94A3B8]">
+                {effectiveMonitor.runtimeCapabilities.qrMediaUrlNote}
+              </p>
+              <p className="text-[#94A3B8]">
+                {effectiveMonitor.runtimeCapabilities.stickerAudioEngineNote}
+              </p>
             </div>
           </section>
 
           {/* Power & Thermal Governor */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#302833] pb-3">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] pb-3">
               <div className="flex items-center gap-2">
-                <BatteryCharging className="h-4 w-4 text-[#35C98A]" />
+                <BatteryCharging className="h-4 w-4 text-[#10B981]" />
                 <div>
-                  <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+                  <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
                     Power &amp; Thermal Governor (Android Performance Mode)
                   </h3>
-                  <p className="text-[11px] text-[#AAA1AC]">
-                    Atur konkurensi worker &amp; interval scheduler agar hemat baterai dan mencegah overheat saat bot berjalan 24/7.
+                  <p className="text-[11px] text-[#94A3B8]">
+                    Atur konkurensi worker &amp; interval scheduler agar hemat baterai dan mencegah
+                    overheat saat bot berjalan 24/7.
                   </p>
                 </div>
               </div>
-              {monitor.powerThermal && (
+              {effectiveMonitor.powerThermal && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] font-semibold ${
-                      monitor.powerThermal.thermalState === 'CRITICAL'
-                        ? 'border-[#F06476]/50 bg-[#F06476]/15 text-[#F06476]'
-                        : monitor.powerThermal.thermalState === 'HIGH'
-                        ? 'border-[#F0B44D]/50 bg-[#F0B44D]/15 text-[#F0B44D]'
-                        : monitor.powerThermal.thermalState === 'MODERATE'
-                        ? 'border-[#38BDF8]/45 bg-[#38BDF8]/10 text-[#38BDF8]'
-                        : 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
+                      effectiveMonitor.powerThermal.thermalState === 'CRITICAL'
+                        ? 'border-[#F43F5E]/50 bg-[#F43F5E]/15 text-[#FB7185]'
+                        : effectiveMonitor.powerThermal.thermalState === 'HIGH'
+                        ? 'border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FBBF24]'
+                        : effectiveMonitor.powerThermal.thermalState === 'MODERATE'
+                        ? 'border-[#06B6D4]/45 bg-[#06B6D4]/10 text-[#22D3EE]'
+                        : 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
                     }`}
                   >
                     <Thermometer className="h-3 w-3" />
-                    <span>Thermal: {monitor.powerThermal.thermalState}</span>
+                    <span>Thermal: {effectiveMonitor.powerThermal.thermalState}</span>
                   </span>
-                  <span className="rounded border border-[#302833] bg-[#09090B] px-2 py-1 font-mono text-[11px] text-[#AAA1AC]">
-                    Android OS: {monitor.powerThermal.androidThermalStatus}
+                  <span className="rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 font-mono text-[11px] text-[#94A3B8]">
+                    Android OS: {effectiveMonitor.powerThermal.androidThermalStatus}
                   </span>
                 </div>
               )}
@@ -421,7 +696,8 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                     },
                   ] as const
                 ).map((item) => {
-                  const activeMode = (monitor.powerThermal?.batteryMode ?? batteryMode) === item.mode;
+                  const activeMode =
+                    (effectiveMonitor.powerThermal?.batteryMode ?? batteryMode) === item.mode;
                   return (
                     <button
                       key={item.mode}
@@ -430,87 +706,95 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                       onClick={() => void handleSelectBatteryMode(item.mode)}
                       className={`rounded-xl border p-3 text-left transition-colors ${
                         activeMode
-                          ? 'border-[#E92E9A] bg-[#E92E9A]/12'
-                          : 'border-[#302833] bg-[#09090B] hover:border-[#AAA1AC]/40'
+                          ? 'border-[#10B981] bg-[#10B981]/12'
+                          : 'border-[#1E293B] bg-[#070B12] hover:border-[#334155]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-xs font-bold text-[#F6F2F6]">
+                        <span className="font-display text-xs font-bold text-[#F1F5F9]">
                           {item.title}
                         </span>
                         <span
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                             activeMode
-                              ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                              : 'bg-[#141217] text-[#AAA1AC]'
+                              ? 'bg-[#10B981] text-[#052E16]'
+                              : 'bg-[#0E1523] text-[#94A3B8]'
                           }`}
                         >
                           {item.mode}
                         </span>
                       </div>
-                      <p className="mt-1.5 text-[11px] text-[#AAA1AC] leading-relaxed">{item.desc}</p>
+                      <p className="mt-1.5 text-[11px] text-[#94A3B8] leading-relaxed">
+                        {item.desc}
+                      </p>
                     </button>
                   );
                 })}
               </div>
             )}
 
-            {monitor.powerThermal && (
+            {effectiveMonitor.powerThermal && (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 font-mono">
-                <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                  <p className="text-[10px] text-[#AAA1AC]">Scheduler Interval</p>
-                  <p className="mt-1 text-sm font-bold text-[#F6F2F6] tabular-nums">
-                    {(monitor.powerThermal.schedulerIntervalMs / 1000).toFixed(0)}s
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Scheduler Interval</p>
+                  <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
+                    {(effectiveMonitor.powerThermal.schedulerIntervalMs / 1000).toFixed(0)}s
                   </p>
                 </div>
-                <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                  <p className="text-[10px] text-[#AAA1AC]">Thermal Throttling</p>
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Thermal Throttling</p>
                   <p
                     className={`mt-1 text-sm font-bold ${
-                      monitor.powerThermal.thermalThrottled ? 'text-[#F0B44D]' : 'text-[#35C98A]'
+                      effectiveMonitor.powerThermal.thermalThrottled
+                        ? 'text-[#FBBF24]'
+                        : 'text-[#34D399]'
                     }`}
                   >
-                    {monitor.powerThermal.thermalThrottled ? 'ACTIVE' : 'NORMAL'}
+                    {effectiveMonitor.powerThermal.thermalThrottled ? 'ACTIVE' : 'NORMAL'}
                   </p>
-                  {monitor.powerThermal.reason && (
-                    <p className="mt-0.5 text-[10px] text-[#AAA1AC] truncate" title={monitor.powerThermal.reason}>
-                      {monitor.powerThermal.reason}
+                  {effectiveMonitor.powerThermal.reason && (
+                    <p
+                      className="mt-0.5 text-[10px] text-[#94A3B8] truncate"
+                      title={effectiveMonitor.powerThermal.reason}
+                    >
+                      {effectiveMonitor.powerThermal.reason}
                     </p>
                   )}
                 </div>
-                <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                  <p className="text-[10px] text-[#AAA1AC]">Suhu &amp; Baterai</p>
-                  <p className="mt-1 text-sm font-bold text-[#F6F2F6] tabular-nums">
-                    {monitor.powerThermal.lastTemperatureC !== null
-                      ? `${monitor.powerThermal.lastTemperatureC}°C`
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Suhu &amp; Baterai</p>
+                  <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
+                    {effectiveMonitor.powerThermal.lastTemperatureC !== null
+                      ? `${effectiveMonitor.powerThermal.lastTemperatureC}°C`
                       : '--'}{' '}
                     ·{' '}
-                    {monitor.powerThermal.lastBatteryPercent !== null
-                      ? `${monitor.powerThermal.lastBatteryPercent}%`
+                    {effectiveMonitor.powerThermal.lastBatteryPercent !== null
+                      ? `${effectiveMonitor.powerThermal.lastBatteryPercent}%`
                       : '--'}
                   </p>
                 </div>
-                <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                  <p className="text-[10px] text-[#AAA1AC]">Non-Essential Deferral</p>
-                  <p className="mt-1 text-sm font-bold text-[#F6F2F6] tabular-nums">
-                    {monitor.powerThermal.nonEssentialPaused ? 'DEFERRED' : 'RUNNING'}
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Non-Essential Deferral</p>
+                  <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
+                    {effectiveMonitor.powerThermal.nonEssentialPaused ? 'DEFERRED' : 'RUNNING'}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-[#AAA1AC] tabular-nums">
-                    bg {monitor.powerThermal.deferredBackgroundTasks} · media {monitor.powerThermal.deferredStoryDownloads}
+                  <p className="mt-0.5 text-[10px] text-[#94A3B8] tabular-nums">
+                    bg {effectiveMonitor.powerThermal.deferredBackgroundTasks} · media{' '}
+                    {effectiveMonitor.powerThermal.deferredStoryDownloads}
                   </p>
                 </div>
               </div>
             )}
           </section>
 
-          {monitor.performance && (
-            <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#302833] pb-2">
-                <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
-                  Performa & Latency Runtime
+          {effectiveMonitor.performance && (
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E293B] pb-2">
+                <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
+                  Performa &amp; Latency Runtime
                 </h3>
-                <span className="font-mono text-[11px] text-[#AAA1AC] tabular-nums">
-                  Rate-limited publik: {monitor.performance.rateLimitedCommands}
+                <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
+                  Rate-limited publik: {effectiveMonitor.performance.rateLimitedCommands}
                 </span>
               </div>
 
@@ -523,17 +807,17 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                     ['aiReply', 'AI Reply Queue'],
                   ] as const
                 ).map(([qKey, label]) => {
-                  const q = monitor.performance!.queues[qKey];
+                  const q = effectiveMonitor.performance!.queues[qKey];
                   return (
                     <div
                       key={qKey}
-                      className="rounded-lg border border-[#302833] bg-[#09090B] p-3 font-mono"
+                      className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3 font-mono"
                     >
-                      <p className="text-[11px] text-[#AAA1AC]">{label}</p>
-                      <p className="mt-1 text-sm font-bold text-[#F6F2F6] tabular-nums">
+                      <p className="text-[11px] text-[#94A3B8]">{label}</p>
+                      <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
                         {q.active}/{q.concurrency} aktif · {q.pending} antre
                       </p>
-                      <p className="mt-0.5 text-[10px] text-[#AAA1AC] tabular-nums">
+                      <p className="mt-0.5 text-[10px] text-[#94A3B8] tabular-nums">
                         ok {q.completed} · fail {q.failed} · drop {q.dropped}
                       </p>
                     </div>
@@ -541,9 +825,9 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                 })}
               </div>
 
-              <div className="overflow-x-auto rounded-lg border border-[#302833] bg-[#09090B]">
+              <div className="overflow-x-auto rounded-lg border border-[#1E293B] bg-[#070B12]">
                 <table className="w-full text-left font-mono text-[11px] tabular-nums">
-                  <thead className="border-b border-[#302833] text-[#AAA1AC]">
+                  <thead className="border-b border-[#1E293B] text-[#94A3B8]">
                     <tr>
                       <th className="px-3 py-2">Kategori</th>
                       <th className="px-3 py-2 text-right">Hit</th>
@@ -553,7 +837,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                       <th className="px-3 py-2 text-right">Last (ms)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#302833]/60 text-[#F6F2F6]">
+                  <tbody className="divide-y divide-[#1E293B]/60 text-[#F1F5F9]">
                     {(
                       [
                         'MESSAGE_INCOMING',
@@ -565,11 +849,11 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                         'BACKGROUND_MEDIA',
                       ] as const
                     ).map((cat) => {
-                      const row = monitor.performance!.categories[cat];
+                      const row = effectiveMonitor.performance!.categories[cat];
                       if (!row) return null;
                       return (
                         <tr key={cat}>
-                          <td className="px-3 py-1.5 text-[#F44BAA]">{cat}</td>
+                          <td className="px-3 py-1.5 text-[#22D3EE]">{cat}</td>
                           <td className="px-3 py-1.5 text-right">{row.count}</td>
                           <td className="px-3 py-1.5 text-right">{row.avgMs}</td>
                           <td className="px-3 py-1.5 text-right">{row.p95Ms}</td>
@@ -584,38 +868,38 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
 
               {info && (
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 font-mono pt-1">
-                  <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                    <p className="text-[10px] text-[#AAA1AC]">Recovery Status</p>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                    <p className="text-[10px] text-[#94A3B8]">Recovery Status</p>
                     <p
                       className={`mt-1 text-sm font-bold ${
                         info.reconnectRecoveryStatus === 'EXHAUSTED'
-                          ? 'text-[#F06476]'
+                          ? 'text-[#FB7185]'
                           : info.reconnectRecoveryStatus === 'RECONNECTING'
-                          ? 'text-[#F0B44D]'
+                          ? 'text-[#FBBF24]'
                           : info.reconnectRecoveryStatus === 'RECOVERED'
-                          ? 'text-[#35C98A]'
-                          : 'text-[#F6F2F6]'
+                          ? 'text-[#34D399]'
+                          : 'text-[#F1F5F9]'
                       }`}
                     >
                       {info.reconnectRecoveryStatus ?? 'IDLE'}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                    <p className="text-[10px] text-[#AAA1AC]">Reconnect Attempts</p>
-                    <p className="mt-1 text-sm font-bold text-[#F6F2F6] tabular-nums">
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                    <p className="text-[10px] text-[#94A3B8]">Reconnect Attempts</p>
+                    <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
                       {info.reconnectAttempts} / {info.maxReconnectAttempts ?? 12}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                    <p className="text-[10px] text-[#AAA1AC]">Slow Handler (&ge;1.5s)</p>
-                    <p className="mt-1 text-sm font-bold text-[#F0B44D] tabular-nums">
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                    <p className="text-[10px] text-[#94A3B8]">Slow Handler (&ge;1.5s)</p>
+                    <p className="mt-1 text-sm font-bold text-[#FBBF24] tabular-nums">
                       {info.latencySummary?.slowHandlersCount ?? 0}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                    <p className="text-[10px] text-[#AAA1AC]">Last Disconnect / Reason</p>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                    <p className="text-[10px] text-[#94A3B8]">Last Disconnect / Reason</p>
                     <p
-                      className="mt-1 text-[11px] font-semibold text-[#F6F2F6] truncate"
+                      className="mt-1 text-[11px] font-semibold text-[#F1F5F9] truncate"
                       title={info.lastReconnectReason ?? undefined}
                     >
                       {info.lastReconnectReason ||
@@ -631,35 +915,72 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
         </div>
       )}
 
-      {tab === 'analytics' && analytics && (
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-5">
-          <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+      {/* TAB: ANALYTICS */}
+      {!isMock && currentTab === 'analytics' && !effectiveAnalytics && (
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
+              {loading
+                ? isId
+                  ? 'Memuat Analitik Aktivitas Aktual...'
+                  : 'Loading Observed Analytics...'
+                : isId
+                  ? 'Snapshot Analitik Belum Tersedia'
+                  : 'Analytics Snapshot Unavailable'}
+            </h3>
+            <p className="text-xs text-[#94A3B8]">
+              {loading
+                ? isId
+                  ? 'Mengambil metrik pesan, story, moderasi, QR/PDF, dan webhook langsung dari runtime.'
+                  : 'Fetching live message, story, moderation, QR/PDF, and webhook counters.'
+                : isId
+                  ? 'Klik Muat Ulang untuk menyinkronkan statistik terbaru dari server CUYARA Core.'
+                  : 'Click Retry to sync latest counters from the CUYARA Core server.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void loadAll()}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>{loading ? (isId ? 'Memuat...' : 'Loading...') : isId ? 'Muat Ulang' : 'Retry'}</span>
+          </button>
+        </section>
+      )}
+      {!isMock && currentTab === 'analytics' && effectiveAnalytics && (
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5">
+          <h3 className="font-display text-base font-bold text-[#F1F5F9]">
             Analitik Aktivitas Bot (Data Aktual Server)
           </h3>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {[
-              ['Pesan Masuk', analytics.messagesIn],
-              ['Pesan Keluar', analytics.messagesOut],
-              ['Story Dibaca', analytics.storiesRead],
-              ['Story Disukai', analytics.storiesLiked],
-              ['Media Diunduh', analytics.mediaDownloaded],
-              ['View-Once', analytics.viewOnceCaptured],
-              ['Anti-Delete', analytics.antiDeleteTriggered],
-              ['Anti-Edit', analytics.antiEditTriggered],
-              ['Prioritas Forward', analytics.priorityForwarded],
-              ['Stiker Dibuat', analytics.stickersCreated],
-              ['Auto-Reply', analytics.autoRepliesSent],
-              ['Terjadwal Terkirim', analytics.scheduledSent],
-              ['Workflow Run', analytics.workflowsExecuted],
-              ['QR Dibuat', analytics.qrGenerated],
-              ['PDF Dibuat', analytics.pdfGenerated],
-              ['Webhook Terkirim', analytics.webhooksDispatched],
-              ['Keyword Alerts', analytics.keywordAlertsTriggered],
-              ['Log Error', analytics.errorsCount],
+              ['Pesan Masuk', effectiveAnalytics.messagesIn],
+              ['Pesan Keluar', effectiveAnalytics.messagesOut],
+              ['Story Dibaca', effectiveAnalytics.storiesRead],
+              ['Story Disukai', effectiveAnalytics.storiesLiked],
+              ['Media Diunduh', effectiveAnalytics.mediaDownloaded],
+              ['View-Once', effectiveAnalytics.viewOnceCaptured],
+              ['Anti-Delete', effectiveAnalytics.antiDeleteTriggered],
+              ['Anti-Edit', effectiveAnalytics.antiEditTriggered],
+              ['Prioritas Forward', effectiveAnalytics.priorityForwarded],
+              ['Stiker Dibuat', effectiveAnalytics.stickersCreated],
+              ['Auto-Reply', effectiveAnalytics.autoRepliesSent],
+              ['Terjadwal Terkirim', effectiveAnalytics.scheduledSent],
+              ['Workflow Run', effectiveAnalytics.workflowsExecuted],
+              ['QR Dibuat', effectiveAnalytics.qrGenerated],
+              ['PDF Dibuat', effectiveAnalytics.pdfGenerated],
+              ['Webhook Terkirim', effectiveAnalytics.webhooksDispatched],
+              ['Keyword Alerts', effectiveAnalytics.keywordAlertsTriggered],
+              ['Log Error', effectiveAnalytics.errorsCount],
             ].map(([label, val]) => (
-              <div key={String(label)} className="rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                <p className="text-[11px] text-[#AAA1AC]">{label}</p>
-                <p className="mt-1 font-mono text-lg font-bold text-[#F6F2F6] tabular-nums">
+              <div
+                key={String(label)}
+                className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3"
+              >
+                <p className="text-[11px] text-[#94A3B8]">{label}</p>
+                <p className="mt-1 font-mono text-lg font-bold text-[#F1F5F9] tabular-nums">
                   {val}
                 </p>
               </div>
@@ -668,257 +989,155 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
         </section>
       )}
 
-      {tab === 'security' && (
+      {/* TAB: SECURITY & LEGACY BACKUP */}
+      {!isMock && currentTab === 'security' && (
         <div className="space-y-6">
           <LocalSecurityLanPanel
             onOwnerStatusChanged={onOwnerStatusChanged}
             onLocked={onOwnerLocked}
           />
           <div className="grid gap-6 lg:grid-cols-12">
-            <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#302833] pb-3">
-              <h3 className="font-display text-base font-bold text-[#F6F2F6]">
-                Backup & Restore Konfigurasi
-              </h3>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleCreateBackup()}
-                className="rounded-lg bg-[#E92E9A] px-3 py-1.5 text-xs font-semibold text-[#F6F2F6]"
-              >
-                + Buat Backup JSON
-              </button>
-            </div>
-            <p className="text-xs text-[#AAA1AC]">
-              Backup mengekspor konfigurasi, prioritas, routing, workflow, alert, dan template — <strong>tanpa menyertakan</strong> folder kredensial <code className="font-mono">auth_info_baileys</code> atau secret API.
-            </p>
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E293B] pb-3">
+                <h3 className="font-display text-base font-bold text-[#F1F5F9]">
+                  Backup &amp; Restore Konfigurasi JSON
+                </h3>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('migration')}
+                    className="rounded-lg border border-[#06B6D4]/45 bg-[#06B6D4]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#22D3EE] hover:bg-[#06B6D4]/22"
+                  >
+                    Migrasi Terenkripsi →
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleCreateBackup()}
+                    className="rounded-lg bg-[#10B981] px-3 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
+                  >
+                    + Buat Backup JSON
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-[#94A3B8]">
+                Backup mengekspor konfigurasi, prioritas, routing, workflow, alert, dan template —{' '}
+                <strong className="text-[#F1F5F9]">tanpa menyertakan</strong> folder kredensial{' '}
+                <code className="font-mono text-[#22D3EE]">auth_info_baileys</code> atau secret API.
+              </p>
 
-            <div className="max-h-44 overflow-y-auto divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
-              {backups.length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">Belum ada file backup.</p>
-              ) : (
-                backups.map((b) => (
-                  <div key={b.id} className="flex items-center justify-between gap-2 p-2.5 text-xs">
-                    <div className="min-w-0">
-                      <p className="font-mono text-[#F6F2F6] truncate">{b.fileName}</p>
-                      <p className="text-[11px] text-[#AAA1AC]">
-                        {b.sizeLabel} · {formatIndonesianDateTime(b.createdAtMs)}
-                      </p>
-                    </div>
-                    <a
-                      href={buildAuthenticatedMediaUrl(`/api/bot/backups/${encodeURIComponent(b.id)}/download`, {
-                        download: true,
-                      })}
-                      className="inline-flex items-center gap-1 rounded border border-[#302833] bg-[#141217] px-2.5 py-1 text-[11px] text-[#F44BAA]"
+              <div className="max-h-44 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
+                {backups.length === 0 ? (
+                  <p className="p-4 text-xs text-[#94A3B8]">Belum ada file backup.</p>
+                ) : (
+                  backups.map((b) => (
+                    <div
+                      key={b.id}
+                      className="flex items-center justify-between gap-2 p-2.5 text-xs"
                     >
-                      <Download className="h-3 w-3" />
-                      <span>JSON</span>
-                    </a>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="space-y-2 border-t border-[#302833] pt-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#F6F2F6]">Restore dari Backup JSON</span>
-                <label className="inline-flex cursor-pointer items-center gap-1 text-xs text-[#F44BAA]">
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>Pilih File .json</span>
-                  <input
-                    type="file"
-                    accept="application/json,.json"
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      setRestoreJson(await f.text());
-                    }}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-              <textarea
-                rows={4}
-                value={restoreJson}
-                onChange={(e) => setRestoreJson(e.target.value)}
-                placeholder="Tempel JSON hasil backup atau unggah file .json..."
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] p-2.5 font-mono text-[11px] text-[#F6F2F6]"
-              />
-              <button
-                type="button"
-                disabled={busy || !restoreJson.trim()}
-                onClick={() => void handleRestoreBackup()}
-                className="w-full rounded-lg border border-[#35C98A]/45 bg-[#35C98A]/10 px-4 py-2 text-xs font-semibold text-[#35C98A] disabled:opacity-45"
-              >
-                Jalankan Restore Konfigurasi
-              </button>
-            </div>
-
-            {/* Backup & Restore Terenkripsi AES-256-GCM (.cuyara.enc) */}
-            <div className="space-y-3 border-t border-[#302833] pt-4">
-              <div>
-                <h4 className="text-xs font-bold text-[#F6F2F6]">
-                  Backup &amp; Restore Terenkripsi (AES-256-GCM)
-                </h4>
-                <p className="text-[11px] text-[#AAA1AC]">
-                  Cocok saat pindah HP: mengenkripsi konfigurasi bot, Auto-Reply, AFK, Jam Toko, Group Guard, template &amp; profil dengan password pribadi (tanpa sesi WA).
-                </p>
-              </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="password"
-                  value={encExportPass}
-                  onChange={(e) => setEncExportPass(e.target.value)}
-                  placeholder="Password backup (min. 8 karakter)"
-                  className="flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
-                />
-                <button
-                  type="button"
-                  disabled={busy || encExportPass.length < 8}
-                  onClick={async () => {
-                    setBusy(true);
-                    setErrorMsg(null);
-                    setNoticeMsg(null);
-                    try {
-                      const res = await controlApiClient.exportEncryptedBackup(encExportPass);
-                      const blob = new Blob([JSON.stringify(res.envelope, null, 2)], {
-                        type: 'application/json',
-                      });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = res.fileName;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                      setEncExportPass('');
-                      setNoticeMsg(`File terenkripsi ${res.fileName} berhasil diunduh.`);
-                    } catch (err) {
-                      setErrorMsg(
-                        err instanceof Error ? err.message : 'Gagal membuat backup terenkripsi.'
-                      );
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-3.5 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-45"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Ekspor .cuyara.enc</span>
-                </button>
+                      <div className="min-w-0">
+                        <p className="font-mono text-[#F1F5F9] truncate">{b.fileName}</p>
+                        <p className="text-[11px] text-[#94A3B8]">
+                          {b.sizeLabel} · {formatIndonesianDateTime(b.createdAtMs)}
+                        </p>
+                      </div>
+                      <a
+                        href={buildAuthenticatedMediaUrl(
+                          `/api/bot/backups/${encodeURIComponent(b.id)}/download`,
+                          { download: true }
+                        )}
+                        className="inline-flex items-center gap-1 rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1 text-[11px] font-medium text-[#22D3EE] hover:border-[#06B6D4]/60"
+                      >
+                        <Download className="h-3 w-3" />
+                        <span>JSON</span>
+                      </a>
+                    </div>
+                  ))
+                )}
               </div>
 
-              <div className="space-y-2 rounded-lg border border-[#302833] bg-[#09090B] p-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#F6F2F6]">Pulihkan File .cuyara.enc</span>
-                  <label className="inline-flex cursor-pointer items-center gap-1 text-[#F44BAA]">
+              <div className="space-y-2 border-t border-[#1E293B] pt-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#F1F5F9]">
+                    Restore dari Backup JSON
+                  </span>
+                  <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[#22D3EE] hover:text-[#10B981]">
                     <Upload className="h-3.5 w-3.5" />
-                    <span>Pilih File</span>
+                    <span>Pilih File .json</span>
                     <input
                       type="file"
-                      accept=".enc,.json,application/json"
+                      accept="application/json,.json"
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
                         if (!f) return;
-                        setEncRestoreText(await f.text());
+                        setRestoreJson(await f.text());
                       }}
                       className="hidden"
                     />
                   </label>
                 </div>
-                {encRestoreText && (
-                  <p className="font-mono text-[10px] text-[#35C98A]">
-                    File siap didekripsi ({encRestoreText.length.toLocaleString()} karakter).
-                  </p>
-                )}
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    type="password"
-                    value={encRestorePass}
-                    onChange={(e) => setEncRestorePass(e.target.value)}
-                    placeholder="Masukkan password dekripsi"
-                    className="flex-1 rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 text-xs text-[#F6F2F6]"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy || !encRestoreText.trim() || encRestorePass.length < 8}
-                    onClick={async () => {
-                      setBusy(true);
-                      setErrorMsg(null);
-                      setNoticeMsg(null);
-                      try {
-                        const envelope = JSON.parse(encRestoreText);
-                        const res = await controlApiClient.restoreEncryptedBackup(
-                          envelope,
-                          encRestorePass
-                        );
-                        setEncRestorePass('');
-                        setEncRestoreText('');
-                        await onSyncConfigState();
-                        await loadAll();
-                        setNoticeMsg(
-                          `Backup terenkripsi dipulihkan (${res.restoredSections.join(', ')}).`
-                        );
-                      } catch (err) {
-                        setErrorMsg(
-                          err instanceof Error
-                            ? err.message
-                            : 'Gagal memulihkan backup terenkripsi.'
-                        );
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#35C98A]/50 bg-[#35C98A]/12 px-3.5 py-2 text-xs font-semibold text-[#35C98A] disabled:opacity-45"
-                  >
-                    Dekripsi &amp; Pulihkan
-                  </button>
-                </div>
+                <textarea
+                  rows={4}
+                  value={restoreJson}
+                  onChange={(e) => setRestoreJson(e.target.value)}
+                  placeholder="Tempel JSON hasil backup atau unggah file .json..."
+                  className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5 font-mono text-[11px] text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !restoreJson.trim()}
+                  onClick={handleRestoreBackup}
+                  className="w-full rounded-lg border border-[#10B981]/45 bg-[#10B981]/12 px-4 py-2 text-xs font-semibold text-[#34D399] hover:bg-[#10B981]/20 disabled:opacity-45"
+                >
+                  Jalankan Restore Konfigurasi
+                </button>
               </div>
-            </div>
-          </section>
+            </section>
 
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-6 space-y-3">
-            <h3 className="font-display text-base font-bold text-[#F6F2F6]">
-              Security Audit Log ({securityLogs.length})
-            </h3>
-            <div className="max-h-96 overflow-y-auto divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
-              {securityLogs.length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">Belum ada event keamanan tercatat.</p>
-              ) : (
-                securityLogs.map((s) => (
-                  <div key={s.id} className="p-3 text-xs space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={`font-mono text-[11px] font-semibold ${
-                          s.allowed ? 'text-[#35C98A]' : 'text-[#F06476]'
-                        }`}
-                      >
-                        {s.allowed ? 'ALLOWED' : 'BLOCKED'} · {s.action}
-                      </span>
-                      <span className="font-mono text-[10px] text-[#AAA1AC] tabular-nums">
-                        {formatIndonesianTimeOnly(s.timestampMs)}
-                      </span>
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-6 space-y-3">
+              <h3 className="font-display text-base font-bold text-[#F1F5F9]">
+                Security Audit Log ({securityLogs.length})
+              </h3>
+              <div className="max-h-96 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
+                {securityLogs.length === 0 ? (
+                  <p className="p-4 text-xs text-[#94A3B8]">Belum ada event keamanan tercatat.</p>
+                ) : (
+                  securityLogs.map((s) => (
+                    <div key={s.id} className="p-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={`font-mono text-[11px] font-semibold ${
+                            s.allowed ? 'text-[#34D399]' : 'text-[#FB7185]'
+                          }`}
+                        >
+                          {s.allowed ? 'ALLOWED' : 'BLOCKED'} · {s.action}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#94A3B8] tabular-nums">
+                          {formatIndonesianTimeOnly(s.timestampMs)}
+                        </span>
+                      </div>
+                      <p className="text-[#94A3B8]">
+                        <span className="font-mono text-[#F1F5F9]">{s.actor}</span> — {s.detail}
+                      </p>
                     </div>
-                    <p className="text-[#AAA1AC]">
-                      <span className="font-mono text-[#F6F2F6]">{s.actor}</span> — {s.detail}
-                    </p>
-                  </div>
-                ))
-              )}
-            </div>
-          </section>
+                  ))
+                )}
+              </div>
+            </section>
           </div>
         </div>
       )}
 
-      {tab === 'webhooks' && (
+      {/* TAB: WEBHOOKS */}
+      {!isMock && currentTab === 'webhooks' && (
         <div className="grid gap-6 lg:grid-cols-12">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-5 space-y-3">
-            <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-5 space-y-3">
+            <h3 className="font-display text-base font-bold text-[#F1F5F9]">
               Tambah Webhook Keluar (SSRF-Protected)
             </h3>
-            <p className="text-xs text-[#AAA1AC]">
-              URL loopback (`127.0.0.1`, `localhost`), IP privat (`10.x`, `192.168.x`), dan metadata cloud (`169.254.x`) otomatis diblokir.
+            <p className="text-xs text-[#94A3B8]">
+              URL loopback (`127.0.0.1`, `localhost`), IP privat (`10.x`, `192.168.x`), dan
+              metadata cloud (`169.254.x`) otomatis diblokir.
             </p>
             <form onSubmit={(e) => void handleSaveWebhook(e)} className="space-y-3 text-xs">
               <input
@@ -927,7 +1146,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                 value={whName}
                 onChange={(e) => setWhName(e.target.value)}
                 placeholder="Nama Endpoint"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
               />
               <input
                 type="url"
@@ -935,38 +1154,38 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                 value={whUrl}
                 onChange={(e) => setWhUrl(e.target.value)}
                 placeholder="https://example.com/webhook"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
               />
               <input
                 type="text"
                 value={whSecret}
                 onChange={(e) => setWhSecret(e.target.value)}
                 placeholder="X-Cuyara-Secret (opsional)"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-lg bg-[#E92E9A] px-4 py-2 font-semibold text-[#F6F2F6]"
+                className="w-full rounded-lg bg-[#10B981] px-4 py-2 font-semibold text-[#052E16] hover:bg-[#34D399]"
               >
                 Simpan Webhook
               </button>
             </form>
           </section>
 
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-7 space-y-4">
-            <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-7 space-y-4">
+            <h3 className="font-display text-base font-bold text-[#F1F5F9]">
               Endpoints ({webhooks.endpoints.length})
             </h3>
-            <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {webhooks.endpoints.length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">Belum ada webhook aktif.</p>
+                <p className="p-4 text-xs text-[#94A3B8]">Belum ada webhook aktif.</p>
               ) : (
                 webhooks.endpoints.map((ep) => (
                   <div key={ep.id} className="flex items-center justify-between gap-2 p-3 text-xs">
                     <div className="min-w-0">
-                      <p className="font-semibold text-[#F6F2F6]">{ep.name}</p>
-                      <p className="font-mono text-[11px] text-[#AAA1AC] truncate">{ep.url}</p>
+                      <p className="font-semibold text-[#F1F5F9]">{ep.name}</p>
+                      <p className="font-mono text-[11px] text-[#94A3B8] truncate">{ep.url}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -974,9 +1193,9 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                         onClick={() =>
                           void controlApiClient
                             .testWebhook(ep.id)
-                            .then((logs) => setWebhooks((prev) => ({ ...prev, logs })))
+                            .then((logsRes) => setWebhooks((prev) => ({ ...prev, logs: logsRes })))
                         }
-                        className="rounded border border-[#302833] bg-[#141217] px-2.5 py-1 text-[11px] text-[#F6F2F6]"
+                        className="rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1 text-[11px] text-[#F1F5F9] hover:border-[#06B6D4]/60"
                       >
                         Test Ping
                       </button>
@@ -984,7 +1203,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                         type="button"
                         onClick={() => setPendingDeleteWebhook({ id: ep.id, name: ep.name })}
                         aria-label={`Hapus webhook ${ep.name}`}
-                        className="text-[#F06476]"
+                        className="text-[#FB7185] hover:text-[#F43F5E]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -994,17 +1213,17 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
               )}
             </div>
 
-            <h4 className="font-display text-sm font-bold text-[#F6F2F6]">Delivery Logs</h4>
-            <div className="max-h-44 overflow-y-auto divide-y divide-[#302833]/70 text-xs">
+            <h4 className="font-display text-sm font-bold text-[#F1F5F9]">Delivery Logs</h4>
+            <div className="max-h-44 overflow-y-auto divide-y divide-[#1E293B]/70 text-xs">
               {webhooks.logs.map((l) => (
                 <div key={l.id} className="flex items-center justify-between gap-2 py-2">
-                  <span className="truncate text-[#AAA1AC]">
-                    <span className={l.ok ? 'text-[#35C98A]' : 'text-[#F06476]'}>
+                  <span className="truncate text-[#94A3B8]">
+                    <span className={l.ok ? 'text-[#34D399]' : 'text-[#FB7185]'}>
                       [{l.statusCode ?? 'ERR'}]
                     </span>{' '}
                     {l.webhookName} · {l.event} · {l.detail}
                   </span>
-                  <span className="font-mono text-[10px] text-[#AAA1AC] tabular-nums">
+                  <span className="font-mono text-[10px] text-[#94A3B8] tabular-nums">
                     {formatIndonesianTimeOnly(l.timestampMs)}
                   </span>
                 </div>
@@ -1026,6 +1245,17 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
         busy={busy}
         onCancel={() => setPendingDeleteWebhook(null)}
         onConfirm={() => void handleConfirmDeleteWebhook()}
+      />
+
+      <ConfirmActionModal
+        open={confirmRestoreOpen}
+        confirmTone="primary"
+        title="Terapkan Restore Konfigurasi JSON?"
+        description="Konfigurasi aktif saat ini akan diperbarui berdasarkan berkas backup JSON. Sesi WhatsApp dan secret key tidak berubah."
+        confirmLabel="Ya, Restore Sekarang"
+        busy={busy}
+        onCancel={() => setConfirmRestoreOpen(false)}
+        onConfirm={() => void executeRestoreBackup()}
       />
     </div>
   );

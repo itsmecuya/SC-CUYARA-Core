@@ -1,47 +1,40 @@
-# CUYARA Lite — Development Checkpoint
+# CUYARA Core — Development Checkpoint
 
-> **Purpose**: Single source of truth for workspace continuation across AI Studio / GitHub sessions without restarting the project or re-auditing resolved features.
+> **Purpose**: Single source of truth for **CUYARA Core** (`com.cuyara.core`) workspace continuation across AI Studio / GitHub sessions.
 
-## 1. Application Identity & Repositories
-- **App Name**: CUYARA Lite
-- **Package ID**: `com.cuyara.lite` (Debug suffix: `.debug`)
-- **Previous Public Release Baseline**: `1.0.0` (`versionCode = 5`, migrated target repo `itsmecuya/CUYARA-Lite`, originally published under previous owner `itsme-cuya`)
-- **Promoted Stable Release Target**: `1.1.0` (`versionCode = 7`, promoted from `1.1.0-rc.1` Build `6`, in-place upgrade compatible)
-- **Canonical Release Artifact Name**: `CUYARA.Lite.v1.1.0.7.apk`
-- **Development Repository**: `https://github.com/itsmecuya/SC-CUYARA-Lite` (branch `main`, base commit `afe924dd881283345fd996b3ffba623c814bde7a`)
-- **Public Release Repository**: `https://github.com/itsmecuya/CUYARA-Lite` (`https://github.com/itsmecuya/CUYARA-Lite/releases`, tag target `v1.1.0`)
-- **Developer**: SURYA ALFARIZKY (`@ITSME.CUYA`)
-- **Runtime Architecture**: Android Kotlin WebView + `BotForegroundService` + embedded Node.js (Javet 6.0.4 ARM64) + `@whiskeysockets/baileys` 7.0.2 + Express REST/WS on `127.0.0.1` + optional Node VPS multi-user mode.
+## 1. Application Identity & Target Repositories
+- **App Name**: `CUYARA Core`
+- **Android Package / Application ID**: `com.cuyara.core` (Debug suffix: `.debug` -> `com.cuyara.core.debug`)
+- **Version Baseline**: `1.0.0` (`versionCode = 1`)
+- **Source Repository**: `https://github.com/itsmecuya/SC-CUYARA-Core` (branch `main`)
+- **Public Release Repository (Pending Creation)**: `https://github.com/itsmecuya/CUYARA-Core`
+- **Designated Release Keystore Alias**: `cuyara-core` (managed strictly via untracked `android/keystore.properties` or `CUYARA_CORE_*` CI secrets; never stored in repo)
+- **Developer**: `SURYA ALFARIZKY` (`@ITSME.CUYA`)
+- **Independent Sibling App (Unmodified)**: `CUYARA Lite` (`com.cuyara.lite`, `itsmecuya/SC-CUYARA-Lite`, `itsmecuya/CUYARA-Lite`, v1.1.0 Build 7 commit `dc2dea38d3794d0c80e25a57ab4812da7afc32b4`).
 
 ---
 
-## 2. Active Milestone State (`CUYARA-LITE-STABLE-RELEASE-1.1.0`)
+## 2. Active Milestone State (`CORE-FOUNDATION-01` & `CORE-CONTROL-CENTER-01`)
 
-| Phase | Scope | Implementation Status | Verification Status |
+| Milestone / Workstream | Scope | Implementation Status | Verification Status |
 |---|---|---|---|
-| **Tahap 1–5** | Direct Dashboard entry + Pairing route, GitHub In-App Update + `AppUpdateManager.kt`, `#sa` & `#pdf` repair, Static & Local EMVCo Dynamic QRIS (`#qris`), beginner UX polish | Completed | Preserved & verified within full regression suite |
-| **Phase 1–6** | Private Chat Forwarder (multi-dest + edit), **Personal Tools** (`#jadwal` Scheduler, `#ingat`/`#todo` Reminder & To-Do, `#save`/`#vault` Personal Vault — zero Gemini key), Dashboard **Feature Readiness Matrix** | Completed | Verified in full regression suite |
-| **Phase 9–11 & CI Security** | Flexible command trigger (`PREFIX_OPTIONAL`, `#`/`.`/`/`/`!`, anti-false-positive), reconnect recovery (`backoff + jitter`, `network-recovered`), official WhatsApp privacy, Welcome Popup dismissal decoupling, `.github/workflows/ci-build.yml` leak scans & fail-closed `verifyBundledAssetsSecurity()` | Completed | Verified via unit/integration tests & asset security scans |
-| **CUYARA-COMPLETE-GROUP-AUTOMATION-SUITE-01** | 34-feature `CUYARA_FEATURE_REGISTRY`, `GroupAutomationManager` (`Global < Account < Group < Feature`), 14 REST endpoints, `GroupManagementCenterPanel.tsx`, AES-256-GCM Local ChatBackup, Javet non-ICU regex safety | Completed | Verified via `groupAutomationSuite.test.ts` & full suite |
-| **CUYARA-ADVANCED-GROUP-INTELLIGENCE-01** | Six Group Intelligence scopes (`Reliability & Capability Center`, `Advanced Audit & Recovery`, `Multi-Account Automation Manager`, `Smart Moderation Intelligence`, `Visual Automation Builder`, `Advanced Group Dashboard`), `effectivePolicy` isolation, Bun-to-npm `.env.example` cleanup | Completed | Verified via `groupIntelligence.test.ts` & full suite |
-| **CUYARA-LITE-STABLE-RELEASE-1.1.0** | Promoted `1.1.0-rc.1` (Build 6) → stable `1.1.0` (Build 7) across `android/app/build.gradle.kts`, `src/core/releaseNotifier.ts`, `AppUpdateManager.kt`, `cuyara-welcome.json`, `build-stamp.json`, and all UI surfaces (`App`, `AboutView`, `BotDashboardView`, `GitHubPage`, `WelcomePopupModal`, `UpdateAvailableModal`); removed RC/beta badges automatically via stable SemVer; configured `.github/workflows/ci-build.yml` for canonical `CUYARA.Lite.v1.1.0.7.apk` artifact + `.sha256`; updated `README.md`, `README-RILIS.MD`, `CHANGELOG.md`, and `docs/*` | **DONE (Source & Assets Ready for Sync)** | Automated checks PASS (`npm run lint`, `npm run build`, `npm run bundle:android-assets`, security leak scan `0`, `253/253` tests PASS); physical device & live WhatsApp verification **confirmed complete & safe by project owner** (not automated AI Studio tests) |
-| **CUYARA-GITHUB-IDENTITY-MIGRATION-01** | Migrated all active GitHub owner references from old username `itsme-cuya` to `itsmecuya` (2026-12-09) across source (`releaseNotifier.ts`, `githubReadme.ts`, `botBridge.ts`, `App.tsx`, UI views, `whatsappRuntime.ts`, `qrPdfPlugin.ts`), Android Kotlin (`AppUpdateManager.kt` `/itsmecuya/cuyara-lite/releases/download/`, `AndroidBotBridgeHost.kt`), `index.html`, `metadata.json`, `cuyara-welcome.json`, unit/server tests, documentation (`README.md`, `README-RILIS.MD`, `BRANDING_SPEC.md`, `docs/*`, sync/deploy/roadmap guides), and regenerated `bot-runtime/`, `web/`, and `project.zip`; preserved `com.cuyara.lite`, `1.1.0` (`versionCode = 7`), signing certificate fingerprint, personal developer identity (`SURYA ALFARIZKY`, `@ITSME.CUYA`, YouTube `@ITSME-CUYA`, Instagram/Trakteer `itsme.cuya`, Saweria `halocuya`, WhatsApp community), and historical CI run archive | **DONE (Workspace Ready for Sync)** | Workspace grep (`0` active `itsme-cuya` hits; only intentional historical record & migration note retained), `npm run lint`, `npm run build`, `npm run bundle:android-assets`, security leak scan (`0`), and `253/253` unit/server tests PASS; live GitHub API checked: `itsmecuya/SC-CUYARA-Lite` HTTP `200`, `itsmecuya/CUYARA-Lite` HTTP `404` (public release repo must be created/verified before publishing `v1.1.0`) |
+| **`CORE-FOUNDATION-01`: Identity, Storage, Crypto & Signing Separation** | Renamed all 16 Kotlin sources & manifests to `com.cuyara.core`; isolated directories (`core_bot/`, `core_data/`, `core_downloads/`, `data/core/`), keystore wrapper (`.keystore_core_master.enc`), crypto salt (`cuyara-core-secret-salt-v1`), `server/configMigration.ts` (`CUYARA_CORE_CONFIG_MIGRATION_V1`), and `CUYARA_CORE_*` Gradle/CI signing (`cuyara-core`). | **Done** | TypeScript `npm run lint` (`0` errors), `260/260` tests PASS (`server-bundle.cjs` generated); Gradle/`apksigner` **BLOCKED** in sandbox (no JDK/Android SDK/keystore) |
+| **`CORE-CONTROL-CENTER-01`: Obsidian Emerald Core Design System** | Locked & applied **Obsidian Emerald Core** (`src/core/designTokens.ts`, `src/components/CorePrimitives.tsx`, `#070B12` canvas, `#0E1523` surface, `#131D2E` elevated, `#10B981` emerald primary, `#06B6D4` cyan telemetry, zero Lite `#E92E9A` pink). | **Done** | Verified via `npm run lint`, `src/core/coreControlCenter.test.ts`, Vite production build, and Chromium headless render (`bodyBg=rgb(7, 11, 18)`) |
+| **`CORE-CONTROL-CENTER-01`: Dashboard, Beginner Mode & Technical Drawer** | Live telemetry `BotDashboardView.tsx`, Progressive Disclosure (`BEGINNER` / `ADVANCED` in `corePreferences.ts` + `App.tsx` + `OnboardingGuideModal.tsx`), and 5-tab `TechnicalDrawer.tsx` (`runtime`, `whatsapp`, `plugins`, `bridge`, `reliability`) with honest bridge/reliability status and `12` max reconnect parity. | **Done** | Verified in headless Chromium against live `http://127.0.0.1:3000` Express server (zero `pageerror`, zero API `5xx`) |
+| **`CORE-CONTROL-CENTER-01`: Runtime Control, Multi-Bot, Pairing & Plugins** | `SystemControlView.tsx` (Monitor & Analytics with loading/retry guards), `MultiBotView.tsx`, `PairingSessionView.tsx` (QR + 8-digit pairing), `PluginEcosystemView.tsx` (`1.0.0` version alignment), `AutomationStudioView.tsx`, `SchedulerBroadcastView.tsx`, `GroupManagementCenterPanel.tsx`. | **Done** | Verified in headless Chromium + `260/260` backend/core test suite |
+| **`CORE-CONTROL-CENTER-01`: Activity Monitor, Terminal Console, Recovery, Settings & Encrypted Migration UI** | `ActivityRecoveryPanel.tsx` (WIB timestamps via `timeFormat.ts`, error boundary on probe/reconnect, `12` reconnect limit), `LogsBridgeView.tsx` (interactive CLI prompt `onExecuteCommand={handleExecuteCommand}` + `#menu`/`#status`/`#ping`/`#fitur` + `CommandExecutionResult`), `CoreSettingsPanel.tsx`, and `EncryptedConfigMigrationPanel.tsx` (`/api/bot/migration/{export,preview,import}`). | **Done** | Verified in headless Chromium (`#status` CLI execution, migration UI) + live API round-trip (`#menu`, AES-256-GCM export/preview) |
+| **`CORE-GITHUB-IDENTITY-AUDIT-01` & `CORE-GITHUB-SETUP-01`** | Fixed all `33` source/doc/test/Kotlin/CI occurrences of typo `itsmeecuya` -> `itsmecuya` (verified `0` remaining hits across source & generated bundles); initialized local Git on branch `main` with remote `origin -> https://github.com/itsmecuya/SC-CUYARA-Core.git`. | **Done (Local)** | `itsmecuya/SC-CUYARA-Core` confirmed HTTP `200`; `itsmecuya/CUYARA-Core` HTTP `404`; push & public repo creation require owner auth |
 
 ---
 
-## 3. Truthful Verification Matrix
-- **DONE / PASS (Verified in Workspace After Stable Promotion)**:
-  - `npm run lint` (`tsc --noEmit`) — exit code `0`
-  - `npm run build` (`vite build`) — exit code `0`
-  - `npm run bundle:android-assets` (`android/app/src/main/assets/bot-runtime/server-bundle.cjs`, `build-stamp.json` with `appVersionName: "1.1.0"`, `appVersionCode: 7`, `android/app/src/main/assets/web/`, `project.zip`, plus fail-closed `verifyBundledAssetsSecurity`) — exit code `0`
-  - Security leak scan across `android/app/src/main/assets/` and `project.zip` — `0` forbidden keystores/properties/envs/secrets found
-  - `npx tsx --test --test-concurrency=1 src/core/*.test.ts server/*.test.ts` — full regression suite PASS (`253/253`, `0` failed, `0` skipped)
-  - Owner-confirmed physical verification: physical Android device and live WhatsApp testing reported completed and safe by the project owner prior to `1.1.0` promotion (recorded per owner confirmation, not executed inside this AI Studio container).
-- **BLOCKED (Environment Limitation in AI Studio Container)**:
-  - `gradle assembleDebug` / `gradle assembleRelease` & signed `CUYARA.Lite.v1.1.0.7.apk` build: Android SDK, Gradle binary, and the permanent release keystore (`273a5e0f60529062b0a81863138ca2463b4914d406b2d1057be809be8fe075fe`) are not present in this Linux web container.
-  - Direct GitHub push / tag / release creation from container: imported workspace has no `.git` metadata or GitHub credentials.
-- **PENDING (Next Required Actions After Sync)**:
-  1. Owner runs **Save → Pull Changes → Sync** to `itsmecuya/SC-CUYARA-Lite` (`main`) with commit message `fix: migrate GitHub identity from itsme-cuya to itsmecuya`.
-  2. GitHub Actions (`CUYARA Lite CI & Android Build`) builds Debug APK + signed Release APK (`CUYARA.Lite.v1.1.0.7.apk`) verified against permanent certificate SHA-256 `273a5e0f60529062b0a81863138ca2463b4914d406b2d1057be809be8fe075fe`, ARM64 ABI, and 16 KB ELF alignment.
-  3. Ensure public release repository `https://github.com/itsmecuya/CUYARA-Lite` exists and is public (currently returned HTTP `404` on live check).
-  4. Only after signed Release APK `1.1.0` (`versionCode = 7`) passes CI verification: publish tag `v1.1.0` (`CUYARA Lite v1.1.0`) to `itsmecuya/CUYARA-Lite` with `CUYARA.Lite.v1.1.0.7.apk` + `.sha256` (preserving `v1.0.0`, never uploading RC/old APKs).
+## 3. Truthful Verification Matrix (Current Workspace)
+- **PASS / VERIFIED IN WORKSPACE**:
+  - **GitHub Identity Audit**: `0` occurrences of `itsmeecuya` across source, Kotlin, tests, docs, `dist/`, `android/app/src/main/assets/web/`, and `server-bundle.cjs`; zero stale Lite runtime bleed in generated assets.
+  - **`npm run lint` (`tsc --noEmit`)**: **PASS (`0` errors)**.
+  - **`npm run build` (`vite build`)**: **PASS** (`dist/index.html`, `dist/assets/index-DUMJb6sf.css`, `dist/assets/index-Bo88wiM1.js`, `2470` modules transformed).
+  - **`npm run bundle:android-assets`**: **PASS** — generated Core v1.0.0 `server-bundle.cjs` (`17,566,964` bytes / `16.75 MB`, sha256 `1e91c921b877dc3a...`), `build-stamp.json` (`com.cuyara.core`, `1.0.0#1`), `android/app/src/main/assets/web/`, and `project.zip` (`97` entries, `5432.3 KB`), with fail-closed security check (`0` leaked keystores/secrets).
+  - **`npx --yes tsx --test --test-concurrency=1 src/core/*.test.ts server/*.test.ts`**: **260/260 PASS (`0` failed, `0` skipped, `0` cancelled)**.
+  - **Browser E2E (`CORE-BROWSER-VERIFICATION-01`)**: Headless Chromium verified all **14 Control Center areas** (Dashboard, Beginner Guided Mode, Advanced Technical Drawer, Runtime Monitor, Analytics, WhatsApp Account Manager, QR & Pairing Code UI, Plugin & Automation Center, Activity Monitor, Terminal & Command Execution `#status`, Logs, Error & Recovery, Settings, Encrypted Config Migration), mobile viewport `390x844` (`horizontalOverflow=false`), zero `pageerror`, zero API `5xx`; live `/api/bot/commands/execute` (`#menu`) and `/api/bot/migration/{export,preview}` verified `200 OK`. *(Only console 404s were expected GitHub API lookups for the not-yet-created `itsmecuya/CUYARA-Core` public repo.)*
+- **BLOCKED / PENDING OUTSIDE SANDBOX**:
+  - **GitHub Remote Push & Public Repo Creation**: No GitHub CLI/PAT in container; owner must push `main` to `itsmecuya/SC-CUYARA-Core`, create public repo `itsmecuya/CUYARA-Core`, and configure `CUYARA_CORE_*` signing secrets.
+  - **Android Gradle Build, Signing (`cuyara-core`) & 16 KB Check (`CORE-ANDROID-VERIFICATION-01`)**: **BLOCKED in sandbox** (no JDK/`JAVA_HOME`, no Android SDK, no `android/gradlew` JAR, no `apksigner`, and no `cuyara-core` keystore). Ready to run in GitHub Actions or local Android Studio/SDK environment, followed by physical Android co-install testing alongside `com.cuyara.lite`.

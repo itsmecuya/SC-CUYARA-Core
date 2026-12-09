@@ -67,17 +67,17 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     const card = (
       <div
         role="alert"
-        className="w-full max-w-lg rounded-xl border border-[#302833] bg-[#141217] p-6 text-left shadow-lg"
+        className="w-full max-w-lg rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 text-left shadow-lg"
       >
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#E92E9A]/40 bg-[#E92E9A]/15 text-[#F44BAA]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#F43F5E]/40 bg-[#F43F5E]/15 text-[#FB7185]">
             <AlertTriangle className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1 space-y-1.5">
-            <h2 className="font-display text-base font-semibold text-[#F6F2F6]">{title}</h2>
-            <p className="text-xs leading-relaxed text-[#AAA1AC]">{description}</p>
+            <h2 className="font-display text-base font-semibold text-[#F1F5F9]">{title}</h2>
+            <p className="text-xs leading-relaxed text-[#94A3B8]">{description}</p>
             {this.state.errorMessage && (
-              <p className="mt-2 truncate rounded-md border border-[#302833] bg-[#09090B] px-2.5 py-1.5 font-mono text-[11px] text-[#AAA1AC]">
+              <p className="mt-2 truncate rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[11px] text-[#94A3B8]">
                 {this.state.errorMessage}
               </p>
             )}
@@ -87,7 +87,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           <button
             type="button"
             onClick={this.handleRetry}
-            className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] transition-colors hover:bg-[#F44BAA]"
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] transition-colors hover:bg-[#34D399]"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{retryLabel}</span>
@@ -98,7 +98,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
     if (this.props.fullScreen) {
       return (
-        <div className="flex min-h-screen w-full items-center justify-center bg-[#09090B] p-6 text-[#F6F2F6]">
+        <div className="flex min-h-screen w-full items-center justify-center bg-[#070B12] p-6 text-[#F1F5F9]">
           {card}
         </div>
       );

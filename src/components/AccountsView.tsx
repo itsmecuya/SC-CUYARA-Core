@@ -119,16 +119,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 xl:col-span-5">
-          <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 xl:col-span-5">
+          <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
             Add Isolated Account
           </h2>
-          <p className="mt-1 text-xs text-[#AAA1AC]">
+          <p className="mt-1 text-xs text-[#94A3B8]">
             Provisions dedicated auth, session, database, config, cache, and log directories.
           </p>
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div>
-              <label htmlFor="new-account-label" className="block text-xs font-medium text-[#AAA1AC]">
+              <label htmlFor="new-account-label" className="block text-xs font-medium text-[#94A3B8]">
                 Account Label
               </label>
               <input
@@ -137,11 +137,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder="e.g. Sales Automation"
-                className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-sm text-[#F6F2F6] placeholder-[#AAA1AC]/50 focus:border-[#E92E9A] focus:outline-none"
+                className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-sm text-[#F1F5F9] placeholder-[#94A3B8]/50 focus:border-[#10B981] focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="new-account-phone" className="block text-xs font-medium text-[#AAA1AC]">
+              <label htmlFor="new-account-phone" className="block text-xs font-medium text-[#94A3B8]">
                 Phone Number Hint (optional)
               </label>
               <input
@@ -150,17 +150,17 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 value={phoneHint}
                 onChange={(e) => setPhoneHint(e.target.value)}
                 placeholder="e.g. +62 812-3456-7890"
-                className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-sm text-[#F6F2F6] placeholder-[#AAA1AC]/50 focus:border-[#E92E9A] focus:outline-none"
+                className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-sm text-[#F1F5F9] placeholder-[#94A3B8]/50 focus:border-[#10B981] focus:outline-none"
               />
             </div>
             {formError && (
-              <p role="alert" className="text-xs font-medium text-[#F06476]">
+              <p role="alert" className="text-xs font-medium text-[#FB7185]">
                 {formError}
               </p>
             )}
             <button
               type="submit"
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-sm font-semibold text-[#F6F2F6] transition-colors hover:bg-[#F44BAA] whitespace-nowrap"
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-sm font-semibold text-[#052E16] transition-colors hover:bg-[#34D399] whitespace-nowrap"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Add Account</span>
@@ -168,13 +168,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           </form>
         </section>
 
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 xl:col-span-7">
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 xl:col-span-7">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+              <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                 Pairing Inspector (QR &amp; Phone Code)
               </h2>
-              <p className="text-xs text-[#AAA1AC]">
+              <p className="text-xs text-[#94A3B8]">
                 {activeQrAccount
                   ? `Target: ${activeQrAccount.label} (${activeQrAccount.id})`
                   : 'Select an account to inspect pairing state'}
@@ -189,7 +189,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   id="qr-account-select"
                   value={activeQrAccount?.id ?? ''}
                   onChange={(e) => onSelectQrAccount(e.target.value)}
-                  className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 >
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -201,7 +201,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onRequestQr(activeQrAccount.id)}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60 whitespace-nowrap"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60 whitespace-nowrap"
                   >
                     <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Refresh QR</span>
@@ -214,7 +214,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           <div
             role="tablist"
             aria-label="Pairing Method"
-            className="mt-4 inline-flex rounded-lg border border-[#302833] bg-[#09090B] p-1"
+            className="mt-4 inline-flex rounded-lg border border-[#1E293B] bg-[#070B12] p-1"
           >
             <button
               type="button"
@@ -223,8 +223,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               onClick={() => setPairingMethod('QR')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 pairingMethod === 'QR'
-                  ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                  : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                  ? 'bg-[#10B981] text-[#052E16]'
+                  : 'text-[#94A3B8] hover:text-[#F1F5F9]'
               }`}
             >
               <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
@@ -237,8 +237,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               onClick={() => setPairingMethod('PAIRING_CODE')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 pairingMethod === 'PAIRING_CODE'
-                  ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                  : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                  ? 'bg-[#10B981] text-[#052E16]'
+                  : 'text-[#94A3B8] hover:text-[#F1F5F9]'
               }`}
             >
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
@@ -255,16 +255,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     label={activeQrAccount.label}
                   />
                 ) : (
-                  <div className="flex h-[200px] w-[200px] shrink-0 flex-col items-center justify-center rounded-xl border border-dashed border-[#302833] bg-[#09090B] p-4 text-center">
-                    <QrCode className="h-8 w-8 text-[#AAA1AC]" aria-hidden="true" />
-                    <p className="mt-2 text-xs text-[#AAA1AC]">
+                  <div className="flex h-[200px] w-[200px] shrink-0 flex-col items-center justify-center rounded-xl border border-dashed border-[#1E293B] bg-[#070B12] p-4 text-center">
+                    <QrCode className="h-8 w-8 text-[#94A3B8]" aria-hidden="true" />
+                    <p className="mt-2 text-xs text-[#94A3B8]">
                       No active QR payload. Click Start or Refresh QR.
                     </p>
                   </div>
                 )}
 
                 <div className="min-w-0 flex-1 space-y-2.5 text-xs">
-                  <div className="flex items-center gap-2 text-[#F0B44D]">
+                  <div className="flex items-center gap-2 text-[#FBBF24]">
                     <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span className="font-medium">
                       {activeQrAccount.isPendingV2Source
@@ -272,11 +272,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         : 'Baileys QR Link Ready'}
                     </span>
                   </div>
-                  <p className="leading-relaxed text-[#AAA1AC]">
+                  <p className="leading-relaxed text-[#94A3B8]">
                     On Android ARM64 with the verbatim V2 source installed, this panel renders the live
                     Baileys QR string directly via ZXing Bitmap without a WebView.
                   </p>
-                  <div className="space-y-1 font-mono text-[11px] text-[#AAA1AC]">
+                  <div className="space-y-1 font-mono text-[11px] text-[#94A3B8]">
                     <p className="truncate">Auth: .../accounts/{activeQrAccount.id}/auth</p>
                     <p className="truncate">Session: .../accounts/{activeQrAccount.id}/session</p>
                     <p className="truncate">DB: .../accounts/{activeQrAccount.id}/db</p>
@@ -285,7 +285,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </div>
             ) : (
               <div className="mt-5 space-y-4">
-                <div className="flex items-center gap-2 text-xs text-[#F0B44D]">
+                <div className="flex items-center gap-2 text-xs text-[#FBBF24]">
                   <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="font-medium">
                     {activeQrAccount.isPendingV2Source
@@ -298,7 +298,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <div className="flex-1">
                     <label
                       htmlFor="pairing-phone-input"
-                      className="block text-xs font-medium text-[#AAA1AC]"
+                      className="block text-xs font-medium text-[#94A3B8]"
                     >
                       WhatsApp Phone Number (with country code)
                     </label>
@@ -312,10 +312,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         if (pairingError) setPairingError(null);
                       }}
                       placeholder="6281234567890"
-                      className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none disabled:opacity-60"
+                      className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none disabled:opacity-60"
                     />
                     {pairingValidation.digits && (
-                      <p className="mt-1 font-mono text-[11px] text-[#AAA1AC]">
+                      <p className="mt-1 font-mono text-[11px] text-[#94A3B8]">
                         Normalized: {pairingValidation.digits}
                       </p>
                     )}
@@ -324,7 +324,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     type="button"
                     disabled={isRequestingCode}
                     onClick={() => void handleGeneratePairingCode()}
-                    className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-45 whitespace-nowrap"
+                    className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45 whitespace-nowrap"
                   >
                     <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{isRequestingCode ? 'Requesting…' : 'Generate Pairing Code'}</span>
@@ -332,20 +332,20 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
 
                 {pairingError && (
-                  <p role="alert" className="text-xs font-medium text-[#F06476]">
+                  <p role="alert" className="text-xs font-medium text-[#FB7185]">
                     {pairingError}
                   </p>
                 )}
 
                 {activeQrAccount.pairingCode ? (
-                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E92E9A]/40 bg-[#09090B] px-5 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#10B981]/40 bg-[#070B12] px-5 py-4">
                     <div>
-                      <p className="text-[11px] uppercase tracking-wider text-[#AAA1AC]">
+                      <p className="text-[11px] uppercase tracking-wider text-[#94A3B8]">
                         8-Character Link Code
                       </p>
                       <p
                         data-testid="pairing-code-value"
-                        className="mt-1 font-mono text-2xl font-bold tracking-[0.2em] text-[#F6F2F6]"
+                        className="mt-1 font-mono text-2xl font-bold tracking-[0.2em] text-[#F1F5F9]"
                       >
                         {activeQrAccount.pairingCode}
                       </p>
@@ -353,11 +353,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCopyCode(activeQrAccount.pairingCode ?? '')}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60"
                     >
                       {copiedCode ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-[#35C98A]" aria-hidden="true" />
+                          <Check className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
                           <span>Copied</span>
                         </>
                       ) : (
@@ -369,25 +369,25 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs text-[#AAA1AC]">
+                  <p className="text-xs text-[#94A3B8]">
                     Enter a WhatsApp number and generate an 8-character pairing code as a QR-free alternative.
                   </p>
                 )}
               </div>
             )
           ) : (
-            <p className="mt-6 text-sm text-[#AAA1AC]">No accounts available.</p>
+            <p className="mt-6 text-sm text-[#94A3B8]">No accounts available.</p>
           )}
         </section>
       </div>
 
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-        <div className="flex flex-col gap-3 border-b border-[#302833] pb-4 sm:flex-row sm:items-center sm:justify-between">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+        <div className="flex flex-col gap-3 border-b border-[#1E293B] pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
               Isolated WhatsApp Accounts ({accounts.length})
             </h2>
-            <p className="text-xs text-[#AAA1AC]">
+            <p className="text-xs text-[#94A3B8]">
               Operations affect only the selected account. Delete Session preserves all other accounts and app configuration.
             </p>
           </div>
@@ -396,24 +396,24 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenBackupRestore}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E92E9A]/50 bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:bg-[#E92E9A]/15 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#10B981]/50 bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:bg-[#10B981]/15 whitespace-nowrap shrink-0"
               >
-                <FileKey2 className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+                <FileKey2 className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
                 <span>Backup / Pulihkan Sesi</span>
               </button>
             )}
             <button
               type="button"
               onClick={onRunHealthTick}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60 whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60 whitespace-nowrap shrink-0"
             >
-              <Activity className="h-3.5 w-3.5 text-[#35C98A]" aria-hidden="true" />
+              <Activity className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
               <span>Run Health Check</span>
             </button>
           </div>
         </div>
 
-        <div className="divide-y divide-[#302833]">
+        <div className="divide-y divide-[#1E293B]">
           {accounts.map((account) => {
             const online = isAccountConfirmedOnline(account);
             const nextBackoffSec = Math.round(
@@ -424,18 +424,18 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-3">
-                      <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+                      <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
                         {account.label}
                       </h3>
-                      <span className="font-mono text-xs text-[#AAA1AC]">{account.id}</span>
+                      <span className="font-mono text-xs text-[#94A3B8]">{account.id}</span>
                       {account.phoneNumberHint && (
-                        <span className="text-xs text-[#AAA1AC] tabular-nums">
+                        <span className="text-xs text-[#94A3B8] tabular-nums">
                           · {account.phoneNumberHint}
                         </span>
                       )}
                       <AccountStateText state={account.state} isConfirmedOnline={online} />
                     </div>
-                    <p className="truncate font-mono text-xs text-[#AAA1AC]">
+                    <p className="truncate font-mono text-xs text-[#94A3B8]">
                       Storage Root: {account.storagePaths.rootDir} · Boots: {account.bootCount} ·
                       Attempts: {account.reconnectAttempts}/{account.config.maxReconnectAttempts} (backoff{' '}
                       {nextBackoffSec}s)
@@ -447,27 +447,27 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       type="button"
                       onClick={() => onStartAccount(account.id)}
                       aria-label={`Start ${account.label}`}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#35C98A]/60 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60 whitespace-nowrap"
                     >
-                      <Play className="h-3.5 w-3.5 text-[#35C98A]" aria-hidden="true" />
+                      <Play className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
                       <span>Start</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onStopAccount(account.id)}
                       aria-label={`Stop ${account.label}`}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#AAA1AC]/60 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#94A3B8]/60 whitespace-nowrap"
                     >
-                      <Square className="h-3.5 w-3.5 text-[#AAA1AC]" aria-hidden="true" />
+                      <Square className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
                       <span>Stop</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onReconnectAccount(account.id)}
                       aria-label={`Reconnect ${account.label}`}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#F44BAA]/60 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#06B6D4]/60 whitespace-nowrap"
                     >
-                      <RotateCw className="h-3.5 w-3.5 text-[#F44BAA]" aria-hidden="true" />
+                      <RotateCw className="h-3.5 w-3.5 text-[#22D3EE]" aria-hidden="true" />
                       <span>Reconnect</span>
                     </button>
                     <button
@@ -477,25 +477,25 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         onRequestQr(account.id);
                       }}
                       aria-label={`QR Pairing for ${account.label}`}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60 whitespace-nowrap"
                     >
-                      <QrCode className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+                      <QrCode className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
                       <span>QR Pairing</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onLogoutAccount(account.id)}
                       aria-label={`Logout ${account.label}`}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#F0B44D]/60 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#F59E0B]/60 whitespace-nowrap"
                     >
-                      <LogOut className="h-3.5 w-3.5 text-[#F0B44D]" aria-hidden="true" />
+                      <LogOut className="h-3.5 w-3.5 text-[#FBBF24]" aria-hidden="true" />
                       <span>Logout</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(account)}
                       aria-label={`Delete Session for ${account.label}`}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#F06476]/40 bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F06476] hover:bg-[#F06476]/10 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#F43F5E]/40 bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#FB7185] hover:bg-[#F43F5E]/10 whitespace-nowrap"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Delete Session</span>
@@ -504,9 +504,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
 
                 {/* Per-Account Quick Bot Mode, Prefix & Auto-Reconnect Bar */}
-                <div className="flex flex-wrap items-center gap-4 rounded-lg border border-[#302833]/80 bg-[#09090B]/70 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-4 rounded-lg border border-[#1E293B]/80 bg-[#070B12]/70 px-3.5 py-2.5 text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="text-[#AAA1AC]">Bot Mode:</span>
+                    <span className="text-[#94A3B8]">Bot Mode:</span>
                     <button
                       type="button"
                       aria-label={`Bot mode for ${account.label}`}
@@ -517,8 +517,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       }
                       className={`rounded-md border px-2.5 py-1 font-medium transition-colors ${
                         account.config.selfMode
-                          ? 'border-[#E92E9A]/60 bg-[#E92E9A]/15 text-[#F44BAA]'
-                          : 'border-[#35C98A]/50 bg-[#35C98A]/10 text-[#35C98A]'
+                          ? 'border-[#06B6D4]/60 bg-[#06B6D4]/15 text-[#22D3EE]'
+                          : 'border-[#10B981]/50 bg-[#10B981]/10 text-[#34D399]'
                       }`}
                     >
                       {account.config.selfMode ? 'Self-Only' : 'Public'}
@@ -526,7 +526,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <label htmlFor={`prefix-${account.id}`} className="text-[#AAA1AC]">
+                    <label htmlFor={`prefix-${account.id}`} className="text-[#94A3B8]">
                       Prefix:
                     </label>
                     <div className="flex items-center gap-1">
@@ -538,8 +538,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                           aria-label={`Set prefix ${preset} for ${account.label}`}
                           className={`h-7 w-7 rounded border font-mono text-xs ${
                             account.config.prefix === preset
-                              ? 'border-[#E92E9A] bg-[#E92E9A]/20 text-[#F6F2F6]'
-                              : 'border-[#302833] bg-[#141217] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                              ? 'border-[#10B981] bg-[#10B981]/20 text-[#34D399]'
+                              : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8] hover:text-[#F1F5F9]'
                           }`}
                         >
                           {preset}
@@ -553,19 +553,19 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         onChange={(e) =>
                           onUpdateAccountConfig(account.id, { prefix: e.target.value || '.' })
                         }
-                        className="ml-1 h-7 w-12 rounded border border-[#302833] bg-[#141217] px-2 text-center font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                        className="ml-1 h-7 w-12 rounded border border-[#1E293B] bg-[#0E1523] px-2 text-center font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                       />
                     </div>
                   </div>
 
-                  <label className="ml-auto flex items-center gap-2 cursor-pointer text-[#AAA1AC]">
+                  <label className="ml-auto flex items-center gap-2 cursor-pointer text-[#94A3B8]">
                     <input
                       type="checkbox"
                       checked={account.config.autoReconnect}
                       onChange={(e) =>
                         onUpdateAccountConfig(account.id, { autoReconnect: e.target.checked })
                       }
-                      className="h-3.5 w-3.5 accent-[#E92E9A]"
+                      className="h-3.5 w-3.5 accent-[#10B981]"
                     />
                     <span>Smart Auto-Reconnect</span>
                   </label>
@@ -583,26 +583,26 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           aria-labelledby="delete-session-dialog-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
         >
-          <div className="w-full max-w-md rounded-xl border border-[#302833] bg-[#141217] p-6 shadow-2xl">
+          <div className="w-full max-w-md rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 shadow-2xl">
             <h2
               id="delete-session-dialog-title"
-              className="font-display text-lg font-semibold text-[#F6F2F6]"
+              className="font-display text-lg font-semibold text-[#F1F5F9]"
             >
               Delete Session for {deleteTarget.label}?
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[#AAA1AC]">
-              This will stop only <strong className="text-[#F6F2F6]">{deleteTarget.label}</strong>&apos;s
+            <p className="mt-2 text-sm leading-relaxed text-[#94A3B8]">
+              This will stop only <strong className="text-[#F1F5F9]">{deleteTarget.label}</strong>&apos;s
               runtime socket and delete only its authentication and session directory (
               <span className="font-mono text-xs">{deleteTarget.storagePaths.authDir}</span>).
             </p>
-            <p className="mt-2 text-sm leading-relaxed text-[#F0B44D]">
+            <p className="mt-2 text-sm leading-relaxed text-[#FBBF24]">
               QR pairing will be required again for this account. All other accounts and app data remain untouched.
             </p>
             <div className="mt-6 flex items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="min-h-[40px] rounded-lg border border-[#302833] bg-[#1C1720] px-4 py-2 text-xs font-medium text-[#F6F2F6] hover:border-[#AAA1AC]"
+                className="min-h-[40px] rounded-lg border border-[#1E293B] bg-[#131D2E] px-4 py-2 text-xs font-medium text-[#F1F5F9] hover:border-[#94A3B8]"
               >
                 Cancel
               </button>
@@ -612,7 +612,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   onDeleteSession(deleteTarget.id);
                   setDeleteTarget(null);
                 }}
-                className="min-h-[40px] rounded-lg bg-[#F06476] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#F06476]/90"
+                className="min-h-[40px] rounded-lg bg-[#F43F5E] px-4 py-2 text-xs font-semibold text-[#F1F5F9] hover:bg-[#FB7185] hover:text-[#070B12]"
               >
                 Confirm Delete Session
               </button>

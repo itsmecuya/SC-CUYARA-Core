@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type {
+  AnalyticsSnapshot,
   AutoReadStoryConfig,
   BotLogEntry,
   BotRuntimeInfo,
   CapturedStatusMedia,
   MultiBotSnapshot,
   PairingMode,
+  PluginRegistrySnapshot,
   PostStoryPayload,
   ServerAutoResponderRule,
   ServerPluginSnapshot,
   ServerScheduledTask,
   SyncedContact,
+  SystemMonitorSnapshot,
 } from './core/autoReadStoryTypes';
 import {
   AUTOREADSTORY_SOURCE_REPO,
@@ -46,13 +49,23 @@ import {
   StaleBotContextError,
   type BackendReliabilitySnapshot,
 } from './core/backendReliability';
+import {
+  loadCorePreferences,
+  resetCorePreferences,
+  saveCorePreferences,
+  type CoreUiPreferences,
+  type ExperienceMode,
+  type TechnicalDrawerTab,
+} from './core/corePreferences';
 import { UI_COPY } from './core/i18n';
 import { AppMark } from './components/AppMark';
 import { SplashGate } from './components/SplashGate';
 import { AuthGate } from './components/AuthGate';
 import { AdminUsersModal } from './components/AdminUsersModal';
+import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { OnboardingGuideModal } from './components/OnboardingGuideModal';
 import { OwnerReauthModal } from './components/OwnerReauthModal';
+import { TechnicalDrawer } from './components/TechnicalDrawer';
 import {
   BotConnectionStateBadge,
   PulseStatusDot,
@@ -76,7 +89,7 @@ import { ControlRoutingView } from './components/ControlRoutingView';
 import { PrivateChatForwarderPanel } from './components/PrivateChatForwarderPanel';
 import { SchedulerBroadcastView } from './components/SchedulerBroadcastView';
 import { QrPdfAiToolsView } from './components/QrPdfAiToolsView';
-import { SystemControlView } from './components/SystemControlView';
+import { SystemControlView, type SystemControlTab } from './components/SystemControlView';
 import { MultiBotView } from './components/MultiBotView';
 import { BusinessStoreView } from './components/BusinessStoreView';
 import { PaymentSettingsView } from './components/PaymentSettingsView';
@@ -141,6 +154,9 @@ import {
   Forward,
   AlarmClock,
   FolderArchive,
+  Activity,
+  Settings,
+  KeyRound,
 } from 'lucide-react';
 
 type NavSectionId =
@@ -273,6 +289,27 @@ export default function App() {
   const [retryingBackend, setRetryingBackend] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
 
+  const [systemMonitor, setSystemMonitor] = useState<SystemMonitorSnapshot | null>(null);
+  const [analyticsSnapshot, setAnalyticsSnapshot] = useState<AnalyticsSnapshot | null>(null);
+  const [pluginRegistry, setPluginRegistry] = useState<PluginRegistrySnapshot | null>(null);
+  const [corePrefs, setCorePrefs] = useState<CoreUiPreferences>(() => loadCorePreferences());
+  const logRetentionLimitRef = useRef<number>(corePrefs.logRetentionLimit);
+  useEffect(() => {
+    logRetentionLimitRef.current = corePrefs.logRetentionLimit;
+  }, [corePrefs.logRetentionLimit]);
+
+  const [technicalDrawerOpen, setTechnicalDrawerOpen] = useState(false);
+  const [technicalDrawerTab, setTechnicalDrawerTab] = useState<TechnicalDrawerTab>(
+    () => loadCorePreferences().technicalDrawerDefaultTab
+  );
+  const [systemControlTab, setSystemControlTab] = useState<SystemControlTab>('monitor');
+  const [pendingRiskyAction, setPendingRiskyAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<NavSectionId>('dashboard');
   const [qrToolsInitialTab, setQrToolsInitialTab] = useState<
@@ -282,6 +319,23 @@ export default function App() {
     setQrToolsInitialTab('ai');
     setActiveSection('qr-pdf-tools');
   };
+  const handleUpdateCorePrefs = useCallback((patch: Partial<CoreUiPreferences>) => {
+    setCorePrefs(saveCorePreferences(patch));
+  }, []);
+  const handleResetCorePrefs = useCallback(() => {
+    setCorePrefs(resetCorePreferences());
+  }, []);
+  const handleOpenTechnicalDrawer = useCallback(
+    (tab?: TechnicalDrawerTab) => {
+      setTechnicalDrawerTab(tab ?? corePrefs.technicalDrawerDefaultTab);
+      setTechnicalDrawerOpen(true);
+    },
+    [corePrefs.technicalDrawerDefaultTab]
+  );
+  const handleOpenSystemControlTab = useCallback((tab: SystemControlTab) => {
+    setSystemControlTab(tab);
+    setActiveSection('system-control');
+  }, []);
   const [pairingMode, setPairingMode] = useState<PairingMode>('QR');
   const [pairingPhoneNumber, setPairingPhoneNumber] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -650,7 +704,17 @@ export default function App() {
   const refreshBridgeState = useCallback(async () => {
     const targetBotId = activeBotIdRef.current;
     try {
-      const [nextConfig, nextInfo, nextContacts, nextMedia, nextLogs, nextPlugins] = await Promise.all([
+      const [
+        nextConfig,
+        nextInfo,
+        nextContacts,
+        nextMedia,
+        nextLogs,
+        nextPlugins,
+        nextMonitor,
+        nextAnalytics,
+        nextPluginRegistry,
+      ] = await Promise.all([
         bridge.getBotConfig(),
         bridge.getBotInfo(),
         bridge.getContactsPage
@@ -661,6 +725,15 @@ export default function App() {
           : bridge.getCapturedMedia(),
         bridge.getLogs ? bridge.getLogs() : Promise.resolve(null),
         bridge.getPlugins ? bridge.getPlugins().catch(() => null) : Promise.resolve(null),
+        !isMock && bridge instanceof WebBackendBotBridge
+          ? controlApiClient.getSystemMonitor().catch(() => null)
+          : Promise.resolve(null),
+        !isMock && bridge instanceof WebBackendBotBridge
+          ? controlApiClient.getAnalytics().catch(() => null)
+          : Promise.resolve(null),
+        !isMock && bridge instanceof WebBackendBotBridge
+          ? controlApiClient.getPluginRegistry().catch(() => null)
+          : Promise.resolve(null),
       ]);
       // Prevent older slow response from overwriting newly selected bot context
       if (activeBotIdRef.current !== targetBotId) {
@@ -674,9 +747,18 @@ export default function App() {
       if (nextPlugins) {
         setPlugins(nextPlugins);
       }
+      if (nextMonitor) {
+        setSystemMonitor(nextMonitor);
+      }
+      if (nextAnalytics) {
+        setAnalyticsSnapshot(nextAnalytics);
+      }
+      if (nextPluginRegistry) {
+        setPluginRegistry(nextPluginRegistry);
+      }
       if (nextLogs) {
         setLogs(
-          nextLogs.map((entry) => ({
+          nextLogs.slice(0, logRetentionLimitRef.current).map((entry) => ({
             ...entry,
             message: sanitizeBotLogMessage(entry.message),
           }))
@@ -688,7 +770,7 @@ export default function App() {
       }
       // Newly registered accounts with 0 bots will switch to the Multi-Bot screen
     }
-  }, [bridge]);
+  }, [bridge, isMock]);
 
   const refreshMultiBots = useCallback(async () => {
     if (isMock || !(bridge instanceof WebBackendBotBridge)) return;
@@ -860,7 +942,7 @@ export default function App() {
       };
       setLogs((prev) => {
         if (prev.some((p) => p.id === cleanEntry.id)) return prev;
-        return [cleanEntry, ...prev].slice(0, 300);
+        return [cleanEntry, ...prev].slice(0, logRetentionLimitRef.current);
       });
     });
 
@@ -918,6 +1000,27 @@ export default function App() {
       unsubWsConn?.();
     };
   }, [authStatus?.authEnforced, authUser, bridge, isMock, refreshBridgeState, refreshMultiBots]);
+
+  // Visibility-aware periodic dashboard & telemetry refresh when enabled
+  useEffect(() => {
+    if (!corePrefs.dashboardAutoRefresh || isMock || typeof window === 'undefined') {
+      return;
+    }
+    if (authStatus?.authEnforced && !authUser) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (!backendReachable) return;
+      void refreshBridgeState();
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [
+    authStatus?.authEnforced,
+    authUser,
+    backendReachable,
+    corePrefs.dashboardAutoRefresh,
+    isMock,
+    refreshBridgeState,
+  ]);
 
   useEffect(() => {
     const prev = prevConnectionStateRef.current;
@@ -992,6 +1095,25 @@ export default function App() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const requestStopWithConfirmation = () => {
+    if (!corePrefs.confirmRiskyActions) {
+      void handleStop();
+      return;
+    }
+    setPendingRiskyAction({
+      title: lang === 'id' ? 'Hentikan Bot WhatsApp?' : 'Stop WhatsApp Bot?',
+      description:
+        lang === 'id'
+          ? 'Bot akan berhenti memproses pesan dan story sampai dijalankan kembali. Sesi login WhatsApp Anda tetap tersimpan aman.'
+          : 'Bot will pause message and story processing until started again. Your WhatsApp session remains safely saved.',
+      confirmLabel: lang === 'id' ? 'Ya, Hentikan Bot' : 'Yes, Stop Bot',
+      onConfirm: async () => {
+        setPendingRiskyAction(null);
+        await handleStop();
+      },
+    });
   };
 
   const handleReconnect = async () => {
@@ -1290,12 +1412,41 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#F6F2F6] flex">
+    <div className="min-h-screen bg-[#070B12] text-[#F1F5F9] flex">
       {!splashDismissed && (
         <SplashGate ready={appReady} onComplete={() => setSplashDismissed(true)} />
       )}
 
       <AdminUsersModal open={adminUsersOpen} onClose={() => setAdminUsersOpen(false)} />
+
+      <ConfirmActionModal
+        open={Boolean(pendingRiskyAction)}
+        title={pendingRiskyAction?.title ?? ''}
+        description={pendingRiskyAction?.description ?? ''}
+        confirmLabel={pendingRiskyAction?.confirmLabel ?? (lang === 'id' ? 'Lanjutkan' : 'Proceed')}
+        cancelLabel={lang === 'id' ? 'Batal' : 'Cancel'}
+        busy={busy}
+        onCancel={() => setPendingRiskyAction(null)}
+        onConfirm={() => (pendingRiskyAction ? pendingRiskyAction.onConfirm() : undefined)}
+      />
+
+      <TechnicalDrawer
+        open={technicalDrawerOpen}
+        initialTab={technicalDrawerTab}
+        language={lang}
+        experienceMode={corePrefs.experienceMode}
+        onChangeExperienceMode={(mode: ExperienceMode) =>
+          handleUpdateCorePrefs({ experienceMode: mode })
+        }
+        onClose={() => setTechnicalDrawerOpen(false)}
+        botInfo={info}
+        systemMonitor={systemMonitor}
+        pluginSnapshot={pluginRegistry}
+        localRuntimeStatus={localRuntimeStatus}
+        reliabilitySnap={reliabilitySnap}
+        isMockMode={info.isMock}
+        onRefreshMonitor={refreshBridgeState}
+      />
 
       <OwnerReauthModal
         open={reauthModalOpen}
@@ -1354,18 +1505,21 @@ export default function App() {
       />
 
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-[#302833] lg:bg-[#141217]">
-        <div className="flex h-16 items-center justify-between border-b border-[#302833] px-5">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-[#1E293B] lg:bg-[#0E1523]">
+        <div className="flex h-16 items-center justify-between border-b border-[#1E293B] px-5">
           <div className="flex items-center gap-2.5 min-w-0">
             <AppMark
               size={28}
               pulseActive={isRunning}
               pulseTone={info.connectionState === 'CONNECTED' && !info.isMock ? 'success' : 'warning'}
             />
-            <span className="truncate font-display text-base font-extrabold tracking-tight text-[#F6F2F6]">
-              CUYARA <span className="text-[#E92E9A]">Core</span>
+            <span className="truncate font-display text-base font-extrabold tracking-tight text-[#F1F5F9]">
+              CUYARA <span className="text-[#10B981]">Core</span>
             </span>
           </div>
+          <span className="rounded border border-[#10B981]/35 bg-[#10B981]/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#34D399]">
+            {corePrefs.experienceMode === 'BEGINNER' ? 'GUIDE' : 'TECH'}
+          </span>
         </div>
 
         <nav aria-label="Primary Navigation" className="flex-1 overflow-y-auto space-y-4 p-4">
@@ -1381,7 +1535,7 @@ export default function App() {
                 : 'System & Docs';
             return (
               <div key={groupKey} className="space-y-1">
-                <p className="px-3 pb-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#AAA1AC]/70">
+                <p className="px-3 pb-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
                   {groupTitle}
                 </p>
                 {groupItems.map((item) => {
@@ -1393,14 +1547,14 @@ export default function App() {
                       key={item.id}
                       type="button"
                       onClick={() => setActiveSection(item.id)}
-                      className={`flex w-full min-h-[40px] items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E92E9A] ${
+                      className={`flex w-full min-h-[40px] items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] ${
                         active
-                          ? 'bg-[#E92E9A]/15 text-[#F6F2F6] border border-[#E92E9A]/40 shadow-[0_0_16px_rgba(233,46,154,0.12)]'
-                          : 'text-[#AAA1AC] hover:bg-[#1C1720] hover:text-[#F6F2F6] border border-transparent'
+                          ? 'bg-[#10B981]/14 text-[#F1F5F9] border border-[#10B981]/40 shadow-[0_0_16px_rgba(16,185,129,0.12)]'
+                          : 'text-[#94A3B8] hover:bg-[#131D2E] hover:text-[#F1F5F9] border border-transparent'
                       }`}
                     >
                       <Icon
-                        className={`h-4 w-4 shrink-0 ${active ? 'text-[#E92E9A]' : 'text-[#AAA1AC]'}`}
+                        className={`h-4 w-4 shrink-0 ${active ? 'text-[#34D399]' : 'text-[#94A3B8]'}`}
                         aria-hidden="true"
                       />
                       <span className="truncate">{getNavLabel(item.id)}</span>
@@ -1420,15 +1574,33 @@ export default function App() {
           })}
         </nav>
 
-        <div className="border-t border-[#302833] p-4">
-          <div className="text-xs text-[#AAA1AC] px-1 space-y-0.5">
-            <p className="font-mono font-medium text-[#F6F2F6] truncate">
+        <div className="border-t border-[#1E293B] p-4 space-y-2.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleOpenSystemControlTab('migration')}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-1.5 text-[11px] font-medium text-[#22D3EE] hover:border-[#06B6D4]/50"
+            >
+              <KeyRound className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{lang === 'id' ? 'Migrasi' : 'Migrate'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenSystemControlTab('settings')}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-1.5 text-[11px] font-medium text-[#34D399] hover:border-[#10B981]/50"
+            >
+              <Settings className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{lang === 'id' ? 'Setelan' : 'Settings'}</span>
+            </button>
+          </div>
+          <div className="text-xs text-[#94A3B8] px-1 space-y-0.5">
+            <p className="font-mono font-medium text-[#F1F5F9] truncate">
               {installedAppInfo.packageName} · arm64-v8a
             </p>
-            <p className="font-mono text-[11px] text-[#AAA1AC] truncate">
+            <p className="font-mono text-[11px] text-[#94A3B8] truncate">
               v{installedAppInfo.versionName} (Build {installedAppInfo.versionCode})
             </p>
-            <p className="truncate">Ref: itsmeecuya/CUYARA-Core</p>
+            <p className="truncate text-[#64748B]">Ref: itsmecuya/CUYARA-Core</p>
           </div>
         </div>
       </aside>
@@ -1437,12 +1609,12 @@ export default function App() {
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-black/75"
+            className="fixed inset-0 bg-[#020617]/80 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 flex w-72 flex-col border-r border-[#302833] bg-[#141217]">
-            <div className="flex h-16 items-center justify-between border-b border-[#302833] px-5">
+          <aside className="relative z-10 flex w-72 flex-col border-r border-[#1E293B] bg-[#0E1523]">
+            <div className="flex h-16 items-center justify-between border-b border-[#1E293B] px-5">
               <div className="flex items-center gap-2.5">
                 <AppMark
                   size={28}
@@ -1451,15 +1623,15 @@ export default function App() {
                     info.connectionState === 'CONNECTED' && !info.isMock ? 'success' : 'warning'
                   }
                 />
-                <span className="font-display text-base font-extrabold text-[#F6F2F6]">
-                  CUYARA <span className="text-[#E92E9A]">Core</span>
+                <span className="font-display text-base font-extrabold text-[#F1F5F9]">
+                  CUYARA <span className="text-[#10B981]">Core</span>
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
                 aria-label="Close navigation menu"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#AAA1AC] hover:text-[#F6F2F6]"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#94A3B8] hover:text-[#F1F5F9]"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -1477,7 +1649,7 @@ export default function App() {
                     : 'System & Docs';
                 return (
                   <div key={groupKey} className="space-y-1">
-                    <p className="px-3 pb-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#AAA1AC]/70">
+                    <p className="px-3 pb-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
                       {groupTitle}
                     </p>
                     {groupItems.map((item) => {
@@ -1494,12 +1666,12 @@ export default function App() {
                           }}
                           className={`flex w-full min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${
                             active
-                              ? 'bg-[#E92E9A]/15 text-[#F6F2F6] border border-[#E92E9A]/40'
-                              : 'text-[#AAA1AC] hover:bg-[#1C1720] hover:text-[#F6F2F6]'
+                              ? 'bg-[#10B981]/14 text-[#F1F5F9] border border-[#10B981]/40'
+                              : 'text-[#94A3B8] hover:bg-[#131D2E] hover:text-[#F1F5F9]'
                           }`}
                         >
                           <Icon
-                            className={`h-4 w-4 shrink-0 ${active ? 'text-[#E92E9A]' : 'text-[#AAA1AC]'}`}
+                            className={`h-4 w-4 shrink-0 ${active ? 'text-[#34D399]' : 'text-[#94A3B8]'}`}
                             aria-hidden="true"
                           />
                           <span className="truncate">{getNavLabel(item.id)}</span>
@@ -1518,29 +1690,53 @@ export default function App() {
                 );
               })}
             </nav>
+            <div className="border-t border-[#1E293B] p-4 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  handleOpenSystemControlTab('migration');
+                  setMobileNavOpen(false);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-xs font-medium text-[#22D3EE]"
+              >
+                <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                <span>{lang === 'id' ? 'Migrasi' : 'Migrate'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleOpenSystemControlTab('settings');
+                  setMobileNavOpen(false);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-xs font-medium text-[#34D399]"
+              >
+                <Settings className="h-3.5 w-3.5 shrink-0" />
+                <span>{lang === 'id' ? 'Setelan' : 'Settings'}</span>
+              </button>
+            </div>
           </aside>
         </div>
       )}
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex min-h-[64px] items-center justify-between gap-2 sm:gap-4 border-b border-[#302833] bg-[#141217]/95 px-3 py-2 sm:px-8 sm:py-0 backdrop-blur-sm">
+        <header className="sticky top-0 z-30 flex min-h-[64px] items-center justify-between gap-2 sm:gap-4 border-b border-[#1E293B] bg-[#0E1523]/95 px-3 py-2 sm:px-8 sm:py-0 backdrop-blur-sm">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#302833] bg-[#1C1720] text-[#F6F2F6] lg:hidden active:scale-[0.96]"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] lg:hidden active:scale-[0.96]"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
-            <h1 className="truncate font-display text-base sm:text-lg font-bold tracking-tight text-[#F6F2F6]">
+            <h1 className="truncate font-display text-base sm:text-lg font-bold tracking-tight text-[#F1F5F9]">
               {currentNavLabel}
             </h1>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <div className="hidden sm:block">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <div className="hidden xl:block">
               <BotConnectionStateBadge
                 state={info.connectionState}
                 isMock={info.isMock}
@@ -1550,17 +1746,69 @@ export default function App() {
               />
             </div>
 
+            {/* Experience Mode Switcher (Beginner Guided vs Advanced) */}
+            <div
+              className="hidden sm:inline-flex items-center rounded-lg border border-[#1E293B] bg-[#070B12] p-0.5 text-[11px]"
+              aria-label={lang === 'id' ? 'Mode Pengalaman Control Center' : 'Control Center Mode'}
+            >
+              <button
+                type="button"
+                onClick={() => handleUpdateCorePrefs({ experienceMode: 'BEGINNER' })}
+                className={`rounded-md px-2 py-1 font-medium transition-colors whitespace-nowrap ${
+                  corePrefs.experienceMode === 'BEGINNER'
+                    ? 'bg-[#10B981] text-[#052E16] font-semibold'
+                    : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                {lang === 'id' ? 'Pemula' : 'Guided'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleUpdateCorePrefs({ experienceMode: 'ADVANCED' })}
+                className={`rounded-md px-2 py-1 font-medium transition-colors whitespace-nowrap ${
+                  corePrefs.experienceMode === 'ADVANCED'
+                    ? 'bg-[#06B6D4] text-[#042F2E] font-semibold'
+                    : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                {lang === 'id' ? 'Teknis' : 'Advanced'}
+              </button>
+            </div>
+
+            {/* Technical Drawer Trigger */}
+            <button
+              type="button"
+              onClick={() => handleOpenTechnicalDrawer()}
+              aria-label={lang === 'id' ? 'Buka Technical Inspector Drawer' : 'Open Technical Inspector Drawer'}
+              title={lang === 'id' ? 'Inspector Teknis Core' : 'Core Technical Inspector'}
+              className="inline-flex h-9 w-9 md:h-auto md:w-auto md:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#06B6D4]/40 bg-[#06B6D4]/12 md:px-2.5 md:py-1.5 text-xs font-medium text-[#22D3EE] hover:bg-[#06B6D4]/20 whitespace-nowrap"
+            >
+              <Activity className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">{lang === 'id' ? 'Inspector' : 'Inspector'}</span>
+            </button>
+
+            {/* Quick Settings Trigger */}
+            <button
+              type="button"
+              onClick={() => handleOpenSystemControlTab('settings')}
+              aria-label={lang === 'id' ? 'Pengaturan Control Center' : 'Control Center Settings'}
+              title={lang === 'id' ? 'Pengaturan & Migrasi' : 'Settings & Migration'}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#94A3B8] hover:border-[#10B981]/50 hover:text-[#34D399]"
+            >
+              <Settings className="h-4 w-4" aria-hidden="true" />
+            </button>
+
             {/* Global Language Toggle (id / en) */}
             <div
-              className="inline-flex items-center gap-0.5 sm:gap-1 rounded-lg border border-[#302833] bg-[#09090B] p-0.5 sm:p-1 text-[11px] sm:text-xs"
+              className="inline-flex items-center gap-0.5 sm:gap-1 rounded-lg border border-[#1E293B] bg-[#070B12] p-0.5 sm:p-1 text-[11px] sm:text-xs"
               aria-label={copy.controls.languageLabel}
             >
-              <Languages className="hidden sm:block ml-1 h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+              <Languages className="hidden sm:block ml-1 h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
               <button
                 type="button"
                 onClick={() => void handleUpdateConfig({ language: 'id' })}
                 className={`rounded px-1.5 sm:px-2 py-1 sm:py-0.5 font-mono font-semibold ${
-                  lang === 'id' ? 'bg-[#E92E9A] text-[#F6F2F6]' : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                  lang === 'id' ? 'bg-[#10B981] text-[#052E16]' : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                 }`}
               >
                 ID
@@ -1569,7 +1817,7 @@ export default function App() {
                 type="button"
                 onClick={() => void handleUpdateConfig({ language: 'en' })}
                 className={`rounded px-1.5 sm:px-2 py-1 sm:py-0.5 font-mono font-semibold ${
-                  lang === 'en' ? 'bg-[#E92E9A] text-[#F6F2F6]' : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                  lang === 'en' ? 'bg-[#10B981] text-[#052E16]' : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                 }`}
               >
                 EN
@@ -1586,8 +1834,8 @@ export default function App() {
               title={copy.controls.backgroundGuard}
               className={`inline-flex h-9 w-9 sm:h-auto sm:w-auto sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border sm:px-2.5 sm:py-1.5 text-xs font-medium transition-all whitespace-nowrap ${
                 reliabilityStatus.allRequiredReady
-                  ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A] hover:border-[#35C98A]'
-                  : 'border-[#F0B44D]/55 bg-[#F0B44D]/15 text-[#F0B44D] hover:bg-[#F0B44D]/25'
+                  ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399] hover:border-[#10B981]'
+                  : 'border-[#F59E0B]/55 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25'
               }`}
             >
               <ShieldCheck className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
@@ -1613,24 +1861,24 @@ export default function App() {
               }
               title={
                 releaseStatus?.hasUpdate
-                  ? `${copy.controls.updateAvailable}: ${releaseStatus.latestVersion} (rilis publik itsmeecuya/CUYARA-Core)`
+                  ? `${copy.controls.updateAvailable}: ${releaseStatus.latestVersion} (rilis publik itsmecuya/CUYARA-Core)`
                   : checkingUpdate
                   ? copy.controls.checkingUpdate
-                  : `${copy.controls.checkUpdate} · itsmeecuya/CUYARA-Core`
+                  : `${copy.controls.checkUpdate} · itsmecuya/CUYARA-Core`
               }
               className={`cuyara-btn-interactive relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-all ${
                 releaseStatus?.hasUpdate
-                  ? 'border-[#F0B44D]/75 bg-[#F0B44D]/15 text-[#F0B44D] hover:bg-[#F0B44D]/25'
-                  : 'border-[#302833] bg-[#1C1720] text-[#F6F2F6] hover:border-[#E92E9A]/60'
+                  ? 'border-[#F59E0B]/75 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25'
+                  : 'border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] hover:border-[#10B981]/60'
               }`}
             >
               <BellRing
                 className={`h-4 w-4 ${
                   checkingUpdate
-                    ? 'animate-pulse text-[#E92E9A]'
+                    ? 'animate-pulse text-[#22D3EE]'
                     : releaseStatus?.hasUpdate
-                    ? 'text-[#F0B44D]'
-                    : 'text-[#E92E9A]'
+                    ? 'text-[#FBBF24]'
+                    : 'text-[#10B981]'
                 }`}
                 aria-hidden="true"
               />
@@ -1639,8 +1887,8 @@ export default function App() {
                   aria-hidden="true"
                   className="absolute -right-1 -top-1 flex h-3 w-3 items-center justify-center"
                 >
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#F0B44D] opacity-75" />
-                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full border border-[#141217] bg-[#F06476]" />
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#F59E0B] opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full border border-[#0E1523] bg-[#F43F5E]" />
                 </span>
               )}
             </button>
@@ -1650,9 +1898,9 @@ export default function App() {
               onClick={() => setOnboardingOpen(true)}
               aria-label="Panduan Cepat Pengguna Baru"
               title="Panduan Cepat"
-              className="inline-flex h-9 w-9 md:h-auto md:w-auto md:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] md:px-2.5 md:py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60 whitespace-nowrap"
+              className="inline-flex h-9 w-9 md:h-auto md:w-auto md:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] md:px-2.5 md:py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60 whitespace-nowrap"
             >
-              <BookOpen className="h-4 w-4 md:h-3.5 md:w-3.5 text-[#E92E9A]" aria-hidden="true" />
+              <BookOpen className="h-4 w-4 md:h-3.5 md:w-3.5 text-[#10B981]" aria-hidden="true" />
               <span className="hidden md:inline">{lang === 'id' ? 'Panduan' : 'Guide'}</span>
             </button>
 
@@ -1662,9 +1910,9 @@ export default function App() {
                 onClick={() => setAdminUsersOpen(true)}
                 aria-label="Kelola Akun Pengguna"
                 title="Kelola Akun Teman"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E92E9A]/45 bg-[#E92E9A]/15 px-2.5 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:bg-[#E92E9A]/25 whitespace-nowrap"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#10B981]/45 bg-[#10B981]/15 px-2.5 py-1.5 text-xs font-semibold text-[#34D399] hover:bg-[#10B981]/25 whitespace-nowrap"
               >
-                <Users className="h-3.5 w-3.5 text-[#F44BAA]" aria-hidden="true" />
+                <Users className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
                 <span className="hidden sm:inline">{lang === 'id' ? 'Akun' : 'Users'}</span>
               </button>
             )}
@@ -1672,7 +1920,7 @@ export default function App() {
             {ownerSecurity?.isLanClient && (
               <span
                 title={`Sesi Local Web Dashboard (#DASBOR)${ownerSecurity.lanTokenLabel ? ` · ${ownerSecurity.lanTokenLabel}` : ''}`}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#35C98A]/40 bg-[#35C98A]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#35C98A] whitespace-nowrap"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#10B981]/40 bg-[#10B981]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#34D399] whitespace-nowrap"
               >
                 <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">LAN</span>
@@ -1685,7 +1933,7 @@ export default function App() {
                 onClick={() => void handleLockLocalOwner()}
                 aria-label="Kunci aplikasi CUYARA Core"
                 title="Kunci Aplikasi (PIN Owner Lokal)"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-2.5 py-1.5 text-xs font-medium text-[#AAA1AC] hover:border-[#F0B44D]/60 hover:text-[#F0B44D] whitespace-nowrap"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#F59E0B]/60 hover:text-[#FBBF24] whitespace-nowrap"
               >
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden lg:inline">{lang === 'id' ? 'Kunci' : 'Lock'}</span>
@@ -1698,7 +1946,7 @@ export default function App() {
                 onClick={() => void handleLogout()}
                 aria-label={`Keluar dari ${authUser.username}`}
                 title={`Masuk sebagai @${authUser.username} · Klik untuk Keluar`}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-2.5 py-1.5 text-xs font-medium text-[#AAA1AC] hover:border-[#F06476]/60 hover:text-[#F06476] whitespace-nowrap"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#F43F5E]/60 hover:text-[#FB7185] whitespace-nowrap"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden lg:inline font-mono">@{authUser.username}</span>
@@ -1709,18 +1957,18 @@ export default function App() {
         </header>
 
         {/* Global Quick Bot Runtime Control Strip */}
-        <div className="border-b border-[#302833] bg-[#09090B]/95 px-4 py-4 sm:px-8 sm:py-3">
+        <div className="border-b border-[#1E293B] bg-[#070B12]/95 px-4 py-4 sm:px-8 sm:py-3">
           <div className="mx-auto flex max-w-7xl flex-col items-stretch gap-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="flex flex-col gap-2 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-2">
               {!info.isMock && botsSnapshot && botsSnapshot.bots.length > 0 && (
                 <>
-                  <label className="inline-flex w-full sm:w-auto items-center gap-2 text-[#AAA1AC]">
-                    <Bot className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0 text-[#E92E9A]" aria-hidden="true" />
+                  <label className="inline-flex w-full sm:w-auto items-center gap-2 text-[#94A3B8]">
+                    <Bot className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0 text-[#10B981]" aria-hidden="true" />
                     <select
                       aria-label="Pilih Bot Aktif"
                       value={activeBotId}
                       onChange={(e) => void handleSelectActiveBot(e.target.value)}
-                      className="flex-1 sm:flex-none rounded-lg sm:rounded-md border border-[#302833] bg-[#141217] px-3 py-2 sm:px-2 sm:py-1 font-mono text-xs sm:text-[11px] font-semibold text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                      className="flex-1 sm:flex-none rounded-lg sm:rounded-md border border-[#1E293B] bg-[#0E1523] px-3 py-2 sm:px-2 sm:py-1 font-mono text-xs sm:text-[11px] font-semibold text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                     >
                       {botsSnapshot.bots.map((b) => (
                         <option key={b.id} value={b.id}>
@@ -1729,23 +1977,23 @@ export default function App() {
                       ))}
                     </select>
                   </label>
-                  <span className="hidden sm:inline text-[#302833]">|</span>
+                  <span className="hidden sm:inline text-[#1E293B]">|</span>
                 </>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-[#302833]/70 bg-[#141217]/70 px-3 py-2 sm:contents sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
-                <span className="text-[#AAA1AC]">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-[#1E293B]/70 bg-[#0E1523]/70 px-3 py-2 sm:contents sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                <span className="text-[#94A3B8]">
                   {copy.dashboard.connectedNumberLabel}:{' '}
-                  <strong className="font-mono text-[#F6F2F6]">
+                  <strong className="font-mono text-[#F1F5F9]">
                     {info.connectedPhone
                       ? formatPhoneWithSensor(info.connectedPhone, config.sensorNomor)
                       : copy.dashboard.notConnected}
                   </strong>
                 </span>
-                <span className="hidden sm:inline text-[#302833]">|</span>
-                <span className="text-[#AAA1AC]">
+                <span className="hidden sm:inline text-[#1E293B]">|</span>
+                <span className="text-[#94A3B8]">
                   {copy.dashboard.sessionStatusLabel}:{' '}
                   <strong
-                    className={info.sessionExists ? 'font-medium text-[#35C98A]' : 'text-[#F0B44D]'}
+                    className={info.sessionExists ? 'font-medium text-[#34D399]' : 'text-[#FBBF24]'}
                   >
                     {info.sessionExists
                       ? copy.dashboard.sessionPresent
@@ -1760,19 +2008,19 @@ export default function App() {
                 type="button"
                 disabled={busy || info.connectionState === 'CONNECTED'}
                 onClick={() => void handleStart()}
-                className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#302833] bg-[#1C1720] px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#F6F2F6] hover:border-[#35C98A]/60 disabled:opacity-45"
+                className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#10B981]/40 bg-[#10B981]/12 px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#34D399] hover:border-[#10B981] hover:bg-[#10B981]/20 disabled:opacity-45"
               >
-                <Play className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-[#35C98A]" aria-hidden="true" />
+                <Play className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-[#34D399]" aria-hidden="true" />
                 <span>{copy.controls.start}</span>
               </button>
 
               <button
                 type="button"
                 disabled={busy || info.connectionState === 'DISCONNECTED'}
-                onClick={() => void handleStop()}
-                className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#302833] bg-[#1C1720] px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#F6F2F6] hover:border-[#F06476]/60 disabled:opacity-45"
+                onClick={requestStopWithConfirmation}
+                className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#F1F5F9] hover:border-[#F43F5E]/60 disabled:opacity-45"
               >
-                <Square className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-[#F06476]" aria-hidden="true" />
+                <Square className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-[#FB7185]" aria-hidden="true" />
                 <span>{copy.controls.stop}</span>
               </button>
 
@@ -1780,9 +2028,9 @@ export default function App() {
                 type="button"
                 disabled={busy}
                 onClick={() => void handleReconnect()}
-                className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#302833] bg-[#1C1720] px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60 disabled:opacity-45"
+                className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#F1F5F9] hover:border-[#06B6D4]/60 disabled:opacity-45"
               >
-                <RotateCw className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-[#F44BAA]" aria-hidden="true" />
+                <RotateCw className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-[#22D3EE]" aria-hidden="true" />
                 <span>{copy.controls.reconnect}</span>
               </button>
             </div>
@@ -1794,9 +2042,9 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="border-b border-[#F0B44D]/45 bg-[#F0B44D]/12 px-4 py-2.5 sm:px-8"
+            className="border-b border-[#F59E0B]/45 bg-[#F59E0B]/12 px-4 py-2.5 sm:px-8"
           >
-            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 text-xs text-[#F0B44D]">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 text-xs text-[#FBBF24]">
               <div className="flex items-center gap-2 min-w-0">
                 <BellRing className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="font-medium leading-snug">
@@ -1808,7 +2056,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setUpdateModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#F0B44D]/60 bg-[#09090B]/70 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#F0B44D] hover:bg-[#F0B44D]/20 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#F59E0B]/60 bg-[#070B12]/70 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/20 whitespace-nowrap"
               >
                 <span>{lang === 'id' ? 'Download Update' : 'Download Update'}</span>
               </button>
@@ -1856,8 +2104,8 @@ export default function App() {
                 aria-live="polite"
                 className={`border-b px-4 py-2 sm:px-8 ${
                   isTransitional
-                    ? 'border-[#F0B44D]/45 bg-[#F0B44D]/10 text-[#F0B44D]'
-                    : 'border-[#F06476]/45 bg-[#F06476]/10 text-[#F06476]'
+                    ? 'border-[#F59E0B]/45 bg-[#F59E0B]/10 text-[#FBBF24]'
+                    : 'border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FB7185]'
                 }`}
               >
                 <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs">
@@ -1879,7 +2127,7 @@ export default function App() {
                       type="button"
                       disabled={retryingBackend}
                       onClick={() => void handleRetryBackendConnection()}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-current/45 bg-[#09090B]/75 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#F6F2F6] hover:bg-[#1C1720] disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-current/45 bg-[#070B12]/75 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#F1F5F9] hover:bg-[#131D2E] disabled:opacity-50"
                     >
                       <RotateCw
                         className={`h-3 w-3 ${retryingBackend ? 'animate-spin' : ''}`}
@@ -1899,17 +2147,17 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleRestartLocalRuntime}
-                        className="rounded-md border border-current/45 bg-[#09090B]/70 px-2.5 py-1 font-mono text-[11px] font-semibold"
+                        className="rounded-md border border-current/45 bg-[#070B12]/70 px-2.5 py-1 font-mono text-[11px] font-semibold"
                       >
                         Restart Runtime Lokal
                       </button>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setActiveSection('logs')}
-                        className="rounded-md border border-current/45 bg-[#09090B]/70 px-2.5 py-1 font-mono text-[11px] font-semibold"
+                        onClick={() => handleOpenSystemControlTab('recovery')}
+                        className="rounded-md border border-current/45 bg-[#070B12]/70 px-2.5 py-1 font-mono text-[11px] font-semibold"
                       >
-                        {lang === 'id' ? 'Diagnostik' : 'Diagnostics'}
+                        {lang === 'id' ? 'Pusat Pemulihan' : 'Recovery Center'}
                       </button>
                     )}
                   </div>
@@ -1937,8 +2185,18 @@ export default function App() {
                   backendReachable={backendReachable}
                   wsConnected={!info.isMock && wsConnected}
                   localRuntimeStatus={localRuntimeStatus}
+                  systemMonitor={systemMonitor}
+                  analyticsSnapshot={analyticsSnapshot}
+                  pluginSnapshot={pluginRegistry}
+                  preferences={corePrefs}
+                  onChangeExperienceMode={(mode) => handleUpdateCorePrefs({ experienceMode: mode })}
+                  onOpenTechnicalDrawer={handleOpenTechnicalDrawer}
+                  onOpenSystemControlTab={handleOpenSystemControlTab}
+                  onRestartLocalRuntime={
+                    isLocalEmbeddedAndroidMode() ? handleRestartLocalRuntime : undefined
+                  }
                   onStart={() => void handleStart()}
-                  onStop={() => void handleStop()}
+                  onStop={requestStopWithConfirmation}
                   onReconnect={() => void handleReconnect()}
                   pairingSuccessNotice={pairingSuccessNotice}
                   onDismissPairingSuccessNotice={() => setPairingSuccessNotice(null)}
@@ -2201,6 +2459,30 @@ export default function App() {
                   language={lang}
                   isMock={info.isMock}
                   info={info}
+                  logs={logs}
+                  activeTab={systemControlTab}
+                  onTabChange={setSystemControlTab}
+                  systemMonitorProp={systemMonitor}
+                  analyticsProp={analyticsSnapshot}
+                  pluginSnapshot={pluginRegistry}
+                  localRuntimeStatus={localRuntimeStatus}
+                  reliabilitySnap={reliabilitySnap}
+                  preferences={corePrefs}
+                  onUpdatePreferences={handleUpdateCorePrefs}
+                  onResetPreferences={handleResetCorePrefs}
+                  config={config}
+                  onUpdateConfig={handleUpdateConfig}
+                  onOpenTechnicalDrawer={handleOpenTechnicalDrawer}
+                  onProbeBackend={handleRetryBackendConnection}
+                  onReconnectWhatsApp={handleReconnect}
+                  onRestartLocalRuntime={
+                    isLocalEmbeddedAndroidMode() ? handleRestartLocalRuntime : undefined
+                  }
+                  onOpenDiagnostics={() => {
+                    setReliabilityStatus(reliabilityAdapter.getStatus());
+                    setReliabilityOpen(true);
+                  }}
+                  onOpenAbout={() => setActiveSection('about')}
                   batteryMode={config.batteryMode ?? 'BALANCED'}
                   onChangeBatteryMode={(batteryMode) => handleUpdateConfig({ batteryMode })}
                   onSyncConfigState={refreshBridgeState}
@@ -2223,7 +2505,10 @@ export default function App() {
                   wsConnected={!info.isMock && wsConnected}
                   reliabilitySnap={reliabilitySnap}
                   onRetryBackend={handleRetryBackendConnection}
+                  onExecuteCommand={handleExecuteCommand}
                   mockController={mockController}
+                  defaultAutoScroll={corePrefs.logAutoScroll}
+                  retentionLimit={corePrefs.logRetentionLimit}
                   onClearLogs={() => {
                     void bridge.clearLogs?.();
                     setLogs([]);

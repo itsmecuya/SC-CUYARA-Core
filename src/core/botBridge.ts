@@ -19,7 +19,7 @@ import type {
 import { paginateAndFilterContacts, paginateAndFilterMedia } from './contactsMediaState';
 import { WebBackendBotBridge } from './webBackendBridge';
 
-export const AUTOREADSTORY_SOURCE_REPO = 'https://github.com/itsmeecuya/CUYARA-Core';
+export const AUTOREADSTORY_SOURCE_REPO = 'https://github.com/itsmecuya/CUYARA-Core';
 
 export const DEFAULT_EMOJI_PRESETS = ['❤️', '🔥', '👍', '😂', '😍', '👏', '🎉', '💯'];
 

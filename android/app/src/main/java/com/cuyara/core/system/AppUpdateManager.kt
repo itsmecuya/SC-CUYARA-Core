@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Manajer pembaruan APK resmi CUYARA Core dari GitHub Releases (itsmeecuya/CUYARA-Core).
+ * Manajer pembaruan APK resmi CUYARA Core dari GitHub Releases (itsmecuya/CUYARA-Core).
  */
 class AppUpdateManager(
     private val context: Context,
@@ -440,7 +440,7 @@ class AppUpdateManager(
             val host = uri.host?.lowercase(Locale.US) ?: return false
             if (host == "github.com") {
                 val path = uri.path?.lowercase(Locale.US) ?: return false
-                return path.startsWith("/itsmeecuya/cuyara-core/releases/download/")
+                return path.startsWith("/itsmecuya/cuyara-core/releases/download/")
             }
             host == "objects.githubusercontent.com" ||
                 host == "release-assets.githubusercontent.com" ||

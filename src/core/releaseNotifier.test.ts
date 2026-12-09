@@ -69,12 +69,12 @@ test('extractVersionCodeFromText and versionCode anti-downgrade checks prevent f
           tag_name: 'v1.0.1',
           name: 'CUYARA Core v1.0.1',
           body: `Build: 2\nSHA-256: \`${validSha}\`\nPerbaikan audio sticker & updater.`,
-          html_url: 'https://github.com/itsmeecuya/CUYARA-Core/releases/tag/v1.0.1',
+          html_url: 'https://github.com/itsmecuya/CUYARA-Core/releases/tag/v1.0.1',
           assets: [
             {
               name: 'cuyara-core-v1.0.1-arm64-release.apk',
               browser_download_url:
-                'https://github.com/itsmeecuya/CUYARA-Core/releases/download/v1.0.1/cuyara-core-v1.0.1-arm64-release.apk',
+                'https://github.com/itsmecuya/CUYARA-Core/releases/download/v1.0.1/cuyara-core-v1.0.1-arm64-release.apk',
               size: 42_000_000,
             },
           ],
@@ -98,7 +98,7 @@ test('extractVersionCodeFromText and versionCode anti-downgrade checks prevent f
           tag_name: 'v1.0.1',
           name: 'Build 1',
           body: 'versionCode: 1',
-          html_url: 'https://github.com/itsmeecuya/CUYARA-Core/releases/tag/v1.0.1',
+          html_url: 'https://github.com/itsmecuya/CUYARA-Core/releases/tag/v1.0.1',
         }),
         { status: 200 }
       ),
@@ -114,7 +114,7 @@ test('extractVersionCodeFromText and versionCode anti-downgrade checks prevent f
         JSON.stringify({
           tag_name: 'v1.0.2',
           body: 'versionCode: 1',
-          html_url: 'https://github.com/itsmeecuya/CUYARA-Core/releases/tag/v1.0.2',
+          html_url: 'https://github.com/itsmecuya/CUYARA-Core/releases/tag/v1.0.2',
         }),
         { status: 200 }
       ),
@@ -125,17 +125,17 @@ test('extractVersionCodeFromText and versionCode anti-downgrade checks prevent f
 test('isOfficialReleaseAssetUrl and extractOfficialApkAsset block unofficial URLs and debug APKs', () => {
   assert.equal(
     isOfficialReleaseAssetUrl(
-      'https://github.com/itsmeecuya/CUYARA-Core/releases/download/v1.0.1/cuyara.apk'
+      'https://github.com/itsmecuya/CUYARA-Core/releases/download/v1.0.1/cuyara.apk'
     ),
     true
   );
   assert.equal(
-    isOfficialReleaseAssetUrl('https://evil.example.com/itsmeecuya/CUYARA-Core/releases/download/v1.apk'),
+    isOfficialReleaseAssetUrl('https://evil.example.com/itsmecuya/CUYARA-Core/releases/download/v1.apk'),
     false
   );
   assert.equal(
     isOfficialReleaseAssetUrl(
-      'http://github.com/itsmeecuya/CUYARA-Core/releases/download/v1.0.1/cuyara.apk'
+      'http://github.com/itsmecuya/CUYARA-Core/releases/download/v1.0.1/cuyara.apk'
     ),
     false
   );
@@ -150,7 +150,7 @@ test('isOfficialReleaseAssetUrl and extractOfficialApkAsset block unofficial URL
     {
       name: 'cuyara-debug.apk',
       browser_download_url:
-        'https://github.com/itsmeecuya/CUYARA-Core/releases/download/v1.0.1/cuyara-debug.apk',
+        'https://github.com/itsmecuya/CUYARA-Core/releases/download/v1.0.1/cuyara-debug.apk',
     },
     {
       name: 'cuyara-evil.apk',
@@ -159,7 +159,7 @@ test('isOfficialReleaseAssetUrl and extractOfficialApkAsset block unofficial URL
     {
       name: 'cuyara-arm64-release.apk',
       browser_download_url:
-        'https://github.com/itsmeecuya/CUYARA-Core/releases/download/v1.0.1/cuyara-arm64-release.apk',
+        'https://github.com/itsmecuya/CUYARA-Core/releases/download/v1.0.1/cuyara-arm64-release.apk',
       digest: `sha256:${'b'.repeat(64)}`,
     },
   ]);
@@ -190,7 +190,7 @@ test('checkLatestGitHubRelease falls back cleanly when no release exists yet and
 
   assert.equal(noRelease.status, 'no-release');
   assert.equal(noRelease.hasUpdate, false);
-  assert.equal(GITHUB_RELEASES_PAGE_URL, 'https://github.com/itsmeecuya/CUYARA-Core/releases');
+  assert.equal(GITHUB_RELEASES_PAGE_URL, 'https://github.com/itsmecuya/CUYARA-Core/releases');
   assert.equal(noRelease.releaseUrl, GITHUB_RELEASES_PAGE_URL);
 
   const preRelease = await checkLatestGitHubRelease({
@@ -205,7 +205,7 @@ test('checkLatestGitHubRelease falls back cleanly when no release exists yet and
             {
               tag_name: 'v1.0.0-alpha02',
               name: 'CUYARA Core v1.0.0-alpha02',
-              html_url: 'https://github.com/itsmeecuya/CUYARA-Core/releases/tag/v1.0.0-alpha02',
+              html_url: 'https://github.com/itsmecuya/CUYARA-Core/releases/tag/v1.0.0-alpha02',
               draft: false,
             },
           ]),
@@ -237,7 +237,7 @@ test('loadGitHubWelcomeConfig parses GitHub JSON, resolves relative asset paths,
           message: 'Halo teman-teman, versi terbaru sudah siap!',
           imagePath: 'assets/welcome-banner.jpg',
           ctaLabel: 'Cek Sekarang',
-          ctaUrl: 'https://github.com/itsmeecuya/CUYARA-Core/releases',
+          ctaUrl: 'https://github.com/itsmecuya/CUYARA-Core/releases',
           latestAppVersion: '1.0.0',
           latestAppVersionCode: 1,
         }),
@@ -249,7 +249,7 @@ test('loadGitHubWelcomeConfig parses GitHub JSON, resolves relative asset paths,
   assert.equal(config.title, 'Update Besar CUYARA Core');
   assert.equal(
     config.imagePath,
-    'https://raw.githubusercontent.com/itsmeecuya/CUYARA-Core/main/assets/welcome-banner.jpg'
+    'https://raw.githubusercontent.com/itsmecuya/CUYARA-Core/main/assets/welcome-banner.jpg'
   );
   assert.equal(config.latestAppVersion, '1.0.0');
   assert.equal(config.latestAppVersionCode, 1);

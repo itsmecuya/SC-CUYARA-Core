@@ -6,7 +6,7 @@
   "message": "CUYARA Core merupakan platform inti otomasi WhatsApp dengan isolasi penyimpanan mandiri, manajemen multi-bot, fitur otomatisasi, kecerdasan buatan Gemini, pengelolaan media, dan kontrol runtime dalam satu aplikasi Android.",
   "imagePath": "assets/welcome-banner.jpg",
   "ctaLabel": "Cek Update",
-  "ctaUrl": "https://github.com/itsmeecuya/CUYARA-Core/releases",
+  "ctaUrl": "https://github.com/itsmecuya/CUYARA-Core/releases",
   "latestAppVersion": "1.0.0",
   "latestAppVersionCode": 1
 }

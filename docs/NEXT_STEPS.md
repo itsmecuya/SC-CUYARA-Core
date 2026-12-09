@@ -1,37 +1,31 @@
-# CUYARA Core — Next Steps (Post-Foundation Approval & Stage 2 Readiness)
+# CUYARA Core — Next Steps (Post-Control Center Build & Device Verification)
 
-Status saat ini: **Fondasi Awal (`CORE-FOUNDATION-01`) selesai di workspace lokal.** Belum ada build APK/AAB, pembuatan repository GitHub, ataupun push kode yang dijalankan pada tahap ini.
+Status saat ini: **GitHub Identity Audit (`itsmecuya`), Build Produksi (`dist/`), Asset Bundling (`android/app/src/main/assets/`), Regresi Penuh (`260/260 PASS`), dan Verifikasi Browser Chromium (14 area Control Center) telah SELESAI.** Repository Git lokal telah diinisialisasi pada branch `main` dengan remote `origin -> https://github.com/itsmecuya/SC-CUYARA-Core.git`.
 
-## 1. Review & Persetujuan Pemilik (Sebelum Tahap 2)
-1. **Persetujuan Desain UI/UX (`docs/UI_UX_PROPOSAL.md`):**
-   - Tinjau struktur 9 modul Control Center, mode Pemula vs Lanjutan, serta pilih **Opsi 1 (Obsidian Cyan-Emerald)**, **Opsi 2 (Graphite Cobalt-Gold)**, **Opsi 3 (Evolved Core Slate-Rose)**, atau tentukan palet khusus untuk mengunci sistem desain CUYARA Core.
-2. **Konfirmasi Username Repository GitHub Tujuan:**
-   - Master Prompt #01 mencantumkan target `itsmeecuya/SC-CUYARA-Core` dan `itsmeecuya/CUYARA-Core` (sedangkan akun GitHub Lite sebelumnya `itsmecuya`). Konfirmasi apakah repo Core memang memakai `itsmeecuya` atau `itsmecuya`.
-
-## 2. Persiapan Repository & Signing Secrets (Ketika Diizinkan)
-1. Buat repository baru secara terpisah dari Lite:
-   - Source repository: `itsmeecuya/SC-CUYARA-Core` (branch `main`)
-   - Public release repository: `itsmeecuya/CUYARA-Core`
-2. Siapkan keystore permanen Core tersendiri dengan alias **`cuyara-core`** (jangan pernah memakai keystore Lite `com.cuyara.lite`).
-3. Konfigurasikan GitHub Secrets khusus Core di repository source:
+## 1. Sinkronisasi GitHub & Signing Secrets (Diperlukan Aksi Owner)
+1. Push branch lokal `main` ke repository source yang sudah ada (`itsmecuya/SC-CUYARA-Core`) menggunakan kredensial owner (PAT / SSH).
+2. Buat repository rilis publik baru di akun **`itsmecuya`**:
+   - Public release repository: `https://github.com/itsmecuya/CUYARA-Core` (saat ini HTTP `404` / belum dibuat).
+3. Siapkan keystore permanen khusus **CUYARA Core** dengan alias **`cuyara-core`** (jangan pernah memakai keystore CUYARA Lite `com.cuyara.lite`).
+4. Konfigurasikan GitHub Secrets di `itsmecuya/SC-CUYARA-Core`:
    - `CUYARA_CORE_KEYSTORE_BASE64`
    - `CUYARA_CORE_STORE_PASSWORD`
    - `CUYARA_CORE_KEY_ALIAS` (`cuyara-core`)
    - `CUYARA_CORE_KEY_PASSWORD`
    - `CUYARA_CORE_RELEASE_TOKEN`
-   - *(Opsional setelah rilis pertama terverifikasi)* `CUYARA_CORE_EXPECTED_CERT_SHA256` pada GitHub Variables.
+   - *(Opsional setelah rilis perdana terverifikasi)* `CUYARA_CORE_EXPECTED_CERT_SHA256` di GitHub Variables.
 
-## 3. Build, Bundling & Verifikasi Nyata (Tahap Berikutnya Saat Diizinkan)
-1. Terapkan desain UI/UX Core yang disetujui + UI modal/halaman **Encrypted Config Migration** di frontend untuk memanggil `/api/bot/migration/{export,preview,import}`.
-2. Jalankan bundling & kompilasi terotorisasi agar `android/app/src/main/assets/` (`web/`, `bot-runtime/server-bundle.cjs`, `build-stamp.json`, `project.zip`) sepenuhnya memuat kode CUYARA Core v1.0.0 Build 1:
-   - `npm run lint`
-   - `npm run build`
-   - `npm run bundle:android-assets`
-3. Kompilasi Debug & Release APK di GitHub Actions / lingkungan Android SDK dan verifikasi dengan `apksigner` + `aapt2`:
-   - `packageName === "com.cuyara.core"` (`versionCode = 1`, `versionName = "1.0.0"`)
-   - Signature v2 & v3 valid dari keystore alias `cuyara-core`
-   - ABI `arm64-v8a` + 16 KB ELF alignment + 0 kebocoran keystore di APK.
-4. Uji di perangkat Android fisik bersama CUYARA Lite (`com.cuyara.lite`) untuk memverifikasi:
-   - Pemasangan berdampingan (*side-by-side install*) tanpa konflik provider/service/channel.
-   - Isolasi total penyimpanan (`filesDir/core_bot/`) & session WhatsApp Core.
-   - Siklus `BootCompletedReceiver`, crash recovery, network recovery, dan migrasi konfigurasi terenkripsi (`CUYARA_ENC_BACKUP_V1` -> Core).
+## 2. Kompilasi Debug & Release APK + Verifikasi Signing & 16 KB (Blocked di Sandbox)
+Jalankan di environment yang memiliki **JDK + Android SDK + Gradle 9.3.1** (atau melalui GitHub Actions setelah push & setup secret):
+1. Kompilasi Debug APK (`./gradlew :app:assembleDebug`) dan Release APK (`./gradlew :app:assembleRelease`).
+2. Verifikasi menggunakan `apksigner verify --verbose --print-certs` & `aapt2`:
+   - `packageName === "com.cuyara.core"` (`versionCode = 1`, `versionName = "1.0.0"`), Debug `.debug`
+   - Signature v2 & v3 valid dari sertifikat alias **`cuyara-core`**
+   - ABI `arm64-v8a` + 16 KB ELF page-size alignment + `0` kebocoran keystore/env di dalam APK.
+
+## 3. Pengujian Perangkat Android Fisik (Side-by-Side dengan CUYARA Lite)
+Uji APK **CUYARA Core** di perangkat Android fisik berdampingan dengan **CUYARA Lite** (`com.cuyara.lite`):
+1. Pemasangan *side-by-side* sukses tanpa konflik `FileProvider`, `NotificationChannel`, atau Intent.
+2. Isolasi penyimpanan (`filesDir/core_bot/`, `core_data/`, `core_downloads/`) serta session WhatsApp Core tidak bercampur dengan Lite.
+3. Pairing QR & 8-digit Pairing Code, koneksi WhatsApp nyata, eksekusi FFmpegKit (`#s`, `#sa`, `#brat`), `#pdf`, `#qris`, Personal Tools, serta migrasi konfigurasi terenkripsi (`CUYARA_ENC_BACKUP_V1` -> Core).
+4. Uji `BotForegroundService`, pemulihan jaringan Wi-Fi <-> Seluler, restart aplikasi, crash recovery, dan `BootCompletedReceiver`.

@@ -8,6 +8,7 @@ import {
   EyeOff,
   FileCheck2,
   Lock,
+  Share2,
   ShieldCheck,
   Upload,
 } from 'lucide-react';
@@ -144,6 +145,38 @@ export const EncryptedConfigMigrationPanel: React.FC<EncryptedConfigMigrationPan
       window.setTimeout(() => setCopiedBundle(false), 2200);
     } catch {
       setExportError('Clipboard tidak tersedia. Gunakan tombol Unduh Ulang.');
+    }
+  };
+
+  const canShareBundle =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const handleShareExportedBundle = async () => {
+    if (!exportResult || !canShareBundle) return;
+    const json = JSON.stringify(exportResult.envelope, null, 2);
+    try {
+      const file = new File([json], exportResult.fileName, { type: 'application/json' });
+      const navWithFiles = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      if (navWithFiles.canShare?.({ files: [file] })) {
+        await navigator.share({
+          title: exportResult.fileName,
+          files: [file],
+        });
+      } else {
+        await navigator.share({
+          title: exportResult.fileName,
+          text: json,
+        });
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setExportError(
+        isId
+          ? 'Berbagi berkas tidak didukung pada browser/WebView ini. Gunakan Unduh atau Salin JSON.'
+          : 'Native share is unavailable here. Use Download or Copy JSON.'
+      );
     }
   };
 
@@ -486,6 +519,16 @@ export const EncryptedConfigMigrationPanel: React.FC<EncryptedConfigMigrationPan
                     >
                       {copiedBundle ? 'Tersalin!' : isId ? 'Salin JSON Amplop' : 'Copy Envelope JSON'}
                     </CoreActionButton>
+                    {canShareBundle ? (
+                      <CoreActionButton
+                        size="sm"
+                        variant="telemetry"
+                        icon={<Share2 className="h-3.5 w-3.5" />}
+                        onClick={() => void handleShareExportedBundle()}
+                      >
+                        {isId ? 'Bagikan Berkas' : 'Share File'}
+                      </CoreActionButton>
+                    ) : null}
                   </div>
                 </div>
               ) : null}

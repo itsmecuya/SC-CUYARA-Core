@@ -134,35 +134,35 @@ export const DependenciesDocsView: React.FC<DependenciesDocsViewProps> = ({ conf
   return (
     <div className="space-y-6">
       {/* Honest Android APK vs Node.js Backend Audit Matrix */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
-        <div className="flex items-center gap-2.5 border-b border-[#302833] pb-3.5">
-          <Cpu className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4">
+        <div className="flex items-center gap-2.5 border-b border-[#1E293B] pb-3.5">
+          <Cpu className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
               {lang === 'id'
                 ? 'Audit Kemampuan Jujur: APK Android Mandiri vs Backend Server'
                 : 'Honest Capability Matrix: Standalone Android APK vs Server Backend'}
             </h2>
-            <p className="text-xs text-[#AAA1AC]">
+            <p className="text-xs text-[#94A3B8]">
               APK Android CUYARA Core menanamkan runtime Node.js ARM64 (Javet 6.0.4) + Express/WebSocket loopback (`127.0.0.1`) + Baileys 7.0.2 + FFmpegKit Full 8.1.9 + Android Bitmap Canvas agar setiap HP menjadi host bot mandiri tanpa VPS.
             </p>
           </div>
         </div>
-        <div className="overflow-x-auto rounded-lg border border-[#302833] bg-[#09090B]">
+        <div className="overflow-x-auto rounded-lg border border-[#1E293B] bg-[#070B12]">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#302833] bg-[#141217] text-[#F6F2F6]">
+            <thead className="border-b border-[#1E293B] bg-[#0E1523] text-[#F1F5F9]">
               <tr>
                 <th className="px-4 py-2.5 font-semibold">Modul / Kemampuan</th>
-                <th className="px-4 py-2.5 font-semibold text-[#35C98A]">Backend Node.js 22 (Desktop/VPS)</th>
-                <th className="px-4 py-2.5 font-semibold text-[#35C98A]">APK Android Native (Javet 6.0.4 + FFmpegKit)</th>
+                <th className="px-4 py-2.5 font-semibold text-[#34D399]">Backend Node.js 22 (Desktop/VPS)</th>
+                <th className="px-4 py-2.5 font-semibold text-[#22D3EE]">APK Android Native (Javet 6.0.4 + FFmpegKit)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#302833]">
+            <tbody className="divide-y divide-[#1E293B]">
               {CAPABILITY_MATRIX.map((row) => (
                 <tr key={row.feature}>
-                  <td className="px-4 py-2.5 font-medium text-[#F6F2F6]">{row.feature}</td>
-                  <td className="px-4 py-2.5 text-[#35C98A]">{row.nodeBackend}</td>
-                  <td className="px-4 py-2.5 text-[#AAA1AC]">{row.androidApk}</td>
+                  <td className="px-4 py-2.5 font-medium text-[#F1F5F9]">{row.feature}</td>
+                  <td className="px-4 py-2.5 text-[#34D399]">{row.nodeBackend}</td>
+                  <td className="px-4 py-2.5 text-[#94A3B8]">{row.androidApk}</td>
                 </tr>
               ))}
             </tbody>
@@ -171,41 +171,41 @@ export const DependenciesDocsView: React.FC<DependenciesDocsViewProps> = ({ conf
       </section>
 
       {/* Complete Indonesian User Guide */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
-        <div className="flex items-center justify-between border-b border-[#302833] pb-3.5">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4">
+        <div className="flex items-center justify-between border-b border-[#1E293B] pb-3.5">
           <div className="flex items-center gap-2.5">
-            <BookOpen className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+            <BookOpen className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
             <div>
-              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+              <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                 Panduan Pengguna Lengkap (docs/USER_GUIDE.md)
               </h2>
-              <p className="text-xs text-[#AAA1AC]">
+              <p className="text-xs text-[#94A3B8]">
                 Panduan penggunaan APK Android mandiri, Multi-Bot, Priority Contacts, Auto Story, Stiker, Store, QRIS, AI, dan Plugins Store.
               </p>
             </div>
           </div>
         </div>
         {isMock ? (
-          <p className="text-xs text-[#AAA1AC]">
-            Mode Mock aktif. Jalankan runtime lokal atau buka file <code className="font-mono text-[#F44BAA]">docs/USER_GUIDE.md</code> di repository untuk membaca panduan penuh.
+          <p className="text-xs text-[#94A3B8]">
+            Mode Mock aktif. Jalankan runtime lokal atau buka file <code className="font-mono text-[#22D3EE]">docs/USER_GUIDE.md</code> di repository untuk membaca panduan penuh.
           </p>
         ) : guideError ? (
-          <p className="text-xs text-[#F06476]">{guideError}</p>
+          <p className="text-xs text-[#FB7185]">{guideError}</p>
         ) : userGuideMd ? (
-          <div className="max-h-[540px] overflow-y-auto rounded-lg border border-[#302833] bg-[#09090B] p-5">
+          <div className="max-h-[540px] overflow-y-auto rounded-lg border border-[#1E293B] bg-[#070B12] p-5">
             <MarkdownRenderer markdown={userGuideMd} />
           </div>
         ) : (
-          <p className="text-xs text-[#AAA1AC]">Memuat docs/USER_GUIDE.md...</p>
+          <p className="text-xs text-[#94A3B8]">Memuat docs/USER_GUIDE.md...</p>
         )}
       </section>
 
       {/* Architecture & CommonJS/ESM Compatibility Banner */}
-      <section className="rounded-xl border border-[#F0B44D]/45 bg-[#141217] p-6 space-y-3">
+      <section className="rounded-xl border border-[#FBBF24]/45 bg-[#0E1523] p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <AlertTriangle className="h-5 w-5 text-[#F0B44D]" aria-hidden="true" />
-            <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+            <AlertTriangle className="h-5 w-5 text-[#FBBF24]" aria-hidden="true" />
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
               {lang === 'id'
                 ? 'Aturan Kompatibilitas ARM64 & Bundling CJS'
                 : 'ARM64 & CJS Bundle Compatibility Rules'}
@@ -215,13 +215,13 @@ export const DependenciesDocsView: React.FC<DependenciesDocsViewProps> = ({ conf
             href={AUTOREADSTORY_SOURCE_REPO}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 text-xs font-medium text-[#F44BAA] hover:border-[#E92E9A]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-xs font-medium text-[#22D3EE] hover:border-[#10B981]"
           >
-            <span>itsmeecuya/CUYARA-Core</span>
+            <span>itsmecuya/CUYARA-Core</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         </div>
-        <p className="text-xs leading-relaxed text-[#AAA1AC]">
+        <p className="text-xs leading-relaxed text-[#94A3B8]">
           {lang === 'id'
             ? 'Seluruh backend Express, WebSocket, MultiBotManager, dan Baileys 7.0.2 dibundel menjadi single-file CJS (server-bundle.cjs) via esbuild agar dapat dieksekusi langsung oleh Javet Node.js ARM64 di dalam proses Android tanpa node_modules/ eksternal maupun Vite.'
             : 'The entire Express, WebSocket, MultiBotManager, and Baileys 7.0.2 backend is bundled into a single-file CJS (server-bundle.cjs) via esbuild so Javet Node.js ARM64 can execute it on-device inside Android without external node_modules/ or Vite.'}
@@ -229,16 +229,16 @@ export const DependenciesDocsView: React.FC<DependenciesDocsViewProps> = ({ conf
       </section>
 
       {/* UI <-> Android Runtime Bridge Contract */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
-        <div className="flex items-center gap-2.5 border-b border-[#302833] pb-4">
-          <Cable className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4">
+        <div className="flex items-center gap-2.5 border-b border-[#1E293B] pb-4">
+          <Cable className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
               {lang === 'id'
                 ? 'Kontrak Interface Komunikasi UI ↔ Android Runtime'
                 : 'UI ↔ Android Runtime Bridge Interface Contract'}
             </h2>
-            <p className="text-xs text-[#AAA1AC]">
+            <p className="text-xs text-[#94A3B8]">
               {lang === 'id'
                 ? 'Terdefinisi di src/core/autoReadStoryTypes.ts dan terhubung ke window.AndroidBotBridge saat dijalankan di Android WebView.'
                 : 'Defined in src/core/autoReadStoryTypes.ts and bound to window.AndroidBotBridge inside Android WebView.'}
@@ -246,17 +246,17 @@ export const DependenciesDocsView: React.FC<DependenciesDocsViewProps> = ({ conf
           </div>
         </div>
 
-        <div className="divide-y divide-[#302833] rounded-xl border border-[#302833] bg-[#09090B]">
+        <div className="divide-y divide-[#1E293B] rounded-xl border border-[#1E293B] bg-[#070B12]">
           {BRIDGE_METHODS.map((row) => (
             <div
               key={row.method}
               className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <div>
-                <p className="font-mono text-xs font-semibold text-[#F44BAA]">{row.method}</p>
-                <p className="text-xs text-[#AAA1AC]">{row.summary}</p>
+                <p className="font-mono text-xs font-semibold text-[#22D3EE]">{row.method}</p>
+                <p className="text-xs text-[#94A3B8]">{row.summary}</p>
               </div>
-              <span className="shrink-0 font-mono text-[11px] text-[#35C98A]">{row.direction}</span>
+              <span className="shrink-0 font-mono text-[11px] text-[#34D399]">{row.direction}</span>
             </div>
           ))}
         </div>
@@ -265,8 +265,8 @@ export const DependenciesDocsView: React.FC<DependenciesDocsViewProps> = ({ conf
       {/* 5 Separated Dependency Categories */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
-          <Package className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
-          <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+          <Package className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
+          <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
             {lang === 'id'
               ? 'Dokumentasi Pemisahan 5 Kategori Dependency'
               : 'Separated 5-Category Dependency Documentation'}
@@ -277,25 +277,25 @@ export const DependenciesDocsView: React.FC<DependenciesDocsViewProps> = ({ conf
           {DEPENDENCY_GROUPS.map((group) => (
             <div
               key={group.id}
-              className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3"
+              className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3"
             >
               <div>
-                <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+                <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
                   {lang === 'id' ? group.titleId : group.titleEn}
                 </h3>
-                <p className="mt-1 text-xs leading-relaxed text-[#AAA1AC]">
+                <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
                   {lang === 'id' ? group.summaryId : group.summaryEn}
                 </p>
               </div>
 
-              <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+              <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
                 {group.items.map((dep) => (
                   <div key={dep.name} className="px-3.5 py-2.5 text-xs space-y-0.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono font-semibold text-[#F6F2F6]">{dep.name}</span>
-                      <span className="text-[11px] text-[#E92E9A]">{dep.role}</span>
+                      <span className="font-mono font-semibold text-[#F1F5F9]">{dep.name}</span>
+                      <span className="text-[11px] text-[#10B981]">{dep.role}</span>
                     </div>
-                    <p className="text-[11px] leading-relaxed text-[#AAA1AC]">{dep.notes}</p>
+                    <p className="text-[11px] leading-relaxed text-[#94A3B8]">{dep.notes}</p>
                   </div>
                 ))}
               </div>
@@ -305,10 +305,10 @@ export const DependenciesDocsView: React.FC<DependenciesDocsViewProps> = ({ conf
       </section>
 
       {/* Next Steps on Android Native & Node.js Runtime */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
-        <div className="flex items-center gap-2.5 border-b border-[#302833] pb-3.5">
-          <Cpu className="h-4 w-4 text-[#35C98A]" aria-hidden="true" />
-          <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4">
+        <div className="flex items-center gap-2.5 border-b border-[#1E293B] pb-3.5">
+          <Cpu className="h-4 w-4 text-[#34D399]" aria-hidden="true" />
+          <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
             {lang === 'id'
               ? 'Tahap Selanjutnya: Android Native & On-Device Node.js Runtime'
               : 'Next Phase: Android Native & On-Device Node.js Runtime'}
@@ -319,23 +319,23 @@ export const DependenciesDocsView: React.FC<DependenciesDocsViewProps> = ({ conf
           {NEXT_ANDROID_STEPS.map((item) => (
             <div
               key={item.step}
-              className="rounded-lg border border-[#302833] bg-[#09090B] p-4 space-y-1.5"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] p-4 space-y-1.5"
             >
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#F6F2F6]">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#35C98A]" aria-hidden="true" />
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#F1F5F9]">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#34D399]" aria-hidden="true" />
                 <span>{item.step}</span>
               </p>
-              <p className="text-xs leading-relaxed text-[#AAA1AC]">{item.detail}</p>
+              <p className="text-xs leading-relaxed text-[#94A3B8]">{item.detail}</p>
             </div>
           ))}
         </div>
 
-        <div className="flex items-start gap-2 rounded-lg border border-[#35C98A]/30 bg-[#35C98A]/5 p-3 text-xs text-[#AAA1AC]">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#35C98A]" aria-hidden="true" />
+        <div className="flex items-start gap-2 rounded-lg border border-[#34D399]/30 bg-[#34D399]/5 p-3 text-xs text-[#94A3B8]">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#34D399]" aria-hidden="true" />
           <span>
             {lang === 'id'
-              ? 'Tanpa VPS, tanpa Firebase/database cloud untuk sesi WhatsApp, tanpa menyimpan auth di localStorage browser, dan merujuk penuh repository itsmeecuya/CUYARA-Core.'
-              : 'No VPS, no Firebase/cloud database for WhatsApp sessions, no browser localStorage session persistence, and referencing the itsmeecuya/CUYARA-Core repository.'}
+              ? 'Tanpa VPS, tanpa Firebase/database cloud untuk sesi WhatsApp, tanpa menyimpan auth di localStorage browser, dan merujuk penuh repository itsmecuya/CUYARA-Core.'
+              : 'No VPS, no Firebase/cloud database for WhatsApp sessions, no browser localStorage session persistence, and referencing the itsmecuya/CUYARA-Core repository.'}
           </span>
         </div>
       </section>

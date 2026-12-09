@@ -66,7 +66,7 @@ test('Scenario 1: Normal startup transitions to RUNTIME READY and WA connect exp
     isMock: false,
     runtimeLabel: 'Node.js Embedded Runtime',
     runtimeEnvironment: 'NODE_BACKEND' as const,
-    sourceRepository: 'itsmeecuya/CUYARA-Core',
+    sourceRepository: 'itsmecuya/CUYARA-Core',
     connectionState: 'CONNECTED' as const,
     runtimeState: 'RUNNING' as const,
     connectedPhone: '628172300004',

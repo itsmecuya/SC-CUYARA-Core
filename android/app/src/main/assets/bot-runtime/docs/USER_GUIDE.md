@@ -1,29 +1,31 @@
-# Panduan Pengguna Resmi CUYARA LITE
+# Panduan Pengguna Resmi CUYARA Core
 
-Dokumen ini menjelaskan cara memakai **CUYARA LITE** — baik sebagai **aplikasi Android mandiri (tanpa VPS/hosting/Termux)** maupun opsional di server VPS multi-pengguna.
+Dokumen ini menjelaskan cara memakai **CUYARA Core** — baik sebagai **aplikasi Android mandiri (tanpa VPS/hosting/Termux)** maupun opsional di server VPS multi-pengguna.
 
 ---
 
 ## 1. Gambaran Sistem & Mode Pakai
 
-CUYARA LITE mendukung dua mode operasional:
+CUYARA Core mendukung dua mode operasional:
 
 ### A. Mode APK Android Mandiri (Rekomendasi — Tanpa VPS / Termux)
-Setiap pengguna cukup memasang APK **CUYARA LITE** di HP Android ARM64 masing-masing:
+Setiap pengguna cukup memasang APK **CUYARA Core** di HP Android ARM64 masing-masing:
 1. **Embedded Node.js ARM64 (Javet 6.0.4) + Baileys 7.0.2**: Berjalan langsung di dalam proses `BotForegroundService` di HP Anda sendiri melalui loopback lokal `http://127.0.0.1:<port>` yang diamankan token acak per-sesi (`CUYARA_LOCAL_RPC_TOKEN`).
 2. **FFmpegKit Full 8.1.9 + Native Android Bitmap Canvas**: Memproses stiker foto/video (`#s`), `#toimg`, `#brat`, `#bratvideo`, QR Maker (`#qr`), dan PDF gambar langsung di HP Anda tanpa server eksternal.
-3. **Privasi Lokal Penuh**: HP Anda adalah host bot Anda sendiri. Data auth Baileys, kontak, stiker, pesan terusan, pengaturan AI, dan toko tersimpan lokal di storage privat aplikasi (`filesDir/bot_data/`). Tidak membutuhkan VPS, domain, Termux, atau login ke server developer.
+3. **Privasi Lokal Penuh**: HP Anda adalah host bot Anda sendiri. Data auth Baileys, kontak, stiker, pesan terusan, pengaturan AI, dan toko tersimpan lokal di storage privat aplikasi (`filesDir/core_bot/`), terpisah penuh dari penyimpanan CUYARA Lite. Tidak membutuhkan VPS, domain, Termux, atau login ke server developer.
 
 ### B. Mode Server VPS / Multi-Pengguna (Opsional)
-Bila dijalankan di Linux VPS (`CUYARA_REQUIRE_AUTH=true`), satu server menampung banyak akun user yang terisolasi di `data/users/<userId>/`, dan pengguna dapat mengakses dashboard lewat browser `https://domain-anda.com`.
+Bila dijalankan di Linux VPS (`CUYARA_REQUIRE_AUTH=true`), satu server menampung banyak akun user yang terisolasi di `data/core/users/<userId>/`, dan pengguna dapat mengakses dashboard lewat browser `https://domain-anda.com`.
 
 ---
 
 ## 2. Membuka Pertama Kali & Alur Start Bot
 
-- **Langsung ke Dashboard**: Saat membuka aplikasi **CUYARA LITE**, Anda langsung masuk ke Dashboard tanpa halaman login penghalang (kunci PIN Owner opsional tetap dapat diaktifkan di menu Keamanan).
+- **Langsung ke Dashboard**: Saat membuka aplikasi **CUYARA Core**, Anda langsung masuk ke Dashboard bertema **Obsidian Emerald Core** tanpa halaman login penghalang (kunci PIN Owner opsional tetap dapat diaktifkan di menu **System Control -> Keamanan**).
+- **Mode Pemula vs Teknis & Technical Inspector Drawer**: Di bilah atas Control Center, pilih **Pemula (Guided)** untuk kartu langkah terpandu yang ringkas atau **Teknis (Advanced)** beserta tombol **Inspector** untuk memantau runtime Node.js, socket WhatsApp, plugin host, bridge WebView, serta diagnostik reliabilitas secara langsung.
+- **Terminal Perintah & Migrasi Konfigurasi Terenkripsi**: Jalankan perintah langsung dari menu **Running Bot / Terminal** (mis. `#menu`, `#status`, `#ping`, `#fitur`) tanpa membuka WhatsApp, dan gunakan **System Control -> Migrasi** untuk mengekspor atau mengimpor konfigurasi terenkripsi AES-256-GCM (`.cuyara.mig.enc`, mendukung impor satu arah konfigurasi CUYARA Lite tanpa menyalin sesi login WA).
 - **Start Bot Otomatis ke Pairing**: Jika belum ada akun WhatsApp yang terhubung dan Anda menekan **Start Bot**, aplikasi otomatis mengarahkan Anda ke halaman **Pairing & Session** dengan pilihan **QR Code** maupun **Pairing Code (8 digit)**.
-- **Pada Mode Server VPS Multi-Pengguna (Opsional)**: Owner dapat mengelola akun `USER` dari menu **Akun** dengan isolasi `data/users/<userId>/`.
+- **Pada Mode Server VPS Multi-Pengguna (Opsional)**: Owner dapat mengelola akun `USER` dari menu **Akun** dengan isolasi `data/core/users/<userId>/`.
 
 ---
 
@@ -114,10 +116,10 @@ Menu **Personal Tools** di sidebar berisi tiga fitur produktivitas pribadi yang 
 
 ## 7. Pengaturan & Izin Android APK agar Bot Tetap Stabil
 
-Saat memasang APK CUYARA LITE di Android 8–15+:
+Saat memasang APK CUYARA Core di Android 8–15+:
 1. **Arsitektur Perangkat**: APK native menanamkan runtime Node.js **arm64-v8a** (mendukung mayoritas HP Android modern 64-bit).
 2. **Notifikasi (`POST_NOTIFICATIONS`)**: Izinkan notifikasi agar `BotForegroundService` menampilkan status runtime lokal dan tidak mudah dimatikan sistem.
-3. **Bebas Penghemat Baterai (`Battery Optimization -> Unrestricted / Tanpa Pembatasan`)**: Buka **Pengaturan -> Aplikasi -> CUYARA LITE -> Baterai -> Tidak dibatasi**. Khusus Xiaomi (MIUI/HyperOS), Oppo (ColorOS), Vivo (FuntouchOS), dan Realme, aktifkan juga izin **Autostart / Mulai Otomatis** agar runtime lokal tidak dihentikan paksa saat layar mati.
+3. **Bebas Penghemat Baterai (`Battery Optimization -> Unrestricted / Tanpa Pembatasan`)**: Buka **Pengaturan -> Aplikasi -> CUYARA Core -> Baterai -> Tidak dibatasi**. Khusus Xiaomi (MIUI/HyperOS), Oppo (ColorOS), Vivo (FuntouchOS), dan Realme, aktifkan juga izin **Autostart / Mulai Otomatis** agar runtime lokal tidak dihentikan paksa saat layar mati.
 4. **Rekoneksi Otomatis Jaringan**: `BotForegroundService` memantau perpindahan Wi-Fi <-> Data Seluler via `ConnectivityManager` dan otomatis memicu reconnect bot yang statusnya aktif/ON.
 5. **Batas Android 15+ (`dataSync`)**: Pada Android 15+, pembatasan OS terhadap foreground service tipe `dataSync` (sekitar 6 jam saat background penuh) dapat menyebabkan sistem menangguhkan proses bila baterai dibatasi ketat; membuka aplikasi kembali akan melanjutkan runtime dan menyambungkan ulang sesi secara otomatis.
 

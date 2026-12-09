@@ -359,7 +359,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
       <div
         role="tablist"
         aria-label="Bot Controls Section"
-        className="inline-flex flex-wrap gap-1 rounded-xl border border-[#302833] bg-[#141217] p-1"
+        className="inline-flex flex-wrap gap-1 rounded-xl border border-[#1E293B] bg-[#0E1523] p-1"
       >
         <button
           type="button"
@@ -368,8 +368,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
           onClick={() => setActiveTab('V2_BOUNDARY')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
             activeTab === 'V2_BOUNDARY'
-              ? 'bg-[#E92E9A] text-[#F6F2F6]'
-              : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+              ? 'bg-[#10B981] text-[#052E16]'
+              : 'text-[#94A3B8] hover:text-[#F1F5F9]'
           }`}
         >
           <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
@@ -382,8 +382,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
           onClick={() => setActiveTab('AUTO_RESPONDER')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
             activeTab === 'AUTO_RESPONDER'
-              ? 'bg-[#E92E9A] text-[#F6F2F6]'
-              : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+              ? 'bg-[#10B981] text-[#052E16]'
+              : 'text-[#94A3B8] hover:text-[#F1F5F9]'
           }`}
         >
           <MessageSquareReply className="h-3.5 w-3.5" aria-hidden="true" />
@@ -396,8 +396,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
           onClick={() => setActiveTab('MEDIA_GALLERY')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
             activeTab === 'MEDIA_GALLERY'
-              ? 'bg-[#E92E9A] text-[#F6F2F6]'
-              : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+              ? 'bg-[#10B981] text-[#052E16]'
+              : 'text-[#94A3B8] hover:text-[#F1F5F9]'
           }`}
         >
           <Images className="h-3.5 w-3.5" aria-hidden="true" />
@@ -407,49 +407,49 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
 
       {activeTab === 'V2_BOUNDARY' ? (
         <div className="space-y-6">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+                <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                   CUYARA V2 Source Integration Boundary
                 </h2>
-                <p className="mt-1 text-xs text-[#AAA1AC]">
+                <p className="mt-1 text-xs text-[#94A3B8]">
                   Enforces the static audit contract without modifying or fabricating V2 bot files.
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#F0B44D] shrink-0">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#FBBF24] shrink-0">
                 <AlertTriangle className="h-4 w-4" aria-hidden="true" />
                 <span>Pending Verbatim V2 Source</span>
               </span>
             </div>
 
             <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="rounded-lg border border-[#302833] bg-[#09090B] p-4 space-y-2 text-xs">
-                <p className="font-medium text-[#F6F2F6]">Expected V2 Module Contracts</p>
-                <p className="font-mono text-[#AAA1AC]">src/handler.js → exports messageHandler</p>
-                <p className="font-mono text-[#AAA1AC]">src/lib/core/plugins.js → exports getAllPlugins()</p>
-                <p className="font-mono text-[#AAA1AC]">Plugin shape → &#123; config, handler &#125;</p>
+              <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-4 space-y-2 text-xs">
+                <p className="font-medium text-[#F1F5F9]">Expected V2 Module Contracts</p>
+                <p className="font-mono text-[#22D3EE]">src/handler.js → exports messageHandler</p>
+                <p className="font-mono text-[#22D3EE]">src/lib/core/plugins.js → exports getAllPlugins()</p>
+                <p className="font-mono text-[#94A3B8]">Plugin shape → &#123; config, handler &#125;</p>
               </div>
-              <div className="rounded-lg border border-[#302833] bg-[#09090B] p-4 space-y-2 text-xs">
-                <p className="font-medium text-[#F6F2F6]">Runtime Safety Guarantees</p>
-                <p className="text-[#AAA1AC]">• Raw Baileys messages delivered untouched to messageHandler</p>
-                <p className="text-[#AAA1AC]">• Competing plugins/utama/lib/host.js dispatch path blocked</p>
-                <p className="text-[#AAA1AC]">• Story automation features explicitly excluded</p>
+              <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-4 space-y-2 text-xs">
+                <p className="font-medium text-[#F1F5F9]">Runtime Safety Guarantees</p>
+                <p className="text-[#94A3B8]">• Raw Baileys messages delivered untouched to messageHandler</p>
+                <p className="text-[#94A3B8]">• Competing plugins/utama/lib/host.js dispatch path blocked</p>
+                <p className="text-[#94A3B8]">• Story automation features explicitly excluded</p>
               </div>
             </div>
           </section>
 
           {/* Per-Account Chat Filter & Anti-Spam Cooldown */}
           {activeAccount && (
-            <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-              <div className="flex flex-col gap-3 border-b border-[#302833] pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+              <div className="flex flex-col gap-3 border-b border-[#1E293B] pb-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+                  <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
                     Chat Whitelist / Blacklist &amp; Command Cooldown
                   </h3>
-                  <p className="text-xs text-[#AAA1AC]">
+                  <p className="text-xs text-[#94A3B8]">
                     Filter allowed or blocked JIDs and enforce anti-spam rate limits for{' '}
-                    <span className="text-[#F6F2F6] font-medium">{activeAccount.label}</span>.
+                    <span className="text-[#F1F5F9] font-medium">{activeAccount.label}</span>.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -460,7 +460,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                     id="guard-account-select"
                     value={activeAccount.id}
                     onChange={(e) => setSelectedAccountId(e.target.value)}
-                    className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   >
                     {accounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
@@ -474,8 +474,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
               <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
                 <div className="space-y-3 lg:col-span-7">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Filter className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
-                    <span className="text-xs font-medium text-[#AAA1AC]">Chat Filter Mode:</span>
+                    <Filter className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
+                    <span className="text-xs font-medium text-[#94A3B8]">Chat Filter Mode:</span>
                     {FILTER_MODES.map((mode) => (
                       <button
                         key={mode}
@@ -483,8 +483,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                         onClick={() => handleSaveFilterAndCooldown(mode)}
                         className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                           activeAccount.config.chatFilterMode === mode
-                            ? 'border-[#E92E9A] bg-[#E92E9A]/20 text-[#F6F2F6]'
-                            : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                            ? 'border-[#10B981] bg-[#10B981]/20 text-[#F1F5F9]'
+                            : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8] hover:text-[#F1F5F9]'
                         }`}
                       >
                         {mode}
@@ -493,7 +493,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                   </div>
 
                   <div>
-                    <label htmlFor="jid-filter-list" className="block text-xs font-medium text-[#AAA1AC]">
+                    <label htmlFor="jid-filter-list" className="block text-xs font-medium text-[#94A3B8]">
                       {activeAccount.config.chatFilterMode === 'BLACKLIST'
                         ? 'Blocked JIDs (comma or newline separated)'
                         : 'Allowed / Filtered JIDs (comma or newline separated)'}
@@ -505,15 +505,15 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                       onChange={(e) => setJidListDraft(e.target.value)}
                       disabled={activeAccount.config.chatFilterMode === 'ALL'}
                       placeholder="6281200000001@s.whatsapp.net, 120363000000000001@g.us"
-                      className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] disabled:opacity-50 focus:border-[#E92E9A] focus:outline-none"
+                      className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] disabled:opacity-50 focus:border-[#10B981] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-3 lg:col-span-5">
                   <div className="flex items-center gap-2">
-                    <Clock className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
-                    <label htmlFor="cooldown-seconds-input" className="text-xs font-medium text-[#AAA1AC]">
+                    <Clock className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
+                    <label htmlFor="cooldown-seconds-input" className="text-xs font-medium text-[#94A3B8]">
                       Command Cooldown per Sender (seconds)
                     </label>
                   </div>
@@ -525,7 +525,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                       max={3600}
                       value={cooldownDraft}
                       onChange={(e) => setCooldownDraft(e.target.value)}
-                      className="w-24 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] tabular-nums focus:border-[#E92E9A] focus:outline-none"
+                      className="w-24 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] tabular-nums focus:border-[#10B981] focus:outline-none"
                     />
                     {[0, 5, 15, 30].map((sec) => (
                       <button
@@ -534,8 +534,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                         onClick={() => setCooldownDraft(String(sec))}
                         className={`rounded-md border px-2 py-1 font-mono text-xs ${
                           cooldownDraft === String(sec)
-                            ? 'border-[#E92E9A] bg-[#E92E9A]/20 text-[#F6F2F6]'
-                            : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                            ? 'border-[#10B981] bg-[#10B981]/20 text-[#F1F5F9]'
+                            : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8] hover:text-[#F1F5F9]'
                         }`}
                       >
                         {sec}s
@@ -545,12 +545,12 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSaveFilterAndCooldown()}
-                    className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                    className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
                   >
                     <span>Save Guard Policy</span>
                   </button>
                   {filterSavedNote && (
-                    <p className="text-xs text-[#35C98A]">{filterSavedNote}</p>
+                    <p className="text-xs text-[#34D399]">{filterSavedNote}</p>
                   )}
                 </div>
               </div>
@@ -559,15 +559,15 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
 
           {/* Mode Maintenance Sekali Klik & Command Alias (#5) */}
           {activeAccount && (
-            <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-5">
-              <div className="flex flex-col gap-3 border-b border-[#302833] pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-5">
+              <div className="flex flex-col gap-3 border-b border-[#1E293B] pb-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+                  <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
                     Mode Maintenance / Away &amp; Command Alias
                   </h3>
-                  <p className="text-xs text-[#AAA1AC]">
+                  <p className="text-xs text-[#94A3B8]">
                     Aktifkan mode perbaikan sekali klik (hanya OWNER yang tetap bisa akses) dan atur shortcut alias command untuk{' '}
-                    <span className="font-medium text-[#F6F2F6]">{activeAccount.label}</span>.
+                    <span className="font-medium text-[#F1F5F9]">{activeAccount.label}</span>.
                   </p>
                 </div>
                 <button
@@ -575,8 +575,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                   onClick={handleToggleMaintenance}
                   className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition-colors shrink-0 ${
                     activeAccount.config.maintenanceMode
-                      ? 'border-[#F0B44D]/60 bg-[#F0B44D]/20 text-[#F0B44D]'
-                      : 'border-[#302833] bg-[#1C1720] text-[#F6F2F6] hover:border-[#E92E9A]/60'
+                      ? 'border-[#FBBF24]/60 bg-[#FBBF24]/20 text-[#FBBF24]'
+                      : 'border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] hover:border-[#10B981]/60'
                   }`}
                 >
                   <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
@@ -593,7 +593,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                 <div className="space-y-3 lg:col-span-5">
                   <label
                     htmlFor="maintenance-away-message"
-                    className="block text-xs font-medium text-[#AAA1AC]"
+                    className="block text-xs font-medium text-[#94A3B8]"
                   >
                     Pesan Otomatis Saat Maintenance Mode Aktif
                   </label>
@@ -603,16 +603,16 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                     value={maintenanceMsgDraft}
                     onChange={(e) => setMaintenanceMsgDraft(e.target.value)}
                     placeholder="Maaf, bot sedang maintenance sementara. Hanya OWNER yang dapat mengakses perintah."
-                    className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   />
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-[#AAA1AC]">
-                      Role <span className="font-mono text-[#35C98A]">OWNER</span> tetap bypass.
+                    <span className="text-[11px] text-[#94A3B8]">
+                      Role <span className="font-mono text-[#34D399]">OWNER</span> tetap bypass.
                     </span>
                     <button
                       type="button"
                       onClick={handleSaveMaintenanceMessage}
-                      className="rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                      className="rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60"
                     >
                       Simpan Pesan Away
                     </button>
@@ -623,12 +623,12 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                 <div className="space-y-3 lg:col-span-7">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Terminal className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
-                      <span className="text-xs font-medium text-[#F6F2F6]">
+                      <Terminal className="h-3.5 w-3.5 text-[#22D3EE]" aria-hidden="true" />
+                      <span className="text-xs font-medium text-[#F1F5F9]">
                         Command Alias ({activeAccount.config.commandAliases.length})
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] text-[#AAA1AC]">
+                    <span className="font-mono text-[11px] text-[#94A3B8]">
                       Prefix aktif: {activeAccount.config.prefix}
                     </span>
                   </div>
@@ -640,7 +640,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                       onChange={(e) => setAliasInput(e.target.value)}
                       placeholder={`Shortcut (mis. m)`}
                       aria-label="Shortcut alias"
-                      className="flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                      className="flex-1 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                     />
                     <input
                       type="text"
@@ -648,11 +648,11 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                       onChange={(e) => setAliasTargetInput(e.target.value)}
                       placeholder="Command tujuan (mis. menu)"
                       aria-label="Command tujuan"
-                      className="flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                      className="flex-1 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-3.5 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] shrink-0"
+                      className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-3.5 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] shrink-0"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Tambah Alias</span>
@@ -660,29 +660,29 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                   </form>
 
                   {aliasError && (
-                    <p role="alert" className="text-xs font-medium text-[#F06476]">
+                    <p role="alert" className="text-xs font-medium text-[#FB7185]">
                       {aliasError}
                     </p>
                   )}
 
                   {activeAccount.config.commandAliases.length === 0 ? (
-                    <p className="rounded-lg border border-[#302833]/80 bg-[#09090B] px-3 py-4 text-center text-xs text-[#AAA1AC]">
+                    <p className="rounded-lg border border-[#1E293B]/80 bg-[#070B12] px-3 py-4 text-center text-xs text-[#94A3B8]">
                       Belum ada command alias pada akun ini.
                     </p>
                   ) : (
-                    <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+                    <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
                       {activeAccount.config.commandAliases.map((item) => (
                         <div
                           key={item.id}
                           className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
                         >
-                          <div className="font-mono text-[#F6F2F6]">
-                            <span className="text-[#F44BAA]">
+                          <div className="font-mono text-[#F1F5F9]">
+                            <span className="text-[#22D3EE]">
                               {activeAccount.config.prefix}
                               {item.alias}
                             </span>{' '}
-                            <span className="text-[#AAA1AC]">→</span>{' '}
-                            <span className="text-[#35C98A]">
+                            <span className="text-[#94A3B8]">→</span>{' '}
+                            <span className="text-[#34D399]">
                               {activeAccount.config.prefix}
                               {item.targetCommand}
                             </span>
@@ -693,8 +693,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                               onClick={() => handleToggleAlias(item.id)}
                               className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
                                 item.enabled
-                                  ? 'border-[#35C98A]/40 bg-[#35C98A]/10 text-[#35C98A]'
-                                  : 'border-[#302833] bg-[#141217] text-[#AAA1AC]'
+                                  ? 'border-[#34D399]/40 bg-[#34D399]/10 text-[#34D399]'
+                                  : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8]'
                               }`}
                             >
                               {item.enabled ? 'Aktif' : 'Nonaktif'}
@@ -703,7 +703,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                               type="button"
                               onClick={() => handleDeleteAlias(item.id)}
                               aria-label={`Hapus alias ${item.alias}`}
-                              className="rounded p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                              className="rounded p-1 text-[#94A3B8] hover:text-[#FB7185]"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -718,24 +718,24 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
           )}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 lg:col-span-6">
-              <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-6">
+              <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
                 Single-Dispatch &amp; Guard Test
               </h3>
-              <p className="mt-1 text-xs text-[#AAA1AC]">
+              <p className="mt-1 text-xs text-[#94A3B8]">
                 Verify duplicate message blocking, competing host.js path guard, Self-Only mode, JID filter, and Cooldown.
               </p>
 
               <div className="mt-4 space-y-3">
                 <div>
-                  <label htmlFor="dispatch-account" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="dispatch-account" className="block text-xs font-medium text-[#94A3B8]">
                     Target Account Context
                   </label>
                   <select
                     id="dispatch-account"
                     value={selectedAccountId}
                     onChange={(e) => setSelectedAccountId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   >
                     {accounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
@@ -746,7 +746,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="dispatch-msg-id" className="block text-xs font-medium text-[#AAA1AC]">
+                    <label htmlFor="dispatch-msg-id" className="block text-xs font-medium text-[#94A3B8]">
                       Baileys Message ID
                     </label>
                     <input
@@ -754,11 +754,11 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                       type="text"
                       value={testMessageId}
                       onChange={(e) => setTestMessageId(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                      className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label htmlFor="dispatch-sender-jid" className="block text-xs font-medium text-[#AAA1AC]">
+                    <label htmlFor="dispatch-sender-jid" className="block text-xs font-medium text-[#94A3B8]">
                       Sender JID
                     </label>
                     <input
@@ -766,13 +766,13 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                       type="text"
                       value={senderJid}
                       onChange={(e) => setSenderJid(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                      className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="dispatch-msg-text" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="dispatch-msg-text" className="block text-xs font-medium text-[#94A3B8]">
                     Command / Message Text (uji alias seperti {activeAccount?.config.prefix ?? '.'}m)
                   </label>
                   <input
@@ -780,16 +780,16 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                     type="text"
                     value={testMessageText}
                     onChange={(e) => setTestMessageText(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   />
                 </div>
 
-                <label className="flex items-center gap-2 text-xs text-[#AAA1AC] cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-[#94A3B8] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={fromHostJs}
                     onChange={(e) => setFromHostJs(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#302833] accent-[#E92E9A]"
+                    className="h-4 w-4 rounded border-[#1E293B] accent-[#10B981]"
                   />
                   <span>Simulate competing plugins/utama/lib/host.js listener</span>
                 </label>
@@ -797,23 +797,23 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                 <button
                   type="button"
                   onClick={runBoundaryTest}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Test Boundary Dispatch</span>
                 </button>
 
                 {lastOutcome && (
-                  <div className="mt-3 rounded-lg border border-[#302833] bg-[#09090B] p-3 text-xs space-y-1">
-                    <p className="font-medium text-[#F6F2F6]">{lastOutcome.reason}</p>
-                    <p className="font-mono text-[#AAA1AC]">
+                  <div className="mt-3 rounded-lg border border-[#1E293B] bg-[#070B12] p-3 text-xs space-y-1">
+                    <p className="font-medium text-[#F1F5F9]">{lastOutcome.reason}</p>
+                    <p className="font-mono text-[#94A3B8]">
                       accessLevel={lastOutcome.preservedMetadata.accessLevel} · maintenanceBlocked=
                       {String(lastOutcome.blockedByMaintenance)} · filterBlocked=
                       {String(lastOutcome.blockedByFilter)} · cooldownBlocked=
                       {String(lastOutcome.blockedByCooldown)}
                     </p>
                     {lastOutcome.resolvedAlias && (
-                      <p className="font-mono text-[#35C98A]">
+                      <p className="font-mono text-[#34D399]">
                         Alias resolved: {lastOutcome.resolvedAlias.alias} →{' '}
                         {lastOutcome.resolvedAlias.rewrittenText}
                       </p>
@@ -823,23 +823,23 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
               </div>
             </section>
 
-            <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 lg:col-span-6">
-              <div className="flex items-center justify-between gap-2 border-b border-[#302833] pb-3">
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-6">
+              <div className="flex items-center justify-between gap-2 border-b border-[#1E293B] pb-3">
                 <div>
-                  <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+                  <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
                     Contract Plugin Registry ({filteredPlugins.length}/{plugins.length})
                   </h3>
-                  <p className="text-xs text-[#AAA1AC]">
+                  <p className="text-xs text-[#94A3B8]">
                     Search and filter contract plugins awaiting getAllPlugins() mount
                   </p>
                 </div>
-                <ShieldCheck className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+                <ShieldCheck className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
               </div>
 
               <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center">
                 <div className="relative flex-1">
                   <Search
-                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#AAA1AC]"
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]"
                     aria-hidden="true"
                   />
                   <label htmlFor="plugin-search-input" className="sr-only">
@@ -851,7 +851,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                     value={pluginQuery}
                     onChange={(e) => setPluginQuery(e.target.value)}
                     placeholder="Search plugin name or category..."
-                    className="w-full rounded-lg border border-[#302833] bg-[#09090B] pl-8 pr-3 py-1.5 text-xs text-[#F6F2F6] placeholder-[#AAA1AC]/60 focus:border-[#E92E9A] focus:outline-none"
+                    className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] pl-8 pr-3 py-1.5 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/60 focus:border-[#10B981] focus:outline-none"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
@@ -862,8 +862,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                       onClick={() => setPluginCategory(category)}
                       className={`rounded-md border px-2.5 py-1 text-xs font-medium capitalize ${
                         pluginCategory === category
-                          ? 'border-[#E92E9A] bg-[#E92E9A]/20 text-[#F6F2F6]'
-                          : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                          ? 'border-[#10B981] bg-[#10B981]/20 text-[#F1F5F9]'
+                          : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8] hover:text-[#F1F5F9]'
                       }`}
                     >
                       {category}
@@ -873,16 +873,16 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
               </div>
 
               {filteredPlugins.length === 0 ? (
-                <p className="py-8 text-center text-xs text-[#AAA1AC]">
+                <p className="py-8 text-center text-xs text-[#94A3B8]">
                   No plugins match &ldquo;{pluginQuery}&rdquo;.
                 </p>
               ) : (
-                <div className="mt-2 divide-y divide-[#302833]">
+                <div className="mt-2 divide-y divide-[#1E293B]">
                   {filteredPlugins.map((plugin) => (
                     <div key={plugin.name} className="flex items-center justify-between gap-4 py-3.5">
                       <div className="min-w-0">
-                        <p className="font-mono text-sm font-medium text-[#F6F2F6]">{plugin.name}</p>
-                        <p className="text-xs text-[#AAA1AC]">
+                        <p className="font-mono text-sm font-medium text-[#F1F5F9]">{plugin.name}</p>
+                        <p className="text-xs text-[#94A3B8]">
                           {plugin.category} · accessLevel={plugin.accessLevel} · isOwner=
                           {String(plugin.isOwner)} · isPartner={String(plugin.isPartner)}
                         </p>
@@ -893,8 +893,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                         aria-label={`Toggle plugin ${plugin.name}`}
                         className={`inline-flex min-h-[34px] items-center gap-2 rounded-md px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                           plugin.enabled
-                            ? 'bg-[#35C98A]/15 text-[#35C98A] border border-[#35C98A]/40'
-                            : 'bg-[#1C1720] text-[#AAA1AC] border border-[#302833]'
+                            ? 'bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/40'
+                            : 'bg-[#131D2E] text-[#94A3B8] border border-[#1E293B]'
                         }`}
                       >
                         <PulseStatusDot
@@ -908,8 +908,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                 </div>
               )}
 
-              <div className="mt-4 flex items-center gap-2 text-xs text-[#AAA1AC]">
-                <Ban className="h-3.5 w-3.5 text-[#F06476]" aria-hidden="true" />
+              <div className="mt-4 flex items-center gap-2 text-xs text-[#94A3B8]">
+                <Ban className="h-3.5 w-3.5 text-[#FB7185]" aria-hidden="true" />
                 <span>Story viewing, downloading, and status-posting modules are excluded.</span>
               </div>
             </section>
@@ -918,17 +918,17 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
       ) : activeTab === 'AUTO_RESPONDER' ? (
         /* Auto-Responder & Keyword/Regex Trigger Tanpa AI + Media Foto/Gambar/Video */
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 lg:col-span-5">
-            <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-5">
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
               Tambah Aturan Auto-Responder
             </h2>
-            <p className="mt-1 text-xs text-[#AAA1AC]">
+            <p className="mt-1 text-xs text-[#94A3B8]">
               Balas otomatis berbasis kata kunci atau REGEX tanpa AI, lengkap dengan anti-loop cooldown per pengirim dan lampiran foto/video.
             </p>
 
             <form onSubmit={handleAddAutoResponder} className="mt-4 space-y-3.5">
               <div>
-                <label htmlFor="ar-name" className="block text-xs font-medium text-[#AAA1AC]">
+                <label htmlFor="ar-name" className="block text-xs font-medium text-[#94A3B8]">
                   Nama Aturan
                 </label>
                 <input
@@ -937,20 +937,20 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                   value={arName}
                   onChange={(e) => setArName(e.target.value)}
                   placeholder="mis. Katalog Produk & Foto"
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="ar-account" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="ar-account" className="block text-xs font-medium text-[#94A3B8]">
                     Akun Target
                   </label>
                   <select
                     id="ar-account"
                     value={arAccountId}
                     onChange={(e) => setArAccountId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   >
                     <option value="ALL">Semua Akun</option>
                     {accounts.map((acc) => (
@@ -961,14 +961,14 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="ar-match-mode" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="ar-match-mode" className="block text-xs font-medium text-[#94A3B8]">
                     Mode Pencocokan
                   </label>
                   <select
                     id="ar-match-mode"
                     value={arMatchMode}
                     onChange={(e) => setArMatchMode(e.target.value as KeywordMatchMode)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   >
                     {MATCH_MODES.map((m) => (
                       <option key={m} value={m}>
@@ -980,7 +980,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
               </div>
 
               <div>
-                <label htmlFor="ar-pattern" className="block text-xs font-medium text-[#AAA1AC]">
+                <label htmlFor="ar-pattern" className="block text-xs font-medium text-[#94A3B8]">
                   Kata Kunci / Pola {arMatchMode === 'REGEX' ? '(Regex)' : ''}
                 </label>
                 <input
@@ -989,12 +989,12 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                   value={arPattern}
                   onChange={(e) => setArPattern(e.target.value)}
                   placeholder={arMatchMode === 'REGEX' ? '^(harga|katalog|order)$' : 'harga'}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label htmlFor="ar-reply" className="block text-xs font-medium text-[#AAA1AC]">
+                <label htmlFor="ar-reply" className="block text-xs font-medium text-[#94A3B8]">
                   Teks Balasan (mendukung &#123;pengirim&#125;, &#123;akun&#125;, &#123;jam&#125;)
                 </label>
                 <textarea
@@ -1003,7 +1003,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                   value={arReplyText}
                   onChange={(e) => setArReplyText(e.target.value)}
                   placeholder="Halo {pengirim}, berikut daftar harga dari {akun}..."
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 />
               </div>
 
@@ -1015,7 +1015,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
                 <div>
-                  <label htmlFor="ar-cooldown" className="block text-xs font-medium text-[#AAA1AC]">
+                  <label htmlFor="ar-cooldown" className="block text-xs font-medium text-[#94A3B8]">
                     Cooldown Anti-Loop (detik)
                   </label>
                   <input
@@ -1025,25 +1025,25 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                     max={3600}
                     value={arCooldown}
                     onChange={(e) => setArCooldown(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                   />
                 </div>
                 <div className="space-y-1.5 text-xs">
-                  <label className="flex cursor-pointer items-center gap-2 text-[#F6F2F6]">
+                  <label className="flex cursor-pointer items-center gap-2 text-[#F1F5F9]">
                     <input
                       type="checkbox"
                       checked={arIgnoreGroups}
                       onChange={(e) => setArIgnoreGroups(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-[#E92E9A]"
+                      className="h-3.5 w-3.5 accent-[#10B981]"
                     />
                     <span>Abaikan Grup (@g.us)</span>
                   </label>
-                  <label className="flex cursor-pointer items-center gap-2 text-[#F6F2F6]">
+                  <label className="flex cursor-pointer items-center gap-2 text-[#F1F5F9]">
                     <input
                       type="checkbox"
                       checked={arCaseSensitive}
                       onChange={(e) => setArCaseSensitive(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-[#E92E9A]"
+                      className="h-3.5 w-3.5 accent-[#10B981]"
                     />
                     <span>Case Sensitive</span>
                   </label>
@@ -1051,14 +1051,14 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
               </div>
 
               {arFormError && (
-                <p role="alert" className="text-xs font-medium text-[#F06476]">
+                <p role="alert" className="text-xs font-medium text-[#FB7185]">
                   {arFormError}
                 </p>
               )}
 
               <button
                 type="submit"
-                className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Simpan Aturan Auto-Responder</span>
@@ -1068,25 +1068,25 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
 
           <div className="space-y-6 lg:col-span-7">
             {/* Simulator Tester */}
-            <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-              <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+              <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
                 Simulator Trigger Auto-Responder (Tanpa AI)
               </h3>
-              <p className="mt-0.5 text-xs text-[#AAA1AC]">
+              <p className="mt-0.5 text-xs text-[#94A3B8]">
                 Uji pesan masuk untuk memastikan kata kunci, anti-loop cooldown, dan lampiran foto/video bekerja sesuai aturan.
               </p>
 
               <form onSubmit={handleRunAutoResponderSim} className="mt-4 space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
-                    <label htmlFor="sim-account" className="block text-xs font-medium text-[#AAA1AC]">
+                    <label htmlFor="sim-account" className="block text-xs font-medium text-[#94A3B8]">
                       Akun Penerima
                     </label>
                     <select
                       id="sim-account"
                       value={simAccountId}
                       onChange={(e) => setSimAccountId(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                      className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                     >
                       {accounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
@@ -1096,7 +1096,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="sim-sender" className="block text-xs font-medium text-[#AAA1AC]">
+                    <label htmlFor="sim-sender" className="block text-xs font-medium text-[#94A3B8]">
                       JID Pengirim
                     </label>
                     <input
@@ -1104,11 +1104,11 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                       type="text"
                       value={simSenderJid}
                       onChange={(e) => setSimSenderJid(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                      className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label htmlFor="sim-text" className="block text-xs font-medium text-[#AAA1AC]">
+                    <label htmlFor="sim-text" className="block text-xs font-medium text-[#94A3B8]">
                       Pesan Masuk
                     </label>
                     <input
@@ -1116,41 +1116,41 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                       type="text"
                       value={simIncomingText}
                       onChange={(e) => setSimIncomingText(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                      className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <button
                   type="submit"
-                  className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#E92E9A]/60 bg-[#1C1720] px-4 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:bg-[#E92E9A]/20"
+                  className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#10B981]/60 bg-[#131D2E] px-4 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:bg-[#10B981]/20"
                 >
-                  <Play className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+                  <Play className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
                   <span>Tes Trigger Sekarang</span>
                 </button>
               </form>
 
               {simOutcome && (
-                <div className="mt-4 rounded-lg border border-[#302833] bg-[#09090B] p-3.5 space-y-2 text-xs">
+                <div className="mt-4 rounded-lg border border-[#1E293B] bg-[#070B12] p-3.5 space-y-2 text-xs">
                   <p
                     className={`font-semibold ${
                       simOutcome.matched
-                        ? 'text-[#35C98A]'
+                        ? 'text-[#34D399]'
                         : simOutcome.blockedByCooldown || simOutcome.blockedByGroupPolicy
-                        ? 'text-[#F0B44D]'
-                        : 'text-[#AAA1AC]'
+                        ? 'text-[#FBBF24]'
+                        : 'text-[#94A3B8]'
                     }`}
                   >
                     {simOutcome.reason}
                   </p>
                   {simOutcome.matched && (
                     <>
-                      <p className="rounded border border-[#302833] bg-[#141217] px-3 py-2 text-[#F6F2F6]">
+                      <p className="rounded border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-[#F1F5F9]">
                         {simOutcome.resolvedReply || '(Hanya lampiran media tanpa teks)'}
                       </p>
                       {simOutcome.media && (
-                        <div className="flex items-center gap-3 rounded border border-[#302833] bg-[#141217] p-2">
-                          <div className="h-14 w-20 shrink-0 overflow-hidden rounded border border-[#302833]">
+                        <div className="flex items-center gap-3 rounded border border-[#1E293B] bg-[#0E1523] p-2">
+                          <div className="h-14 w-20 shrink-0 overflow-hidden rounded border border-[#1E293B]">
                             {simOutcome.media.kind === 'VIDEO' ? (
                               <video
                                 src={simOutcome.media.sourceUrl}
@@ -1166,7 +1166,7 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                               />
                             )}
                           </div>
-                          <span className="font-mono text-[11px] text-[#F44BAA]">
+                          <span className="font-mono text-[11px] text-[#22D3EE]">
                             [{simOutcome.media.kind}] {simOutcome.media.fileName}
                           </span>
                         </div>
@@ -1178,32 +1178,32 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
             </section>
 
             {/* Rules List */}
-            <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-              <div className="border-b border-[#302833] pb-3">
-                <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+              <div className="border-b border-[#1E293B] pb-3">
+                <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
                   Daftar Aturan Auto-Responder ({autoResponderRules.length})
                 </h3>
-                <p className="text-xs text-[#AAA1AC]">
+                <p className="text-xs text-[#94A3B8]">
                   Urutan dievaluasi dari atas ke bawah; setiap aturan melindungi dari reply-loop dengan cooldown.
                 </p>
               </div>
 
               {autoResponderRules.length === 0 ? (
-                <p className="py-8 text-center text-xs text-[#AAA1AC]">
+                <p className="py-8 text-center text-xs text-[#94A3B8]">
                   Belum ada aturan auto-responder.
                 </p>
               ) : (
-                <div className="divide-y divide-[#302833]">
+                <div className="divide-y divide-[#1E293B]">
                   {autoResponderRules.map((rule) => (
                     <div key={rule.id} className="space-y-2 py-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h4 className="text-sm font-semibold text-[#F6F2F6]">{rule.name}</h4>
-                          <span className="rounded border border-[#302833] bg-[#09090B] px-2 py-0.5 font-mono text-[10px] text-[#F44BAA]">
+                          <h4 className="text-sm font-semibold text-[#F1F5F9]">{rule.name}</h4>
+                          <span className="rounded border border-[#1E293B] bg-[#070B12] px-2 py-0.5 font-mono text-[10px] text-[#22D3EE]">
                             {rule.matchMode}: {rule.pattern}
                           </span>
                           {rule.media && (
-                            <span className="inline-flex items-center gap-1 rounded border border-[#35C98A]/40 bg-[#35C98A]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#35C98A]">
+                            <span className="inline-flex items-center gap-1 rounded border border-[#34D399]/40 bg-[#34D399]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#34D399]">
                               {rule.media.kind === 'VIDEO' ? (
                                 <Video className="h-3 w-3" aria-hidden="true" />
                               ) : (
@@ -1219,8 +1219,8 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                             onClick={() => onToggleAutoResponder(rule.id)}
                             className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${
                               rule.enabled
-                                ? 'border-[#35C98A]/40 bg-[#35C98A]/10 text-[#35C98A]'
-                                : 'border-[#302833] bg-[#1C1720] text-[#AAA1AC]'
+                                ? 'border-[#34D399]/40 bg-[#34D399]/10 text-[#34D399]'
+                                : 'border-[#1E293B] bg-[#131D2E] text-[#94A3B8]'
                             }`}
                           >
                             <PulseStatusDot
@@ -1233,14 +1233,14 @@ export const BotControlsView: React.FC<BotControlsViewProps> = ({
                             type="button"
                             onClick={() => onDeleteAutoResponder(rule.id)}
                             aria-label={`Hapus aturan ${rule.name}`}
-                            className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-md border border-[#302833] bg-[#1C1720] text-[#AAA1AC] hover:text-[#F06476]"
+                            className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-md border border-[#1E293B] bg-[#131D2E] text-[#94A3B8] hover:text-[#FB7185]"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         </div>
                       </div>
-                      <p className="text-xs text-[#F6F2F6]">{rule.replyText}</p>
-                      <p className="font-mono text-[11px] text-[#AAA1AC]">
+                      <p className="text-xs text-[#F1F5F9]">{rule.replyText}</p>
+                      <p className="font-mono text-[11px] text-[#94A3B8]">
                         Akun: {rule.accountId} · Cooldown: {rule.cooldownSeconds}s ·{' '}
                         {rule.ignoreGroups ? 'Private Chat Only' : 'Semua Chat'} · Hit: {rule.hitCount}
                       </p>

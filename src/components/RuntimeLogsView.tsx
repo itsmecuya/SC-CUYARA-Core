@@ -49,13 +49,13 @@ export const RuntimeLogsView: React.FC<RuntimeLogsViewProps> = ({
   };
 
   return (
-    <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-      <div className="flex flex-col gap-4 border-b border-[#302833] pb-4 sm:flex-row sm:items-center sm:justify-between">
+    <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+      <div className="flex flex-col gap-4 border-b border-[#1E293B] pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+          <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
             Sanitized Runtime Logs
           </h2>
-          <p className="text-xs text-[#AAA1AC]">
+          <p className="text-xs text-[#94A3B8]">
             Sensitive session tokens, Noise keys, and credentials are automatically redacted.
           </p>
         </div>
@@ -68,7 +68,7 @@ export const RuntimeLogsView: React.FC<RuntimeLogsViewProps> = ({
             id="log-account-filter"
             value={accountFilter}
             onChange={(e) => setAccountFilter(e.target.value)}
-            className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+            className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
           >
             <option value="ALL">All Accounts</option>
             {accounts.map((acc) => (
@@ -85,7 +85,7 @@ export const RuntimeLogsView: React.FC<RuntimeLogsViewProps> = ({
             id="log-severity-filter"
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value as 'ALL' | LogSeverity)}
-            className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+            className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
           >
             <option value="ALL">All Levels</option>
             <option value="INFO">INFO</option>
@@ -96,25 +96,25 @@ export const RuntimeLogsView: React.FC<RuntimeLogsViewProps> = ({
           <button
             type="button"
             onClick={() => handleExport('txt')}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60"
           >
-            <Download className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
             <span>Export .txt</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleExport('json')}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60"
           >
-            <Download className="h-3.5 w-3.5 text-[#35C98A]" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
             <span>Export .json</span>
           </button>
 
           <button
             type="button"
             onClick={onClearLogs}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#AAA1AC] hover:text-[#F6F2F6]"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#94A3B8] hover:text-[#F1F5F9]"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Clear</span>
@@ -123,35 +123,35 @@ export const RuntimeLogsView: React.FC<RuntimeLogsViewProps> = ({
       </div>
 
       {exportStatus && (
-        <p className="mt-3 text-xs font-medium text-[#35C98A]">{exportStatus}</p>
+        <p className="mt-3 text-xs font-medium text-[#34D399]">{exportStatus}</p>
       )}
 
       {filtered.length === 0 ? (
-        <p className="py-10 text-center text-sm text-[#AAA1AC]">
+        <p className="py-10 text-center text-sm text-[#94A3B8]">
           No runtime logs match the selected filter.
         </p>
       ) : (
-        <div className="divide-y divide-[#302833]">
+        <div className="divide-y divide-[#1E293B]">
           {filtered.map((entry) => {
             const severityColor =
               entry.severity === 'ERROR'
-                ? 'text-[#F06476]'
+                ? 'text-[#FB7185]'
                 : entry.severity === 'WARN'
-                ? 'text-[#F0B44D]'
-                : 'text-[#35C98A]';
+                ? 'text-[#FBBF24]'
+                : 'text-[#34D399]';
             return (
               <div
                 key={entry.id}
                 className="flex flex-col gap-1 py-3 sm:flex-row sm:items-baseline sm:gap-4"
               >
                 <div className="flex items-center gap-2 shrink-0 font-mono text-xs tabular-nums">
-                  <span className="text-[#AAA1AC]">
+                  <span className="text-[#94A3B8]">
                     {formatIndonesianTimeOnly(entry.timestampMs)}
                   </span>
                   <span className={severityColor}>{entry.severity}</span>
-                  <span className="text-[#AAA1AC]">{entry.accountId ?? 'SYSTEM'}</span>
+                  <span className="text-[#94A3B8]">{entry.accountId ?? 'SYSTEM'}</span>
                 </div>
-                <p className="font-mono text-xs leading-relaxed text-[#F6F2F6] break-words">
+                <p className="font-mono text-xs leading-relaxed text-[#F1F5F9] break-words">
                   {entry.message}
                 </p>
               </div>

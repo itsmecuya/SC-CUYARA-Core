@@ -587,7 +587,7 @@ export const StudentWorkspaceView: React.FC<Props> = ({
           lecturer: c.lecturer || '',
           room: c.room || '',
           credits: c.credits ?? 3,
-          color: c.color || '#E92E9A',
+          color: c.color || '#10B981',
         };
         return {
           ...prev,
@@ -1581,18 +1581,18 @@ export const StudentWorkspaceView: React.FC<Props> = ({
   return (
     <div className="space-y-5">
       {/* Banner Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#302833] bg-[#141217] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1E293B] bg-[#0E1523] p-5">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <GraduationCap className="h-5 w-5 text-[#E92E9A]" />
-            <h2 className="font-display text-lg font-bold text-[#F6F2F6]">
+            <GraduationCap className="h-5 w-5 text-[#10B981]" />
+            <h2 className="font-display text-lg font-bold text-[#F1F5F9]">
               Student Workspace &amp; Academic Studio
             </h2>
             <span className="rounded-md border border-[#3DD68C]/35 bg-[#3DD68C]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#3DD68C]">
               100% OFFLINE-FIRST
             </span>
           </div>
-          <p className="text-xs text-[#AAA1AC]">
+          <p className="text-xs text-[#94A3B8]">
             {isId
               ? 'Study planner, Pomodoro, SM-2 flashcard, catatan, alarm tugas native Android, kalkulator ilmiah, IPK, sitasi APA/IEEE/MLA, toolkit teks, keuangan mahasiswa, serta otomasi WhatsApp.'
               : 'Offline study planner, Pomodoro, SM-2 flashcards, smart notes, Android deadline alarms, scientific calculator, GPA, APA/IEEE/MLA citations, text tools, student finance, and WhatsApp productivity.'}
@@ -1603,9 +1603,9 @@ export const StudentWorkspaceView: React.FC<Props> = ({
           type="button"
           disabled={loading || busy}
           onClick={() => void loadSnapshot()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-2 text-xs font-semibold text-[#F6F2F6] hover:border-[#E92E9A]/60 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-2 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]/60 disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 text-[#E92E9A] ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 text-[#10B981] ${loading ? 'animate-spin' : ''}`} />
           <span>{isId ? 'Refresh' : 'Refresh'}</span>
         </button>
       </div>
@@ -1623,7 +1623,7 @@ export const StudentWorkspaceView: React.FC<Props> = ({
         </div>
       )}
       {error && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#F06476]/45 bg-[#F06476]/10 px-4 py-2.5 text-xs text-[#F06476]">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#FB7185]/45 bg-[#FB7185]/10 px-4 py-2.5 text-xs text-[#FB7185]">
           <span>{error}</span>
           <button type="button" onClick={() => setError(null)} className="font-mono text-[11px] underline">
             Tutup
@@ -1632,7 +1632,7 @@ export const StudentWorkspaceView: React.FC<Props> = ({
       )}
 
       {/* Horizontal Sub-Navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#302833] bg-[#141217] p-2">
+      <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#1E293B] bg-[#0E1523] p-2">
         {TAB_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -1643,11 +1643,11 @@ export const StudentWorkspaceView: React.FC<Props> = ({
               onClick={() => setActiveTab(item.id)}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
                 active
-                  ? 'border border-[#E92E9A]/60 bg-[#E92E9A]/20 text-[#F6F2F6]'
-                  : 'border border-transparent text-[#AAA1AC] hover:bg-[#1C1720] hover:text-[#F6F2F6]'
+                  ? 'border border-[#10B981]/60 bg-[#10B981]/20 text-[#F1F5F9]'
+                  : 'border border-transparent text-[#94A3B8] hover:bg-[#131D2E] hover:text-[#F1F5F9]'
               }`}
             >
-              <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E92E9A]' : ''}`} />
+              <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#10B981]' : ''}`} />
               <span>{isId ? item.labelId : item.labelEn}</span>
             </button>
           );

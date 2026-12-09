@@ -1,9 +1,9 @@
 import React from 'react';
 import { ExternalLink, GitBranch, Package, CircleDot, Globe } from 'lucide-react';
 
-export const CUYARA_PUBLIC_REPO_URL = 'https://github.com/itsmeecuya/CUYARA-Core';
-export const CUYARA_RELEASES_URL = 'https://github.com/itsmeecuya/CUYARA-Core/releases';
-export const CUYARA_ISSUES_URL = 'https://github.com/itsmeecuya/CUYARA-Core/issues';
+export const CUYARA_PUBLIC_REPO_URL = 'https://github.com/itsmecuya/CUYARA-Core';
+export const CUYARA_RELEASES_URL = 'https://github.com/itsmecuya/CUYARA-Core/releases';
+export const CUYARA_ISSUES_URL = 'https://github.com/itsmecuya/CUYARA-Core/issues';
 
 export const GitHubGlyph: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
   <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
@@ -18,40 +18,40 @@ export const GitHubRepoPreview: React.FC<{
   return (
     <section
       aria-labelledby="github-repo-preview-heading"
-      className="relative overflow-hidden rounded-2xl border border-[#302833] bg-gradient-to-br from-[#1C1720]/90 via-[#141217] to-[#141217] p-6 backdrop-blur-sm"
+      className="relative overflow-hidden rounded-2xl border border-[#1E293B] bg-gradient-to-br from-[#131D2E]/90 via-[#0E1523] to-[#0E1523] p-6 backdrop-blur-sm"
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#E92E9A]/45 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#10B981]/45 to-transparent"
       />
-      <div className="flex flex-col gap-4 border-b border-[#302833] pb-5 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex flex-col gap-4 border-b border-[#1E293B] pb-5 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-2 min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#AAA1AC]">
-            <GitHubGlyph className="h-4 w-4 shrink-0 text-[#F6F2F6]" />
-            <span className="font-medium text-[#AAA1AC]">GITHUB</span>
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#94A3B8]">
+            <GitHubGlyph className="h-4 w-4 shrink-0 text-[#F1F5F9]" />
+            <span className="font-medium text-[#94A3B8]">GITHUB</span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 text-[#35C98A]">
+            <span className="inline-flex items-center gap-1 text-[#34D399]">
               <Globe className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Public</span>
             </span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 font-mono text-[#F6F2F6]">
-              <GitBranch className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 font-mono text-[#F1F5F9]">
+              <GitBranch className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
               <span>main</span>
             </span>
           </div>
 
           <h2
             id="github-repo-preview-heading"
-            className="font-display text-lg font-bold text-[#F6F2F6] break-all sm:break-normal"
+            className="font-display text-lg font-bold text-[#F1F5F9] break-all sm:break-normal"
           >
-            itsmeecuya/CUYARA-Core
+            itsmecuya/CUYARA-Core
           </h2>
 
-          <p className="text-sm text-[#F6F2F6]">
+          <p className="text-sm text-[#F1F5F9]">
             Aplikasi BOT WA Android On-Device (@ITSME.CUYA).
           </p>
-          <p className="text-xs leading-relaxed text-[#AAA1AC]">
+          <p className="text-xs leading-relaxed text-[#94A3B8]">
             Tempat distribusi release, APK, changelog, dan dokumentasi publik CUYARA Core.
           </p>
         </div>
@@ -61,9 +61,9 @@ export const GitHubRepoPreview: React.FC<{
             <button
               type="button"
               onClick={onOpenReadme}
-              className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#E92E9A]/50 bg-[#1C1720] px-3.5 py-2 text-xs font-semibold text-[#F6F2F6] hover:border-[#F44BAA] whitespace-nowrap"
+              className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#10B981]/50 bg-[#131D2E] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] hover:border-[#22D3EE] whitespace-nowrap"
             >
-              <GitHubGlyph className="h-3.5 w-3.5 text-[#E92E9A]" />
+              <GitHubGlyph className="h-3.5 w-3.5 text-[#10B981]" />
               <span>Baca README</span>
             </button>
           )}
@@ -71,7 +71,7 @@ export const GitHubRepoPreview: React.FC<{
             href={CUYARA_PUBLIC_REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] shadow-[0_0_20px_rgba(233,46,154,0.22)] hover:bg-[#F44BAA] whitespace-nowrap"
+            className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] shadow-[0_0_20px_rgba(16,185,129,0.22)] hover:bg-[#34D399] whitespace-nowrap"
           >
             <span>{primaryButtonLabel}</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -80,35 +80,35 @@ export const GitHubRepoPreview: React.FC<{
             href={CUYARA_RELEASES_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#302833] bg-[#1C1720] px-3.5 py-2 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60 whitespace-nowrap"
+            className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3.5 py-2 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60 whitespace-nowrap"
           >
-            <Package className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+            <Package className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
             <span>Releases</span>
           </a>
           <a
             href={CUYARA_ISSUES_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#302833] bg-[#1C1720] px-3.5 py-2 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60 whitespace-nowrap"
+            className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3.5 py-2 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60 whitespace-nowrap"
           >
-            <CircleDot className="h-3.5 w-3.5 text-[#F0B44D]" aria-hidden="true" />
+            <CircleDot className="h-3.5 w-3.5 text-[#FBBF24]" aria-hidden="true" />
             <span>Issues</span>
           </a>
         </div>
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 text-xs sm:grid-cols-3">
-        <div className="rounded-lg border border-[#302833] bg-[#09090B]/90 p-3.5">
-          <p className="text-[#AAA1AC]">Repository URL</p>
-          <p className="mt-1 truncate font-mono text-[#F6F2F6]">{CUYARA_PUBLIC_REPO_URL}</p>
+        <div className="rounded-lg border border-[#1E293B] bg-[#070B12]/90 p-3.5">
+          <p className="text-[#94A3B8]">Repository URL</p>
+          <p className="mt-1 truncate font-mono text-[#F1F5F9]">{CUYARA_PUBLIC_REPO_URL}</p>
         </div>
-        <div className="rounded-lg border border-[#302833] bg-[#09090B]/90 p-3.5">
-          <p className="text-[#AAA1AC]">Visibility &amp; Branch</p>
-          <p className="mt-1 font-mono text-[#F6F2F6]">Public · main</p>
+        <div className="rounded-lg border border-[#1E293B] bg-[#070B12]/90 p-3.5">
+          <p className="text-[#94A3B8]">Visibility &amp; Branch</p>
+          <p className="mt-1 font-mono text-[#F1F5F9]">Public · main</p>
         </div>
-        <div className="rounded-lg border border-[#302833] bg-[#09090B]/90 p-3.5">
-          <p className="text-[#AAA1AC]">Preview Mode</p>
-          <p className="mt-1 text-[#F6F2F6]">
+        <div className="rounded-lg border border-[#1E293B] bg-[#070B12]/90 p-3.5">
+          <p className="text-[#94A3B8]">Preview Mode</p>
+          <p className="mt-1 text-[#F1F5F9]">
             Native preview card (GitHub blocks iframe embedding)
           </p>
         </div>

@@ -1,6 +1,6 @@
 # Changelog — CUYARA Core
 
-Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembangan (`itsmeecuya/SC-CUYARA-Core`) dan rilis publik (`itsmeecuya/CUYARA-Core`) dicatat di dokumen ini.
+Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembangan (`itsmecuya/SC-CUYARA-Core`) dan rilis publik (`itsmecuya/CUYARA-Core`) dicatat di dokumen ini.
 
 ---
 
@@ -20,9 +20,17 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
   - Mendukung impor satu arah dari format backup terenkripsi CUYARA Lite (`CUYARA_ENC_BACKUP_V1`) tanpa memindahkan sesi WhatsApp Lite.
 - **Konfigurasi Signing & CI Khusus Core:**
   - Pipeline CI `.github/workflows/ci-build.yml` dan `android/app/build.gradle.kts` dikonfigurasi menggunakan variabel/secret khusus Core (`CUYARA_CORE_*`) dengan key alias `cuyara-core` dan fail-closed guard untuk Release build, tanpa fallback ke kunci Lite maupun secret hardcode.
-- **Keterbatasan Saat Ini (`CORE-FOUNDATION-01`):**
-  - Artefak terkompilasi pada `android/app/src/main/assets/` masih menunggu siklus build dan pengujian perangkat fisik/CI pada tahap berikutnya.
-  - Desain visual akhir dashboard masih mempertahankan tema dasar dark-console sambil menunggu persetujuan pengguna atas `docs/UI_UX_PROPOSAL.md`.
+### Pembaruan Control Center, Build & Verifikasi (`CORE-CONTROL-CENTER-01` → `CORE-BROWSER-VERIFICATION-01`)
+- **Desain Obsidian Emerald Core & 9 Pilar Control Center:**
+  - Menerapkan sistem desain **Obsidian Emerald Core** (`#070B12` canvas, `#0E1523` surface, `#10B981` emerald, `#06B6D4` telemetry cyan) dengan Beginner Guided Mode, Technical Inspector Drawer 5-tab, Runtime Monitor, Analytics, Multi-Bot Manager, QR/Pairing Code UI, Plugin & Automation Center, Activity & Recovery Center, Terminal CLI interaktif (`#menu`, `#status`, `#ping`, `#fitur`), serta UI **Encrypted Config Migration** (`/api/bot/migration/{export,preview,import}`).
+- **Audit Identitas GitHub & Setup Git Lokal:**
+  - Membersihkan seluruh `33` referensi typo `itsmeecuya` menjadi `itsmecuya` (`itsmecuya/SC-CUYARA-Core` dan `itsmecuya/CUYARA-Core`) dan memverifikasi `0` sisa typo maupun kebocoran sesi/keystore.
+  - Menginisialisasi repository Git lokal pada branch `main` dengan remote `origin -> https://github.com/itsmecuya/SC-CUYARA-Core.git`.
+- **Build Produksi, Asset Bundling & Regresi Penuh:**
+  - Membangun `dist/` via Vite (`vite build`) serta membundel `android/app/src/main/assets/` (`server-bundle.cjs` `16.75 MB`, `build-stamp.json` `com.cuyara.core` `1.0.0#1`, `web/`, dan `project.zip` `97` entri / `5432.3 KB`).
+  - Lulus `npm run lint` (`0` error), `260/260` tes backend & core (`npx tsx --test`), serta verifikasi browser Chromium nyata pada 14 area Control Center tanpa `pageerror` maupun API `5xx`.
+- **Status Pending (Di Luar Sandbox):**
+  - Push branch `main` ke `itsmecuya/SC-CUYARA-Core`, pembuatan repository publik `itsmecuya/CUYARA-Core`, konfigurasi secret `CUYARA_CORE_*`, kompilasi Debug/Release APK Android via Gradle/CI (JDK/Android SDK/keystore tidak tersedia di kontainer), verifikasi `apksigner`/16 KB, dan uji perangkat Android fisik berdampingan dengan CUYARA Lite.
 
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |

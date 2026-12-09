@@ -158,13 +158,13 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
 
     return (
       <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-5 rounded-xl border border-[#302833] bg-[#141217] p-6 lg:col-span-7">
+        <div className="space-y-5 rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 font-display text-base font-bold text-[#F6F2F6]">
-              <Timer className="h-5 w-5 text-[#E92E9A]" />
+            <h3 className="flex items-center gap-2 font-display text-base font-bold text-[#F1F5F9]">
+              <Timer className="h-5 w-5 text-[#10B981]" />
               <span>{isId ? 'Timer Fokus & Pomodoro' : 'Focus & Pomodoro Timer'}</span>
             </h3>
-            <span className="rounded-md border border-[#302833] bg-[#09090B] px-2.5 py-1 font-mono text-xs text-[#E92E9A]">
+            <span className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 font-mono text-xs text-[#10B981]">
               {t.phase} · {t.status}
             </span>
           </div>
@@ -178,8 +178,8 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                 onClick={() => void onControlFocus('RESET', { phase: ph })}
                 className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                   t.phase === ph
-                    ? 'border-[#E92E9A]/60 bg-[#E92E9A]/20 text-[#F6F2F6]'
-                    : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                    ? 'border-[#10B981]/60 bg-[#10B981]/20 text-[#F1F5F9]'
+                    : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8] hover:text-[#F1F5F9]'
                 } disabled:opacity-50`}
               >
                 {ph === 'FOCUS'
@@ -197,19 +197,19 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
             ))}
           </div>
 
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-[#302833] bg-[#09090B] py-8 px-4 text-center">
-            <p className="font-mono text-5xl sm:text-6xl font-extrabold tracking-tight text-[#F6F2F6]">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-[#1E293B] bg-[#070B12] py-8 px-4 text-center">
+            <p className="font-mono text-5xl sm:text-6xl font-extrabold tracking-tight text-[#F1F5F9]">
               {formatCountdown(liveRemainingMs)}
             </p>
-            <div className="mt-4 h-2 w-full max-w-sm overflow-hidden rounded-full bg-[#1C1720]">
+            <div className="mt-4 h-2 w-full max-w-sm overflow-hidden rounded-full bg-[#131D2E]">
               <div
-                className="h-full bg-[#E92E9A] transition-all duration-300"
+                className="h-full bg-[#10B981] transition-all duration-300"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            <p className="mt-3 text-xs text-[#AAA1AC]">
+            <p className="mt-3 text-xs text-[#94A3B8]">
               {isId ? 'Siklus selesai:' : 'Completed cycles:'}{' '}
-              <strong className="text-[#F6F2F6]">{t.completedCycles}</strong> ·{' '}
+              <strong className="text-[#F1F5F9]">{t.completedCycles}</strong> ·{' '}
               {isId ? 'Fokus hari ini:' : 'Today focus:'}{' '}
               <strong className="text-[#3DD68C]">{snapshot.focus.todayFocusMinutes} mnt</strong>
             </p>
@@ -221,7 +221,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
               value={focusCourse}
               onChange={(e) => setFocusCourse(e.target.value)}
               placeholder={isId ? 'Mata kuliah / topik fokus (opsional)' : 'Course / topic (optional)'}
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
             />
             <div className="flex flex-wrap gap-2">
               {t.status === 'IDLE' && (
@@ -234,7 +234,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                       linkedCourse: focusCourse,
                     })
                   }
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-bold text-white hover:bg-[#d12589]"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-bold text-[#052E16] hover:bg-[#34D399]"
                 >
                   <Play className="h-3.5 w-3.5" />
                   <span>{isId ? 'Mulai' : 'Start'}</span>
@@ -245,7 +245,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void onControlFocus('PAUSE')}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#F0B44D]/50 bg-[#F0B44D]/15 px-4 py-2 text-xs font-bold text-[#F0B44D]"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#FBBF24]/50 bg-[#FBBF24]/15 px-4 py-2 text-xs font-bold text-[#FBBF24]"
                 >
                   <Pause className="h-3.5 w-3.5" />
                   <span>{isId ? 'Jeda' : 'Pause'}</span>
@@ -256,7 +256,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void onControlFocus('RESUME')}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#3DD68C] px-4 py-2 text-xs font-bold text-[#09090B]"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#3DD68C] px-4 py-2 text-xs font-bold text-[#070B12]"
                 >
                   <Play className="h-3.5 w-3.5" />
                   <span>{isId ? 'Lanjut' : 'Resume'}</span>
@@ -277,7 +277,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => void onControlFocus('RESET')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-2 text-xs font-semibold text-[#AAA1AC] hover:text-[#F6F2F6]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-2 text-xs font-semibold text-[#94A3B8] hover:text-[#F1F5F9]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>Reset</span>
@@ -285,38 +285,38 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 border-t border-[#302833] pt-4 text-xs">
+          <div className="grid grid-cols-3 gap-2 border-t border-[#1E293B] pt-4 text-xs">
             <label className="space-y-1">
-              <span className="text-[#AAA1AC]">Fokus (mnt)</span>
+              <span className="text-[#94A3B8]">Fokus (mnt)</span>
               <input
                 type="number"
                 min={1}
                 max={180}
                 value={cfgFocusMin}
                 onChange={(e) => setCfgFocusMin(Number(e.target.value))}
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-[#F1F5F9]"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[#AAA1AC]">Short Break</span>
+              <span className="text-[#94A3B8]">Short Break</span>
               <input
                 type="number"
                 min={1}
                 max={60}
                 value={cfgShortMin}
                 onChange={(e) => setCfgShortMin(Number(e.target.value))}
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-[#F1F5F9]"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[#AAA1AC]">Long Break</span>
+              <span className="text-[#94A3B8]">Long Break</span>
               <input
                 type="number"
                 min={1}
                 max={90}
                 value={cfgLongMin}
                 onChange={(e) => setCfgLongMin(Number(e.target.value))}
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-1.5 text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-[#F1F5F9]"
               />
             </label>
           </div>
@@ -330,19 +330,19 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                 longBreakMinutes: cfgLongMin,
               })
             }
-            className="rounded-lg border border-[#E92E9A]/45 bg-[#E92E9A]/15 px-3 py-1.5 text-xs font-semibold text-[#F6F2F6]"
+            className="rounded-lg border border-[#10B981]/45 bg-[#10B981]/15 px-3 py-1.5 text-xs font-semibold text-[#F1F5F9]"
           >
             {isId ? 'Simpan Durasi Timer' : 'Save Timer Durations'}
           </button>
         </div>
 
         {/* Session Log */}
-        <div className="space-y-3 rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-5">
-          <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+        <div className="space-y-3 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-5">
+          <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
             {isId ? `Riwayat Sesi (${snapshot.focus.sessions.length})` : `Session History (${snapshot.focus.sessions.length})`}
           </h4>
           {snapshot.focus.sessions.length === 0 ? (
-            <p className="text-xs text-[#AAA1AC]">
+            <p className="text-xs text-[#94A3B8]">
               {isId ? 'Belum ada sesi fokus tercatat.' : 'No focus sessions recorded yet.'}
             </p>
           ) : (
@@ -350,17 +350,17 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
               {snapshot.focus.sessions.slice(0, 25).map((s) => (
                 <div
                   key={s.id}
-                  className="flex items-center justify-between rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs"
                 >
                   <div>
-                    <p className="font-semibold text-[#F6F2F6]">
+                    <p className="font-semibold text-[#F1F5F9]">
                       {s.phase} · {s.durationMinutes} mnt
                     </p>
-                    <p className="text-[11px] text-[#AAA1AC]">
+                    <p className="text-[11px] text-[#94A3B8]">
                       {s.course || 'Umum'} · {s.source}
                     </p>
                   </div>
-                  <span className="font-mono text-[11px] text-[#AAA1AC]">
+                  <span className="font-mono text-[11px] text-[#94A3B8]">
                     {new Date(s.completedAtMs).toLocaleTimeString('id-ID', {
                       hour: '2-digit',
                       minute: '2-digit',
@@ -385,7 +385,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
   return (
     <div className="space-y-6">
       {snapshot.scheduleConflicts.length > 0 && (
-        <div className="rounded-xl border border-[#F0B44D]/45 bg-[#F0B44D]/10 p-3 text-xs text-[#F0B44D]">
+        <div className="rounded-xl border border-[#FBBF24]/45 bg-[#FBBF24]/10 p-3 text-xs text-[#FBBF24]">
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{snapshot.scheduleConflicts[0].reason}</span>
@@ -395,9 +395,9 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Weekly Schedule Builder */}
-        <div className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-5">
-          <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F6F2F6]">
-            <Calendar className="h-4 w-4 text-[#E92E9A]" />
+        <div className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5">
+          <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F1F5F9]">
+            <Calendar className="h-4 w-4 text-[#10B981]" />
             <span>{isId ? 'Jadwal Kuliah Mingguan' : 'Weekly Class Schedule'}</span>
           </h3>
 
@@ -405,7 +405,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
             <select
               value={schedDay}
               onChange={(e) => setSchedDay(Number(e.target.value))}
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
             >
               {dayNames.map((d, idx) => (
                 <option key={d} value={idx}>
@@ -418,26 +418,26 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
               value={schedCourse}
               onChange={(e) => setSchedCourse(e.target.value)}
               placeholder={isId ? 'Nama mata kuliah' : 'Course name'}
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
             />
             <input
               type="time"
               value={schedStart}
               onChange={(e) => setSchedStart(e.target.value)}
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
             />
             <input
               type="time"
               value={schedEnd}
               onChange={(e) => setSchedEnd(e.target.value)}
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
             />
             <input
               type="text"
               value={schedRoom}
               onChange={(e) => setSchedRoom(e.target.value)}
               placeholder={isId ? 'Ruang / Lab' : 'Room / Lab'}
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
             />
             <button
               type="button"
@@ -453,7 +453,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                 setSchedCourse('');
                 setSchedRoom('');
               }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-3 py-2 font-semibold text-white disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-3 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{isId ? 'Tambah Jadwal' : 'Add Class'}</span>
@@ -462,20 +462,20 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
 
           <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
             {snapshot.planner.scheduleBlocks.length === 0 ? (
-              <p className="text-xs text-[#AAA1AC]">
+              <p className="text-xs text-[#94A3B8]">
                 {isId ? 'Belum ada blok jadwal kuliah.' : 'No schedule blocks yet.'}
               </p>
             ) : (
               snapshot.planner.scheduleBlocks.map((b) => (
                 <div
                   key={b.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-2 text-xs"
                 >
                   <div>
-                    <p className="font-semibold text-[#F6F2F6]">
-                      <span className="text-[#E92E9A]">{dayNames[b.dayOfWeek]}</span> · {b.startTimeHhMm}–{b.endTimeHhMm}
+                    <p className="font-semibold text-[#F1F5F9]">
+                      <span className="text-[#10B981]">{dayNames[b.dayOfWeek]}</span> · {b.startTimeHhMm}–{b.endTimeHhMm}
                     </p>
-                    <p className="text-[#AAA1AC]">
+                    <p className="text-[#94A3B8]">
                       {b.courseName} {b.room ? `(${b.room})` : ''}
                     </p>
                   </div>
@@ -483,7 +483,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                     type="button"
                     aria-label="Delete schedule block"
                     onClick={() => void onDeleteSchedule(b.id)}
-                    className="rounded p-1.5 text-[#AAA1AC] hover:text-[#F06476]"
+                    className="rounded p-1.5 text-[#94A3B8] hover:text-[#FB7185]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -494,9 +494,9 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
         </div>
 
         {/* Study To-Do List + Goals */}
-        <div className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-5">
+        <div className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+            <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
               {isId ? 'To-Do & Target Belajar' : 'Study To-Do & Goals'}
             </h3>
             <div className="flex gap-1 text-[11px]">
@@ -506,7 +506,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                   type="button"
                   onClick={() => setTaskFilter(f)}
                   className={`rounded px-2 py-1 font-semibold ${
-                    taskFilter === f ? 'bg-[#E92E9A] text-white' : 'bg-[#09090B] text-[#AAA1AC]'
+                    taskFilter === f ? 'bg-[#10B981] text-[#052E16]' : 'bg-[#070B12] text-[#94A3B8]'
                   }`}
                 >
                   {f}
@@ -521,19 +521,19 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
               value={taskTitle}
               onChange={(e) => setTaskTitle(e.target.value)}
               placeholder={isId ? 'Judul to-do belajar' : 'Study task title'}
-              className="col-span-2 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+              className="col-span-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
             />
             <input
               type="text"
               value={taskCourse}
               onChange={(e) => setTaskCourse(e.target.value)}
               placeholder={isId ? 'Mata kuliah' : 'Course'}
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
             />
             <select
               value={taskPriority}
               onChange={(e) => setTaskPriority(e.target.value as TaskPriority)}
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
             >
               <option value="LOW">LOW</option>
               <option value="MEDIUM">MEDIUM</option>
@@ -544,7 +544,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
               type="date"
               value={taskDueDate}
               onChange={(e) => setTaskDueDate(e.target.value)}
-              className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+              className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
             />
             <button
               type="button"
@@ -560,7 +560,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                 setTaskCourse('');
                 setTaskDueDate('');
               }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-3 py-2 font-semibold text-white disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-3 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{isId ? 'Tambah To-Do' : 'Add To-Do'}</span>
@@ -571,7 +571,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
             {filteredTasks.map((t) => (
               <div
                 key={t.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs"
+                className="flex items-center justify-between gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs"
               >
                 <label className="flex items-center gap-2 min-w-0 cursor-pointer">
                   <input
@@ -584,17 +584,17 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                         status: e.target.checked ? 'DONE' : 'TODO',
                       })
                     }
-                    className="accent-[#E92E9A]"
+                    className="accent-[#10B981]"
                   />
                   <div className="min-w-0">
                     <p
                       className={`truncate font-medium ${
-                        t.status === 'DONE' ? 'line-through text-[#AAA1AC]' : 'text-[#F6F2F6]'
+                        t.status === 'DONE' ? 'line-through text-[#94A3B8]' : 'text-[#F1F5F9]'
                       }`}
                     >
                       {t.title}
                     </p>
-                    <p className="text-[11px] text-[#AAA1AC]">
+                    <p className="text-[11px] text-[#94A3B8]">
                       {t.course || '-'} · {t.priority} {t.dueDateYmd ? `· ${t.dueDateYmd}` : ''}
                     </p>
                   </div>
@@ -602,7 +602,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => void onDeleteTask(t.id)}
-                  className="rounded p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                  className="rounded p-1 text-[#94A3B8] hover:text-[#FB7185]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -611,23 +611,23 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
           </div>
 
           {/* Target Goals */}
-          <div className="flex flex-wrap items-end gap-2 border-t border-[#302833] pt-3 text-xs">
+          <div className="flex flex-wrap items-end gap-2 border-t border-[#1E293B] pt-3 text-xs">
             <label className="space-y-1">
-              <span className="text-[11px] text-[#AAA1AC]">Target Fokus/Hari (mnt)</span>
+              <span className="text-[11px] text-[#94A3B8]">Target Fokus/Hari (mnt)</span>
               <input
                 type="number"
                 value={goalDailyMin}
                 onChange={(e) => setGoalDailyMin(Number(e.target.value))}
-                className="w-28 rounded-lg border border-[#302833] bg-[#09090B] px-2 py-1.5 text-[#F6F2F6]"
+                className="w-28 rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-1.5 text-[#F1F5F9]"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] text-[#AAA1AC]">Target Tugas/Minggu</span>
+              <span className="text-[11px] text-[#94A3B8]">Target Tugas/Minggu</span>
               <input
                 type="number"
                 value={goalWeeklyTasks}
                 onChange={(e) => setGoalWeeklyTasks(Number(e.target.value))}
-                className="w-28 rounded-lg border border-[#302833] bg-[#09090B] px-2 py-1.5 text-[#F6F2F6]"
+                className="w-28 rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-1.5 text-[#F1F5F9]"
               />
             </label>
             <button
@@ -639,7 +639,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
                   weeklyTaskTarget: goalWeeklyTasks,
                 })
               }
-              className="rounded-lg border border-[#E92E9A]/45 bg-[#E92E9A]/15 px-3 py-1.5 font-semibold text-[#F6F2F6]"
+              className="rounded-lg border border-[#10B981]/45 bg-[#10B981]/15 px-3 py-1.5 font-semibold text-[#F1F5F9]"
             >
               {isId ? 'Simpan Target' : 'Save Goals'}
             </button>
@@ -648,8 +648,8 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
       </div>
 
       {/* Courses List */}
-      <div className="space-y-3 rounded-xl border border-[#302833] bg-[#141217] p-5">
-        <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+      <div className="space-y-3 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5">
+        <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
           {isId ? `Daftar Mata Kuliah (${snapshot.planner.courses.length})` : `Courses (${snapshot.planner.courses.length})`}
         </h3>
         <div className="grid gap-2 sm:grid-cols-5 text-xs">
@@ -658,21 +658,21 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
             value={courseCode}
             onChange={(e) => setCourseCode(e.target.value)}
             placeholder="Kode (IF101)"
-            className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+            className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
           />
           <input
             type="text"
             value={courseName}
             onChange={(e) => setCourseName(e.target.value)}
             placeholder={isId ? 'Nama Mata Kuliah' : 'Course Name'}
-            className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+            className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
           />
           <input
             type="text"
             value={courseLecturer}
             onChange={(e) => setCourseLecturer(e.target.value)}
             placeholder={isId ? 'Dosen' : 'Lecturer'}
-            className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+            className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
           />
           <div className="flex gap-2">
             <input
@@ -680,7 +680,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
               value={courseRoom}
               onChange={(e) => setCourseRoom(e.target.value)}
               placeholder={isId ? 'Ruang' : 'Room'}
-              className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-[#F6F2F6]"
+              className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-[#F1F5F9]"
             />
             <input
               type="number"
@@ -688,7 +688,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
               max={12}
               value={courseCredits}
               onChange={(e) => setCourseCredits(Number(e.target.value))}
-              className="w-16 rounded-lg border border-[#302833] bg-[#09090B] px-2 py-2 text-[#F6F2F6]"
+              className="w-16 rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-2 text-[#F1F5F9]"
             />
           </div>
           <button
@@ -707,7 +707,7 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
               setCourseLecturer('');
               setCourseRoom('');
             }}
-            className="rounded-lg bg-[#E92E9A] px-3 py-2 font-semibold text-white disabled:opacity-50"
+            className="rounded-lg bg-[#10B981] px-3 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
           >
             {isId ? '+ Mata Kuliah' : '+ Add Course'}
           </button>
@@ -717,21 +717,21 @@ export const StudentPlannerFocusPanel: React.FC<Props> = ({
           {snapshot.planner.courses.map((c) => (
             <div
               key={c.id}
-              className="flex items-center justify-between rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-2 text-xs"
+              className="flex items-center justify-between rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-2 text-xs"
             >
               <div>
-                <p className="font-semibold text-[#F6F2F6]">
+                <p className="font-semibold text-[#F1F5F9]">
                   {c.code ? `[${c.code}] ` : ''}
                   {c.name}
                 </p>
-                <p className="text-[11px] text-[#AAA1AC]">
+                <p className="text-[11px] text-[#94A3B8]">
                   {c.credits} SKS · {c.lecturer || '-'} {c.room ? `· ${c.room}` : ''}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => void onDeleteCourse(c.id)}
-                className="p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                className="p-1 text-[#94A3B8] hover:text-[#FB7185]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>

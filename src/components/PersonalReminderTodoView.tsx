@@ -410,11 +410,11 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
 
   if (isMock) {
     return (
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-2">
-        <h2 className="font-display text-lg font-bold text-[#F6F2F6]">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-2">
+        <h2 className="font-display text-lg font-bold text-[#F1F5F9]">
           Reminder &amp; To-Do Pribadi
         </h2>
-        <p className="text-sm text-[#AAA1AC]">
+        <p className="text-sm text-[#94A3B8]">
           {language === 'id'
             ? 'Jalankan runtime Node.js lokal agar pengingat #ingat dan daftar #todo tersimpan persisten dan dapat mengirim notifikasi WhatsApp/Android.'
             : 'Start the local Node.js runtime to persist personal reminders (#ingat) and to-dos (#todo) with WhatsApp/Android notifications.'}
@@ -426,19 +426,19 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
   return (
     <div className="space-y-6">
       {/* Header + Stats */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#302833] pb-4">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#1E293B] pb-4">
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <AlarmClock className="h-4 w-4 text-[#E92E9A]" />
-              <h2 className="font-display text-lg font-bold text-[#F6F2F6]">
+              <AlarmClock className="h-4 w-4 text-[#10B981]" />
+              <h2 className="font-display text-lg font-bold text-[#F1F5F9]">
                 {language === 'id' ? 'Personal Reminder & To-Do' : 'Personal Reminder & To-Do'}
               </h2>
-              <span className="rounded border border-[#35C98A]/40 bg-[#35C98A]/10 px-2 py-0.5 font-mono text-[10px] text-[#35C98A]">
+              <span className="rounded border border-[#34D399]/40 bg-[#34D399]/10 px-2 py-0.5 font-mono text-[10px] text-[#34D399]">
                 100% Lokal · Tanpa Gemini Key
               </span>
             </div>
-            <p className="text-xs text-[#AAA1AC]">
+            <p className="text-xs text-[#94A3B8]">
               {language === 'id'
                 ? 'Kelola pengingat pribadi (#ingat) dengan snooze & pengulangan serta daftar tugas (#todo) yang tersimpan persisten dan anti notifikasi ganda.'
                 : 'Manage personal reminders (#ingat) with snooze & recurrence plus persistent personal tasks (#todo) with duplicate prevention.'}
@@ -449,7 +449,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
               type="button"
               disabled={loading || mutating}
               onClick={() => void loadData()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs font-medium text-[#AAA1AC] hover:text-[#F6F2F6] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs font-medium text-[#94A3B8] hover:text-[#F1F5F9] disabled:opacity-50"
             >
               <RotateCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>{language === 'id' ? 'Muat Ulang' : 'Reload'}</span>
@@ -458,23 +458,23 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
-          <div className="rounded-lg border border-[#302833] bg-[#09090B] px-3.5 py-2.5">
-            <p className="text-[11px] text-[#AAA1AC]">Pengingat Aktif</p>
-            <p className="mt-1 font-display text-xl font-bold text-[#F6F2F6]">
+          <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
+            <p className="text-[11px] text-[#94A3B8]">Pengingat Aktif</p>
+            <p className="mt-1 font-display text-xl font-bold text-[#F1F5F9]">
               {activeRemindersCount}
             </p>
           </div>
-          <div className="rounded-lg border border-[#302833] bg-[#09090B] px-3.5 py-2.5">
-            <p className="text-[11px] text-[#AAA1AC]">To-Do Terbuka</p>
-            <p className="mt-1 font-display text-xl font-bold text-[#F44BAA]">{openTodosCount}</p>
+          <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
+            <p className="text-[11px] text-[#94A3B8]">To-Do Terbuka</p>
+            <p className="mt-1 font-display text-xl font-bold text-[#22D3EE]">{openTodosCount}</p>
           </div>
-          <div className="rounded-lg border border-[#302833] bg-[#09090B] px-3.5 py-2.5">
-            <p className="text-[11px] text-[#AAA1AC]">To-Do Selesai</p>
-            <p className="mt-1 font-display text-xl font-bold text-[#35C98A]">{doneTodosCount}</p>
+          <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
+            <p className="text-[11px] text-[#94A3B8]">To-Do Selesai</p>
+            <p className="mt-1 font-display text-xl font-bold text-[#34D399]">{doneTodosCount}</p>
           </div>
-          <div className="rounded-lg border border-[#302833] bg-[#09090B] px-3.5 py-2.5">
-            <p className="text-[11px] text-[#AAA1AC]">Zona Waktu Default</p>
-            <p className="mt-1 font-mono text-sm font-semibold text-[#F6F2F6]">
+          <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
+            <p className="text-[11px] text-[#94A3B8]">Zona Waktu Default</p>
+            <p className="mt-1 font-mono text-sm font-semibold text-[#F1F5F9]">
               {snapshot?.timeZone || 'Asia/Jakarta'}
             </p>
           </div>
@@ -484,8 +484,8 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
           <div
             className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs ${
               errorMsg
-                ? 'border-[#F06476]/45 bg-[#F06476]/10 text-[#F06476]'
-                : 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
+                ? 'border-[#FB7185]/45 bg-[#FB7185]/10 text-[#FB7185]'
+                : 'border-[#34D399]/45 bg-[#34D399]/10 text-[#34D399]'
             }`}
           >
             {errorMsg ? (
@@ -498,8 +498,8 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
         )}
 
         {loading && (
-          <div className="flex items-center gap-2 rounded-lg border border-[#302833] bg-[#09090B] px-3.5 py-2.5 text-xs text-[#AAA1AC]">
-            <Loader2 className="h-4 w-4 animate-spin text-[#E92E9A]" />
+          <div className="flex items-center gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5 text-xs text-[#94A3B8]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#10B981]" />
             <span>Memuat Reminder &amp; To-Do...</span>
           </div>
         )}
@@ -507,10 +507,10 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
         {/* Quick WhatsApp Commands + Notification Settings */}
         <form
           onSubmit={(e) => void handleSaveSettings(e)}
-          className="grid gap-3 rounded-lg border border-[#302833] bg-[#09090B] p-4 md:grid-cols-12"
+          className="grid gap-3 rounded-lg border border-[#1E293B] bg-[#070B12] p-4 md:grid-cols-12"
         >
           <div className="md:col-span-5">
-            <label className="block text-[11px] text-[#AAA1AC]">
+            <label className="block text-[11px] text-[#94A3B8]">
               Nomor Owner Notifikasi WhatsApp (Opsional)
             </label>
             <input
@@ -518,7 +518,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
               value={ownerJidInput}
               onChange={(e) => setOwnerJidInput(e.target.value)}
               placeholder="Kosong = gunakan nomor pemilik bot terhubung (atau isi 628xxx)"
-              className="mt-1 w-full rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+              className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
             />
             {contacts.length > 0 && (
               <select
@@ -526,7 +526,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                 onChange={(e) => {
                   if (e.target.value) setOwnerJidInput(e.target.value);
                 }}
-                className="mt-1.5 w-full rounded border border-[#302833] bg-[#141217] px-2 py-1 text-[11px] text-[#AAA1AC]"
+                className="mt-1.5 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[11px] text-[#94A3B8]"
               >
                 <option value="">-- Pilih cepat dari kontak tersinkron --</option>
                 {contacts.slice(0, 50).map((c) => (
@@ -538,11 +538,11 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
             )}
           </div>
           <div className="md:col-span-3">
-            <label className="block text-[11px] text-[#AAA1AC]">Kanal Notifikasi Default</label>
+            <label className="block text-[11px] text-[#94A3B8]">Kanal Notifikasi Default</label>
             <select
               value={defaultChannel}
               onChange={(e) => setDefaultChannel(e.target.value as PersonalReminderChannel)}
-              className="mt-1 w-full rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 text-xs text-[#F6F2F6]"
+              className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-xs text-[#F1F5F9]"
             >
               <option value="BOTH">WhatsApp Owner + Notifikasi Android</option>
               <option value="WHATSAPP_OWNER">WhatsApp Owner Saja</option>
@@ -550,11 +550,11 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
             </select>
           </div>
           <div className="md:col-span-2">
-            <label className="block text-[11px] text-[#AAA1AC]">Zona Waktu</label>
+            <label className="block text-[11px] text-[#94A3B8]">Zona Waktu</label>
             <select
               value={timeZoneInput}
               onChange={(e) => setTimeZoneInput(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+              className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
             >
               <option value="Asia/Jakarta">Asia/Jakarta (WIB)</option>
               <option value="Asia/Makassar">Asia/Makassar (WITA)</option>
@@ -566,24 +566,24 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
             <button
               type="submit"
               disabled={mutating}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-2 text-xs font-semibold text-[#F6F2F6] hover:border-[#E92E9A]/60 disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-2 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]/60 disabled:opacity-50"
             >
-              <Save className="h-3.5 w-3.5 text-[#E92E9A]" />
+              <Save className="h-3.5 w-3.5 text-[#10B981]" />
               <span>Simpan</span>
             </button>
           </div>
-          <div className="md:col-span-12 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#302833]/70 pt-2.5 text-[11px] text-[#AAA1AC]">
+          <div className="md:col-span-12 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#1E293B]/70 pt-2.5 text-[11px] text-[#94A3B8]">
             <span>Perintah WhatsApp:</span>
-            <code className="rounded bg-[#141217] px-1.5 py-0.5 font-mono text-[#F44BAA]">
+            <code className="rounded bg-[#0E1523] px-1.5 py-0.5 font-mono text-[#22D3EE]">
               #ingat 15:00 bayar listrik
             </code>
-            <code className="rounded bg-[#141217] px-1.5 py-0.5 font-mono text-[#F44BAA]">
+            <code className="rounded bg-[#0E1523] px-1.5 py-0.5 font-mono text-[#22D3EE]">
               #ingat daily 07:00 minum air
             </code>
-            <code className="rounded bg-[#141217] px-1.5 py-0.5 font-mono text-[#F44BAA]">
+            <code className="rounded bg-[#0E1523] px-1.5 py-0.5 font-mono text-[#22D3EE]">
               #ingat snooze 1 15
             </code>
-            <code className="rounded bg-[#141217] px-1.5 py-0.5 font-mono text-[#F44BAA]">
+            <code className="rounded bg-[#0E1523] px-1.5 py-0.5 font-mono text-[#22D3EE]">
               #todo tambah beli kebutuhan rumah
             </code>
           </div>
@@ -594,11 +594,11 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Reminders Column */}
         <div className="space-y-5 lg:col-span-7">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-4">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Bell className="h-4 w-4 text-[#E92E9A]" />
-                <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+                <Bell className="h-4 w-4 text-[#10B981]" />
+                <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
                   {editingReminderId ? 'Edit Pengingat' : 'Tambah Pengingat Pribadi'}
                 </h3>
               </div>
@@ -606,7 +606,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                 <button
                   type="button"
                   onClick={resetReminderForm}
-                  className="inline-flex items-center gap-1 rounded border border-[#302833] bg-[#09090B] px-2 py-1 text-[11px] text-[#AAA1AC] hover:text-[#F6F2F6]"
+                  className="inline-flex items-center gap-1 rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[11px] text-[#94A3B8] hover:text-[#F1F5F9]"
                 >
                   <X className="h-3 w-3" />
                   <span>Batal Edit</span>
@@ -616,54 +616,54 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
 
             <form onSubmit={(e) => void handleSaveReminder(e)} className="grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <label className="block text-xs text-[#AAA1AC]">Judul Pengingat</label>
+                <label className="block text-xs text-[#94A3B8]">Judul Pengingat</label>
                 <input
                   type="text"
                   required
                   value={remTitle}
                   onChange={(e) => setRemTitle(e.target.value)}
                   placeholder="Contoh: Bayar listrik bulanan"
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-xs text-[#AAA1AC]">Isi Pesan Tambahan (Opsional)</label>
+                <label className="block text-xs text-[#94A3B8]">Isi Pesan Tambahan (Opsional)</label>
                 <input
                   type="text"
                   value={remMessage}
                   onChange={(e) => setRemMessage(e.target.value)}
                   placeholder="Detail atau nominal pengingat..."
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Tanggal</label>
+                <label className="block text-xs text-[#94A3B8]">Tanggal</label>
                 <input
                   type="date"
                   value={remDateYmd}
                   onChange={(e) => setRemDateYmd(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Jam (WIB)</label>
+                <label className="block text-xs text-[#94A3B8]">Jam (WIB)</label>
                 <input
                   type="time"
                   value={remTimeHhMm}
                   onChange={(e) => setRemTimeHhMm(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Pengulangan</label>
+                <label className="block text-xs text-[#94A3B8]">Pengulangan</label>
                 <select
                   value={remRepeat}
                   onChange={(e) => setRemRepeat(e.target.value as PersonalReminderRepeat)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 >
                   <option value="ONCE">Sekali (ONCE)</option>
                   <option value="DAILY">Harian (DAILY)</option>
@@ -673,11 +673,11 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
               </div>
 
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Kanal Pengingat</label>
+                <label className="block text-xs text-[#94A3B8]">Kanal Pengingat</label>
                 <select
                   value={remChannel}
                   onChange={(e) => setRemChannel(e.target.value as PersonalReminderChannel)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 >
                   <option value="BOTH">WhatsApp + Android Alarm</option>
                   <option value="WHATSAPP_OWNER">WhatsApp Owner Saja</option>
@@ -686,25 +686,25 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
               </div>
 
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Snooze Default (Menit)</label>
+                <label className="block text-xs text-[#94A3B8]">Snooze Default (Menit)</label>
                 <input
                   type="number"
                   min={1}
                   max={1440}
                   value={remSnoozeDefault}
                   onChange={(e) => setRemSnoozeDefault(Math.max(1, Number(e.target.value) || 10))}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Override Nomor WA (Opsional)</label>
+                <label className="block text-xs text-[#94A3B8]">Override Nomor WA (Opsional)</label>
                 <input
                   type="text"
                   value={remTargetJid}
                   onChange={(e) => setRemTargetJid(e.target.value)}
                   placeholder="Kosong = nomor owner"
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
                 />
               </div>
 
@@ -712,7 +712,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                 <button
                   type="submit"
                   disabled={mutating}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
                 >
                   {editingReminderId ? (
                     <Pencil className="h-3.5 w-3.5" />
@@ -728,12 +728,12 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
           </section>
 
           {/* Reminder List */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+              <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
                 Daftar Pengingat ({filteredReminders.length})
               </h3>
-              <div className="flex items-center gap-1 rounded-lg border border-[#302833] bg-[#09090B] p-1 text-[11px]">
+              <div className="flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#070B12] p-1 text-[11px]">
                 {(['ALL', 'ACTIVE', 'COMPLETED'] as const).map((f) => (
                   <button
                     key={f}
@@ -741,8 +741,8 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                     onClick={() => setReminderFilter(f)}
                     className={`rounded px-2 py-0.5 font-mono font-semibold ${
                       reminderFilter === f
-                        ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                        : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                        ? 'bg-[#10B981] text-[#052E16]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                     }`}
                   >
                     {f === 'ALL' ? 'Semua' : f === 'ACTIVE' ? 'Aktif' : 'Selesai'}
@@ -751,11 +751,11 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
               </div>
             </div>
 
-            <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {filteredReminders.length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">
+                <p className="p-4 text-xs text-[#94A3B8]">
                   Belum ada pengingat pada filter ini. Tambahkan di atas atau ketik{' '}
-                  <code className="font-mono text-[#F44BAA]">#ingat 15:00 bayar listrik</code> di WhatsApp.
+                  <code className="font-mono text-[#22D3EE]">#ingat 15:00 bayar listrik</code> di WhatsApp.
                 </p>
               ) : (
                 filteredReminders.map((rem) => {
@@ -764,7 +764,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                     <div
                       key={rem.id}
                       className={`p-3.5 space-y-2 ${
-                        editingReminderId === rem.id ? 'bg-[#E92E9A]/10' : ''
+                        editingReminderId === rem.id ? 'bg-[#10B981]/10' : ''
                       }`}
                     >
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -773,35 +773,35 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                             <span
                               className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                                 rem.status === 'ACTIVE'
-                                  ? 'bg-[#35C98A]/15 text-[#35C98A]'
+                                  ? 'bg-[#34D399]/15 text-[#34D399]'
                                   : rem.status === 'SNOOZED'
-                                  ? 'bg-[#F0B44D]/15 text-[#F0B44D]'
-                                  : 'bg-[#302833] text-[#AAA1AC]'
+                                  ? 'bg-[#FBBF24]/15 text-[#FBBF24]'
+                                  : 'bg-[#1E293B] text-[#94A3B8]'
                               }`}
                             >
                               {rem.status}
                             </span>
-                            <span className="rounded border border-[#302833] px-1.5 py-0.5 font-mono text-[10px] text-[#F44BAA]">
+                            <span className="rounded border border-[#1E293B] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]">
                               {rem.repeat}
                             </span>
-                            <span className="inline-flex items-center gap-1 rounded border border-[#302833] px-1.5 py-0.5 font-mono text-[10px] text-[#AAA1AC]">
+                            <span className="inline-flex items-center gap-1 rounded border border-[#1E293B] px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8]">
                               <Smartphone className="h-2.5 w-2.5" />
                               {rem.channel}
                             </span>
                             <h4
                               className={`text-xs font-bold ${
-                                isCompleted ? 'line-through text-[#AAA1AC]' : 'text-[#F6F2F6]'
+                                isCompleted ? 'line-through text-[#94A3B8]' : 'text-[#F1F5F9]'
                               }`}
                             >
                               {rem.title}
                             </h4>
                           </div>
                           {rem.message && rem.message !== rem.title && (
-                            <p className="text-[11px] text-[#AAA1AC] break-words">{rem.message}</p>
+                            <p className="text-[11px] text-[#94A3B8] break-words">{rem.message}</p>
                           )}
-                          <p className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#AAA1AC]">
-                            <span className="inline-flex items-center gap-1 text-[#F6F2F6]">
-                              <Clock className="h-3 w-3 text-[#E92E9A]" />
+                          <p className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#94A3B8]">
+                            <span className="inline-flex items-center gap-1 text-[#F1F5F9]">
+                              <Clock className="h-3 w-3 text-[#10B981]" />
                               {rem.scheduleDateYmd} {rem.scheduleTimeHhMm} ({rem.timeZone})
                             </span>
                             <span>· Terpicu {rem.triggerCount}x</span>
@@ -818,7 +818,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                                   disabled={mutating}
                                   onClick={() => void handleSnoozeReminder(rem, mins)}
                                   title={`Snooze +${mins} menit`}
-                                  className="rounded border border-[#302833] bg-[#141217] px-2 py-1 font-mono text-[10px] text-[#F0B44D] hover:border-[#F0B44D]/60 disabled:opacity-50"
+                                  className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 font-mono text-[10px] text-[#FBBF24] hover:border-[#FBBF24]/60 disabled:opacity-50"
                                 >
                                   +{mins}m
                                 </button>
@@ -827,7 +827,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                                 type="button"
                                 disabled={mutating}
                                 onClick={() => void handleCompleteReminder(rem)}
-                                className="rounded border border-[#35C98A]/45 bg-[#35C98A]/10 px-2 py-1 text-[10px] font-semibold text-[#35C98A] hover:bg-[#35C98A]/20 disabled:opacity-50"
+                                className="rounded border border-[#34D399]/45 bg-[#34D399]/10 px-2 py-1 text-[10px] font-semibold text-[#34D399] hover:bg-[#34D399]/20 disabled:opacity-50"
                               >
                                 Selesai
                               </button>
@@ -838,7 +838,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                               type="button"
                               disabled={mutating}
                               onClick={() => void handleReactivateReminder(rem)}
-                              className="inline-flex items-center gap-1 rounded border border-[#302833] bg-[#141217] px-2 py-1 text-[10px] text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                              className="inline-flex items-center gap-1 rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[10px] text-[#F1F5F9] hover:border-[#10B981]/60"
                             >
                               <RotateCcw className="h-3 w-3" />
                               <span>Aktifkan</span>
@@ -849,7 +849,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                             disabled={mutating}
                             onClick={() => startEditReminder(rem)}
                             aria-label={`Edit pengingat ${rem.title}`}
-                            className="p-1.5 text-[#AAA1AC] hover:text-[#F6F2F6]"
+                            className="p-1.5 text-[#94A3B8] hover:text-[#F1F5F9]"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -864,7 +864,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                               })
                             }
                             aria-label={`Hapus pengingat ${rem.title}`}
-                            className="p-1.5 text-[#F06476] hover:text-[#F06476]/80"
+                            className="p-1.5 text-[#FB7185] hover:text-[#FB7185]/80"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -880,11 +880,11 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
 
         {/* Personal To-Do Column */}
         <div className="space-y-5 lg:col-span-5">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-4">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <ListTodo className="h-4 w-4 text-[#E92E9A]" />
-                <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+                <ListTodo className="h-4 w-4 text-[#10B981]" />
+                <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
                   {editingTodoId ? 'Edit To-Do Pribadi' : 'Tambah To-Do Pribadi'}
                 </h3>
               </div>
@@ -892,7 +892,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                 <button
                   type="button"
                   onClick={resetTodoForm}
-                  className="inline-flex items-center gap-1 rounded border border-[#302833] bg-[#09090B] px-2 py-1 text-[11px] text-[#AAA1AC] hover:text-[#F6F2F6]"
+                  className="inline-flex items-center gap-1 rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[11px] text-[#94A3B8] hover:text-[#F1F5F9]"
                 >
                   <X className="h-3 w-3" />
                   <span>Batal</span>
@@ -902,35 +902,35 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
 
             <form onSubmit={(e) => void handleSaveTodo(e)} className="space-y-3">
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Judul Tugas</label>
+                <label className="block text-xs text-[#94A3B8]">Judul Tugas</label>
                 <input
                   type="text"
                   required
                   value={todoTitle}
                   onChange={(e) => setTodoTitle(e.target.value)}
                   placeholder="Contoh: Beli kebutuhan rumah"
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Catatan (Opsional)</label>
+                <label className="block text-xs text-[#94A3B8]">Catatan (Opsional)</label>
                 <textarea
                   rows={2}
                   value={todoNotes}
                   onChange={(e) => setTodoNotes(e.target.value)}
                   placeholder="Detail singkat atau daftar barang..."
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-[11px] text-[#AAA1AC]">Prioritas</label>
+                  <label className="block text-[11px] text-[#94A3B8]">Prioritas</label>
                   <select
                     value={todoPriority}
                     onChange={(e) => setTodoPriority(e.target.value as PersonalTodoPriority)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2 py-2 text-xs text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-2 text-xs text-[#F1F5F9]"
                   >
                     <option value="LOW">LOW</option>
                     <option value="NORMAL">NORMAL</option>
@@ -938,21 +938,21 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[#AAA1AC]">Tenggat (Opsional)</label>
+                  <label className="block text-[11px] text-[#94A3B8]">Tenggat (Opsional)</label>
                   <input
                     type="date"
                     value={todoDueDate}
                     onChange={(e) => setTodoDueDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2 py-2 font-mono text-[11px] text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-2 font-mono text-[11px] text-[#F1F5F9]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[#AAA1AC]">Jam (Opsional)</label>
+                  <label className="block text-[11px] text-[#94A3B8]">Jam (Opsional)</label>
                   <input
                     type="time"
                     value={todoDueTime}
                     onChange={(e) => setTodoDueTime(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2 py-2 font-mono text-[11px] text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-2 font-mono text-[11px] text-[#F1F5F9]"
                   />
                 </div>
               </div>
@@ -960,7 +960,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
               <button
                 type="submit"
                 disabled={mutating}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
               >
                 {editingTodoId ? <Pencil className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                 <span>{editingTodoId ? 'Simpan Perubahan To-Do' : 'Tambah To-Do'}</span>
@@ -969,9 +969,9 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
           </section>
 
           {/* To-Do List */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+              <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
                 Daftar To-Do ({filteredTodos.length})
               </h3>
               <div className="flex items-center gap-2">
@@ -980,12 +980,12 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                     type="button"
                     disabled={mutating}
                     onClick={() => setPendingConfirm({ kind: 'clearCompletedTodos' })}
-                    className="text-[11px] text-[#F06476] hover:underline"
+                    className="text-[11px] text-[#FB7185] hover:underline"
                   >
                     Hapus Selesai ({doneTodosCount})
                   </button>
                 )}
-                <div className="flex items-center gap-1 rounded-lg border border-[#302833] bg-[#09090B] p-1 text-[11px]">
+                <div className="flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#070B12] p-1 text-[11px]">
                   {(['ALL', 'OPEN', 'DONE'] as const).map((f) => (
                     <button
                       key={f}
@@ -993,8 +993,8 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                       onClick={() => setTodoFilter(f)}
                       className={`rounded px-2 py-0.5 font-mono font-semibold ${
                         todoFilter === f
-                          ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                          : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                          ? 'bg-[#10B981] text-[#052E16]'
+                          : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                       }`}
                     >
                       {f === 'ALL' ? 'Semua' : f === 'OPEN' ? 'Belum' : 'Selesai'}
@@ -1004,18 +1004,18 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
               </div>
             </div>
 
-            <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {filteredTodos.length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">
+                <p className="p-4 text-xs text-[#94A3B8]">
                   Belum ada tugas to-do. Tambahkan di atas atau kirim{' '}
-                  <code className="font-mono text-[#F44BAA]">#todo tambah beli kebutuhan rumah</code>.
+                  <code className="font-mono text-[#22D3EE]">#todo tambah beli kebutuhan rumah</code>.
                 </p>
               ) : (
                 filteredTodos.map((todo) => (
                   <div
                     key={todo.id}
                     className={`flex items-start gap-2.5 p-3.5 ${
-                      editingTodoId === todo.id ? 'bg-[#E92E9A]/10' : ''
+                      editingTodoId === todo.id ? 'bg-[#10B981]/10' : ''
                     }`}
                   >
                     <button
@@ -1023,10 +1023,10 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                       disabled={mutating}
                       onClick={() => void handleToggleTodo(todo)}
                       aria-label={`Tandai ${todo.title}`}
-                      className="mt-0.5 text-[#E92E9A] hover:text-[#F44BAA]"
+                      className="mt-0.5 text-[#10B981] hover:text-[#22D3EE]"
                     >
                       {todo.completed ? (
-                        <CheckSquare className="h-4 w-4 text-[#35C98A]" />
+                        <CheckSquare className="h-4 w-4 text-[#34D399]" />
                       ) : (
                         <Square className="h-4 w-4" />
                       )}
@@ -1036,27 +1036,27 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                         <span
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                             todo.priority === 'HIGH'
-                              ? 'bg-[#F06476]/15 text-[#F06476]'
+                              ? 'bg-[#FB7185]/15 text-[#FB7185]'
                               : todo.priority === 'NORMAL'
-                              ? 'bg-[#F0B44D]/15 text-[#F0B44D]'
-                              : 'bg-[#302833] text-[#AAA1AC]'
+                              ? 'bg-[#FBBF24]/15 text-[#FBBF24]'
+                              : 'bg-[#1E293B] text-[#94A3B8]'
                           }`}
                         >
                           {todo.priority}
                         </span>
                         <span
                           className={`text-xs font-semibold break-words ${
-                            todo.completed ? 'line-through text-[#AAA1AC]' : 'text-[#F6F2F6]'
+                            todo.completed ? 'line-through text-[#94A3B8]' : 'text-[#F1F5F9]'
                           }`}
                         >
                           {todo.title}
                         </span>
                       </div>
                       {todo.notes && (
-                        <p className="text-[11px] text-[#AAA1AC] break-words">{todo.notes}</p>
+                        <p className="text-[11px] text-[#94A3B8] break-words">{todo.notes}</p>
                       )}
                       {(todo.dueDateYmd || todo.dueTimeHhMm) && (
-                        <p className="font-mono text-[10px] text-[#AAA1AC]">
+                        <p className="font-mono text-[10px] text-[#94A3B8]">
                           Target: {todo.dueDateYmd || '-'} {todo.dueTimeHhMm || ''}
                         </p>
                       )}
@@ -1067,7 +1067,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                         disabled={mutating}
                         onClick={() => startEditTodo(todo)}
                         aria-label={`Edit to-do ${todo.title}`}
-                        className="p-1 text-[#AAA1AC] hover:text-[#F6F2F6]"
+                        className="p-1 text-[#94A3B8] hover:text-[#F1F5F9]"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -1082,7 +1082,7 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                           })
                         }
                         aria-label={`Hapus to-do ${todo.title}`}
-                        className="p-1 text-[#F06476] hover:text-[#F06476]/80"
+                        className="p-1 text-[#FB7185] hover:text-[#FB7185]/80"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1096,9 +1096,9 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
       </div>
 
       {/* Delivery Logs */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+          <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
             Log Pengiriman Pengingat ({snapshot?.logs.length ?? 0})
           </h3>
           {(snapshot?.logs.length ?? 0) > 0 && (
@@ -1106,15 +1106,15 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
               type="button"
               disabled={mutating}
               onClick={() => setPendingConfirm({ kind: 'clearLogs' })}
-              className="text-[11px] text-[#F06476] hover:underline"
+              className="text-[11px] text-[#FB7185] hover:underline"
             >
               Bersihkan Log
             </button>
           )}
         </div>
-        <div className="max-h-60 overflow-y-auto divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+        <div className="max-h-60 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
           {(snapshot?.logs ?? []).length === 0 ? (
-            <p className="p-4 text-xs text-[#AAA1AC]">Belum ada riwayat pemicu pengingat.</p>
+            <p className="p-4 text-xs text-[#94A3B8]">Belum ada riwayat pemicu pengingat.</p>
           ) : (
             snapshot!.logs.slice(0, 40).map((log) => (
               <div key={log.id} className="p-3 text-xs space-y-1">
@@ -1123,24 +1123,24 @@ export const PersonalReminderTodoView: React.FC<PersonalReminderTodoViewProps> =
                     <span
                       className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                         log.status === 'DELIVERED'
-                          ? 'bg-[#35C98A]/15 text-[#35C98A]'
+                          ? 'bg-[#34D399]/15 text-[#34D399]'
                           : log.status === 'LOCAL_TRIGGERED'
-                          ? 'bg-[#F0B44D]/15 text-[#F0B44D]'
-                          : 'bg-[#F06476]/15 text-[#F06476]'
+                          ? 'bg-[#FBBF24]/15 text-[#FBBF24]'
+                          : 'bg-[#FB7185]/15 text-[#FB7185]'
                       }`}
                     >
                       {log.status}
                     </span>
-                    <span className="font-mono text-[10px] text-[#F44BAA]">{log.channel}</span>
-                    <span className="font-semibold text-[#F6F2F6]">{log.title}</span>
+                    <span className="font-mono text-[10px] text-[#22D3EE]">{log.channel}</span>
+                    <span className="font-semibold text-[#F1F5F9]">{log.title}</span>
                   </div>
-                  <span className="font-mono text-[10px] text-[#AAA1AC]">
+                  <span className="font-mono text-[10px] text-[#94A3B8]">
                     {formatIndonesianDateTimeWithZone(log.triggeredAtMs, {
                       timeZone: snapshot?.timeZone || 'Asia/Jakarta',
                     })}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#AAA1AC]">{log.detail}</p>
+                <p className="text-[11px] text-[#94A3B8]">{log.detail}</p>
               </div>
             ))
           )}

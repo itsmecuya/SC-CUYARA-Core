@@ -298,11 +298,11 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
 
   if (isMock) {
     return (
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-        <h2 className="font-display text-lg font-bold text-[#F6F2F6]">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+        <h2 className="font-display text-lg font-bold text-[#F1F5F9]">
           CUYARA Business Store (Backend Diperlukan)
         </h2>
-        <p className="mt-2 text-sm text-[#AAA1AC]">
+        <p className="mt-2 text-sm text-[#94A3B8]">
           Katalog produk, manajemen stok, order WhatsApp (`#produk`, `#harga`, `#stok`, `#pesanan`), dan profil toko dikelola oleh backend Node.js.
         </p>
       </section>
@@ -316,20 +316,20 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#302833] pb-4">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E293B] pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <Store className="h-5 w-5 text-[#E92E9A]" />
-              <h2 className="font-display text-xl font-extrabold text-[#F6F2F6]">
+              <Store className="h-5 w-5 text-[#10B981]" />
+              <h2 className="font-display text-xl font-extrabold text-[#F1F5F9]">
                 CUYARA Business Store
               </h2>
             </div>
-            <p className="mt-1 text-xs text-[#AAA1AC]">
+            <p className="mt-1 text-xs text-[#94A3B8]">
               Katalog produk, varian, stok, profil toko, dan order yang terhubung langsung dengan perintah WA `#produk`, `#harga`, `#stok`, `#pesanan`, `#bantuanstore`.
             </p>
           </div>
-          <div className="inline-flex rounded-lg border border-[#302833] bg-[#09090B] p-1">
+          <div className="inline-flex rounded-lg border border-[#1E293B] bg-[#070B12] p-1">
             {[
               { id: 'products' as const, label: `Produk (${products.length})`, icon: Package },
               { id: 'orders' as const, label: `Pesanan (${orders.length})`, icon: ClipboardList },
@@ -342,7 +342,7 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                   type="button"
                   onClick={() => setTab(item.id)}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
-                    tab === item.id ? 'bg-[#E92E9A] text-[#F6F2F6]' : 'text-[#AAA1AC]'
+                    tab === item.id ? 'bg-[#10B981] text-[#052E16]' : 'text-[#94A3B8]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -353,21 +353,21 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#302833] bg-[#09090B] px-3.5 py-2.5 font-mono text-[11px] text-[#AAA1AC]">
-          Perintah WA: <span className="text-[#F44BAA]">#produk [cari]</span> ·{' '}
-          <span className="text-[#F44BAA]">#harga [sku]</span> ·{' '}
-          <span className="text-[#F44BAA]">#stok</span> ·{' '}
-          <span className="text-[#F44BAA]">#stok update [sku] [jumlah]</span> (admin) ·{' '}
-          <span className="text-[#F44BAA]">#pesanan buat [sku] [qty] | [nama]</span> ·{' '}
-          <span className="text-[#F44BAA]">#bantuanstore</span>
+        <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5 font-mono text-[11px] text-[#94A3B8]">
+          Perintah WA: <span className="text-[#22D3EE]">#produk [cari]</span> ·{' '}
+          <span className="text-[#22D3EE]">#harga [sku]</span> ·{' '}
+          <span className="text-[#22D3EE]">#stok</span> ·{' '}
+          <span className="text-[#22D3EE]">#stok update [sku] [jumlah]</span> (admin) ·{' '}
+          <span className="text-[#22D3EE]">#pesanan buat [sku] [qty] | [nama]</span> ·{' '}
+          <span className="text-[#22D3EE]">#bantuanstore</span>
         </div>
 
         {(errorMsg || noticeMsg) && (
           <div
             className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs ${
               errorMsg
-                ? 'border-[#F06476]/45 bg-[#F06476]/10 text-[#F06476]'
-                : 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
+                ? 'border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FB7185]'
+                : 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
             }`}
           >
             {errorMsg ? <XCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
@@ -379,16 +379,16 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
       {tab === 'products' && (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Form Produk */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-5">
-            <div className="flex items-center justify-between border-b border-[#302833] pb-3">
-              <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-5">
+            <div className="flex items-center justify-between border-b border-[#1E293B] pb-3">
+              <h3 className="font-display text-base font-bold text-[#F1F5F9]">
                 {editingProdId ? 'Edit Produk' : 'Tambah Produk Baru'}
               </h3>
               {editingProdId && (
                 <button
                   type="button"
                   onClick={resetProductForm}
-                  className="text-xs text-[#F44BAA] hover:underline"
+                  className="text-xs text-[#34D399] hover:underline"
                 >
                   + Produk Baru
                 </button>
@@ -398,67 +398,67 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
             <form onSubmit={(e) => void handleSaveProduct(e)} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[#AAA1AC]">SKU (opsional)</label>
+                  <label className="block text-[#94A3B8]">SKU (opsional)</label>
                   <input
                     type="text"
                     value={prodSku}
                     onChange={(e) => setProdSku(e.target.value)}
                     placeholder="KOPI-01"
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-[#F1F5F9]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[#AAA1AC]">Kategori</label>
+                  <label className="block text-[#94A3B8]">Kategori</label>
                   <input
                     type="text"
                     value={prodCategory}
                     onChange={(e) => setProdCategory(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[#AAA1AC]">Nama Produk</label>
+                <label className="block text-[#94A3B8]">Nama Produk</label>
                 <input
                   type="text"
                   required
                   value={prodName}
                   onChange={(e) => setProdName(e.target.value)}
                   placeholder="Nama produk..."
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-[#AAA1AC]">Harga (Rp)</label>
+                  <label className="block text-[#94A3B8]">Harga (Rp)</label>
                   <input
                     type="number"
                     min={0}
                     required
                     value={prodPrice}
                     onChange={(e) => setProdPrice(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 font-mono text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 font-mono text-[#F1F5F9]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[#AAA1AC]">Stok</label>
+                  <label className="block text-[#94A3B8]">Stok</label>
                   <input
                     type="number"
                     min={0}
                     required
                     value={prodStock}
                     onChange={(e) => setProdStock(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 font-mono text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 font-mono text-[#F1F5F9]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[#AAA1AC]">Status</label>
+                  <label className="block text-[#94A3B8]">Status</label>
                   <select
                     value={prodStatus}
                     onChange={(e) => setProdStatus(e.target.value as StoreProductStatus)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2 py-2 text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-2 text-[#F1F5F9]"
                   >
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="DRAFT">DRAFT</option>
@@ -468,24 +468,24 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[#AAA1AC]">Deskripsi</label>
+                <label className="block text-[#94A3B8]">Deskripsi</label>
                 <textarea
                   rows={2}
                   value={prodDesc}
                   onChange={(e) => setProdDesc(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] p-2.5 text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5 text-[#F1F5F9]"
                 />
               </div>
 
-              <div className="space-y-2 rounded-lg border border-[#302833] bg-[#09090B] p-3">
+              <div className="space-y-2 rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#AAA1AC]">Varian Produk ({prodVariants.length})</span>
+                  <span className="font-semibold text-[#94A3B8]">Varian Produk ({prodVariants.length})</span>
                   <button
                     type="button"
                     onClick={() =>
                       setProdVariants((prev) => [...prev, { name: '', priceDelta: 0 }])
                     }
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#F44BAA]"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#34D399]"
                   >
                     <Plus className="h-3 w-3" />
                     <span>Tambah Varian</span>
@@ -502,7 +502,7 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                         )
                       }
                       placeholder="Varian (mis: 250g)"
-                      className="col-span-6 rounded border border-[#302833] bg-[#141217] px-2 py-1 text-[#F6F2F6]"
+                      className="col-span-6 rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[#F1F5F9]"
                     />
                     <input
                       type="number"
@@ -515,12 +515,12 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                         )
                       }
                       placeholder="+/- Harga"
-                      className="col-span-4 rounded border border-[#302833] bg-[#141217] px-2 py-1 font-mono text-[#F6F2F6]"
+                      className="col-span-4 rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 font-mono text-[#F1F5F9]"
                     />
                     <button
                       type="button"
                       onClick={() => setProdVariants((prev) => prev.filter((_, i) => i !== idx))}
-                      className="col-span-2 flex justify-center text-[#F06476]"
+                      className="col-span-2 flex justify-center text-[#FB7185]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -528,9 +528,9 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                 ))}
               </div>
 
-              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-dashed border-[#302833] bg-[#09090B] p-2.5 text-[#AAA1AC]">
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-dashed border-[#1E293B] bg-[#070B12] p-2.5 text-[#94A3B8]">
                 <span>{prodImageB64 ? 'Gambar baru siap diunggah' : 'Opsional: Upload Foto Produk'}</span>
-                <Upload className="h-4 w-4 text-[#E92E9A]" />
+                <Upload className="h-4 w-4 text-[#10B981]" />
                 <input
                   type="file"
                   accept="image/*"
@@ -545,7 +545,7 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-lg bg-[#E92E9A] px-4 py-2 font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+                className="w-full rounded-lg bg-[#10B981] px-4 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
               >
                 {editingProdId ? 'Simpan Perubahan Produk' : 'Tambah Produk ke Katalog'}
               </button>
@@ -553,13 +553,13 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
           </section>
 
           {/* Catalog List */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-7">
-            <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-7">
+            <h3 className="font-display text-base font-bold text-[#F1F5F9]">
               Katalog Produk ({products.length})
             </h3>
-            <div className="mt-4 divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="mt-4 divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {products.length === 0 ? (
-                <p className="p-5 text-xs text-[#AAA1AC]">Belum ada produk dalam katalog.</p>
+                <p className="p-5 text-xs text-[#94A3B8]">Belum ada produk dalam katalog.</p>
               ) : (
                 products.map((p) => (
                   <div key={p.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
@@ -570,32 +570,32 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                             `/api/bot/store/media/${encodeURIComponent(p.imageFileName)}?v=${p.updatedAtMs}`
                           )}
                           alt={p.name}
-                          className="h-14 w-14 shrink-0 rounded-lg border border-[#302833] object-cover"
+                          className="h-14 w-14 shrink-0 rounded-lg border border-[#1E293B] object-cover"
                         />
                       )}
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-[11px] text-[#F44BAA]">{p.sku}</span>
-                          <h4 className="font-display text-sm font-bold text-[#F6F2F6]">{p.name}</h4>
-                          <span className="rounded border border-[#302833] bg-[#141217] px-1.5 py-0.5 text-[10px] text-[#AAA1AC]">
+                          <span className="font-mono text-[11px] text-[#22D3EE]">{p.sku}</span>
+                          <h4 className="font-display text-sm font-bold text-[#F1F5F9]">{p.name}</h4>
+                          <span className="rounded border border-[#1E293B] bg-[#0E1523] px-1.5 py-0.5 text-[10px] text-[#94A3B8]">
                             {p.category}
                           </span>
                           <span
                             className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
                               p.status === 'ACTIVE'
-                                ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
-                                : 'border-[#F0B44D]/45 bg-[#F0B44D]/10 text-[#F0B44D]'
+                                ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                                : 'border-[#F59E0B]/45 bg-[#F59E0B]/10 text-[#FBBF24]'
                             }`}
                           >
                             {p.status}
                           </span>
                         </div>
-                        <p className="text-xs text-[#AAA1AC]">{p.description || '-'}</p>
-                        <p className="font-mono text-xs text-[#F6F2F6] tabular-nums">
+                        <p className="text-xs text-[#94A3B8]">{p.description || '-'}</p>
+                        <p className="font-mono text-xs text-[#F1F5F9] tabular-nums">
                           Rp {p.price.toLocaleString('id-ID')} · Stok: {p.stock}
                         </p>
                         {p.variants.length > 0 && (
-                          <p className="text-[11px] text-[#AAA1AC]">
+                          <p className="text-[11px] text-[#94A3B8]">
                             Varian: {p.variants.map((v) => `${v.name} (+Rp ${v.priceDelta.toLocaleString('id-ID')})`).join(', ')}
                           </p>
                         )}
@@ -606,9 +606,9 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                       <button
                         type="button"
                         onClick={() => startEditProduct(p)}
-                        className="inline-flex items-center gap-1 rounded border border-[#302833] bg-[#141217] px-2.5 py-1 text-xs text-[#F6F2F6]"
+                        className="inline-flex items-center gap-1 rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1 text-xs text-[#F1F5F9]"
                       >
-                        <Edit3 className="h-3 w-3 text-[#F44BAA]" />
+                        <Edit3 className="h-3 w-3 text-[#34D399]" />
                         <span>Edit</span>
                       </button>
                       <button
@@ -622,7 +622,7 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                           })
                         }
                         aria-label={`Hapus produk ${p.name}`}
-                        className="rounded border border-[#F06476]/40 bg-[#F06476]/10 p-1.5 text-[#F06476]"
+                        className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/10 p-1.5 text-[#FB7185]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -637,8 +637,8 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
 
       {tab === 'orders' && (
         <div className="grid gap-6 lg:grid-cols-12">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-4 space-y-3">
-            <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-4 space-y-3">
+            <h3 className="font-display text-base font-bold text-[#F1F5F9]">
               Buat Pesanan Manual
             </h3>
             <form onSubmit={(e) => void handleCreateOrder(e)} className="space-y-3 text-xs">
@@ -648,7 +648,7 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                 value={orderCustName}
                 onChange={(e) => setOrderCustName(e.target.value)}
                 placeholder="Nama Pelanggan"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
               />
               <input
                 type="text"
@@ -656,12 +656,12 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                 value={orderCustPhone}
                 onChange={(e) => setOrderCustPhone(e.target.value)}
                 placeholder="Nomor WA Pelanggan (628xxx)"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-[#F1F5F9]"
               />
               <select
                 value={orderItemSku}
                 onChange={(e) => setOrderItemSku(e.target.value)}
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
               >
                 {products.map((p) => (
                   <option key={p.id} value={p.sku}>
@@ -675,14 +675,14 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                   value={orderItemVariant}
                   onChange={(e) => setOrderItemVariant(e.target.value)}
                   placeholder="Varian (opsional)"
-                  className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                 />
                 <input
                   type="number"
                   min={1}
                   value={orderItemQty}
                   onChange={(e) => setOrderItemQty(Number(e.target.value) || 1)}
-                  className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6]"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-[#F1F5F9]"
                 />
               </div>
               <input
@@ -690,42 +690,42 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                 value={orderNote}
                 onChange={(e) => setOrderNote(e.target.value)}
                 placeholder="Catatan order"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
               />
               <button
                 type="submit"
                 disabled={busy || products.length === 0}
-                className="w-full rounded-lg bg-[#E92E9A] px-4 py-2 font-semibold text-[#F6F2F6] disabled:opacity-50"
+                className="w-full rounded-lg bg-[#10B981] px-4 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
               >
                 Buat Pesanan
               </button>
             </form>
           </section>
 
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-8">
-            <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-8">
+            <h3 className="font-display text-base font-bold text-[#F1F5F9]">
               Daftar Transaksi & Pesanan ({orders.length})
             </h3>
-            <div className="mt-4 divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="mt-4 divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {orders.length === 0 ? (
-                <p className="p-5 text-xs text-[#AAA1AC]">Belum ada pesanan masuk.</p>
+                <p className="p-5 text-xs text-[#94A3B8]">Belum ada pesanan masuk.</p>
               ) : (
                 orders.map((ord) => (
                   <div key={ord.id} className="p-4 space-y-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <span className="font-mono font-bold text-[#F44BAA]">{ord.orderCode}</span>{' '}
-                        <span className="font-semibold text-[#F6F2F6]">{ord.customerName}</span>{' '}
-                        <span className="font-mono text-[#AAA1AC]">
+                        <span className="font-mono font-bold text-[#22D3EE]">{ord.orderCode}</span>{' '}
+                        <span className="font-semibold text-[#F1F5F9]">{ord.customerName}</span>{' '}
+                        <span className="font-mono text-[#94A3B8]">
                           ({formatPhoneWithSensor(ord.customerPhone, sensorNomor)})
                         </span>
                       </div>
-                      <span className="font-mono font-bold text-[#35C98A] tabular-nums">
+                      <span className="font-mono font-bold text-[#34D399] tabular-nums">
                         Rp {ord.totalAmount.toLocaleString('id-ID')}
                       </span>
                     </div>
 
-                    <div className="text-[11px] text-[#AAA1AC]">
+                    <div className="text-[11px] text-[#94A3B8]">
                       {ord.items.map((it, i) => (
                         <span key={i} className="mr-3">
                           {it.qty}x {it.name}
@@ -744,7 +744,7 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                             ord.paymentStatus
                           )
                         }
-                        className="rounded border border-[#302833] bg-[#141217] px-2 py-1 text-[11px] text-[#F6F2F6]"
+                        className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[11px] text-[#F1F5F9]"
                       >
                         <option value="NEW">NEW</option>
                         <option value="PROCESSING">PROCESSING</option>
@@ -760,7 +760,7 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                             e.target.value as StorePaymentStatus
                           )
                         }
-                        className="rounded border border-[#302833] bg-[#141217] px-2 py-1 text-[11px] text-[#F6F2F6]"
+                        className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[11px] text-[#F1F5F9]"
                       >
                         <option value="UNPAID">UNPAID</option>
                         <option value="PENDING">PENDING</option>
@@ -774,7 +774,7 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                         onClick={() =>
                           setExpandedOrderId((prev) => (prev === ord.id ? null : ord.id))
                         }
-                        className="rounded border border-[#302833] bg-[#141217] px-2 py-1 text-[11px] text-[#AAA1AC]"
+                        className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[11px] text-[#94A3B8]"
                       >
                         Riwayat ({ord.history.length})
                       </button>
@@ -788,14 +788,14 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                           })
                         }
                         aria-label={`Hapus pesanan ${ord.orderCode}`}
-                        className="ml-auto text-[#F06476]"
+                        className="ml-auto text-[#FB7185]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
                     {expandedOrderId === ord.id && (
-                      <div className="rounded border border-[#302833] bg-[#141217] p-2.5 space-y-1 text-[11px] text-[#AAA1AC]">
+                      <div className="rounded border border-[#1E293B] bg-[#0E1523] p-2.5 space-y-1 text-[11px] text-[#94A3B8]">
                         {ord.history.map((h, idx) => (
                           <div key={idx} className="flex justify-between gap-2">
                             <span>
@@ -817,8 +817,8 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
       )}
 
       {tab === 'profile' && (
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 max-w-3xl space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#302833] pb-4">
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 max-w-3xl space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E293B] pb-4">
             <div className="flex items-center gap-3">
               {snapshot?.profile.logoFileName && (
                 <img
@@ -826,106 +826,106 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                     `/api/bot/store/media/${encodeURIComponent(snapshot.profile.logoFileName)}?v=${snapshot.profile.updatedAtMs}`
                   )}
                   alt="Logo Toko"
-                  className="h-12 w-12 rounded-lg border border-[#302833] object-cover"
+                  className="h-12 w-12 rounded-lg border border-[#1E293B] object-cover"
                 />
               )}
               <div>
-                <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+                <h3 className="font-display text-base font-bold text-[#F1F5F9]">
                   Profil Toko & Penugasan Bot
                 </h3>
-                <p className="text-xs text-[#AAA1AC]">
+                <p className="text-xs text-[#94A3B8]">
                   Tentukan bot mana yang melayani toko serta daftar nomor admin untuk update stok via WA.
                 </p>
               </div>
             </div>
 
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:border-[#E92E9A]">
-              <Upload className="h-3.5 w-3.5 text-[#E92E9A]" />
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]">
+              <Upload className="h-3.5 w-3.5 text-[#10B981]" />
               <span>Upload Logo</span>
               <input type="file" accept="image/*" onChange={(e) => void handleUploadLogo(e)} className="hidden" />
             </label>
           </div>
 
           <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-3 text-xs">
-            <label className="flex items-center justify-between rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2.5 text-[#F6F2F6]">
+            <label className="flex items-center justify-between rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2.5 text-[#F1F5F9]">
               <span>Aktifkan Layanan Perintah Store WhatsApp (#produk, #pesanan)</span>
               <input
                 type="checkbox"
                 checked={storeEnabled}
                 onChange={(e) => setStoreEnabled(e.target.checked)}
-                className="accent-[#E92E9A]"
+                className="accent-[#10B981]"
               />
             </label>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-[#AAA1AC]">Nama Toko</label>
+                <label className="block text-[#94A3B8]">Nama Toko</label>
                 <input
                   type="text"
                   required
                   value={storeName}
                   onChange={(e) => setStoreName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                 />
               </div>
               <div>
-                <label className="block text-[#AAA1AC]">Tagline</label>
+                <label className="block text-[#94A3B8]">Tagline</label>
                 <input
                   type="text"
                   value={tagline}
                   onChange={(e) => setTagline(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[#AAA1AC]">Deskripsi Toko</label>
+              <label className="block text-[#94A3B8]">Deskripsi Toko</label>
               <textarea
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] p-2.5 text-[#F6F2F6]"
+                className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5 text-[#F1F5F9]"
               />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="block text-[#AAA1AC]">No. CS / Kontak Toko</label>
+                <label className="block text-[#94A3B8]">No. CS / Kontak Toko</label>
                 <input
                   type="text"
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-[#F1F5F9]"
                 />
               </div>
               <div>
-                <label className="block text-[#AAA1AC]">Jam Operasional</label>
+                <label className="block text-[#94A3B8]">Jam Operasional</label>
                 <input
                   type="text"
                   value={openHours}
                   onChange={(e) => setOpenHours(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                 />
               </div>
               <div>
-                <label className="block text-[#AAA1AC]">Alamat</label>
+                <label className="block text-[#94A3B8]">Alamat</label>
                 <input
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                 />
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-[#AAA1AC]">Cakupan Bot Toko</label>
+                <label className="block text-[#94A3B8]">Cakupan Bot Toko</label>
                 <select
                   value={assignedBotMode}
                   onChange={(e) => setAssignedBotMode(e.target.value as BotAssignmentScope)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                 >
                   <option value="GLOBAL">GLOBAL (Aktif di semua nomor bot)</option>
                   <option value="SPECIFIC">SPECIFIC (Hanya satu nomor bot tertentu)</option>
@@ -933,11 +933,11 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
               </div>
               {assignedBotMode === 'SPECIFIC' && (
                 <div>
-                  <label className="block text-[#AAA1AC]">Pilih Bot Toko</label>
+                  <label className="block text-[#94A3B8]">Pilih Bot Toko</label>
                   <select
                     value={assignedBotId}
                     onChange={(e) => setAssignedBotId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                   >
                     {bots.length === 0 ? (
                       <option value="default">default</option>
@@ -954,7 +954,7 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-[#AAA1AC]">
+              <label className="block text-[#94A3B8]">
                 Nomor Admin Toko (pisahkan dengan koma, diizinkan jalankan `#stok update`)
               </label>
               <input
@@ -962,14 +962,14 @@ export const BusinessStoreView: React.FC<BusinessStoreViewProps> = ({
                 value={adminPhonesRaw}
                 onChange={(e) => setAdminPhonesRaw(e.target.value)}
                 placeholder="6281234567890, 6281398765432"
-                className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6]"
+                className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-[#F1F5F9]"
               />
             </div>
 
             <button
               type="submit"
               disabled={busy}
-              className="rounded-lg bg-[#E92E9A] px-4 py-2 font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+              className="rounded-lg bg-[#10B981] px-4 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
             >
               Simpan Profil Toko
             </button>

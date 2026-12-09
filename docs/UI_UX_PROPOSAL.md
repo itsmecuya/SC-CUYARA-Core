@@ -1,6 +1,6 @@
-# CUYARA Core — Feature Migration Matrix, Runtime Architecture & UI/UX Design Proposal
+# CUYARA Core — Feature Migration Matrix, Runtime Architecture & UI/UX Design Specification
 
-> **Status:** Proposal for User Review (`CORE-FOUNDATION-01`) — **Final UI/UX theme, colors, and typography are NOT locked until approved by the project owner.**
+> **Status:** **Obsidian Emerald Core Approved, Built & Browser-Verified (`CORE-CONTROL-CENTER-01`)** — Browser runtime verification across all 14 Control Center areas PASSED; physical Android APK build & WebView device testing remain pending Android SDK/CI build.
 > **Product Identity:** `CUYARA Core` (`com.cuyara.core`, `versionName = "1.0.0"`, `versionCode = 1`, Developer: `SURYA ALFARIZKY / @ITSME.CUYA`).
 > **Baseline Reference:** Derived from `CUYARA Lite v1.1.0` (`versionCode = 7`, commit `dc2dea38d3794d0c80e25a57ab4812da7afc32b4`).
 
@@ -25,7 +25,7 @@ Komponen inti yang sudah modular, aman untuk non-ICU Javet, dan teruji pada fond
 Komponen yang tetap dipertahankan dari Lite namun disesuaikan identitas paket, repository, endpoint, atau tata letaknya ke CUYARA Core:
 - **Android Native Host (`android/app/src/main/java/com/cuyara/core/`):** Dipindahkan dari `com.cuyara.lite` ke `com.cuyara.core`, memakai channel notifikasi `cuyara_core_runtime`, intent action `com.cuyara.core.action.*`, bridge `__CuyaraCoreSystemBridge`, dan RPC `__CuyaraCoreNativeRpc`.
 - **Gradle & CI Signing Pipeline (`android/app/build.gradle.kts`, `.github/workflows/ci-build.yml`):** Tetap memakai APK Signature Scheme v2 & v3 + fail-closed release guard + cek alignment 16 KB ELF, tetapi diadaptasi ke `applicationId = "com.cuyara.core"`, `versionCode = 1`, `versionName = "1.0.0"`, key alias `cuyara-core`, dan variabel environment/secret `CUYARA_CORE_*`.
-- **In-App Updater & Welcome (`src/core/releaseNotifier.ts`, `AppUpdateManager.kt`, `cuyara-welcome.json`):** Diarahkan ke `itsmeecuya/CUYARA-Core` dengan dismissal key `com.cuyara.core#<version>#<code` dan format artefak `CUYARA.Core.v<ver>.<code>.apk`.
+- **In-App Updater & Welcome (`src/core/releaseNotifier.ts`, `AppUpdateManager.kt`, `cuyara-welcome.json`):** Diarahkan ke `itsmecuya/CUYARA-Core` dengan dismissal key `com.cuyara.core#<version>#<code` dan format artefak `CUYARA.Core.v<ver>.<code>.apk`.
 - **Command & Notification Copy (`server/commandHandler.ts`, `server/connectionNotifier.ts`, `server/storeManager.ts`, `server/qrPdfPlugin.ts`, `server/whatsappRuntime.ts`):** Brand header, EXIF `sticker-pack-id` (`com.cuyara.core`), dan PDF producer/creator metadata disesuaikan ke Core.
 - **Asset Bundler (`scripts/bundle-project-zip.mjs`):** Ditambahkan pengecualian direktori `core_data/` & `core_bot/` pada `FORBIDDEN_ASSET_PATTERNS`.
 
@@ -39,12 +39,12 @@ Komponen yang wajib dipisahkan total dari CUYARA Lite agar kedua aplikasi dapat 
 ### Category 4 — Newly Created / Re-architected (`REIMPLEMENTED FOR CORE`)
 Komponen yang dirancang baru pada fondasi Core:
 - **Encrypted Config & Workflow Migration (`server/configMigration.ts` + `/api/bot/migration/{export,preview,import}`):** Format amplop terenkripsi `CUYARA_CORE_CONFIG_MIGRATION_V1` (AES-256-GCM + scrypt `N=16384` + AAD `com.cuyara.core:config-migration:v1`), mendukung impor satu arah dari backup konfigurasi Lite `CUYARA_ENC_BACKUP_V1`, menolak seluruh payload sesi WhatsApp (`auth_info_baileys`, `creds`, kunci Noise/PreKey), token autentikasi, serta API key secara rekursif, dan menyediakan pratinjau konflik + 4 strategi resolusi (`SKIP_EXISTING`, `OVERWRITE`, `RENAME_DUPLICATES`, `REPLACE_ALL`).
-- **Control Center UI Shell & Visual Identity (Planned Stage 2 — pending approval below):** Re-desain bertahap antarmuka dashboard agar CUYARA Core memiliki identitas visual dan hierarki kontrol yang berbeda dari Lite.
+- **Control Center UI Shell & Visual Identity (`CORE-CONTROL-CENTER-01` — Implemented in Source):** Re-desain bertahap antarmuka dashboard dengan palet **Obsidian Emerald Core** (`src/core/designTokens.ts`, `src/components/CorePrimitives.tsx`), Beginner Guided Mode, Advanced Technical Drawer 5-tab, konsol perintah interaktif di Terminal, dan `EncryptedConfigMigrationPanel.tsx` untuk membedakan visual dan hierarki kontrol CUYARA Core dari Lite.
 
 ### Category 5 — Needs Review / Deferred (`UNDER REVIEW`)
 Komponen yang dipertahankan sementara dari fondasi Lite dan perlu ditinjau ulang di fase produk Core berikutnya:
 - **Rute Kompatibilitas Legacy & Mock Bridge Preview (`src/core/botBridge.ts`):** Mock bridge hanya untuk web preview lokal di browser desktop; perlu evaluasi apakah fitur Student Workspace / Store disatukan sebagai modul opsional pada UI Core.
-- **Kepastian Slug Organisasi GitHub (`itsmeecuya` vs `itsmecuya`):** Mengikuti spesifikasi Master Prompt #01 memakai `itsmeecuya/SC-CUYARA-Core` dan `itsmeecuya/CUYARA-Core`, perlu konfirmasi akhir pemilik sebelum repo dibuat.
+- **Identitas Repository GitHub Resmi (`itsmecuya`):** Terkonfirmasi memakai `itsmecuya/SC-CUYARA-Core` dan `itsmecuya/CUYARA-Core`.
 
 ---
 
@@ -63,10 +63,10 @@ Komponen yang dipertahankan sementara dari fondasi Lite dan perlu ditinjau ulang
 
 ---
 
-## 3. UI/UX & Design System Proposal (Awaiting Approval — Not Locked)
+## 3. UI/UX & Design System Specification (**Obsidian Emerald Core — Approved & Implemented**)
 
-### A. Interim Baseline Saat Ini
-Selama `CORE-FOUNDATION-01`, antarmuka sementara tetap mempertahankan tata letak dan palet dasar dari Lite (`#09090B` canvas, `#141217` card surface, `#1C1720` elevated surface, `#302833` border, `#E92E9A` primary accent) agar seluruh komponen yang ada tetap terbaca dan bebas error sebelum desain final disetujui.
+### A. Palet Terkunci Saat Ini
+Pada `CORE-CONTROL-CENTER-01`, seluruh komponen utama antarmuka memakai **Obsidian Emerald Core** (`#070B12` canvas, `#0E1523` card surface, `#131D2E` elevated surface, `#1E293B` border, `#10B981`/`#34D399` primary emerald accent, `#06B6D4`/`#22D3EE` telemetry cyan accent, serta `#F59E0B`/`#F43F5E` status alerts) dengan nol aksen Magenta Lite (`#E92E9A`).
 
 ### B. Arsitektur Control Center CUYARA Core (9 Pilar Kontrol Nyata)
 Seluruh navigasi Core disusun menjadi pusat kendali dengan data runtime aktual (tanpa metrik simulasi atau dummy):
@@ -84,12 +84,12 @@ Seluruh navigasi Core disusun menjadi pusat kendali dengan data runtime aktual (
 - **Mode Pemula (Default Ringkas):** Kartu status 3-indikator utama (*Runtime*, *WhatsApp*, *Otomasi*), CTA tunggal kontekstual (*Mulai / Pairing / Sambung Ulang*), wizard izin HP terpandu, dan toggle cepat fitur populer.
 - **Panel Lanjutan (Collapsible / Tab Teknis):** Ekspos JSON config diff, correlation ID, thermal governor metrics, stack diagnostic sanitized, rule precedence (`Contact > Plugin > Category > Default`), dan migrasi terenkripsi granular.
 
-### D. 3 Opsi Proposal Sistem Desain Core (Untuk Dipilih Pemilik)
+### D. Keputusan Sistem Desain Core (**Obsidian Emerald Core — Locked**)
 
-| Opsi | Nama Tema | Palet Utama & Aksen | Karakteristik & Rekomendasi |
+| Opsi | Nama Tema | Palet Utama & Aksen | Status |
 |---|---|---|---|
-| **Opsi 1 (Rekomendasi)** | **Obsidian Cyan-Emerald** | Background `#070B12`, Surface `#0E1523`, Border `#1E293B`, Primary Accent `#06B6D4` (Cyan), Secondary `#10B981` (Emerald), Alert `#F59E0B` / `#EF4444` | Tegas membedakan CUYARA Core (nuansa pusat kendali infrastruktur/inti yang teknis, modern, kontras tinggi di layar OLED) dari CUYARA Lite yang bernuansa Magenta (`#E92E9A`). |
-| **Opsi 2** | **Graphite Cobalt-Gold** | Background `#0A0A0F`, Surface `#14161F`, Border `#252A3B`, Primary Accent `#3B82F6` (Cobalt Blue), Secondary `#F59E0B` (Amber), Success `#22C55E` | Tampilan konsol profesional berwibawa dengan kontras tajam dan fokus keterbacaan untuk monitoring jangka panjang. |
-| **Opsi 3** | **Evolved Core Slate-Rose** | Background `#09090B`, Surface `#121318`, Border `#27272A`, Primary Accent `#14B8A6` (Teal) dengan aksen sekunder `#E92E9A` (CUYARA Heritage) | Menjaga kesinambungan identitas visual keluarga CUYARA sambil tetap menandai transisi ke arsitektur Core lewat aksen primer Teal. |
+| **Opsi 1 (Disetujui & Diterapkan)** | **Obsidian Emerald Core** (berevolusi dari Obsidian Cyan-Emerald) | Background `#070B12`, Surface `#0E1523`, Elevated `#131D2E`, Border `#1E293B`, Primary Emerald `#10B981`/`#34D399`, Telemetry Cyan `#06B6D4`/`#22D3EE`, Alert `#F59E0B` / `#F43F5E` | **ACTIVE IN SOURCE** — Kontras tinggi OLED, identitas infrastruktur teknis profesional, independen total dari Magenta `#E92E9A` milik CUYARA Lite. |
+| **Opsi 2 (Arsip Proposal)** | **Graphite Cobalt-Gold** | Background `#0A0A0F`, Surface `#14161F`, Border `#252A3B`, Primary `#3B82F6`, Secondary `#F59E0B` | Tidak dipilih. |
+| **Opsi 3 (Arsip Proposal)** | **Evolved Core Slate-Rose** | Background `#09090B`, Surface `#121318`, Border `#27272A`, Primary `#14B8A6`, Secondary `#E92E9A` | Tidak dipilih. |
 
-> **Permintaan Persetujuan:** Mohon pemilik memilih **Opsi 1, Opsi 2, Opsi 3**, atau memberikan palet/arahan tipografi khusus sebelum implementasi UI/UX Core tahap berikutnya dijalankan.
+> **Catatan Implementasi:** Sistem desain **Obsidian Emerald Core** sudah dikunci di `src/core/designTokens.ts`, diterapkan di seluruh 9 pilar Control Center (`CORE-CONTROL-CENTER-01`), dibundel ke `dist/` & `android/app/src/main/assets/web/`, dan lolos verifikasi browser Chromium lintas 14 area kontrol. Pengujian WebView di APK Android fisik menunggu kompilasi Gradle/CI.

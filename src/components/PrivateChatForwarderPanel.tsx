@@ -313,11 +313,11 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
 
   if (isMock) {
     return (
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-2">
-        <h2 className="font-display text-lg font-bold text-[#F6F2F6]">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-2">
+        <h2 className="font-display text-lg font-bold text-[#F1F5F9]">
           Private Chat Forwarder
         </h2>
-        <p className="text-sm text-[#AAA1AC]">
+        <p className="text-sm text-[#94A3B8]">
           {language === 'id'
             ? 'Jalankan runtime Node.js lokal agar fitur Penerusan Chat Pribadi terhubung langsung dengan sesi WhatsApp bot.'
             : 'Start the local Node.js runtime to enable live Private Chat Forwarding on connected bots.'}
@@ -329,19 +329,19 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
   return (
     <div className="space-y-5">
       {/* Header + Master Toggle */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#302833] pb-4">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#1E293B] pb-4">
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Forward className="h-4 w-4 text-[#E92E9A]" />
-              <h3 className="font-display text-lg font-bold text-[#F6F2F6]">
+              <Forward className="h-4 w-4 text-[#10B981]" />
+              <h3 className="font-display text-lg font-bold text-[#F1F5F9]">
                 Private Chat Forwarder
               </h3>
-              <span className="rounded border border-[#302833] bg-[#09090B] px-2 py-0.5 font-mono text-[10px] text-[#AAA1AC]">
+              <span className="rounded border border-[#1E293B] bg-[#070B12] px-2 py-0.5 font-mono text-[10px] text-[#94A3B8]">
                 Bot: {snapshot?.botLabel || botInfo?.botLabel || 'Bot Utama'}
               </span>
             </div>
-            <p className="text-xs text-[#AAA1AC]">
+            <p className="text-xs text-[#94A3B8]">
               {language === 'id'
                 ? 'Meneruskan seluruh pesan pribadi 1-on-1 masuk beserta media aslinya (tanpa grup/status/broadcast) ke satu atau lebih tujuan tervalidasi, terisolasi per bot.'
                 : 'Forwards all incoming 1-on-1 personal messages and original media (excluding groups, stories, broadcasts) to validated destinations, isolated per bot.'}
@@ -352,7 +352,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
               type="button"
               disabled={loading || mutating}
               onClick={() => void loadData()}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-xs text-[#AAA1AC] hover:text-[#F6F2F6] disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-xs text-[#94A3B8] hover:text-[#F1F5F9] disabled:opacity-50"
             >
               <RotateCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>{language === 'id' ? 'Muat Ulang' : 'Reload'}</span>
@@ -363,8 +363,8 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
               onClick={() => void handleToggleEnabled()}
               className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
                 snapshot?.enabled
-                  ? 'bg-[#35C98A] text-[#09090B] hover:bg-[#35C98A]/90'
-                  : 'bg-[#E92E9A] text-[#F6F2F6] hover:bg-[#F44BAA]'
+                  ? 'bg-[#34D399] text-[#070B12] hover:bg-[#34D399]/90'
+                  : 'bg-[#10B981] text-[#052E16] hover:bg-[#34D399]'
               }`}
             >
               {snapshot?.enabled ? 'Penerusan AKTIF' : 'Aktifkan Penerusan'}
@@ -376,8 +376,8 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
           <div
             className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs ${
               errorMsg
-                ? 'border-[#F06476]/45 bg-[#F06476]/10 text-[#F06476]'
-                : 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
+                ? 'border-[#FB7185]/45 bg-[#FB7185]/10 text-[#FB7185]'
+                : 'border-[#34D399]/45 bg-[#34D399]/10 text-[#34D399]'
             }`}
           >
             {errorMsg ? (
@@ -390,14 +390,14 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
         )}
 
         {loading && (
-          <div className="flex items-center gap-2 rounded-lg border border-[#302833] bg-[#09090B] px-3.5 py-2.5 text-xs text-[#AAA1AC]">
-            <Loader2 className="h-4 w-4 animate-spin text-[#E92E9A]" />
+          <div className="flex items-center gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5 text-xs text-[#94A3B8]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#10B981]" />
             <span>Memuat pengaturan Penerusan Chat Pribadi...</span>
           </div>
         )}
 
         {snapshot && snapshot.enabled && snapshot.destinations.filter((d) => d.enabled).length === 0 && (
-          <div className="flex items-start gap-2 rounded-lg border border-[#F0B44D]/40 bg-[#F0B44D]/10 px-3.5 py-2.5 text-xs text-[#F0B44D]">
+          <div className="flex items-start gap-2 rounded-lg border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3.5 py-2.5 text-xs text-[#FBBF24]">
             <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
             <span>
               Penerusan aktif tetapi belum ada tujuan aktif. Tambahkan minimal satu tujuan di bawah
@@ -411,9 +411,9 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left column: Add Destination & Media Filters */}
         <div className="space-y-5 lg:col-span-5">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+              <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
                 {editingDestId
                   ? 'Edit Tujuan Penerusan'
                   : 'Tambah Tujuan Penerusan (Multi-Tujuan)'}
@@ -422,7 +422,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                 <button
                   type="button"
                   onClick={cancelEditDestination}
-                  className="inline-flex items-center gap-1 rounded border border-[#302833] bg-[#09090B] px-2 py-1 text-[11px] text-[#AAA1AC] hover:text-[#F6F2F6]"
+                  className="inline-flex items-center gap-1 rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[11px] text-[#94A3B8] hover:text-[#F1F5F9]"
                 >
                   <X className="h-3 w-3" />
                   <span>Batal</span>
@@ -431,17 +431,17 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
             </div>
             <form onSubmit={(e) => void handleSaveDestination(e)} className="space-y-3">
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Label Tujuan (Opsional)</label>
+                <label className="block text-xs text-[#94A3B8]">Label Tujuan (Opsional)</label>
                 <input
                   type="text"
                   value={destLabel}
                   onChange={(e) => setDestLabel(e.target.value)}
                   placeholder="Misal: Nomor Owner 2 / Grup Log"
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#AAA1AC]">Mode Tujuan</label>
+                <label className="block text-xs text-[#94A3B8]">Mode Tujuan</label>
                 <select
                   value={destMode}
                   onChange={(e) => {
@@ -449,7 +449,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                     setDestMode(m);
                     if (m === 'OWNER') setDestTarget('');
                   }}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 >
                   <option value="OWNER">OWNER (Chat Pribadi Pemilik Bot)</option>
                   <option value="NUMBER">NUMBER (Nomor WhatsApp Tertentu)</option>
@@ -458,7 +458,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
               </div>
               {destMode !== 'OWNER' && (
                 <div className="space-y-2">
-                  <label className="block text-xs text-[#AAA1AC]">
+                  <label className="block text-xs text-[#94A3B8]">
                     {destMode === 'GROUP' ? 'ID Grup (@g.us)' : 'Nomor WhatsApp Tujuan'}
                   </label>
                   <input
@@ -469,7 +469,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                     placeholder={
                       destMode === 'GROUP' ? '120363xxxx@g.us atau group:xxxx' : '6281234567890'
                     }
-                    className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+                    className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
                   />
                   {destMode === 'NUMBER' && contacts.length > 0 && (
                     <select
@@ -481,7 +481,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                           if (!destLabel) setDestLabel(c.name);
                         }
                       }}
-                      className="w-full rounded border border-[#302833] bg-[#09090B] px-2 py-1.5 text-[11px] text-[#AAA1AC]"
+                      className="w-full rounded border border-[#1E293B] bg-[#070B12] px-2 py-1.5 text-[11px] text-[#94A3B8]"
                     >
                       <option value="">-- Pilih dari kontak tersinkron --</option>
                       {contacts.slice(0, 60).map((c) => (
@@ -501,7 +501,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                           if (!destLabel) setDestLabel(g.subject);
                         }
                       }}
-                      className="w-full rounded border border-[#302833] bg-[#09090B] px-2 py-1.5 text-[11px] text-[#AAA1AC]"
+                      className="w-full rounded border border-[#1E293B] bg-[#070B12] px-2 py-1.5 text-[11px] text-[#94A3B8]"
                     >
                       <option value="">-- Pilih dari grup WhatsApp terhubung --</option>
                       {joinedGroups.map((g) => (
@@ -516,7 +516,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
               <button
                 type="submit"
                 disabled={mutating}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
               >
                 {editingDestId ? <Pencil className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                 <span>{editingDestId ? 'Simpan Perubahan Tujuan' : 'Tambah Tujuan Penerusan'}</span>
@@ -525,11 +525,11 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
           </section>
 
           {/* Media Filter */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3">
-            <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3">
+            <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
               Filter Tipe Pesan &amp; Media
             </h4>
-            <p className="text-[11px] text-[#AAA1AC]">
+            <p className="text-[11px] text-[#94A3B8]">
               Media diteruskan dalam format aslinya beserta keterangan pengirim.
             </p>
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -540,8 +540,8 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                     key={opt.key}
                     className={`flex items-center justify-between rounded-lg border px-3 py-2 cursor-pointer ${
                       checked
-                        ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#F6F2F6]'
-                        : 'border-[#302833] bg-[#09090B] text-[#AAA1AC]'
+                        ? 'border-[#34D399]/45 bg-[#34D399]/10 text-[#F1F5F9]'
+                        : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]'
                     }`}
                   >
                     <span>{language === 'id' ? opt.labelId : opt.labelEn}</span>
@@ -550,7 +550,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                       checked={checked}
                       disabled={mutating || !snapshot}
                       onChange={() => void handleToggleMediaFilter(opt.key)}
-                      className="accent-[#E92E9A]"
+                      className="accent-[#10B981]"
                     />
                   </label>
                 );
@@ -559,8 +559,8 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
           </section>
 
           {/* Excluded Contacts */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3">
-            <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3">
+            <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
               Pengecualian Kontak ({snapshot?.excludedDigits.length ?? 0})
             </h4>
             <form onSubmit={(e) => void handleAddExcludedDigit(e)} className="flex gap-2">
@@ -569,12 +569,12 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                 value={excludeInput}
                 onChange={(e) => setExcludeInput(e.target.value)}
                 placeholder="6281234567890"
-                className="min-w-0 flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 font-mono text-xs text-[#F6F2F6]"
+                className="min-w-0 flex-1 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 font-mono text-xs text-[#F1F5F9]"
               />
               <button
                 type="submit"
                 disabled={mutating}
-                className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]/60"
               >
                 Kecualikan
               </button>
@@ -584,14 +584,14 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                 {snapshot!.excludedDigits.map((digits) => (
                   <span
                     key={digits}
-                    className="inline-flex items-center gap-1.5 rounded border border-[#302833] bg-[#09090B] px-2 py-1 font-mono text-[11px] text-[#AAA1AC]"
+                    className="inline-flex items-center gap-1.5 rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 font-mono text-[11px] text-[#94A3B8]"
                   >
                     <span>{formatPhoneWithSensor(digits, sensorNomor)}</span>
                     <button
                       type="button"
                       disabled={mutating}
                       onClick={() => void handleRemoveExcludedDigit(digits)}
-                      className="text-[#F06476] hover:text-[#F06476]/80"
+                      className="text-[#FB7185] hover:text-[#FB7185]/80"
                       aria-label={`Hapus pengecualian ${digits}`}
                     >
                       &times;
@@ -605,13 +605,13 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
 
         {/* Right column: Destinations List, Format Preview & Delivery Logs */}
         <div className="space-y-5 lg:col-span-7">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3">
-            <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3">
+            <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
               Daftar Tujuan Penerusan ({snapshot?.destinations.length ?? 0})
             </h4>
-            <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {(snapshot?.destinations ?? []).length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">
+                <p className="p-4 text-xs text-[#94A3B8]">
                   Belum ada tujuan penerusan terdaftar.
                 </p>
               ) : (
@@ -619,19 +619,19 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                   <div
                     key={dest.id}
                     className={`flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between ${
-                      editingDestId === dest.id ? 'bg-[#E92E9A]/10' : ''
+                      editingDestId === dest.id ? 'bg-[#10B981]/10' : ''
                     }`}
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-display text-xs font-bold text-[#F6F2F6]">
+                        <span className="font-display text-xs font-bold text-[#F1F5F9]">
                           {dest.label}
                         </span>
-                        <span className="rounded border border-[#302833] px-1.5 py-0.5 font-mono text-[10px] text-[#F44BAA]">
+                        <span className="rounded border border-[#1E293B] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]">
                           {dest.mode}
                         </span>
                       </div>
-                      <p className="font-mono text-[11px] text-[#AAA1AC] break-all">
+                      <p className="font-mono text-[11px] text-[#94A3B8] break-all">
                         {dest.mode === 'OWNER'
                           ? 'Otomatis mengarah ke chat pribadi pemilik bot'
                           : dest.targetJid}
@@ -642,12 +642,12 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                         type="button"
                         disabled={mutating || testingDestId === dest.id}
                         onClick={() => void handleTestDestination(dest)}
-                        className="inline-flex items-center gap-1 rounded border border-[#302833] bg-[#141217] px-2.5 py-1 text-[11px] font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1 text-[11px] font-medium text-[#F1F5F9] hover:border-[#10B981]/60 disabled:opacity-50"
                       >
                         {testingDestId === dest.id ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
                         ) : (
-                          <Send className="h-3 w-3 text-[#E92E9A]" />
+                          <Send className="h-3 w-3 text-[#10B981]" />
                         )}
                         <span>Uji Koneksi</span>
                       </button>
@@ -657,8 +657,8 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                         onClick={() => void handleToggleDestination(dest)}
                         className={`rounded border px-2 py-1 font-mono text-[10px] font-semibold ${
                           dest.enabled
-                            ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
-                            : 'border-[#302833] bg-[#141217] text-[#AAA1AC]'
+                            ? 'border-[#34D399]/45 bg-[#34D399]/10 text-[#34D399]'
+                            : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8]'
                         }`}
                       >
                         {dest.enabled ? 'ON' : 'OFF'}
@@ -669,7 +669,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                         onClick={() => startEditDestination(dest)}
                         aria-label={`Edit tujuan ${dest.label}`}
                         title="Edit Tujuan"
-                        className="p-1.5 text-[#AAA1AC] hover:text-[#F6F2F6]"
+                        className="p-1.5 text-[#94A3B8] hover:text-[#F1F5F9]"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -684,7 +684,7 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
                           })
                         }
                         aria-label={`Hapus tujuan ${dest.label}`}
-                        className="p-1.5 text-[#F06476] hover:text-[#F06476]/80"
+                        className="p-1.5 text-[#FB7185] hover:text-[#FB7185]/80"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -696,11 +696,11 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
           </section>
 
           {/* Exact Format Preview */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-2.5">
-            <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-2.5">
+            <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
               Pratinjau Format Pesan Penerusan
             </h4>
-            <pre className="overflow-x-auto rounded-lg border border-[#302833] bg-[#09090B] p-3.5 font-mono text-[11px] leading-relaxed text-[#F6F2F6]">
+            <pre className="overflow-x-auto rounded-lg border border-[#1E293B] bg-[#070B12] p-3.5 font-mono text-[11px] leading-relaxed text-[#F1F5F9]">
 {`[ PENERUSAN CHAT PRIBADI ]
 Nama  : Nama Pengirim
 Nomor : 6281234567890
@@ -713,9 +713,9 @@ Cuyara - Assistant
           </section>
 
           {/* Forwarding Logs */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-3">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+              <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
                 Riwayat Penerusan Chat Pribadi ({snapshot?.logs.length ?? 0})
               </h4>
               {(snapshot?.logs.length ?? 0) > 0 && (
@@ -728,15 +728,15 @@ Cuyara - Assistant
                       label: 'seluruh riwayat penerusan chat pribadi',
                     })
                   }
-                  className="text-[11px] text-[#F06476] hover:underline"
+                  className="text-[11px] text-[#FB7185] hover:underline"
                 >
                   Bersihkan Log
                 </button>
               )}
             </div>
-            <div className="max-h-72 overflow-y-auto divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="max-h-72 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {(snapshot?.logs ?? []).length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">
+                <p className="p-4 text-xs text-[#94A3B8]">
                   Belum ada riwayat penerusan chat pribadi pada bot ini.
                 </p>
               ) : (
@@ -747,29 +747,29 @@ Cuyara - Assistant
                         <span
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                             log.status === 'DELIVERED'
-                              ? 'bg-[#35C98A]/15 text-[#35C98A]'
+                              ? 'bg-[#34D399]/15 text-[#34D399]'
                               : log.status === 'FALLBACK_TEXT'
-                                ? 'bg-[#F0B44D]/15 text-[#F0B44D]'
+                                ? 'bg-[#FBBF24]/15 text-[#FBBF24]'
                                 : log.status === 'SKIPPED_LOOP'
-                                  ? 'bg-[#302833] text-[#AAA1AC]'
-                                  : 'bg-[#F06476]/15 text-[#F06476]'
+                                  ? 'bg-[#1E293B] text-[#94A3B8]'
+                                  : 'bg-[#FB7185]/15 text-[#FB7185]'
                           }`}
                         >
                           {log.status}
                         </span>
-                        <span className="font-mono text-[10px] text-[#F44BAA]">
+                        <span className="font-mono text-[10px] text-[#22D3EE]">
                           {log.messageKind}
                         </span>
-                        <span className="font-semibold text-[#F6F2F6]">{log.senderLabel}</span>
-                        <span className="text-[#AAA1AC]">&rarr; {log.destinationLabel}</span>
+                        <span className="font-semibold text-[#F1F5F9]">{log.senderLabel}</span>
+                        <span className="text-[#94A3B8]">&rarr; {log.destinationLabel}</span>
                       </div>
-                      <span className="font-mono text-[10px] text-[#AAA1AC]">
+                      <span className="font-mono text-[10px] text-[#94A3B8]">
                         {formatIndonesianDateTimeWithZone(log.timestampMs, {
                           timeZone: 'Asia/Jakarta',
                         })}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#AAA1AC]">{log.detail}</p>
+                    <p className="text-[11px] text-[#94A3B8]">{log.detail}</p>
                   </div>
                 ))
               )}

@@ -317,7 +317,7 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
               {isId ? 'Pemicu Command' : 'Command Trigger'}
             </label>
             <select
-              value={config.commandTriggerMode}
+              value={config.commandTriggerMode ?? 'PREFIX_OPTIONAL'}
               onChange={(e) =>
                 void applyBackendPatch({
                   commandTriggerMode: e.target.value as CommandTriggerMode,
@@ -325,9 +325,12 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
               }
               className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
             >
-              <option value="PREFIX_REQUIRED">Wajib Prefix (#menu)</option>
-              <option value="NO_PREFIX">Tanpa Prefix (menu)</option>
-              <option value="HYBRID">Hybrid (Keduanya)</option>
+              <option value="PREFIX_OPTIONAL">
+                {isId ? 'Prefix Opsional (#menu / menu)' : 'Prefix Optional (#menu / menu)'}
+              </option>
+              <option value="PREFIX_REQUIRED">
+                {isId ? 'Wajib Prefix (#menu)' : 'Prefix Required (#menu)'}
+              </option>
             </select>
           </div>
         </div>

@@ -140,7 +140,7 @@ test('PersonalVaultManager saves quoted text, links, contacts, and original medi
             stanzaId: 'QUOTED_1',
             participant: '628111222333@s.whatsapp.net',
             quotedMessage: {
-              conversation: 'Cek dokumentasi di https://github.com/itsmeecuya/CUYARA-Core segera',
+              conversation: 'Cek dokumentasi di https://github.com/itsmecuya/CUYARA-Core segera',
             },
           },
         },
@@ -156,7 +156,7 @@ test('PersonalVaultManager saves quoted text, links, contacts, and original medi
     assert.equal(savedLink.item.category, 'Referensi');
     assert.deepEqual(savedLink.item.tags, ['cloud', 'penting']);
     assert.equal(savedLink.item.note, 'Bacaan cloud');
-    assert.deepEqual(savedLink.item.links, ['https://github.com/itsmeecuya/CUYARA-Core']);
+    assert.deepEqual(savedLink.item.links, ['https://github.com/itsmecuya/CUYARA-Core']);
 
     // 2. Quoted document media via #save keeping original filename, MIME, and binary content
     const fakePdfBytes = Buffer.from('%PDF-1.4\n%cuyara-vault-test\n', 'utf8');

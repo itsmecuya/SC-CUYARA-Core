@@ -129,15 +129,15 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
 
   return (
     <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/80 p-3 sm:p-4 overflow-y-auto overscroll-contain">
-      <div className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl border border-[#302833] bg-[#141217] p-4 sm:p-6 shadow-2xl space-y-5 my-2 sm:my-auto">
-        <div className="flex items-center justify-between border-b border-[#302833] pb-4">
+      <div className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl border border-[#1E293B] bg-[#0E1523] p-4 sm:p-6 shadow-2xl space-y-5 my-2 sm:my-auto">
+        <div className="flex items-center justify-between border-b border-[#1E293B] pb-4">
           <div className="flex items-center gap-2.5">
-            <Users className="h-5 w-5 text-[#E92E9A]" />
+            <Users className="h-5 w-5 text-[#10B981]" />
             <div>
-              <h2 className="font-display text-lg font-bold text-[#F6F2F6]">
+              <h2 className="font-display text-lg font-bold text-[#F1F5F9]">
                 Kelola Akun Pengguna & Kuota Bot
               </h2>
-              <p className="text-xs text-[#AAA1AC]">
+              <p className="text-xs text-[#94A3B8]">
                 Tambahkan teman agar mereka memakai workspace & sesi WhatsApp terisolasi.
               </p>
             </div>
@@ -146,28 +146,28 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
             type="button"
             onClick={onClose}
             aria-label="Tutup panel pengguna"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#1E293B] bg-[#070B12] text-[#94A3B8] hover:text-[#F1F5F9]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {msg && (
-          <div className="rounded-lg border border-[#35C98A]/40 bg-[#35C98A]/10 px-3 py-2 text-xs text-[#35C98A]">
+          <div className="rounded-lg border border-[#10B981]/40 bg-[#10B981]/10 px-3 py-2 text-xs text-[#34D399]">
             {msg}
           </div>
         )}
         {err && (
-          <div className="rounded-lg border border-[#F06476]/45 bg-[#F06476]/10 px-3 py-2 text-xs text-[#F06476]">
+          <div className="rounded-lg border border-[#F43F5E]/45 bg-[#F43F5E]/10 px-3 py-2 text-xs text-[#FB7185]">
             {err}
           </div>
         )}
 
         {policy && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#302833] bg-[#09090B] p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12] p-3.5 text-xs">
             <div className="space-y-0.5">
-              <p className="font-semibold text-[#F6F2F6]">Kebijakan Pendaftaran Akun</p>
-              <p className="text-[#AAA1AC]">
+              <p className="font-semibold text-[#F1F5F9]">Kebijakan Pendaftaran Akun</p>
+              <p className="text-[#94A3B8]">
                 {policy.allowSelfRegistration
                   ? 'Terbuka: Pengunjung bisa membuat akun USER baru dari halaman login.'
                   : 'Mode Undangan (Direkomendasikan): Hanya Admin yang bisa membuat akun baru.'}
@@ -179,8 +179,8 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
               onClick={() => void handleToggleSelfReg()}
               className={`rounded-lg border px-3 py-1.5 font-semibold ${
                 policy.allowSelfRegistration
-                  ? 'border-[#F0B44D]/50 bg-[#F0B44D]/15 text-[#F0B44D]'
-                  : 'border-[#35C98A]/50 bg-[#35C98A]/15 text-[#35C98A]'
+                  ? 'border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FBBF24]'
+                  : 'border-[#10B981]/50 bg-[#10B981]/15 text-[#34D399]'
               }`}
             >
               {policy.allowSelfRegistration ? 'Tutup Pendaftaran Mandiri' : 'Izinkan Daftar Mandiri'}
@@ -191,10 +191,10 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
         {/* Create User Form */}
         <form
           onSubmit={(e) => void handleCreateUser(e)}
-          className="rounded-xl border border-[#302833] bg-[#09090B] p-4 space-y-3 text-xs"
+          className="rounded-xl border border-[#1E293B] bg-[#070B12] p-4 space-y-3 text-xs"
         >
-          <p className="font-semibold text-[#F6F2F6] flex items-center gap-1.5">
-            <UserPlus className="h-4 w-4 text-[#E92E9A]" />
+          <p className="font-semibold text-[#F1F5F9] flex items-center gap-1.5">
+            <UserPlus className="h-4 w-4 text-[#10B981]" />
             <span>Buat Akun Teman Baru</span>
           </p>
           <div className="grid gap-2.5 sm:grid-cols-4">
@@ -204,14 +204,14 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
               value={newUsername}
               onChange={(e) => setNewUsername(e.target.value)}
               placeholder="username (huruf kecil)"
-              className="rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              className="rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
             />
             <input
               type="text"
               value={newDisplayName}
               onChange={(e) => setNewDisplayName(e.target.value)}
               placeholder="Nama Tampilan"
-              className="rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              className="rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
             />
             <input
               type="password"
@@ -220,7 +220,7 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="Kata sandi (min 8)"
-              className="rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              className="rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
             />
             <div className="flex gap-2">
               <input
@@ -230,12 +230,12 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
                 value={newMaxBots}
                 onChange={(e) => setNewMaxBots(Math.max(1, Number(e.target.value) || 5))}
                 title="Maksimal bot WhatsApp"
-                className="w-16 rounded-lg border border-[#302833] bg-[#141217] px-2 py-2 text-center font-mono text-[#F6F2F6]"
+                className="w-16 rounded-lg border border-[#1E293B] bg-[#0E1523] px-2 py-2 text-center font-mono text-[#F1F5F9]"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="flex-1 rounded-lg bg-[#E92E9A] px-3 py-2 font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-45"
+                className="flex-1 rounded-lg bg-[#10B981] px-3 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
               >
                 Tambah
               </button>
@@ -244,35 +244,35 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
         </form>
 
         {/* Users List */}
-        <div className="max-h-72 overflow-y-auto divide-y divide-[#302833] rounded-xl border border-[#302833] bg-[#09090B]">
+        <div className="max-h-72 overflow-y-auto divide-y divide-[#1E293B] rounded-xl border border-[#1E293B] bg-[#070B12]">
           {loading ? (
-            <p className="p-4 text-xs text-[#AAA1AC]">Memuat daftar akun...</p>
+            <p className="p-4 text-xs text-[#94A3B8]">Memuat daftar akun...</p>
           ) : users.length === 0 ? (
-            <p className="p-4 text-xs text-[#AAA1AC]">Belum ada akun pengguna.</p>
+            <p className="p-4 text-xs text-[#94A3B8]">Belum ada akun pengguna.</p>
           ) : (
             users.map((u) => (
               <div key={u.id} className="p-3.5 text-xs space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[#F6F2F6]">{u.displayName}</span>
-                      <span className="font-mono text-[11px] text-[#F44BAA]">@{u.username}</span>
+                      <span className="font-semibold text-[#F1F5F9]">{u.displayName}</span>
+                      <span className="font-mono text-[11px] text-[#22D3EE]">@{u.username}</span>
                       <span
                         className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
                           u.role === 'ADMIN'
-                            ? 'border-[#E92E9A]/45 bg-[#E92E9A]/15 text-[#F44BAA]'
-                            : 'border-[#302833] bg-[#141217] text-[#AAA1AC]'
+                            ? 'border-[#10B981]/45 bg-[#10B981]/15 text-[#34D399]'
+                            : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8]'
                         }`}
                       >
                         {u.role}
                       </span>
                       {u.disabled && (
-                        <span className="rounded border border-[#F06476]/45 bg-[#F06476]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#F06476]">
+                        <span className="rounded border border-[#F43F5E]/45 bg-[#F43F5E]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#FB7185]">
                           NONAKTIF
                         </span>
                       )}
                     </div>
-                    <p className="font-mono text-[11px] text-[#AAA1AC]">
+                    <p className="font-mono text-[11px] text-[#94A3B8]">
                       ID: {u.id} · Kuota Maks: {u.maxBots} bot
                     </p>
                   </div>
@@ -284,7 +284,7 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
                         setResetTargetId(resetTargetId === u.id ? null : u.id);
                         setResetPasswordInput('');
                       }}
-                      className="inline-flex items-center gap-1 rounded border border-[#302833] bg-[#141217] px-2.5 py-1 text-[11px] text-[#AAA1AC] hover:text-[#F6F2F6]"
+                      className="inline-flex items-center gap-1 rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1 text-[11px] text-[#94A3B8] hover:text-[#F1F5F9]"
                     >
                       <KeyRound className="h-3 w-3" />
                       <span>Reset Sandi</span>
@@ -296,8 +296,8 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
                         onClick={() => void handleToggleDisabled(u)}
                         className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-medium ${
                           u.disabled
-                            ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
-                            : 'border-[#F06476]/45 bg-[#F06476]/10 text-[#F06476]'
+                            ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                            : 'border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FB7185]'
                         }`}
                       >
                         {u.disabled ? (
@@ -314,7 +314,7 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
                       </button>
                     )}
                     {u.id === 'admin' && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-[#35C98A]">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#34D399]">
                         <ShieldCheck className="h-3.5 w-3.5" />
                         <span>Owner</span>
                       </span>
@@ -330,13 +330,13 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
                       value={resetPasswordInput}
                       onChange={(e) => setResetPasswordInput(e.target.value)}
                       placeholder="Kata sandi baru (min. 8 karakter)"
-                      className="flex-1 rounded-lg border border-[#302833] bg-[#141217] px-3 py-1.5 text-xs text-[#F6F2F6]"
+                      className="flex-1 rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-1.5 text-xs text-[#F1F5F9]"
                     />
                     <button
                       type="button"
                       disabled={busy || resetPasswordInput.length < 8}
                       onClick={() => void handleResetPassword(u.id)}
-                      className="rounded-lg bg-[#E92E9A] px-3 py-1.5 text-xs font-semibold text-[#F6F2F6] disabled:opacity-45"
+                      className="rounded-lg bg-[#10B981] px-3 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
                     >
                       Simpan
                     </button>

@@ -9,8 +9,8 @@ On-device Android WhatsApp automation platform (`com.cuyara.core`, `arm64-v8a`) 
 - **Kotlin Namespace**: `com.cuyara.core`
 - **Foundation Version**: `1.0.0` (`versionCode = 1`)
 - **Target Release Artifact**: `CUYARA.Core.v1.0.0.1.apk` (`arm64-v8a`, 16 KB ELF page-size aligned, APK Signature v2 & v3, keystore alias `cuyara-core`)
-- **Target Source Repository (not yet created)**: `https://github.com/itsmeecuya/SC-CUYARA-Core` (`main`)
-- **Target Public Releases Repository (not yet created)**: `https://github.com/itsmeecuya/CUYARA-Core`
+- **Source Repository**: `https://github.com/itsmecuya/SC-CUYARA-Core` (`main`)
+- **Public Releases Repository**: `https://github.com/itsmecuya/CUYARA-Core`
 - **Developer**: **SURYA ALFARIZKY** (`@ITSME.CUYA`)
 
 ## Key Foundation Architecture

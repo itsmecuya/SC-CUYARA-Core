@@ -1,12 +1,12 @@
-export const CUYARA_REPO_URL = 'https://github.com/itsmeecuya/CUYARA-Core';
+export const CUYARA_REPO_URL = 'https://github.com/itsmecuya/CUYARA-Core';
 export const CUYARA_README_BLOB_URL =
-  'https://github.com/itsmeecuya/CUYARA-Core/blob/main/README.md';
+  'https://github.com/itsmecuya/CUYARA-Core/blob/main/README.md';
 export const CUYARA_README_RAW_URL =
-  'https://raw.githubusercontent.com/itsmeecuya/CUYARA-Core/main/README.md';
+  'https://raw.githubusercontent.com/itsmecuya/CUYARA-Core/main/README.md';
 export const CUYARA_REPO_BLOB_BASE =
-  'https://github.com/itsmeecuya/CUYARA-Core/blob/main/';
+  'https://github.com/itsmecuya/CUYARA-Core/blob/main/';
 export const CUYARA_REPO_RAW_BASE =
-  'https://raw.githubusercontent.com/itsmeecuya/CUYARA-Core/main/';
+  'https://raw.githubusercontent.com/itsmecuya/CUYARA-Core/main/';
 
 export const README_CACHE_STORAGE_KEY = 'cuyara_core_github_readme_cache_v1';
 

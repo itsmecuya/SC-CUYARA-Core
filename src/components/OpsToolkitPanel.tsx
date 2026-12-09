@@ -178,7 +178,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
   };
 
   return (
-    <div className="bg-[#141217] border border-zinc-800/90 rounded-2xl p-4 sm:p-5 space-y-4">
+    <div className="bg-[#0E1523] border border-[#1E293B] rounded-2xl p-4 sm:p-5 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h3 className="text-sm sm:text-base font-bold text-white">
@@ -191,7 +191,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 bg-[#09090B] p-1 rounded-xl border border-zinc-800">
+        <div className="flex flex-wrap gap-1.5 bg-[#070B12] p-1 rounded-xl border border-zinc-800">
           {[
             { id: 'cash' as const, label: 'Kas & Order', icon: Wallet },
             { id: 'reminders' as const, label: 'Reminder & Absen', icon: BellRing },
@@ -205,7 +205,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                 onClick={() => setSubTab(t.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
                   subTab === t.id
-                    ? 'bg-[#E92E9A] text-white'
+                    ? 'bg-[#10B981] text-[#052E16]'
                     : 'text-zinc-400 hover:text-zinc-100'
                 }`}
               >
@@ -233,7 +233,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
       {subTab === 'cash' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-[#0E0D11] border border-zinc-800 rounded-xl p-3">
+            <div className="bg-[#070B12] border border-zinc-800 rounded-xl p-3">
               <div className="text-[11px] text-zinc-400">Saldo Hari Ini</div>
               <div className="text-base font-bold text-white mt-0.5">
                 {formatRp(snap?.cashSummaryToday.balance ?? 0)}
@@ -242,7 +242,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                 +{formatRp(snap?.cashSummaryToday.totalIn ?? 0)} / -{formatRp(snap?.cashSummaryToday.totalOut ?? 0)}
               </div>
             </div>
-            <div className="bg-[#0E0D11] border border-zinc-800 rounded-xl p-3">
+            <div className="bg-[#070B12] border border-zinc-800 rounded-xl p-3">
               <div className="text-[11px] text-zinc-400">Saldo Bulan Ini</div>
               <div className="text-base font-bold text-emerald-300 mt-0.5">
                 {formatRp(snap?.cashSummaryMonth.balance ?? 0)}
@@ -251,17 +251,17 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                 {snap?.cashSummaryMonth.count ?? 0} transaksi
               </div>
             </div>
-            <div className="bg-[#0E0D11] border border-zinc-800 rounded-xl p-3 flex items-center justify-between gap-2">
+            <div className="bg-[#070B12] border border-zinc-800 rounded-xl p-3 flex items-center justify-between gap-2">
               <div>
                 <div className="text-[11px] text-zinc-400">Total Semua</div>
-                <div className="text-base font-bold text-pink-300 mt-0.5">
+                <div className="text-base font-bold text-[#22D3EE] mt-0.5">
                   {formatRp(snap?.cashSummaryAll.balance ?? 0)}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => void handleExportCsv()}
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-[11px] font-semibold bg-zinc-900 border border-zinc-700 text-zinc-200 hover:border-[#E92E9A] cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-[11px] font-semibold bg-[#131D2E] border border-[#1E293B] text-[#F1F5F9] hover:border-[#10B981] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 CSV
@@ -273,7 +273,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
             <select
               value={cashType}
               onChange={(e) => setCashType(e.target.value as CashEntryType)}
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             >
               <option value="IN">Pemasukan (+)</option>
               <option value="OUT">Pengeluaran (-)</option>
@@ -284,25 +284,25 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
               value={cashAmount}
               onChange={(e) => setCashAmount(e.target.value)}
               placeholder="Nominal (cth: 50000)"
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             />
             <input
               type="text"
               value={cashCategory}
               onChange={(e) => setCashCategory(e.target.value)}
               placeholder="Kategori"
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             />
             <input
               type="text"
               value={cashNote}
               onChange={(e) => setCashNote(e.target.value)}
               placeholder="Catatan order..."
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             />
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-[#E92E9A] text-white hover:bg-[#d6248b] cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-[#10B981] text-[#052E16] hover:bg-[#34D399] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Catat
@@ -312,13 +312,13 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
           <div className="space-y-1.5 max-h-56 overflow-y-auto">
             {(snap?.cashEntries ?? []).length === 0 ? (
               <p className="text-xs text-zinc-500 text-center py-4">
-                Belum ada catatan kas. Kirim <code className="text-pink-300">#catat masuk 50000 order</code> di WhatsApp atau tambah di atas.
+                Belum ada catatan kas. Kirim <code className="text-[#22D3EE]">#catat masuk 50000 order</code> di WhatsApp atau tambah di atas.
               </p>
             ) : (
               (snap?.cashEntries ?? []).slice(0, 30).map((entry) => (
                 <div
                   key={entry.id}
-                  className="flex items-center justify-between gap-2 bg-[#0E0D11] border border-zinc-800/80 rounded-xl px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 bg-[#070B12] border border-[#1E293B] rounded-xl px-3 py-2 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -366,12 +366,12 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
               value={remTitle}
               onChange={(e) => setRemTitle(e.target.value)}
               placeholder="Judul (cth: Absen Piket / Tagihan WiFi)"
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             />
             <select
               value={remKind}
               onChange={(e) => setRemKind(e.target.value as InteractiveReminderKind)}
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             >
               <option value="ATTENDANCE">Absen Grup (balas Hadir)</option>
               <option value="BILL">Tagihan (balas Lunas)</option>
@@ -382,24 +382,24 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
               value={remTarget}
               onChange={(e) => setRemTarget(e.target.value)}
               placeholder="Nomor WA / JID Grup (@g.us)"
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             />
             <input
               type="date"
               value={remDate}
               onChange={(e) => setRemDate(e.target.value)}
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             />
             <input
               type="time"
               value={remTime}
               onChange={(e) => setRemTime(e.target.value)}
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             />
             <select
               value={remRepeat}
               onChange={(e) => setRemRepeat(e.target.value as InteractiveReminderRepeat)}
-              className="bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             >
               <option value="ONCE">Sekali</option>
               <option value="DAILY">Harian</option>
@@ -411,11 +411,11 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
               value={remMsg}
               onChange={(e) => setRemMsg(e.target.value)}
               placeholder="Isi pesan pengingat..."
-              className="sm:col-span-2 bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              className="sm:col-span-2 bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
             />
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-[#E92E9A] text-white hover:bg-[#d6248b] cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-[#10B981] text-[#052E16] hover:bg-[#34D399] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Simpan Reminder
@@ -425,18 +425,18 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
           <div className="space-y-2 max-h-56 overflow-y-auto">
             {(snap?.reminders ?? []).length === 0 ? (
               <p className="text-xs text-zinc-500 text-center py-4">
-                Belum ada reminder. Bisa juga ketik <code className="text-pink-300">#absen Rapat Malam</code> langsung di grup WA.
+                Belum ada reminder. Bisa juga ketik <code className="text-[#22D3EE]">#absen Rapat Malam</code> langsung di grup WA.
               </p>
             ) : (
               (snap?.reminders ?? []).map((rem) => (
                 <div
                   key={rem.id}
-                  className="bg-[#0E0D11] border border-zinc-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  className="bg-[#070B12] border border-zinc-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-bold text-white">{rem.title}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-pink-500/15 text-pink-300">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#10B981]/15 text-[#34D399]">
                         {rem.kind} · {rem.repeat}
                       </span>
                       <span className="text-[10px] text-zinc-400">
@@ -489,7 +489,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
         <div className="space-y-4">
           {snap?.lastDeviceHealth && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-              <div className="bg-[#0E0D11] border border-zinc-800 rounded-xl p-3 flex items-center gap-2">
+              <div className="bg-[#070B12] border border-zinc-800 rounded-xl p-3 flex items-center gap-2">
                 <BatteryCharging className="w-4 h-4 text-emerald-400 shrink-0" />
                 <div>
                   <div className="text-[10px] text-zinc-400">Baterai Terakhir</div>
@@ -498,14 +498,14 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                   </div>
                 </div>
               </div>
-              <div className="bg-[#0E0D11] border border-zinc-800 rounded-xl p-3 flex items-center gap-2">
+              <div className="bg-[#070B12] border border-zinc-800 rounded-xl p-3 flex items-center gap-2">
                 <Thermometer className="w-4 h-4 text-amber-400 shrink-0" />
                 <div>
                   <div className="text-[10px] text-zinc-400">Suhu HP</div>
                   <div className="font-bold text-white">{snap.lastDeviceHealth.temperatureC}°C</div>
                 </div>
               </div>
-              <div className="bg-[#0E0D11] border border-zinc-800 rounded-xl p-3">
+              <div className="bg-[#070B12] border border-zinc-800 rounded-xl p-3">
                 <div className="text-[10px] text-zinc-400">Status Termal</div>
                 <div className="font-bold text-white">
                   {snap.lastDeviceHealth.thermalState ?? 'NORMAL'}
@@ -515,7 +515,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                     : ''}
                 </div>
               </div>
-              <div className="bg-[#0E0D11] border border-zinc-800 rounded-xl p-3">
+              <div className="bg-[#070B12] border border-zinc-800 rounded-xl p-3">
                 <div className="text-[10px] text-zinc-400">Putus Koneksi (Jendela Aktif)</div>
                 <div className="font-bold text-white">{snap.recentDisconnectCount}x</div>
               </div>
@@ -531,7 +531,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                 max={80}
                 value={minBatt}
                 onChange={(e) => setMinBatt(Number(e.target.value) || 20)}
-                className="w-full bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100"
+                className="w-full bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100"
               />
             </label>
             <label className="space-y-1">
@@ -542,7 +542,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                 max={65}
                 value={maxTemp}
                 onChange={(e) => setMaxTemp(Number(e.target.value) || 42)}
-                className="w-full bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100"
+                className="w-full bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100"
               />
             </label>
             <label className="space-y-1">
@@ -553,7 +553,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                 max={360}
                 value={cooldownMin}
                 onChange={(e) => setCooldownMin(Number(e.target.value) || 30)}
-                className="w-full bg-[#0E0D11] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100"
+                className="w-full bg-[#070B12] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100"
               />
             </label>
           </div>
@@ -564,7 +564,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                 type="checkbox"
                 checked={healthEnabled}
                 onChange={(e) => setHealthEnabled(e.target.checked)}
-                className="accent-[#E92E9A] w-4 h-4"
+                className="accent-[#10B981] w-4 h-4"
               />
               Aktifkan peringatan baterai & suhu ke WA Owner
             </label>
@@ -573,7 +573,7 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
                 type="checkbox"
                 checked={spikeAlert}
                 onChange={(e) => setSpikeAlert(e.target.checked)}
-                className="accent-[#E92E9A] w-4 h-4"
+                className="accent-[#10B981] w-4 h-4"
               />
               Peringatan lonjakan disconnect (≥3x / 15 mnt)
             </label>
@@ -583,14 +583,14 @@ export const OpsToolkitPanel: React.FC<OpsToolkitPanelProps> = ({ lang }) => {
             <button
               type="button"
               onClick={() => void handleSaveHealth()}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#E92E9A] text-white hover:bg-[#d6248b] cursor-pointer"
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#10B981] text-[#052E16] hover:bg-[#34D399] cursor-pointer"
             >
               Simpan Pengaturan
             </button>
             <button
               type="button"
               onClick={() => void handleTestHealth()}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-900 border border-zinc-700 text-zinc-200 hover:border-[#E92E9A] cursor-pointer"
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#131D2E] border border-[#1E293B] text-[#F1F5F9] hover:border-[#10B981] cursor-pointer"
             >
               Uji Kirim Alert ke WA
             </button>

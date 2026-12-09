@@ -74,7 +74,7 @@ $env:CUYARA_CORE_RELEASE_KEY_PASSWORD = [Runtime.InteropServices.Marshal]::PtrTo
 
 ---
 
-## 5. GitHub Actions CI Release Signing Setup (`itsmeecuya/SC-CUYARA-Core`)
+## 5. GitHub Actions CI Release Signing Setup (`itsmecuya/SC-CUYARA-Core`)
 
 `.github/workflows/ci-build.yml` keeps Debug CI independent (`assembleDebug` runs using `com.cuyara.core.debug`) and signs `assembleRelease` when all 4 Core repository secrets are configured:
 
@@ -85,7 +85,7 @@ $env:CUYARA_CORE_RELEASE_KEY_PASSWORD = [Runtime.InteropServices.Marshal]::PtrTo
 | `CUYARA_CORE_KEY_ALIAS` | Core Release key alias (`cuyara-core`) |
 | `CUYARA_CORE_KEY_PASSWORD` | Core Release key password |
 | `CUYARA_CORE_EXPECTED_CERT_SHA256` *(Variable, optional until first test)* | Pinned SHA-256 fingerprint of the `cuyara-core` certificate |
-| `CUYARA_CORE_RELEASE_TOKEN` | GitHub PAT scoped to publish signed Release APKs to `itsmeecuya/CUYARA-Core` |
+| `CUYARA_CORE_RELEASE_TOKEN` | GitHub PAT scoped to publish signed Release APKs to `itsmecuya/CUYARA-Core` |
 
 Optional consistent CI Debug keystore secrets:
 - `CUYARA_CORE_DEBUG_KEYSTORE_BASE64`, `CUYARA_CORE_DEBUG_STORE_PASSWORD`, `CUYARA_CORE_DEBUG_KEY_ALIAS`, `CUYARA_CORE_DEBUG_KEY_PASSWORD`.

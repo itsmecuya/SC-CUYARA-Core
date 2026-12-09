@@ -68,7 +68,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-6 space-y-5">
-        <div className="flex items-center gap-2 border-b border-[#302833] pb-4">
+        <div className="flex items-center gap-2 border-b border-[#1E293B] pb-4">
           <User className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
           <h2 className="font-display text-lg font-semibold uppercase tracking-wide text-[#F1F5F9]">
             DEVELOPER PROFILE
@@ -79,13 +79,13 @@ export const AboutView: React.FC<AboutViewProps> = ({
           <p className="font-display text-xl font-bold text-[#F1F5F9]">SURYA ALFARIZKY</p>
           <p className="text-sm font-medium text-[#10B981]">@ITSME.CUYA</p>
           <p className="inline-flex items-center gap-1.5 text-sm text-[#94A3B8]">
-            <MapPin className="h-4 w-4 text-[#AAA1AC]" aria-hidden="true" />
+            <MapPin className="h-4 w-4 text-[#94A3B8]" aria-hidden="true" />
             <span>Bandar Lampung, Indonesia</span>
           </p>
         </div>
 
-        <div className="space-y-3 border-t border-[#302833] pt-4">
-          <p className="text-xs font-medium text-[#AAA1AC]">
+        <div className="space-y-3 border-t border-[#1E293B] pt-4">
+          <p className="text-xs font-medium text-[#94A3B8]">
             Developer Social Media &amp; Platforms
           </p>
           <div className="flex flex-wrap items-center gap-3">
@@ -96,7 +96,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
               rel="noopener noreferrer"
               aria-label="YouTube"
               title="YouTube (@ITSME-CUYA)"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#302833] bg-[#131D2E] text-[#F6F2F6] transition-all duration-150 hover:border-[#FF0000]/75 active:scale-[0.96]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] transition-all duration-150 hover:border-[#FF0000]/75 active:scale-[0.96]"
             >
               <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
                 <path
@@ -114,12 +114,12 @@ export const AboutView: React.FC<AboutViewProps> = ({
               rel="noopener noreferrer"
               aria-label="Instagram"
               title="Instagram (@ITSME.CUYA)"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#302833] bg-[#1C1720] text-[#F6F2F6] transition-all duration-150 hover:border-[#10B981] active:scale-[0.96]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] transition-all duration-150 hover:border-[#10B981] active:scale-[0.96]"
             >
               <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true">
                 <rect x="2" y="2" width="20" height="20" rx="5" stroke="#34D399" strokeWidth="2" />
-                <circle cx="12" cy="12" r="4" stroke="#F6F2F6" strokeWidth="2" />
-                <circle cx="17.5" cy="6.5" r="1.2" fill="#F44BAA" />
+                <circle cx="12" cy="12" r="4" stroke="#F1F5F9" strokeWidth="2" />
+                <circle cx="17.5" cy="6.5" r="1.2" fill="#22D3EE" />
               </svg>
             </a>
 
@@ -130,7 +130,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
               rel="noopener noreferrer"
               aria-label="WhatsApp"
               title="WhatsApp"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#302833] bg-[#1C1720] text-[#F6F2F6] transition-all duration-150 hover:border-[#25D366] active:scale-[0.96]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] transition-all duration-150 hover:border-[#25D366] active:scale-[0.96]"
             >
               <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
                 <path
@@ -151,9 +151,9 @@ export const AboutView: React.FC<AboutViewProps> = ({
               rel="noopener noreferrer"
               aria-label="GitHub"
               title="GitHub (itsmecuya)"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#302833] bg-[#1C1720] text-[#F6F2F6] transition-all duration-150 hover:border-[#E92E9A] active:scale-[0.96]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] transition-all duration-150 hover:border-[#10B981] active:scale-[0.96]"
             >
-              <svg viewBox="0 0 24 24" className="h-5 w-5 fill-[#F6F2F6]" aria-hidden="true">
+              <svg viewBox="0 0 24 24" className="h-5 w-5 fill-[#F1F5F9]" aria-hidden="true">
                 <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
               </svg>
             </a>
@@ -165,13 +165,13 @@ export const AboutView: React.FC<AboutViewProps> = ({
               rel="noopener noreferrer"
               aria-label="Saweria"
               title="Saweria (halocuya)"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#302833] bg-[#1C1720] text-[#F6F2F6] transition-all duration-150 hover:border-[#FAAF18] active:scale-[0.96]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] transition-all duration-150 hover:border-[#FAAF18] active:scale-[0.96]"
             >
               <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true">
                 <rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="#FAAF18" />
                 <path
                   d="M15.6 8.3c-.7-.8-1.9-1.2-3.4-1.2-2.2 0-3.6 1-3.6 2.6 0 1.7 1.4 2.3 3.4 2.7 1.5.3 2.1.6 2.1 1.3 0 .8-.8 1.3-2 1.3-1.2 0-2.2-.4-3-1.1l-1.3 1.6c1 1 2.4 1.5 4.2 1.5 2.5 0 4.2-1.1 4.2-3 0-1.7-1.2-2.4-3.4-2.8-1.5-.3-2.1-.6-2.1-1.2 0-.6.6-1 1.6-1 1 0 1.8.3 2.4.8l.9-1.5z"
-                  fill="#141217"
+                  fill="#070B12"
                 />
               </svg>
             </a>
@@ -183,7 +183,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
               rel="noopener noreferrer"
               aria-label="Trakteer"
               title="Trakteer (itsme.cuya)"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#302833] bg-[#1C1720] text-[#F6F2F6] transition-all duration-150 hover:border-[#BE1E2D] active:scale-[0.96]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] transition-all duration-150 hover:border-[#BE1E2D] active:scale-[0.96]"
             >
               <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true">
                 <rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="#BE1E2D" />
@@ -198,11 +198,11 @@ export const AboutView: React.FC<AboutViewProps> = ({
         </div>
       </section>
 
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 lg:col-span-6 space-y-4">
-        <div className="flex items-center justify-between gap-3 border-b border-[#302833] pb-4">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 lg:col-span-6 space-y-4">
+        <div className="flex items-center justify-between gap-3 border-b border-[#1E293B] pb-4">
           <div className="flex items-center gap-2">
-            <Code2 className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
-            <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+            <Code2 className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
               Developer &amp; Application Identity
             </h2>
           </div>
@@ -210,35 +210,35 @@ export const AboutView: React.FC<AboutViewProps> = ({
         </div>
 
         <dl className="space-y-3 text-sm">
-          <div className="flex items-center justify-between gap-4 border-b border-[#302833]/60 pb-2.5">
-            <dt className="text-[#AAA1AC]">Application Name</dt>
-            <dd className="font-semibold text-[#F6F2F6]">CUYARA Core</dd>
+          <div className="flex items-center justify-between gap-4 border-b border-[#1E293B]/60 pb-2.5">
+            <dt className="text-[#94A3B8]">Application Name</dt>
+            <dd className="font-semibold text-[#F1F5F9]">CUYARA Core</dd>
           </div>
-          <div className="flex items-center justify-between gap-4 border-b border-[#302833]/60 pb-2.5">
-            <dt className="text-[#AAA1AC]">
+          <div className="flex items-center justify-between gap-4 border-b border-[#1E293B]/60 pb-2.5">
+            <dt className="text-[#94A3B8]">
               {isId ? 'Versi Terpasang' : 'Installed Version'}
             </dt>
-            <dd className="flex items-center gap-2 font-mono text-xs text-[#F6F2F6]">
+            <dd className="flex items-center gap-2 font-mono text-xs text-[#F1F5F9]">
               <span>{formatInstalledVersionLabel(installedInfo)}</span>
               {isPrerelease && (
-                <span className="rounded border border-[#FBBF24]/45 bg-[#F0B44D]/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#F0B44D]">
+                <span className="rounded border border-[#F59E0B]/45 bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#FBBF24]">
                   {releaseChannel}
                 </span>
               )}
             </dd>
           </div>
-          <div className="flex items-center justify-between gap-4 border-b border-[#302833]/60 pb-2.5">
-            <dt className="text-[#AAA1AC]">Application ID</dt>
-            <dd className="font-mono text-xs text-[#F6F2F6]">{installedInfo.packageName}</dd>
+          <div className="flex items-center justify-between gap-4 border-b border-[#1E293B]/60 pb-2.5">
+            <dt className="text-[#94A3B8]">Application ID</dt>
+            <dd className="font-mono text-xs text-[#F1F5F9]">{installedInfo.packageName}</dd>
           </div>
-          <div className="flex items-center justify-between gap-4 border-b border-[#302833]/60 pb-2.5">
-            <dt className="text-[#AAA1AC]">Kotlin Namespace</dt>
-            <dd className="font-mono text-xs text-[#F6F2F6]">com.cuyara.core</dd>
+          <div className="flex items-center justify-between gap-4 border-b border-[#1E293B]/60 pb-2.5">
+            <dt className="text-[#94A3B8]">Kotlin Namespace</dt>
+            <dd className="font-mono text-xs text-[#F1F5F9]">com.cuyara.core</dd>
           </div>
           <div className="flex items-center justify-between gap-4 border-b border-[#1E293B]/60 pb-2.5">
             <dt className="text-[#94A3B8]">Public Distribution</dt>
             <dd className="font-mono text-xs text-[#F1F5F9]">
-              itsmeecuya/CUYARA-Core · Source: itsmeecuya/SC-CUYARA-Core
+              itsmecuya/CUYARA-Core · Source: itsmecuya/SC-CUYARA-Core
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4">
@@ -270,7 +270,6 @@ export const AboutView: React.FC<AboutViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-
             {onOpenBackgroundSetup && (
               <button
                 type="button"
@@ -285,12 +284,12 @@ export const AboutView: React.FC<AboutViewProps> = ({
         </div>
 
         {/* Detected Device & Intent Summary */}
-        <div className="grid grid-cols-1 gap-4 rounded-xl border border-[#302833] bg-[#070B12] p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 rounded-xl border border-[#1E293B] bg-[#070B12] p-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-[#AAA1AC]">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
               {isId ? 'Pabrikan & Model Terdeteksi' : 'Detected Manufacturer & Model'}
             </p>
-            <p className="font-mono text-xs font-semibold text-[#F6F2F6] break-words">
+            <p className="font-mono text-xs font-semibold text-[#F1F5F9] break-words">
               {activeStatus.manufacturer}
               {activeStatus.model && activeStatus.model !== activeStatus.manufacturer
                 ? ` · ${activeStatus.model}`
@@ -300,7 +299,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
           </div>
 
           <div className="space-y-1">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-[#AAA1AC]">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
               {isId ? 'Profil Task-Killer OEM' : 'OEM Background Profile'}
             </p>
             <p className="text-xs font-semibold text-[#22D3EE]">
@@ -309,7 +308,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
           </div>
 
           <div className="space-y-1 sm:col-span-2">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-[#AAA1AC]">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
               {isId ? 'Target Android Intent Auto-Start' : 'Resolved Auto-Start Intent Target'}
             </p>
             <p className="font-mono text-[11px] text-[#34D399] break-all">
@@ -321,20 +320,20 @@ export const AboutView: React.FC<AboutViewProps> = ({
         {/* 4 Diagnostic Checks + Direct Intent Action Buttons */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {/* 1. OEM Auto-Start */}
-          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#302833] bg-[#09090B]/70 p-4">
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Power className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
-                  <h3 className="text-sm font-semibold text-[#F6F2F6]">
+                  <Power className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
+                  <h3 className="text-sm font-semibold text-[#F1F5F9]">
                     {isId ? 'OEM Auto-Start / Mulai Otomatis' : 'OEM Auto-Start / Background Launch'}
                   </h3>
                 </div>
                 <span
                   className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
                     activeStatus.autostartConfirmedByUser
-                      ? 'bg-[#35C98A]/15 text-[#35C98A]'
-                      : 'bg-[#F0B44D]/15 text-[#F0B44D]'
+                      ? 'bg-[#10B981]/15 text-[#34D399]'
+                      : 'bg-[#F59E0B]/15 text-[#FBBF24]'
                   }`}
                 >
                   {activeStatus.autostartConfirmedByUser
@@ -346,7 +345,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                     : 'ACTION NEEDED'}
                 </span>
               </div>
-              <p className="text-xs leading-relaxed text-[#AAA1AC]">
+              <p className="text-xs leading-relaxed text-[#94A3B8]">
                 {isId
                   ? 'Menggunakan Intent khusus pabrikan (mis. com.miui.securitycenter pada Xiaomi/Redmi) dengan fallback ke Detail Aplikasi.'
                   : 'Launches manufacturer-specific Intent (e.g., com.miui.securitycenter on Xiaomi/Redmi) with App Info fallback.'}
@@ -357,10 +356,10 @@ export const AboutView: React.FC<AboutViewProps> = ({
               <button
                 type="button"
                 onClick={() => activeAdapter.openAutostartSettings()}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E92E9A]/50 bg-[#1C1720] px-3 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:border-[#F44BAA]"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#10B981]/50 bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#34D399]"
               >
                 <span>{isId ? 'Buka Setelan Auto-Start' : 'Open Auto-Start Settings'}</span>
-                <ExternalLink className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
               </button>
 
               <button
@@ -370,8 +369,8 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 }
                 className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
                   activeStatus.autostartConfirmedByUser
-                    ? 'border-[#35C98A]/60 bg-[#35C98A]/15 text-[#35C98A]'
-                    : 'border-[#302833] bg-[#141217] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                    ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#34D399]'
+                    : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8] hover:text-[#F1F5F9]'
                 }`}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -389,20 +388,20 @@ export const AboutView: React.FC<AboutViewProps> = ({
           </div>
 
           {/* 2. Battery Optimization & OEM PowerKeeper */}
-          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#302833] bg-[#09090B]/70 p-4">
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <BatteryCharging className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
-                  <h3 className="text-sm font-semibold text-[#F6F2F6]">
+                  <BatteryCharging className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
+                  <h3 className="text-sm font-semibold text-[#F1F5F9]">
                     {isId ? 'Pembatasan Baterai & PowerKeeper' : 'Battery Optimization & OEM Saver'}
                   </h3>
                 </div>
                 <span
                   className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
                     activeStatus.batteryOptimizationIgnored
-                      ? 'bg-[#35C98A]/15 text-[#35C98A]'
-                      : 'bg-[#FB7185]/15 text-[#F06476]'
+                      ? 'bg-[#10B981]/15 text-[#34D399]'
+                      : 'bg-[#F43F5E]/15 text-[#FB7185]'
                   }`}
                 >
                   {activeStatus.batteryOptimizationIgnored
@@ -414,7 +413,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                     : 'RESTRICTED'}
                 </span>
               </div>
-              <p className="font-mono text-[11px] text-[#8E8492] break-all">
+              <p className="font-mono text-[11px] text-[#64748B] break-all">
                 Intent: {activeStatus.recommendedBatteryIntent || oemProfile.batteryIntent}
               </p>
             </div>
@@ -423,7 +422,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
               <button
                 type="button"
                 onClick={() => activeAdapter.requestDisableBatteryOptimization()}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]/60"
               >
                 <span>
                   {isId ? 'Matikan Optimasi Baterai' : 'Disable Battery Optimization'}
@@ -434,30 +433,30 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 <button
                   type="button"
                   onClick={() => activeAdapter.openOemBatterySettings()}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E92E9A]/50 bg-[#1C1720] px-3 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:border-[#F44BAA]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#10B981]/50 bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#34D399]"
                 >
                   <span>{isId ? 'Buka Setelan Baterai OEM' : 'Open OEM Battery Settings'}</span>
-                  <ExternalLink className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+                  <ExternalLink className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
                 </button>
               )}
             </div>
           </div>
 
           {/* 3. Foreground Service Notifications */}
-          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#302833] bg-[#09090B]/70 p-4">
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Bell className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
-                  <h3 className="text-sm font-semibold text-[#F6F2F6]">
+                  <Bell className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
+                  <h3 className="text-sm font-semibold text-[#F1F5F9]">
                     {isId ? 'Notifikasi Foreground Service' : 'Foreground Service Notification'}
                   </h3>
                 </div>
                 <span
                   className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
                     activeStatus.notificationsEnabled
-                      ? 'bg-[#35C98A]/15 text-[#35C98A]'
-                      : 'bg-[#F06476]/15 text-[#F06476]'
+                      ? 'bg-[#10B981]/15 text-[#34D399]'
+                      : 'bg-[#F43F5E]/15 text-[#FB7185]'
                   }`}
                 >
                   {activeStatus.notificationsEnabled
@@ -469,7 +468,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                     : 'BLOCKED'}
                 </span>
               </div>
-              <p className="text-xs leading-relaxed text-[#AAA1AC]">
+              <p className="text-xs leading-relaxed text-[#94A3B8]">
                 {isId
                   ? 'Memeriksa izin POST_NOTIFICATIONS (Android 13+) serta status channel cuyara_core_runtime.'
                   : 'Checks POST_NOTIFICATIONS (Android 13+) and cuyara_core_runtime notification channel status.'}
@@ -480,7 +479,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
               <button
                 type="button"
                 onClick={() => activeAdapter.requestNotifications()}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]/60"
               >
                 <span>
                   {activeStatus.notificationsEnabled
@@ -491,30 +490,30 @@ export const AboutView: React.FC<AboutViewProps> = ({
                     ? 'Aktifkan Notifikasi'
                     : 'Enable Notifications'}
                 </span>
-                <ExternalLink className="h-3.5 w-3.5 text-[#AAA1AC]" aria-hidden="true" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
               </button>
             </div>
           </div>
 
           {/* 4. Auto-Revoke / App Permissions */}
-          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#302833] bg-[#09090B]/70 p-4">
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   {activeStatus.autoRevokeWhitelisted ? (
-                    <ShieldCheck className="h-4 w-4 text-[#35C98A]" aria-hidden="true" />
+                    <ShieldCheck className="h-4 w-4 text-[#34D399]" aria-hidden="true" />
                   ) : (
-                    <ShieldAlert className="h-4 w-4 text-[#F0B44D]" aria-hidden="true" />
+                    <ShieldAlert className="h-4 w-4 text-[#FBBF24]" aria-hidden="true" />
                   )}
-                  <h3 className="text-sm font-semibold text-[#F6F2F6]">
+                  <h3 className="text-sm font-semibold text-[#F1F5F9]">
                     {isId ? 'Izin Aplikasi & Anti Auto-Revoke' : 'App Permissions & Auto-Revoke'}
                   </h3>
                 </div>
                 <span
                   className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
                     activeStatus.autoRevokeWhitelisted
-                      ? 'bg-[#35C98A]/15 text-[#35C98A]'
-                      : 'bg-[#F0B44D]/15 text-[#F0B44D]'
+                      ? 'bg-[#10B981]/15 text-[#34D399]'
+                      : 'bg-[#F59E0B]/15 text-[#FBBF24]'
                   }`}
                 >
                   {activeStatus.autoRevokeWhitelisted
@@ -526,7 +525,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                     : 'CHECK'}
                 </span>
               </div>
-              <p className="text-xs leading-relaxed text-[#AAA1AC]">
+              <p className="text-xs leading-relaxed text-[#94A3B8]">
                 {isId
                   ? 'Membuka Intent ACTION_AUTO_REVOKE_PERMISSIONS / Info Aplikasi agar izin tidak dicabut otomatis saat jarang dibuka.'
                   : 'Launches ACTION_AUTO_REVOKE_PERMISSIONS / App Info so Android does not pause unused app permissions.'}
@@ -537,23 +536,23 @@ export const AboutView: React.FC<AboutViewProps> = ({
               <button
                 type="button"
                 onClick={() => activeAdapter.openAppPermissionsSettings()}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-semibold text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]/60"
               >
                 <span>{isId ? 'Buka Izin Aplikasi' : 'Open App Permissions'}</span>
-                <ExternalLink className="h-3.5 w-3.5 text-[#AAA1AC]" aria-hidden="true" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
               </button>
             </div>
           </div>
         </div>
 
         {/* Manufacturer-specific Checklist Guide */}
-        <div className="rounded-xl border border-[#302833] bg-[#09090B] p-4 space-y-2">
-          <p className="text-xs font-semibold text-[#F6F2F6]">
+        <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-4 space-y-2">
+          <p className="text-xs font-semibold text-[#F1F5F9]">
             {isId
               ? `Panduan Khusus Perangkat: ${oemProfile.displayLabel}`
               : `Device-Specific Guide: ${oemProfile.displayLabel}`}
           </p>
-          <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-[#AAA1AC]">
+          <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-[#94A3B8]">
             {guideSteps.map((step) => (
               <li key={step}>{step}</li>
             ))}

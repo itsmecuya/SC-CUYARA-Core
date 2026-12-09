@@ -78,11 +78,11 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 flex items-start gap-3">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#E92E9A]" aria-hidden="true" />
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 flex items-start gap-3">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" aria-hidden="true" />
         <div className="space-y-1 text-xs">
-          <p className="font-semibold text-[#F6F2F6]">{filterModeLabel}</p>
-          <p className="text-[#AAA1AC]">
+          <p className="font-semibold text-[#F1F5F9]">{filterModeLabel}</p>
+          <p className="text-[#94A3B8]">
             {lang === 'id'
               ? 'Sesuai perilaku CUYARA Core: jika whiteList tidak kosong, hanya nomor whiteList yang dibaca. Nomor Prioritas (#prioritas) meneruskan otomatis chat personal, story, anti-delete, dan anti-edit ke tujuan aktif (#tujuan).'
               : 'Matches CUYARA Core behavior: if whiteList is non-empty, only whiteList numbers are read. Priority numbers (#prioritas) automatically forward personal chats, stories, anti-delete, and anti-edit reports to the active target (#tujuan).'}
@@ -92,11 +92,11 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Blacklist Card */}
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2 border-b border-[#302833] pb-3.5">
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 border-b border-[#1E293B] pb-3.5">
             <div className="flex items-center gap-2">
-              <ShieldBan className="h-4 w-4 text-[#F06476]" aria-hidden="true" />
-              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+              <ShieldBan className="h-4 w-4 text-[#FB7185]" aria-hidden="true" />
+              <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                 Blacklist ({config.blackList.length})
               </h2>
             </div>
@@ -104,7 +104,7 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
               <button
                 type="button"
                 onClick={() => void onUpdateConfig({ blackList: [] })}
-                className="text-xs text-[#F06476] hover:underline"
+                className="text-xs text-[#FB7185] hover:underline"
               >
                 {lang === 'id' ? 'Kosongkan' : 'Clear'}
               </button>
@@ -124,11 +124,11 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
               onChange={(e) => setBlackInput(e.target.value)}
               placeholder="6281234567890"
               aria-label="Add number to blacklist"
-              className="min-w-0 flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
             />
             <button
               type="submit"
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#E92E9A] px-3.5 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{lang === 'id' ? 'Tambah' : 'Add'}</span>
@@ -136,30 +136,30 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
           </form>
 
           {blackError && (
-            <p role="alert" className="text-xs font-medium text-[#F06476]">
+            <p role="alert" className="text-xs font-medium text-[#FB7185]">
               {blackError}
             </p>
           )}
 
           {config.blackList.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-[#302833] bg-[#09090B] py-6 text-center text-xs text-[#AAA1AC]">
+            <p className="rounded-lg border border-dashed border-[#1E293B] bg-[#070B12] py-6 text-center text-xs text-[#94A3B8]">
               {lang === 'id' ? 'Belum ada nomor di Blacklist.' : 'No numbers in Blacklist.'}
             </p>
           ) : (
-            <ul className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <ul className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {config.blackList.map((num) => (
                 <li
                   key={num}
                   className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                 >
-                  <span className="font-mono text-[#F6F2F6]">
+                  <span className="font-mono text-[#F1F5F9]">
                     {formatPhoneWithSensor(num, config.sensorNomor)}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleRemoveNumber('blackList', num)}
                     aria-label={`Remove ${num} from blacklist`}
-                    className="rounded p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                    className="rounded p-1 text-[#94A3B8] hover:text-[#FB7185]"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -170,11 +170,11 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
         </section>
 
         {/* Whitelist Card */}
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2 border-b border-[#302833] pb-3.5">
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 border-b border-[#1E293B] pb-3.5">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-[#35C98A]" aria-hidden="true" />
-              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+              <ShieldCheck className="h-4 w-4 text-[#34D399]" aria-hidden="true" />
+              <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                 Whitelist ({config.whiteList.length})
               </h2>
             </div>
@@ -182,7 +182,7 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
               <button
                 type="button"
                 onClick={() => void onUpdateConfig({ whiteList: [] })}
-                className="text-xs text-[#F06476] hover:underline"
+                className="text-xs text-[#FB7185] hover:underline"
               >
                 {lang === 'id' ? 'Kosongkan' : 'Clear'}
               </button>
@@ -202,11 +202,11 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
               onChange={(e) => setWhiteInput(e.target.value)}
               placeholder="6281234567890"
               aria-label="Add number to whitelist"
-              className="min-w-0 flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
             />
             <button
               type="submit"
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#E92E9A] px-3.5 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{lang === 'id' ? 'Tambah' : 'Add'}</span>
@@ -214,30 +214,30 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
           </form>
 
           {whiteError && (
-            <p role="alert" className="text-xs font-medium text-[#F06476]">
+            <p role="alert" className="text-xs font-medium text-[#FB7185]">
               {whiteError}
             </p>
           )}
 
           {config.whiteList.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-[#302833] bg-[#09090B] py-6 text-center text-xs text-[#AAA1AC]">
+            <p className="rounded-lg border border-dashed border-[#1E293B] bg-[#070B12] py-6 text-center text-xs text-[#94A3B8]">
               {lang === 'id' ? 'Belum ada nomor di Whitelist.' : 'No numbers in Whitelist.'}
             </p>
           ) : (
-            <ul className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <ul className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {config.whiteList.map((num) => (
                 <li
                   key={num}
                   className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                 >
-                  <span className="font-mono text-[#F6F2F6]">
+                  <span className="font-mono text-[#F1F5F9]">
                     {formatPhoneWithSensor(num, config.sensorNomor)}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleRemoveNumber('whiteList', num)}
                     aria-label={`Remove ${num} from whitelist`}
-                    className="rounded p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                    className="rounded p-1 text-[#94A3B8] hover:text-[#FB7185]"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -248,11 +248,11 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
         </section>
 
         {/* Priority Numbers (#prioritas) Card */}
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2 border-b border-[#302833] pb-3.5">
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 border-b border-[#1E293B] pb-3.5">
             <div className="flex items-center gap-2">
-              <Star className="h-4 w-4 text-[#F0B44D]" aria-hidden="true" />
-              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+              <Star className="h-4 w-4 text-[#FBBF24]" aria-hidden="true" />
+              <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                 {lang === 'id'
                   ? `Prioritas (${priorityNumbers.length})`
                   : `Priority (${priorityNumbers.length})`}
@@ -262,7 +262,7 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
               <button
                 type="button"
                 onClick={() => void onUpdateConfig({ priorityNumbers: [] })}
-                className="text-xs text-[#F06476] hover:underline"
+                className="text-xs text-[#FB7185] hover:underline"
               >
                 {lang === 'id' ? 'Kosongkan' : 'Clear'}
               </button>
@@ -282,11 +282,11 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
               onChange={(e) => setPriorityInput(e.target.value)}
               placeholder="6281234567890"
               aria-label="Add number to priority list"
-              className="min-w-0 flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
             />
             <button
               type="submit"
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#E92E9A] px-3.5 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{lang === 'id' ? 'Tambah' : 'Add'}</span>
@@ -294,32 +294,32 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
           </form>
 
           {priorityError && (
-            <p role="alert" className="text-xs font-medium text-[#F06476]">
+            <p role="alert" className="text-xs font-medium text-[#FB7185]">
               {priorityError}
             </p>
           )}
 
           {priorityNumbers.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-[#302833] bg-[#09090B] py-6 text-center text-xs text-[#AAA1AC]">
+            <p className="rounded-lg border border-dashed border-[#1E293B] bg-[#070B12] py-6 text-center text-xs text-[#94A3B8]">
               {lang === 'id'
                 ? 'Belum ada nomor Prioritas (#prioritas add nomor).'
                 : 'No Priority numbers (#prioritas add number).'}
             </p>
           ) : (
-            <ul className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <ul className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {priorityNumbers.map((num) => (
                 <li
                   key={num}
                   className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                 >
-                  <span className="font-mono text-[#F0B44D]">
+                  <span className="font-mono text-[#FBBF24]">
                     {formatPhoneWithSensor(num, config.sensorNomor)}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleRemoveNumber('priorityNumbers', num)}
                     aria-label={`Remove ${num} from priority list`}
-                    className="rounded p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                    className="rounded p-1 text-[#94A3B8] hover:text-[#FB7185]"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -331,16 +331,16 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
       </div>
 
       {/* Quick Pick from Synced Contacts */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
-        <div className="flex items-center gap-2 border-b border-[#302833] pb-3.5">
-          <Users className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4">
+        <div className="flex items-center gap-2 border-b border-[#1E293B] pb-3.5">
+          <Users className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
           <div>
-            <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+            <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
               {lang === 'id'
                 ? 'Pilih Cepat dari Kontak Tersinkron'
                 : 'Quick Pick from Synced Contacts'}
             </h3>
-            <p className="text-xs text-[#AAA1AC]">
+            <p className="text-xs text-[#94A3B8]">
               {lang === 'id'
                 ? 'Tambahkan kontak langsung ke Blacklist, Whitelist, atau Nomor Prioritas.'
                 : 'Add contacts directly to Blacklist, Whitelist, or Priority list.'}
@@ -348,7 +348,7 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
           </div>
         </div>
 
-        <div className="divide-y divide-[#302833]">
+        <div className="divide-y divide-[#1E293B]">
           {contacts.map((contact) => {
             const inBlack = config.blackList.includes(contact.phoneNumber);
             const inWhite = config.whiteList.includes(contact.phoneNumber);
@@ -359,8 +359,8 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
                 className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
               >
                 <div className="min-w-0">
-                  <p className="font-semibold text-[#F6F2F6]">{contact.name}</p>
-                  <p className="font-mono text-[#AAA1AC]">
+                  <p className="font-semibold text-[#F1F5F9]">{contact.name}</p>
+                  <p className="font-mono text-[#94A3B8]">
                     {formatPhoneWithSensor(contact.phoneNumber, config.sensorNomor)}
                   </p>
                 </div>
@@ -369,7 +369,7 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
                     type="button"
                     disabled={inBlack}
                     onClick={() => handleAddNumber('blackList', contact.phoneNumber)}
-                    className="rounded-md border border-[#302833] bg-[#1C1720] px-2.5 py-1 text-xs font-medium text-[#F06476] hover:border-[#F06476]/60 disabled:opacity-40"
+                    className="rounded-md border border-[#1E293B] bg-[#131D2E] px-2.5 py-1 text-xs font-medium text-[#FB7185] hover:border-[#FB7185]/60 disabled:opacity-40"
                   >
                     {inBlack ? 'In Blacklist' : '+ Blacklist'}
                   </button>
@@ -377,7 +377,7 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
                     type="button"
                     disabled={inWhite}
                     onClick={() => handleAddNumber('whiteList', contact.phoneNumber)}
-                    className="rounded-md border border-[#302833] bg-[#1C1720] px-2.5 py-1 text-xs font-medium text-[#35C98A] hover:border-[#35C98A]/60 disabled:opacity-40"
+                    className="rounded-md border border-[#1E293B] bg-[#131D2E] px-2.5 py-1 text-xs font-medium text-[#34D399] hover:border-[#34D399]/60 disabled:opacity-40"
                   >
                     {inWhite ? 'In Whitelist' : '+ Whitelist'}
                   </button>
@@ -385,7 +385,7 @@ export const ListsFilterView: React.FC<ListsFilterViewProps> = ({
                     type="button"
                     disabled={inPriority}
                     onClick={() => handleAddNumber('priorityNumbers', contact.phoneNumber)}
-                    className="rounded-md border border-[#302833] bg-[#1C1720] px-2.5 py-1 text-xs font-medium text-[#F0B44D] hover:border-[#F0B44D]/60 disabled:opacity-40"
+                    className="rounded-md border border-[#1E293B] bg-[#131D2E] px-2.5 py-1 text-xs font-medium text-[#FBBF24] hover:border-[#FBBF24]/60 disabled:opacity-40"
                   >
                     {inPriority ? 'In Prioritas' : '+ Prioritas'}
                   </button>

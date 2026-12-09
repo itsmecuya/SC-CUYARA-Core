@@ -7,7 +7,7 @@ import {
 export const APP_CURRENT_VERSION = '1.0.0';
 export const APP_CURRENT_VERSION_CODE = 1;
 export const APP_PACKAGE_ID = 'com.cuyara.core';
-export const PUBLIC_RELEASES_REPO_SLUG = 'itsmeecuya/CUYARA-Core';
+export const PUBLIC_RELEASES_REPO_SLUG = 'itsmecuya/CUYARA-Core';
 export const GITHUB_REPO_PAGE_URL = `https://github.com/${PUBLIC_RELEASES_REPO_SLUG}`;
 export const GITHUB_RELEASES_PAGE_URL = `https://github.com/${PUBLIC_RELEASES_REPO_SLUG}/releases`;
 export const COMMUNITY_WHATSAPP_URL =
@@ -16,7 +16,7 @@ export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${PUBLIC_RE
 export const GITHUB_RELEASES_LIST_API_URL = `https://api.github.com/repos/${PUBLIC_RELEASES_REPO_SLUG}/releases?per_page=1`;
 export const GITHUB_TAGS_API_URL = `https://api.github.com/repos/${PUBLIC_RELEASES_REPO_SLUG}/tags?per_page=1`;
 export const GITHUB_WELCOME_CONFIG_URL =
-  'https://raw.githubusercontent.com/itsmeecuya/CUYARA-Core/main/cuyara-welcome.json';
+  'https://raw.githubusercontent.com/itsmecuya/CUYARA-Core/main/cuyara-welcome.json';
 export const GITHUB_WELCOME_DEFAULT_ASSET_PATH = 'assets/welcome-banner.jpg';
 
 export const WELCOME_DISMISSED_STORAGE_KEY = 'cuyara_core_welcome_dismissed_version_v1';
@@ -230,7 +230,7 @@ export function isOfficialReleaseAssetUrl(rawUrl: string | null | undefined): bo
     if (parsed.protocol !== 'https:') return false;
     const host = parsed.hostname.toLowerCase();
     if (host === 'github.com') {
-      return /^\/itsmeecuya\/cuyara-core\/releases\/download\/.+/i.test(parsed.pathname);
+      return /^\/itsmecuya\/cuyara-core\/releases\/download\/.+/i.test(parsed.pathname);
     }
     if (host === 'objects.githubusercontent.com' || host === 'release-assets.githubusercontent.com') {
       return true;

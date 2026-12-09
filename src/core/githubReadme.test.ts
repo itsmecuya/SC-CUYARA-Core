@@ -33,12 +33,12 @@ test('resolveMarkdownHref blocks unsafe protocols and resolves relative repo pat
   assert.equal(resolveMarkdownHref('data:text/html,<script>'), null);
   assert.equal(
     resolveMarkdownHref('docs/guide.md'),
-    'https://github.com/itsmeecuya/CUYARA-Core/blob/main/docs/guide.md'
+    'https://github.com/itsmecuya/CUYARA-Core/blob/main/docs/guide.md'
   );
   assert.equal(resolveMarkdownHref('#section-1'), '#section-1');
   assert.equal(
-    resolveMarkdownHref('https://github.com/itsmeecuya/CUYARA-Core/releases'),
-    'https://github.com/itsmeecuya/CUYARA-Core/releases'
+    resolveMarkdownHref('https://github.com/itsmecuya/CUYARA-Core/releases'),
+    'https://github.com/itsmecuya/CUYARA-Core/releases'
   );
 });
 
@@ -47,7 +47,7 @@ test('resolveMarkdownImageSrc enforces HTTPS and resolves relative assets to raw
   assert.equal(resolveMarkdownImageSrc('javascript:alert(1)'), null);
   assert.equal(
     resolveMarkdownImageSrc('./assets/banner.png'),
-    'https://raw.githubusercontent.com/itsmeecuya/CUYARA-Core/main/assets/banner.png'
+    'https://raw.githubusercontent.com/itsmecuya/CUYARA-Core/main/assets/banner.png'
   );
   assert.equal(
     resolveMarkdownImageSrc('https://img.shields.io/badge/Platform-Android-3DDC84'),

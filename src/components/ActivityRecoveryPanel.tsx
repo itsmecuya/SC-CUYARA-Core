@@ -20,6 +20,7 @@ import type {
 } from '../core/autoReadStoryTypes';
 import type { LocalRuntimeStatusPayload } from '../core/apiBase';
 import type { BackendReliabilitySnapshot } from '../core/backendReliability';
+import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
 import {
   CoreActionButton,
   CoreCard,
@@ -64,7 +65,7 @@ export const ActivityMonitorSection: React.FC<ActivityMonitorSectionProps> = ({
     return [...logs]
       .reverse()
       .filter((entry) => {
-        if (levelFilter !== 'ALL' && entry.level !== levelFilter) return false;
+        if (levelFilter !== 'ALL' && entry.severity !== levelFilter) return false;
         if (categoryFilter !== 'ALL' && entry.category !== categoryFilter) return false;
         if (!needle) return true;
         return (
@@ -113,30 +114,30 @@ export const ActivityMonitorSection: React.FC<ActivityMonitorSectionProps> = ({
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <CoreStatTile
             label={isId ? 'Pesan Masuk' : 'Incoming'}
-            value={analytics?.totalMessagesProcessed ?? 0}
+            value={analytics?.messagesIn ?? 0}
             tone="cyan"
           />
           <CoreStatTile
             label={isId ? 'Story Terbaca' : 'Stories Read'}
-            value={analytics?.totalStoriesRead ?? 0}
+            value={analytics?.storiesRead ?? 0}
             tone="emerald"
           />
           <CoreStatTile
             label={isId ? 'Auto Reply' : 'Auto Replies'}
-            value={analytics?.totalAutoReplies ?? 0}
+            value={analytics?.autoRepliesSent ?? 0}
           />
           <CoreStatTile
-            label={isId ? 'Perintah Bot' : 'Commands'}
-            value={analytics?.totalCommandsExecuted ?? 0}
+            label={isId ? 'Workflow / Tugas' : 'Workflows'}
+            value={analytics?.workflowsExecuted ?? 0}
           />
           <CoreStatTile
             label={isId ? 'Pesan Dihapus' : 'Deleted Captured'}
-            value={analytics?.totalDeletedMessagesCaptured ?? 0}
+            value={analytics?.antiDeleteTriggered ?? 0}
             tone="warning"
           />
           <CoreStatTile
-            label={isId ? 'Panggilan Ditolak' : 'Calls Rejected'}
-            value={analytics?.totalCallsRejected ?? 0}
+            label={isId ? 'Error Runtime' : 'Runtime Errors'}
+            value={analytics?.errorsCount ?? 0}
           />
         </div>
 
@@ -144,11 +145,14 @@ export const ActivityMonitorSection: React.FC<ActivityMonitorSectionProps> = ({
           <p className="mt-3 text-xs text-[#94A3B8]">
             {isId ? 'Status Worker:' : 'Worker Status:'}{' '}
             <span className="font-mono text-[#22D3EE]">
-              {systemMonitor.runtimeSupervisor.lifecycleState}
+              {systemMonitor.powerThermal?.thermalState ?? 'NORMAL'}
             </span>{' '}
             ·{' '}
             <span className="font-mono">
-              RSS {systemMonitor.memoryRssMb} MB · Queue {systemMonitor.queue.storyPending + systemMonitor.queue.mediaPending + systemMonitor.queue.backgroundPending}
+              RSS {systemMonitor.memoryRssMb} MB · Queue{' '}
+              {(systemMonitor.performance?.queues.story.pending ?? 0) +
+                (systemMonitor.performance?.queues.media.pending ?? 0) +
+                (systemMonitor.performance?.queues.background.pending ?? 0)}
             </span>
           </p>
         ) : null}
@@ -227,11 +231,11 @@ export const ActivityMonitorSection: React.FC<ActivityMonitorSectionProps> = ({
                 {filteredEvents.map((ev) => {
                   const active = selectedEvent?.id === ev.id;
                   const levelCls =
-                    ev.level === 'ERROR'
+                    ev.severity === 'ERROR'
                       ? 'text-[#FB7185]'
-                      : ev.level === 'WARN'
+                      : ev.severity === 'WARN'
                         ? 'text-[#FBBF24]'
-                        : ev.level === 'SUCCESS'
+                        : ev.severity === 'SUCCESS'
                           ? 'text-[#34D399]'
                           : 'text-[#22D3EE]';
                   return (
@@ -245,7 +249,7 @@ export const ActivityMonitorSection: React.FC<ActivityMonitorSectionProps> = ({
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex items-center gap-2 text-[11px] font-mono">
-                          <span className={`font-semibold ${levelCls}`}>{ev.level}</span>
+                          <span className={`font-semibold ${levelCls}`}>{ev.severity}</span>
                           <span className="text-[#64748B]">·</span>
                           <span className="text-[#94A3B8]">{ev.category}</span>
                         </div>
@@ -254,7 +258,7 @@ export const ActivityMonitorSection: React.FC<ActivityMonitorSectionProps> = ({
                         </p>
                       </div>
                       <span className="font-mono text-[10px] text-[#64748B] shrink-0 tabular-nums">
-                        {new Date(ev.timestampMs).toLocaleTimeString()}
+                        {formatIndonesianTimeOnly(ev.timestampMs)}
                       </span>
                     </button>
                   );
@@ -278,12 +282,12 @@ export const ActivityMonitorSection: React.FC<ActivityMonitorSectionProps> = ({
                     <dl className="space-y-1 font-mono text-[11px] text-[#94A3B8]">
                       <div className="flex justify-between gap-2">
                         <dt>Level:</dt>
-                        <dd className="text-[#F1F5F9]">{selectedEvent.level}</dd>
+                        <dd className="text-[#F1F5F9]">{selectedEvent.severity}</dd>
                       </div>
                       <div className="flex justify-between gap-2">
                         <dt>Timestamp:</dt>
                         <dd className="text-[#F1F5F9]">
-                          {new Date(selectedEvent.timestampMs).toLocaleString()}
+                          {formatIndonesianDateTime(selectedEvent.timestampMs)}
                         </dd>
                       </div>
                       <div className="flex justify-between gap-2">
@@ -334,6 +338,7 @@ export const ErrorRecoveryCenterSection: React.FC<ErrorRecoveryCenterSectionProp
   const isId = language === 'id';
   const [busyAction, setBusyAction] = useState<'probe' | 'reconnect' | null>(null);
   const [actionResult, setActionResult] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const failedPlugins = useMemo(
     () => (pluginSnapshot?.plugins ?? []).filter((p) => Boolean(p.lastError)),
@@ -362,10 +367,19 @@ export const ErrorRecoveryCenterSection: React.FC<ErrorRecoveryCenterSectionProp
   const handleProbe = async () => {
     setBusyAction('probe');
     setActionResult(null);
+    setActionError(null);
     try {
       await onProbeBackend();
       setActionResult(
         isId ? 'Probe & sinkronisasi runtime selesai.' : 'Runtime probe & sync completed.'
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : isId
+            ? 'Probe backend gagal dijalankan.'
+            : 'Backend probe failed.'
       );
     } finally {
       setBusyAction(null);
@@ -375,10 +389,19 @@ export const ErrorRecoveryCenterSection: React.FC<ErrorRecoveryCenterSectionProp
   const handleReconnect = async () => {
     setBusyAction('reconnect');
     setActionResult(null);
+    setActionError(null);
     try {
       await onReconnectWhatsApp();
       setActionResult(
         isId ? 'Permintaan reconnect WhatsApp dikirim ke runtime.' : 'WhatsApp reconnect dispatched.'
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : isId
+            ? 'Permintaan reconnect WhatsApp gagal dikirim.'
+            : 'Failed to dispatch WhatsApp reconnect.'
       );
     } finally {
       setBusyAction(null);
@@ -412,12 +435,12 @@ export const ErrorRecoveryCenterSection: React.FC<ErrorRecoveryCenterSectionProp
           />
           <CoreStatTile
             label={isId ? 'Status Reconnect WA' : 'WA Reconnect Status'}
-            value={`${botInfo.reconnectRecoveryStatus ?? 'IDLE'} (${botInfo.reconnectAttempts ?? 0}/${botInfo.maxReconnectAttempts ?? 5})`}
+            value={`${botInfo.reconnectRecoveryStatus ?? 'IDLE'} (${botInfo.reconnectAttempts ?? 0}/${botInfo.maxReconnectAttempts ?? 12})`}
             tone="cyan"
           />
           <CoreStatTile
             label={isId ? 'Insiden API Tercatat' : 'Recorded API Failures'}
-            value={reliabilitySnap.diagnostics.filter((d) => d.outcome !== 'RECOVERED').length}
+            value={reliabilitySnap.diagnostics.filter((d) => d.lifecycleState !== 'READY').length}
             tone={reliabilitySnap.diagnostics.length > 0 ? 'warning' : 'neutral'}
           />
         </div>
@@ -496,6 +519,9 @@ export const ErrorRecoveryCenterSection: React.FC<ErrorRecoveryCenterSectionProp
         {actionResult ? (
           <p className="mt-3 text-xs text-[#34D399] font-medium">{actionResult}</p>
         ) : null}
+        {actionError ? (
+          <p className="mt-3 text-xs text-[#FB7185] font-medium">{actionError}</p>
+        ) : null}
       </CoreCard>
 
       {/* Diagnostics Log & Failed Plugins */}
@@ -548,11 +574,11 @@ export const ErrorRecoveryCenterSection: React.FC<ErrorRecoveryCenterSectionProp
                   <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
                     <ShieldAlert
                       className={`h-3.5 w-3.5 shrink-0 ${
-                        item.outcome === 'RECOVERED' ? 'text-[#34D399]' : 'text-[#FB7185]'
+                        item.lifecycleState === 'READY' ? 'text-[#34D399]' : 'text-[#FB7185]'
                       }`}
                     />
                     <span className="text-[#F1F5F9]">
-                      {item.method} {item.endpoint}
+                      {item.domain} {item.endpoint}
                     </span>
                   </span>
                   <span className="font-mono text-[10px] text-[#64748B]">{item.localTime}</span>

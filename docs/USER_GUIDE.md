@@ -21,7 +21,9 @@ Bila dijalankan di Linux VPS (`CUYARA_REQUIRE_AUTH=true`), satu server menampung
 
 ## 2. Membuka Pertama Kali & Alur Start Bot
 
-- **Langsung ke Dashboard**: Saat membuka aplikasi **CUYARA Core**, Anda langsung masuk ke Dashboard tanpa halaman login penghalang (kunci PIN Owner opsional tetap dapat diaktifkan di menu Keamanan).
+- **Langsung ke Dashboard**: Saat membuka aplikasi **CUYARA Core**, Anda langsung masuk ke Dashboard bertema **Obsidian Emerald Core** tanpa halaman login penghalang (kunci PIN Owner opsional tetap dapat diaktifkan di menu **System Control -> Keamanan**).
+- **Mode Pemula vs Teknis & Technical Inspector Drawer**: Di bilah atas Control Center, pilih **Pemula (Guided)** untuk kartu langkah terpandu yang ringkas atau **Teknis (Advanced)** beserta tombol **Inspector** untuk memantau runtime Node.js, socket WhatsApp, plugin host, bridge WebView, serta diagnostik reliabilitas secara langsung.
+- **Terminal Perintah & Migrasi Konfigurasi Terenkripsi**: Jalankan perintah langsung dari menu **Running Bot / Terminal** (mis. `#menu`, `#status`, `#ping`, `#fitur`) tanpa membuka WhatsApp, dan gunakan **System Control -> Migrasi** untuk mengekspor atau mengimpor konfigurasi terenkripsi AES-256-GCM (`.cuyara.mig.enc`, mendukung impor satu arah konfigurasi CUYARA Lite tanpa menyalin sesi login WA).
 - **Start Bot Otomatis ke Pairing**: Jika belum ada akun WhatsApp yang terhubung dan Anda menekan **Start Bot**, aplikasi otomatis mengarahkan Anda ke halaman **Pairing & Session** dengan pilihan **QR Code** maupun **Pairing Code (8 digit)**.
 - **Pada Mode Server VPS Multi-Pengguna (Opsional)**: Owner dapat mengelola akun `USER` dari menu **Akun** dengan isolasi `data/core/users/<userId>/`.
 

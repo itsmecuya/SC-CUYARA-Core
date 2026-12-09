@@ -94,17 +94,17 @@ export const MediaAttachmentPicker: React.FC<MediaAttachmentPickerProps> = ({
   };
 
   return (
-    <div className="rounded-lg border border-[#302833] bg-[#09090B] p-3 space-y-2.5">
+    <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-[#AAA1AC]">{label}</span>
-        <div className="inline-flex rounded-md border border-[#302833] bg-[#141217] p-0.5 text-[11px]">
+        <span className="text-xs font-medium text-[#94A3B8]">{label}</span>
+        <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0E1523] p-0.5 text-[11px]">
           <button
             type="button"
             onClick={() => setMode('FILE')}
             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ${
               mode === 'FILE'
-                ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                ? 'bg-[#10B981] text-[#052E16]'
+                : 'text-[#94A3B8] hover:text-[#F1F5F9]'
             }`}
           >
             <Upload className="h-3 w-3" aria-hidden="true" />
@@ -115,8 +115,8 @@ export const MediaAttachmentPicker: React.FC<MediaAttachmentPickerProps> = ({
             onClick={() => setMode('URL')}
             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ${
               mode === 'URL'
-                ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                ? 'bg-[#10B981] text-[#052E16]'
+                : 'text-[#94A3B8] hover:text-[#F1F5F9]'
             }`}
           >
             <Link2 className="h-3 w-3" aria-hidden="true" />
@@ -129,10 +129,10 @@ export const MediaAttachmentPicker: React.FC<MediaAttachmentPickerProps> = ({
         <div>
           <label
             htmlFor={fileInputId}
-            className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#302833] bg-[#141217] px-3 py-2.5 text-xs text-[#AAA1AC] hover:border-[#E92E9A]/60 hover:text-[#F6F2F6]"
+            className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#1E293B] bg-[#0E1523] px-3 py-2.5 text-xs text-[#94A3B8] hover:border-[#10B981]/60 hover:text-[#F1F5F9]"
           >
-            <ImageIcon className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
-            <Video className="h-3.5 w-3.5 text-[#35C98A]" aria-hidden="true" />
+            <ImageIcon className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
+            <Video className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
             <span>Pilih Foto / Gambar / Video dari perangkat</span>
           </label>
           <input
@@ -151,7 +151,7 @@ export const MediaAttachmentPicker: React.FC<MediaAttachmentPickerProps> = ({
             aria-label="Jenis media URL"
             value={urlKind}
             onChange={(e) => setUrlKind(e.target.value as MediaKind)}
-            className="rounded-lg border border-[#302833] bg-[#141217] px-2.5 py-1.5 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+            className="rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
           >
             <option value="IMAGE">Foto / Gambar</option>
             <option value="VIDEO">Video</option>
@@ -162,12 +162,12 @@ export const MediaAttachmentPicker: React.FC<MediaAttachmentPickerProps> = ({
             value={urlDraft}
             onChange={(e) => setUrlDraft(e.target.value)}
             placeholder="https://example.com/promo.jpg atau .mp4"
-            className="flex-1 rounded-lg border border-[#302833] bg-[#141217] px-3 py-1.5 font-mono text-xs text-[#F6F2F6] placeholder-[#AAA1AC]/40 focus:border-[#E92E9A] focus:outline-none"
+            className="flex-1 rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-1.5 font-mono text-xs text-[#F1F5F9] placeholder-[#94A3B8]/40 focus:border-[#10B981] focus:outline-none"
           />
           <button
             type="button"
             onClick={handleAttachUrl}
-            className="rounded-lg border border-[#E92E9A]/60 bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] hover:bg-[#E92E9A]/20 whitespace-nowrap"
+            className="rounded-lg border border-[#10B981]/60 bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:bg-[#10B981]/20 whitespace-nowrap"
           >
             Pasang URL
           </button>
@@ -175,8 +175,8 @@ export const MediaAttachmentPicker: React.FC<MediaAttachmentPickerProps> = ({
       )}
 
       {value && (
-        <div className="flex flex-col gap-3 rounded-lg border border-[#302833] bg-[#141217] p-2.5 sm:flex-row sm:items-center">
-          <div className="h-20 w-28 shrink-0 overflow-hidden rounded border border-[#302833] bg-[#09090B] flex items-center justify-center">
+        <div className="flex flex-col gap-3 rounded-lg border border-[#1E293B] bg-[#0E1523] p-2.5 sm:flex-row sm:items-center">
+          <div className="h-20 w-28 shrink-0 overflow-hidden rounded border border-[#1E293B] bg-[#070B12] flex items-center justify-center">
             {value.kind === 'VIDEO' ? (
               <video
                 src={value.sourceUrl}
@@ -195,22 +195,22 @@ export const MediaAttachmentPicker: React.FC<MediaAttachmentPickerProps> = ({
           <div className="min-w-0 flex-1 space-y-1 text-xs">
             <div className="flex items-center gap-1.5">
               {value.kind === 'VIDEO' ? (
-                <Video className="h-3.5 w-3.5 text-[#35C98A]" aria-hidden="true" />
+                <Video className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
               ) : (
-                <ImageIcon className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+                <ImageIcon className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
               )}
-              <span className="font-semibold text-[#F6F2F6]">
+              <span className="font-semibold text-[#F1F5F9]">
                 {value.kind === 'VIDEO' ? 'Video' : 'Foto / Gambar'}
               </span>
               {value.sizeBytes > 0 && (
-                <span className="font-mono text-[11px] text-[#AAA1AC]">
+                <span className="font-mono text-[11px] text-[#94A3B8]">
                   ({formatBytes(value.sizeBytes)})
                 </span>
               )}
             </div>
-            <p className="truncate font-mono text-[11px] text-[#AAA1AC]">{value.fileName}</p>
+            <p className="truncate font-mono text-[11px] text-[#94A3B8]">{value.fileName}</p>
             {value.sourceUrl.startsWith('blob:') && (
-              <p className="text-[11px] text-[#F0B44D]">
+              <p className="text-[11px] text-[#FBBF24]">
                 Pratinjau sesi aktif (file besar/video tidak disimpan permanen di cache browser).
               </p>
             )}
@@ -219,7 +219,7 @@ export const MediaAttachmentPicker: React.FC<MediaAttachmentPickerProps> = ({
             type="button"
             onClick={() => onChange(null)}
             aria-label="Hapus lampiran media"
-            className="inline-flex min-h-[32px] items-center gap-1 self-start rounded-md border border-[#302833] bg-[#09090B] px-2.5 py-1 text-xs text-[#F06476] hover:border-[#F06476]/60 sm:self-center"
+            className="inline-flex min-h-[32px] items-center gap-1 self-start rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#FB7185] hover:border-[#FB7185]/60 sm:self-center"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Hapus</span>
@@ -228,7 +228,7 @@ export const MediaAttachmentPicker: React.FC<MediaAttachmentPickerProps> = ({
       )}
 
       {mediaError && (
-        <p role="alert" className="text-xs font-medium text-[#F06476]">
+        <p role="alert" className="text-xs font-medium text-[#FB7185]">
           {mediaError}
         </p>
       )}

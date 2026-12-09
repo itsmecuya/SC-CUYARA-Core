@@ -211,7 +211,7 @@ import type {
   AutomationWorkflow,
 } from './types.ts';
 
-export const CUYARA_SOURCE_REPO = 'https://github.com/itsmeecuya/CUYARA-Core';
+export const CUYARA_SOURCE_REPO = 'https://github.com/itsmecuya/CUYARA-Core';
 export const BAILEYS_LOCKED_VERSION = '7.0.2';
 const QR_EXPIRY_WINDOW_MS = 60_000;
 const FALLBACK_WA_VERSION: WAVersion = [2, 3000, 1056491763];

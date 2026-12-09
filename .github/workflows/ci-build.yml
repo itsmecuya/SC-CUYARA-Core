@@ -453,7 +453,7 @@ jobs:
       - name: Publish stable release
         env:
           GH_TOKEN: ${{ secrets.CUYARA_CORE_RELEASE_TOKEN }}
-          RELEASE_REPOSITORY: itsmeecuya/CUYARA-Core
+          RELEASE_REPOSITORY: itsmecuya/CUYARA-Core
           TAG: ${{ github.ref_name }}
         shell: bash
         run: |

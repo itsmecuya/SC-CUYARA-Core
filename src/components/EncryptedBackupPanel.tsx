@@ -218,21 +218,21 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
   return (
     <section
       id="encrypted-session-backup"
-      className="rounded-xl border border-[#E92E9A]/35 bg-[#141217] p-6"
+      className="rounded-xl border border-[#10B981]/35 bg-[#0E1523] p-6"
     >
-      <div className="flex flex-col gap-3 border-b border-[#302833] pb-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[#1E293B] pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <FileKey2 className="mt-0.5 h-5 w-5 shrink-0 text-[#E92E9A]" aria-hidden="true" />
+          <FileKey2 className="mt-0.5 h-5 w-5 shrink-0 text-[#10B981]" aria-hidden="true" />
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
               Backup &amp; Pemulihan Sesi Terenkripsi (Passphrase)
             </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-[#AAA1AC]">
+            <p className="mt-0.5 text-xs leading-relaxed text-[#94A3B8]">
               Simpan cadangan sesi terenkripsi lokal (AES-256-GCM + PBKDF2-SHA256) agar aman saat pindah HP atau aplikasi terhapus tanpa sengaja. Pemulihan wajib memasukkan passphrase.
             </p>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1.5 self-start rounded-md border border-[#35C98A]/40 bg-[#35C98A]/10 px-2.5 py-1 font-mono text-[11px] font-medium text-[#35C98A] whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 self-start rounded-md border border-[#34D399]/40 bg-[#34D399]/10 px-2.5 py-1 font-mono text-[11px] font-medium text-[#34D399] whitespace-nowrap">
           AES-256-GCM · 250k PBKDF2
         </span>
       </div>
@@ -241,26 +241,26 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
         {/* Export / Create Encrypted Backup */}
         <form
           onSubmit={handleExportBackup}
-          className="flex flex-col justify-between space-y-4 rounded-xl border border-[#302833] bg-[#09090B]/80 p-5"
+          className="flex flex-col justify-between space-y-4 rounded-xl border border-[#1E293B] bg-[#070B12]/80 p-5"
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-semibold text-[#F6F2F6]">
+              <h3 className="font-display text-sm font-semibold text-[#F1F5F9]">
                 1. Buat Backup Terenkripsi
               </h3>
-              <span className="text-[11px] text-[#AAA1AC]">{accounts.length} akun tersedia</span>
+              <span className="text-[11px] text-[#94A3B8]">{accounts.length} akun tersedia</span>
             </div>
 
             <div className="space-y-2">
-              <span className="block text-xs font-medium text-[#AAA1AC]">Cakupan Backup</span>
+              <span className="block text-xs font-medium text-[#94A3B8]">Cakupan Backup</span>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setScope('ALL_ACCOUNTS')}
                   className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
                     scope === 'ALL_ACCOUNTS'
-                      ? 'border-[#E92E9A] bg-[#E92E9A]/15 text-[#F6F2F6]'
-                      : 'border-[#302833] bg-[#141217] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'border-[#10B981] bg-[#10B981]/15 text-[#F1F5F9]'
+                      : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   Semua Akun ({accounts.length})
@@ -270,8 +270,8 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                   onClick={() => setScope('SINGLE_ACCOUNT')}
                   className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
                     scope === 'SINGLE_ACCOUNT'
-                      ? 'border-[#E92E9A] bg-[#E92E9A]/15 text-[#F6F2F6]'
-                      : 'border-[#302833] bg-[#141217] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'border-[#10B981] bg-[#10B981]/15 text-[#F1F5F9]'
+                      : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   1 Akun Spesifik
@@ -283,7 +283,7 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
               <div>
                 <label
                   htmlFor="backup-target-account"
-                  className="block text-xs font-medium text-[#AAA1AC]"
+                  className="block text-xs font-medium text-[#94A3B8]"
                 >
                   Pilih Akun yang Di-backup
                 </label>
@@ -291,7 +291,7 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                   id="backup-target-account"
                   value={targetAccountId}
                   onChange={(e) => setTargetAccountId(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
                 >
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -301,12 +301,12 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                 </select>
               </div>
             ) : (
-              <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[#F6F2F6]">
+              <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[#F1F5F9]">
                 <input
                   type="checkbox"
                   checked={includeWorkspaceRules}
                   onChange={(e) => setIncludeWorkspaceRules(e.target.checked)}
-                  className="h-4 w-4 accent-[#E92E9A]"
+                  className="h-4 w-4 accent-[#10B981]"
                 />
                 <span>Sertakan Access Control, Scheduler &amp; status Plugin</span>
               </label>
@@ -316,14 +316,14 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="backup-export-passphrase"
-                  className="block text-xs font-medium text-[#AAA1AC]"
+                  className="block text-xs font-medium text-[#94A3B8]"
                 >
                   Passphrase Enkripsi (min. {MIN_BACKUP_PASSPHRASE_LENGTH} karakter)
                 </label>
                 <button
                   type="button"
                   onClick={() => setShowExportPass((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#AAA1AC] hover:text-[#F6F2F6]"
+                  className="inline-flex items-center gap-1 text-[11px] text-[#94A3B8] hover:text-[#F1F5F9]"
                 >
                   {showExportPass ? (
                     <>
@@ -345,14 +345,14 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                 onChange={(e) => setExportPassphrase(e.target.value)}
                 placeholder="Masukkan passphrase kuat yang mudah Anda ingat"
                 autoComplete="new-password"
-                className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 text-xs text-[#F6F2F6] placeholder-[#AAA1AC]/50 focus:border-[#E92E9A] focus:outline-none"
+                className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/50 focus:border-[#10B981] focus:outline-none"
               />
             </div>
 
             <div>
               <label
                 htmlFor="backup-export-passphrase-confirm"
-                className="block text-xs font-medium text-[#AAA1AC]"
+                className="block text-xs font-medium text-[#94A3B8]"
               >
                 Konfirmasi Passphrase
               </label>
@@ -363,24 +363,24 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                 onChange={(e) => setExportPassphraseConfirm(e.target.value)}
                 placeholder="Ketik ulang passphrase"
                 autoComplete="new-password"
-                className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 text-xs text-[#F6F2F6] placeholder-[#AAA1AC]/50 focus:border-[#E92E9A] focus:outline-none"
+                className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/50 focus:border-[#10B981] focus:outline-none"
               />
             </div>
 
-            <div className="flex items-start gap-2 rounded-lg border border-[#F0B44D]/30 bg-[#F0B44D]/5 p-3 text-[11px] leading-relaxed text-[#AAA1AC]">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#F0B44D]" aria-hidden="true" />
+            <div className="flex items-start gap-2 rounded-lg border border-[#FBBF24]/30 bg-[#FBBF24]/5 p-3 text-[11px] leading-relaxed text-[#94A3B8]">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FBBF24]" aria-hidden="true" />
               <span>
                 Passphrase tidak pernah disimpan di server atau di file backup. Jika passphrase lupa, file backup tidak dapat didekripsi.
               </span>
             </div>
 
             {exportError && (
-              <p role="alert" className="text-xs font-medium text-[#F06476]">
+              <p role="alert" className="text-xs font-medium text-[#FB7185]">
                 {exportError}
               </p>
             )}
             {exportSuccess && (
-              <p className="text-xs font-medium text-[#35C98A]">{exportSuccess}</p>
+              <p className="text-xs font-medium text-[#34D399]">{exportSuccess}</p>
             )}
           </div>
 
@@ -388,7 +388,7 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
             <button
               type="submit"
               disabled={exportBusy || accounts.length === 0}
-              className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+              className="cuyara-btn-interactive inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{exportBusy ? 'Mengenkripsi...' : 'Enkripsi & Unduh Backup'}</span>
@@ -398,11 +398,11 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
               <button
                 type="button"
                 onClick={handleCopyEncryptedJson}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-2 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-2 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60"
               >
                 {copiedBackupJson ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-[#35C98A]" aria-hidden="true" />
+                    <Check className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
                     <span>JSON Tersalin</span>
                   </>
                 ) : (
@@ -417,20 +417,20 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
         </form>
 
         {/* Import / Restore Encrypted Backup */}
-        <div className="flex flex-col justify-between space-y-4 rounded-xl border border-[#302833] bg-[#09090B]/80 p-5">
+        <div className="flex flex-col justify-between space-y-4 rounded-xl border border-[#1E293B] bg-[#070B12]/80 p-5">
           <form onSubmit={handleDecryptPreview} className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-semibold text-[#F6F2F6]">
+              <h3 className="font-display text-sm font-semibold text-[#F1F5F9]">
                 2. Pulihkan Sesi dari Backup
               </h3>
-              <div className="inline-flex rounded-md border border-[#302833] bg-[#141217] p-0.5 text-[11px]">
+              <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0E1523] p-0.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setRestoreInputMode('FILE')}
                   className={`rounded px-2 py-1 font-medium ${
                     restoreInputMode === 'FILE'
-                      ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                      : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'bg-[#10B981] text-[#052E16]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   Pilih File
@@ -440,8 +440,8 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                   onClick={() => setRestoreInputMode('PASTE')}
                   className={`rounded px-2 py-1 font-medium ${
                     restoreInputMode === 'PASTE'
-                      ? 'bg-[#E92E9A] text-[#F6F2F6]'
-                      : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                      ? 'bg-[#10B981] text-[#052E16]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   Tempel JSON
@@ -453,15 +453,15 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
               <div>
                 <label
                   htmlFor="backup-restore-file"
-                  className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#302833] bg-[#141217] px-4 py-4 text-center transition-colors hover:border-[#E92E9A]/60"
+                  className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#1E293B] bg-[#0E1523] px-4 py-4 text-center transition-colors hover:border-[#10B981]/60"
                 >
-                  <Upload className="h-5 w-5 text-[#E92E9A]" aria-hidden="true" />
-                  <span className="text-xs font-medium text-[#F6F2F6]">
+                  <Upload className="h-5 w-5 text-[#10B981]" aria-hidden="true" />
+                  <span className="text-xs font-medium text-[#F1F5F9]">
                     {selectedFileName
                       ? `File terpilih: ${selectedFileName}`
                       : 'Pilih file .cuyara.json / .json dari perangkat'}
                   </span>
-                  <span className="text-[11px] text-[#AAA1AC]">
+                  <span className="text-[11px] text-[#94A3B8]">
                     File didekripsi lokal di perangkat ini — tidak dikirim ke server.
                   </span>
                 </label>
@@ -477,7 +477,7 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
               <div>
                 <label
                   htmlFor="backup-restore-paste"
-                  className="block text-xs font-medium text-[#AAA1AC]"
+                  className="block text-xs font-medium text-[#94A3B8]"
                 >
                   Tempel Isi JSON Backup Terenkripsi
                 </label>
@@ -492,7 +492,7 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                     setRestoreSuccess(null);
                   }}
                   placeholder='{"format":"CUYARA_ENCRYPTED_SESSION_BACKUP",...}'
-                  className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 font-mono text-[11px] text-[#F6F2F6] placeholder-[#AAA1AC]/40 focus:border-[#E92E9A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-mono text-[11px] text-[#F1F5F9] placeholder-[#94A3B8]/40 focus:border-[#10B981] focus:outline-none"
                 />
               </div>
             )}
@@ -501,14 +501,14 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="backup-restore-passphrase"
-                  className="block text-xs font-medium text-[#AAA1AC]"
+                  className="block text-xs font-medium text-[#94A3B8]"
                 >
                   Passphrase Pemulihan (Wajib)
                 </label>
                 <button
                   type="button"
                   onClick={() => setShowRestorePass((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#AAA1AC] hover:text-[#F6F2F6]"
+                  className="inline-flex items-center gap-1 text-[11px] text-[#94A3B8] hover:text-[#F1F5F9]"
                 >
                   {showRestorePass ? (
                     <>
@@ -530,17 +530,17 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                 onChange={(e) => setRestorePassphrase(e.target.value)}
                 placeholder="Masukkan passphrase yang dipakai saat membuat backup"
                 autoComplete="current-password"
-                className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#141217] px-3 py-2 text-xs text-[#F6F2F6] placeholder-[#AAA1AC]/50 focus:border-[#E92E9A] focus:outline-none"
+                className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-xs text-[#F1F5F9] placeholder-[#94A3B8]/50 focus:border-[#10B981] focus:outline-none"
               />
             </div>
 
             {restoreError && (
-              <p role="alert" className="text-xs font-medium text-[#F06476]">
+              <p role="alert" className="text-xs font-medium text-[#FB7185]">
                 {restoreError}
               </p>
             )}
             {restoreSuccess && (
-              <p className="flex items-center gap-1.5 text-xs font-medium text-[#35C98A]">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[#34D399]">
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{restoreSuccess}</span>
               </p>
@@ -550,9 +550,9 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
               <button
                 type="submit"
                 disabled={restoreBusy}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#E92E9A]/60 bg-[#1C1720] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#E92E9A]/20 disabled:opacity-50"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#10B981]/60 bg-[#131D2E] px-4 py-2 text-xs font-semibold text-[#F1F5F9] hover:bg-[#10B981]/20 disabled:opacity-50"
               >
-                <KeyRound className="h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+                <KeyRound className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
                 <span>
                   {restoreBusy ? 'Memverifikasi Passphrase...' : 'Dekripsi & Cek Isi Backup'}
                 </span>
@@ -561,33 +561,33 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
           </form>
 
           {decryptedPreview && (
-            <div className="space-y-3 rounded-lg border border-[#35C98A]/40 bg-[#141217] p-4">
+            <div className="space-y-3 rounded-lg border border-[#34D399]/40 bg-[#0E1523] p-4">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#35C98A]">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#34D399]">
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Passphrase Terverifikasi</span>
                 </div>
-                <span className="font-mono text-[11px] text-[#AAA1AC]">
+                <span className="font-mono text-[11px] text-[#94A3B8]">
                   {formatIndonesianDateTime(decryptedPreview.exportedAtMs)}
                 </span>
               </div>
 
-              <div className="space-y-1.5 text-xs text-[#AAA1AC]">
+              <div className="space-y-1.5 text-xs text-[#94A3B8]">
                 <p>
                   Akun ditemukan:{' '}
-                  <strong className="text-[#F6F2F6]">{decryptedPreview.accounts.length}</strong>
+                  <strong className="text-[#F1F5F9]">{decryptedPreview.accounts.length}</strong>
                   {decryptedPreview.accessRules
                     ? ` · Access Rules: ${decryptedPreview.accessRules.length}`
                     : ''}
                   {decryptedPreview.tasks ? ` · Scheduler: ${decryptedPreview.tasks.length}` : ''}
                 </p>
-                <ul className="space-y-1 rounded border border-[#302833] bg-[#09090B] p-2.5 font-mono text-[11px]">
+                <ul className="space-y-1 rounded border border-[#1E293B] bg-[#070B12] p-2.5 font-mono text-[11px]">
                   {decryptedPreview.accounts.map((acc) => (
                     <li key={acc.id} className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[#F6F2F6]">
+                      <span className="truncate text-[#F1F5F9]">
                         {acc.label} ({acc.id})
                       </span>
-                      <span className="shrink-0 text-[#AAA1AC]">
+                      <span className="shrink-0 text-[#94A3B8]">
                         {acc.sessionPresent ? 'Session Ready' : 'Perlu Pairing'}
                       </span>
                     </li>
@@ -596,7 +596,7 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-[#AAA1AC]">
+                <span className="block text-[11px] font-medium text-[#94A3B8]">
                   Mode Pemulihan
                 </span>
                 <div className="grid grid-cols-2 gap-2">
@@ -605,8 +605,8 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                     onClick={() => setRestoreMode('MERGE')}
                     className={`rounded-lg border px-2.5 py-2 text-[11px] font-medium ${
                       restoreMode === 'MERGE'
-                        ? 'border-[#35C98A] bg-[#35C98A]/15 text-[#F6F2F6]'
-                        : 'border-[#302833] bg-[#09090B] text-[#AAA1AC]'
+                        ? 'border-[#34D399] bg-[#34D399]/15 text-[#F1F5F9]'
+                        : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]'
                     }`}
                   >
                     Gabungkan (Merge)
@@ -616,8 +616,8 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                     onClick={() => setRestoreMode('REPLACE')}
                     className={`rounded-lg border px-2.5 py-2 text-[11px] font-medium ${
                       restoreMode === 'REPLACE'
-                        ? 'border-[#F0B44D] bg-[#F0B44D]/15 text-[#F6F2F6]'
-                        : 'border-[#302833] bg-[#09090B] text-[#AAA1AC]'
+                        ? 'border-[#FBBF24] bg-[#FBBF24]/15 text-[#F1F5F9]'
+                        : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]'
                     }`}
                   >
                     Ganti Semua (Replace)
@@ -629,7 +629,7 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                 <button
                   type="button"
                   onClick={handleConfirmRestore}
-                  className="cuyara-btn-interactive inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#35C98A] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#35C98A]/90"
+                  className="cuyara-btn-interactive inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Pulihkan Sesi Sekarang</span>
@@ -637,7 +637,7 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setDecryptedPreview(null)}
-                  className="inline-flex min-h-[38px] items-center rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-2 text-xs font-medium text-[#AAA1AC] hover:text-[#F6F2F6]"
+                  className="inline-flex min-h-[38px] items-center rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-2 text-xs font-medium text-[#94A3B8] hover:text-[#F1F5F9]"
                 >
                   Batal
                 </button>

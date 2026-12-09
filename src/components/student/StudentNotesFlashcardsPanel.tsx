@@ -106,14 +106,14 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#302833] bg-[#141217] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#0E1523] p-4">
           <div className="flex items-center gap-2">
-            <Layers className="h-5 w-5 text-[#E92E9A]" />
+            <Layers className="h-5 w-5 text-[#10B981]" />
             <div>
-              <h3 className="font-display text-sm font-bold text-[#F6F2F6]">
+              <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
                 {isId ? 'Flashcard & Spaced Repetition (SM-2)' : 'Flashcards & SM-2 Spaced Repetition'}
               </h3>
-              <p className="text-xs text-[#AAA1AC]">
+              <p className="text-xs text-[#94A3B8]">
                 {snapshot.flashcards.dueCount} {isId ? 'kartu jatuh tempo hari ini' : 'cards due for review'}
               </p>
             </div>
@@ -125,7 +125,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
               setStudyMode((v) => !v);
               setShowBack(false);
             }}
-            className="rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
+            className="rounded-lg bg-[#10B981] px-4 py-2 text-xs font-bold text-[#052E16] hover:bg-[#34D399] disabled:opacity-40"
           >
             {studyMode
               ? isId
@@ -138,8 +138,8 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
         </div>
 
         {studyMode && currentStudyCard ? (
-          <div className="mx-auto max-w-xl space-y-4 rounded-2xl border border-[#E92E9A]/45 bg-[#141217] p-6">
-            <div className="flex items-center justify-between text-xs text-[#AAA1AC]">
+          <div className="mx-auto max-w-xl space-y-4 rounded-2xl border border-[#10B981]/45 bg-[#0E1523] p-6">
+            <div className="flex items-center justify-between text-xs text-[#94A3B8]">
               <span>
                 {isId ? 'Repetisi:' : 'Reps:'} {currentStudyCard.repetitions} · EF:{' '}
                 {currentStudyCard.easeFactor} · Interval: {currentStudyCard.intervalDays}h
@@ -149,15 +149,15 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
               </span>
             </div>
 
-            <div className="min-h-[180px] flex flex-col items-center justify-center rounded-xl border border-[#302833] bg-[#09090B] p-6 text-center">
-              <p className="text-[11px] font-mono uppercase tracking-wider text-[#E92E9A] mb-2">
+            <div className="min-h-[180px] flex flex-col items-center justify-center rounded-xl border border-[#1E293B] bg-[#070B12] p-6 text-center">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[#10B981] mb-2">
                 {showBack ? (isId ? 'JAWABAN' : 'ANSWER') : isId ? 'PERTANYAAN' : 'QUESTION'}
               </p>
-              <p className="whitespace-pre-wrap text-base font-semibold text-[#F6F2F6]">
+              <p className="whitespace-pre-wrap text-base font-semibold text-[#F1F5F9]">
                 {showBack ? currentStudyCard.back : currentStudyCard.front}
               </p>
               {!showBack && currentStudyCard.hint && (
-                <p className="mt-3 text-xs text-[#AAA1AC]">Hint: {currentStudyCard.hint}</p>
+                <p className="mt-3 text-xs text-[#94A3B8]">Hint: {currentStudyCard.hint}</p>
               )}
             </div>
 
@@ -165,7 +165,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setShowBack(true)}
-                className="w-full rounded-lg border border-[#E92E9A]/60 bg-[#E92E9A]/20 py-2.5 text-xs font-bold text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#10B981]/60 bg-[#10B981]/20 py-2.5 text-xs font-bold text-[#F1F5F9]"
               >
                 {isId ? 'Balik Kartu (Lihat Jawaban)' : 'Flip Card (Show Answer)'}
               </button>
@@ -173,10 +173,10 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {(
                   [
-                    { q: 1 as const, label: isId ? 'Lupa' : 'Again', color: 'border-[#F06476]/50 text-[#F06476]' },
-                    { q: 3 as const, label: isId ? 'Sulit' : 'Hard', color: 'border-[#F0B44D]/50 text-[#F0B44D]' },
+                    { q: 1 as const, label: isId ? 'Lupa' : 'Again', color: 'border-[#FB7185]/50 text-[#FB7185]' },
+                    { q: 3 as const, label: isId ? 'Sulit' : 'Hard', color: 'border-[#FBBF24]/50 text-[#FBBF24]' },
                     { q: 4 as const, label: isId ? 'Baik' : 'Good', color: 'border-[#3DD68C]/50 text-[#3DD68C]' },
-                    { q: 5 as const, label: isId ? 'Mudah' : 'Easy', color: 'border-[#E92E9A]/50 text-[#E92E9A]' },
+                    { q: 5 as const, label: isId ? 'Mudah' : 'Easy', color: 'border-[#10B981]/50 text-[#10B981]' },
                   ] as const
                 ).map((btn) => {
                   const preview = computeNextFlashcardReview(currentStudyCard, btn.q);
@@ -189,7 +189,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                         await onReviewCard(currentStudyCard.id, btn.q);
                         setShowBack(false);
                       }}
-                      className={`rounded-lg border bg-[#09090B] px-3 py-2 text-xs font-semibold ${btn.color}`}
+                      className={`rounded-lg border bg-[#070B12] px-3 py-2 text-xs font-semibold ${btn.color}`}
                     >
                       <div>{btn.label}</div>
                       <div className="text-[10px] opacity-80">+{preview.intervalDays}d</div>
@@ -202,8 +202,8 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
         ) : (
           <div className="grid gap-6 lg:grid-cols-12">
             {/* Decks Column */}
-            <div className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-5">
-              <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+            <div className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-5">
+              <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
                 {isId ? 'Deck Flashcard' : 'Flashcard Decks'}
               </h4>
               <div className="space-y-2 text-xs">
@@ -212,7 +212,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                   value={deckTitle}
                   onChange={(e) => setDeckTitle(e.target.value)}
                   placeholder={isId ? 'Nama deck (mis: Basis Data)' : 'Deck title'}
-                  className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                  className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                 />
                 <div className="flex gap-2">
                   <input
@@ -220,7 +220,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                     value={deckSubject}
                     onChange={(e) => setDeckSubject(e.target.value)}
                     placeholder={isId ? 'Mata kuliah' : 'Subject'}
-                    className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                    className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                   />
                   <button
                     type="button"
@@ -230,7 +230,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                       setDeckTitle('');
                       setDeckSubject('');
                     }}
-                    className="shrink-0 rounded-lg bg-[#E92E9A] px-3 py-2 font-semibold text-white disabled:opacity-50"
+                    className="shrink-0 rounded-lg bg-[#10B981] px-3 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
                   >
                     + Deck
                   </button>
@@ -247,12 +247,12 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                       onClick={() => setSelectedDeckId(d.id)}
                       className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 text-xs ${
                         selected
-                          ? 'border-[#E92E9A]/60 bg-[#E92E9A]/15 text-[#F6F2F6]'
-                          : 'border-[#302833] bg-[#09090B] text-[#AAA1AC]'
+                          ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#F1F5F9]'
+                          : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]'
                       }`}
                     >
                       <div className="min-w-0">
-                        <p className="truncate font-semibold text-[#F6F2F6]">{d.title}</p>
+                        <p className="truncate font-semibold text-[#F1F5F9]">{d.title}</p>
                         <p className="text-[11px]">
                           {d.subject || '-'} · {count} kartu
                         </p>
@@ -263,7 +263,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                           e.stopPropagation();
                           void onDeleteDeck(d.id);
                         }}
-                        className="p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                        className="p-1 text-[#94A3B8] hover:text-[#FB7185]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -274,19 +274,19 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
             </div>
 
             {/* Cards Column */}
-            <div className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-7">
+            <div className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-7">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+                <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
                   {isId ? `Kartu dalam Deck (${deckCards.length})` : `Cards (${deckCards.length})`}
                 </h4>
                 <div className="relative">
-                  <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-[#AAA1AC]" />
+                  <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-[#94A3B8]" />
                   <input
                     type="text"
                     value={cardSearch}
                     onChange={(e) => setCardSearch(e.target.value)}
                     placeholder={isId ? 'Cari kartu...' : 'Search cards...'}
-                    className="rounded-lg border border-[#302833] bg-[#09090B] pl-8 pr-3 py-1.5 text-xs text-[#F6F2F6]"
+                    className="rounded-lg border border-[#1E293B] bg-[#070B12] pl-8 pr-3 py-1.5 text-xs text-[#F1F5F9]"
                   />
                 </div>
               </div>
@@ -298,14 +298,14 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                     value={cardFront}
                     onChange={(e) => setCardFront(e.target.value)}
                     placeholder={isId ? 'Pertanyaan / Istilah (Front)' : 'Front (Question)'}
-                    className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                    className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                   />
                   <textarea
                     rows={2}
                     value={cardBack}
                     onChange={(e) => setCardBack(e.target.value)}
                     placeholder={isId ? 'Jawaban / Penjelasan (Back)' : 'Back (Answer)'}
-                    className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                    className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                   />
                   <div className="flex gap-2">
                     <input
@@ -313,7 +313,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                       value={cardHint}
                       onChange={(e) => setCardHint(e.target.value)}
                       placeholder={isId ? 'Petunjuk / Hint (opsional)' : 'Hint (optional)'}
-                      className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+                      className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                     />
                     <button
                       type="button"
@@ -329,7 +329,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                         setCardBack('');
                         setCardHint('');
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#E92E9A] px-3 py-2 font-semibold text-white disabled:opacity-50"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#10B981] px-3 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>{isId ? 'Tambah Kartu' : 'Add Card'}</span>
@@ -337,7 +337,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-[#F0B44D]">
+                <p className="text-xs text-[#FBBF24]">
                   {isId ? 'Buat deck terlebih dahulu di panel kiri.' : 'Create a deck first on the left.'}
                 </p>
               )}
@@ -346,19 +346,19 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                 {deckCards.map((c) => (
                   <div
                     key={c.id}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-[#302833] bg-[#09090B] p-3 text-xs"
+                    className="flex items-start justify-between gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] p-3 text-xs"
                   >
                     <div className="min-w-0 space-y-1">
-                      <p className="font-semibold text-[#F6F2F6]">{c.front}</p>
-                      <p className="text-[#AAA1AC]">{c.back}</p>
-                      <p className="font-mono text-[10px] text-[#E92E9A]">
+                      <p className="font-semibold text-[#F1F5F9]">{c.front}</p>
+                      <p className="text-[#94A3B8]">{c.back}</p>
+                      <p className="font-mono text-[10px] text-[#10B981]">
                         EF {c.easeFactor} · Interval {c.intervalDays}d · {c.dueAtMs <= Date.now() ? 'DUE NOW' : 'Scheduled'}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => void onDeleteCard(c.id)}
-                      className="p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                      className="p-1 text-[#94A3B8] hover:text-[#FB7185]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -400,16 +400,16 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       {/* Notes List */}
-      <div className="space-y-3 rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-5">
+      <div className="space-y-3 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-5">
         <div className="flex items-center justify-between">
-          <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F6F2F6]">
-            <BookOpen className="h-4 w-4 text-[#E92E9A]" />
+          <h3 className="flex items-center gap-2 font-display text-sm font-bold text-[#F1F5F9]">
+            <BookOpen className="h-4 w-4 text-[#10B981]" />
             <span>{isId ? `Smart Notes (${filteredNotes.length})` : `Smart Notes (${filteredNotes.length})`}</span>
           </h3>
           <button
             type="button"
             onClick={resetNoteForm}
-            className="rounded-lg border border-[#E92E9A]/45 bg-[#E92E9A]/15 px-2.5 py-1 text-xs font-semibold text-[#F6F2F6]"
+            className="rounded-lg border border-[#10B981]/45 bg-[#10B981]/15 px-2.5 py-1 text-xs font-semibold text-[#F1F5F9]"
           >
             + {isId ? 'Catatan Baru' : 'New Note'}
           </button>
@@ -421,12 +421,12 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
             value={noteSearch}
             onChange={(e) => setNoteSearch(e.target.value)}
             placeholder={isId ? 'Cari judul, isi, atau tag...' : 'Search notes...'}
-            className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 text-[#F6F2F6]"
+            className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-[#F1F5F9]"
           />
           <select
             value={noteSubjectFilter}
             onChange={(e) => setNoteSubjectFilter(e.target.value)}
-            className="rounded-lg border border-[#302833] bg-[#09090B] px-2 py-1.5 text-[#F6F2F6]"
+            className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-1.5 text-[#F1F5F9]"
           >
             <option value="ALL">All</option>
             {subjects.map((s) => (
@@ -453,18 +453,18 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
               }}
               className={`cursor-pointer rounded-lg border p-3 text-xs transition ${
                 editingNoteId === n.id
-                  ? 'border-[#E92E9A]/60 bg-[#E92E9A]/15'
-                  : 'border-[#302833] bg-[#09090B] hover:border-[#302833]/80'
+                  ? 'border-[#10B981]/60 bg-[#10B981]/15'
+                  : 'border-[#1E293B] bg-[#070B12] hover:border-[#1E293B]/80'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-[#F6F2F6]">
+                  <p className="truncate font-semibold text-[#F1F5F9]">
                     {n.pinned ? '📌 ' : ''}
                     {n.favorite ? '⭐ ' : ''}
                     {n.title}
                   </p>
-                  <p className="text-[11px] text-[#E92E9A]">
+                  <p className="text-[11px] text-[#10B981]">
                     {n.subject} · {n.source}
                   </p>
                 </div>
@@ -475,33 +475,33 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                     void onDeleteNote(n.id);
                     if (editingNoteId === n.id) resetNoteForm();
                   }}
-                  className="p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                  className="p-1 text-[#94A3B8] hover:text-[#FB7185]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <p className="mt-1.5 line-clamp-2 text-[#AAA1AC]">{n.content}</p>
+              <p className="mt-1.5 line-clamp-2 text-[#94A3B8]">{n.content}</p>
             </div>
           ))}
         </div>
       </div>
 
       {/* Note Editor + Non-Destructive Optional Gemini Assist */}
-      <div className="space-y-4 rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-7">
+      <div className="space-y-4 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-7">
         <div className="grid gap-2 sm:grid-cols-3 text-xs">
           <input
             type="text"
             value={noteTitle}
             onChange={(e) => setNoteTitle(e.target.value)}
             placeholder={isId ? 'Judul catatan kuliah' : 'Note title'}
-            className="sm:col-span-2 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-semibold text-[#F6F2F6]"
+            className="sm:col-span-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-semibold text-[#F1F5F9]"
           />
           <input
             type="text"
             value={noteSubject}
             onChange={(e) => setNoteSubject(e.target.value)}
             placeholder={isId ? 'Mata kuliah' : 'Subject'}
-            className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6]"
+            className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
           />
         </div>
 
@@ -511,13 +511,13 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
             value={noteTags}
             onChange={(e) => setNoteTags(e.target.value)}
             placeholder={isId ? 'Tag (pisah koma, mis: uts, bab1)' : 'Tags (comma-separated)'}
-            className="flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-1.5 text-[#F6F2F6]"
+            className="flex-1 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-[#F1F5F9]"
           />
           <button
             type="button"
             onClick={() => setNotePinned((v) => !v)}
             className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 ${
-              notePinned ? 'border-[#E92E9A] bg-[#E92E9A]/20 text-[#F6F2F6]' : 'border-[#302833] text-[#AAA1AC]'
+              notePinned ? 'border-[#10B981] bg-[#10B981]/20 text-[#F1F5F9]' : 'border-[#1E293B] text-[#94A3B8]'
             }`}
           >
             <Pin className="h-3.5 w-3.5" /> Pin
@@ -526,7 +526,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
             type="button"
             onClick={() => setNoteFav((v) => !v)}
             className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 ${
-              noteFav ? 'border-[#F0B44D] bg-[#F0B44D]/20 text-[#F0B44D]' : 'border-[#302833] text-[#AAA1AC]'
+              noteFav ? 'border-[#FBBF24] bg-[#FBBF24]/20 text-[#FBBF24]' : 'border-[#1E293B] text-[#94A3B8]'
             }`}
           >
             <Star className="h-3.5 w-3.5" /> Fav
@@ -537,21 +537,21 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setNoteContent((c) => `${c}${c ? '\n' : ''}• `)}
-            className="rounded border border-[#302833] bg-[#09090B] px-2 py-1 text-[#AAA1AC] hover:text-[#F6F2F6]"
+            className="rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[#94A3B8] hover:text-[#F1F5F9]"
           >
             + Bullet
           </button>
           <button
             type="button"
             onClick={() => setNoteContent((c) => `${c}${c ? '\n' : ''}## Subjudul\n`)}
-            className="rounded border border-[#302833] bg-[#09090B] px-2 py-1 text-[#AAA1AC] hover:text-[#F6F2F6]"
+            className="rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[#94A3B8] hover:text-[#F1F5F9]"
           >
             + Heading
           </button>
           <button
             type="button"
             onClick={() => setNoteContent((c) => `${c}${c ? '\n' : ''}[ ] `)}
-            className="rounded border border-[#302833] bg-[#09090B] px-2 py-1 text-[#AAA1AC] hover:text-[#F6F2F6]"
+            className="rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[#94A3B8] hover:text-[#F1F5F9]"
           >
             + Checklist
           </button>
@@ -562,7 +562,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
           value={noteContent}
           onChange={(e) => setNoteContent(e.target.value)}
           placeholder={isId ? 'Tulis catatan belajar offline di sini...' : 'Write offline study notes here...'}
-          className="w-full rounded-xl border border-[#302833] bg-[#09090B] p-3 text-xs leading-relaxed text-[#F6F2F6]"
+          className="w-full rounded-xl border border-[#1E293B] bg-[#070B12] p-3 text-xs leading-relaxed text-[#F1F5F9]"
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -584,7 +584,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                   favorite: noteFav,
                 });
               }}
-              className="rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+              className="rounded-lg bg-[#10B981] px-4 py-2 text-xs font-bold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
             >
               {editingNoteId
                 ? isId
@@ -616,9 +616,9 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                     setAiBusy(false);
                   }
                 }}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#302833] bg-[#1C1720] px-2.5 py-1.5 text-[11px] font-semibold text-[#F6F2F6] hover:border-[#E92E9A]/60 disabled:opacity-45"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 text-[11px] font-semibold text-[#F1F5F9] hover:border-[#10B981]/60 disabled:opacity-45"
               >
-                {aiBusy ? <RotateCw className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3 text-[#E92E9A]" />}
+                {aiBusy ? <RotateCw className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3 text-[#10B981]" />}
                 <span>
                   {act === 'SUMMARIZE'
                     ? isId
@@ -636,14 +636,14 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
         </div>
 
         {aiPreview && (
-          <div className="space-y-2 rounded-xl border border-[#E92E9A]/40 bg-[#09090B] p-4 text-xs">
-            <p className="font-semibold text-[#E92E9A]">
+          <div className="space-y-2 rounded-xl border border-[#10B981]/40 bg-[#070B12] p-4 text-xs">
+            <p className="font-semibold text-[#10B981]">
               ✨ Preview Bantuan AI (Non-Destruktif — catatan asli aman)
             </p>
-            <p className="text-[11px] text-[#AAA1AC]">{aiPreview.note}</p>
+            <p className="text-[11px] text-[#94A3B8]">{aiPreview.note}</p>
             {aiPreview.output && (
               <>
-                <pre className="whitespace-pre-wrap rounded-lg border border-[#302833] bg-[#141217] p-3 text-xs text-[#F6F2F6]">
+                <pre className="whitespace-pre-wrap rounded-lg border border-[#1E293B] bg-[#0E1523] p-3 text-xs text-[#F1F5F9]">
                   {aiPreview.output}
                 </pre>
                 <div className="flex flex-wrap gap-2">
@@ -666,7 +666,7 @@ export const StudentNotesFlashcardsPanel: React.FC<Props> = ({
                         tags: ['ai-assist'],
                       })
                     }
-                    className="rounded-md border border-[#E92E9A]/50 bg-[#E92E9A]/15 px-2.5 py-1 font-semibold text-[#F6F2F6]"
+                    className="rounded-md border border-[#10B981]/50 bg-[#10B981]/15 px-2.5 py-1 font-semibold text-[#F1F5F9]"
                   >
                     {isId ? 'Simpan sebagai Catatan Baru' : 'Save as New Note'}
                   </button>

@@ -468,11 +468,11 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
 
   if (isMock) {
     return (
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-        <h2 className="font-display text-lg font-bold text-[#F6F2F6]">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+        <h2 className="font-display text-lg font-bold text-[#F1F5F9]">
           Scheduler, Templates & Broadcast
         </h2>
-        <p className="mt-2 text-sm text-[#AAA1AC]">
+        <p className="mt-2 text-sm text-[#94A3B8]">
           Penjadwalan pesan (`#kirimchat`, `#jadwal`), template, dan broadcast memerlukan runtime backend aktif.
         </p>
       </section>
@@ -481,24 +481,24 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#302833] pb-4">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E293B] pb-4">
           <div>
-            <h2 className="font-display text-xl font-extrabold text-[#F6F2F6]">
+            <h2 className="font-display text-xl font-extrabold text-[#F1F5F9]">
               {language === 'id'
                 ? 'Scheduler, Template, Profil & Broadcast'
                 : 'Scheduler, Templates, Profiles & Broadcast'}
             </h2>
-            <p className="mt-1 text-xs text-[#AAA1AC]">
+            <p className="mt-1 text-xs text-[#94A3B8]">
               Mendukung perintah WhatsApp `#kirimchat` & `#jadwal`, lampiran media, pause/resume, dan variabel {'{tanggal}'}, {'{jam}'}.
             </p>
           </div>
-          <div className="inline-flex rounded-lg border border-[#302833] bg-[#09090B] p-1">
+          <div className="inline-flex rounded-lg border border-[#1E293B] bg-[#070B12] p-1">
             <button
               type="button"
               onClick={() => setTab('scheduler')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
-                tab === 'scheduler' ? 'bg-[#E92E9A] text-[#F6F2F6]' : 'text-[#AAA1AC]'
+                tab === 'scheduler' ? 'bg-[#10B981] text-[#052E16]' : 'text-[#94A3B8]'
               }`}
             >
               <CalendarClock className="h-3.5 w-3.5" />
@@ -508,7 +508,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
               type="button"
               onClick={() => setTab('templates')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
-                tab === 'templates' ? 'bg-[#E92E9A] text-[#F6F2F6]' : 'text-[#AAA1AC]'
+                tab === 'templates' ? 'bg-[#10B981] text-[#052E16]' : 'text-[#94A3B8]'
               }`}
             >
               <FileText className="h-3.5 w-3.5" />
@@ -518,7 +518,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
               type="button"
               onClick={() => setTab('broadcast')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
-                tab === 'broadcast' ? 'bg-[#E92E9A] text-[#F6F2F6]' : 'text-[#AAA1AC]'
+                tab === 'broadcast' ? 'bg-[#10B981] text-[#052E16]' : 'text-[#94A3B8]'
               }`}
             >
               <Radio className="h-3.5 w-3.5" />
@@ -531,8 +531,8 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
           <div
             className={`mt-4 flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs ${
               errorMsg
-                ? 'border-[#F06476]/45 bg-[#F06476]/10 text-[#F06476]'
-                : 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
+                ? 'border-[#FB7185]/45 bg-[#FB7185]/10 text-[#FB7185]'
+                : 'border-[#34D399]/45 bg-[#34D399]/10 text-[#34D399]'
             }`}
           >
             {errorMsg ? <XCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
@@ -543,16 +543,16 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
 
       {tab === 'scheduler' && (
         <div className="grid gap-6 lg:grid-cols-12">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-5">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+              <h3 className="font-display text-base font-bold text-[#F1F5F9]">
                 {editingTaskId ? 'Edit Jadwal Pesan' : 'Buat Tugas Terjadwal'}
               </h3>
               {editingTaskId && (
                 <button
                   type="button"
                   onClick={resetSchedulerForm}
-                  className="text-[11px] font-medium text-[#AAA1AC] hover:text-[#F6F2F6]"
+                  className="text-[11px] font-medium text-[#94A3B8] hover:text-[#F1F5F9]"
                 >
                   Batal Edit
                 </button>
@@ -564,14 +564,14 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Judul jadwal (misal: Pengingat Pagi)"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
               />
 
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={targetType}
                   onChange={(e) => setTargetType(e.target.value as 'STORY' | 'CHAT' | 'GROUP')}
-                  className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-xs text-[#F6F2F6]"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-xs text-[#F1F5F9]"
                 >
                   <option value="CHAT">Personal Chat</option>
                   <option value="GROUP">Group Chat (@g.us)</option>
@@ -582,7 +582,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                   onChange={(e) =>
                     setScheduleMode(e.target.value as 'ONCE' | 'DAILY' | 'WEEKLY' | 'INTERVAL')
                   }
-                  className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-xs text-[#F6F2F6]"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-xs text-[#F1F5F9]"
                 >
                   <option value="ONCE">Sekali (Tanggal & Jam)</option>
                   <option value="DAILY">Harian (Daily)</option>
@@ -592,11 +592,11 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#AAA1AC]">Zona Waktu</label>
+                <label className="block text-[11px] text-[#94A3B8]">Zona Waktu</label>
                 <select
                   value={timezone}
                   onChange={(e) => setTimezone(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-2 text-xs text-[#F6F2F6]"
+                  className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-2 text-xs text-[#F1F5F9]"
                 >
                   <option value="Asia/Jakarta">WIB — Asia/Jakarta (Default)</option>
                   <option value="Asia/Makassar">WITA — Asia/Makassar</option>
@@ -612,7 +612,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                     value={targetJid}
                     onChange={(e) => setTargetJid(e.target.value)}
                     placeholder={targetType === 'GROUP' ? '120363xxxx@g.us' : '6281234567890'}
-                    className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+                    className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
                   />
                   {targetType === 'CHAT' && contacts.length > 0 && (
                     <select
@@ -620,7 +620,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                       onChange={(e) => {
                         if (e.target.value) setTargetJid(e.target.value);
                       }}
-                      className="w-full rounded border border-[#302833] bg-[#09090B] px-2 py-1 text-[11px] text-[#AAA1AC]"
+                      className="w-full rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[11px] text-[#94A3B8]"
                     >
                       <option value="">-- Pilih dari kontak tersinkron --</option>
                       {contacts.slice(0, 60).map((c) => (
@@ -636,7 +636,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                       onChange={(e) => {
                         if (e.target.value) setTargetJid(e.target.value);
                       }}
-                      className="w-full rounded border border-[#302833] bg-[#09090B] px-2 py-1 text-[11px] text-[#AAA1AC]"
+                      className="w-full rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[11px] text-[#94A3B8]"
                     >
                       <option value="">-- Pilih dari grup WhatsApp terhubung --</option>
                       {joinedGroups.map((g) => (
@@ -651,25 +651,25 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
 
               {scheduleMode === 'ONCE' && (
                 <div>
-                  <label className="block text-[11px] text-[#AAA1AC]">Tanggal & Jam Eksekusi</label>
+                  <label className="block text-[11px] text-[#94A3B8]">Tanggal & Jam Eksekusi</label>
                   <input
                     type="datetime-local"
                     required
                     value={dateTimeInput}
                     onChange={(e) => setDateTimeInput(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
                   />
                 </div>
               )}
 
               {(scheduleMode === 'DAILY' || scheduleMode === 'WEEKLY') && (
                 <div>
-                  <label className="block text-[11px] text-[#AAA1AC]">Jam Eksekusi (HH:mm)</label>
+                  <label className="block text-[11px] text-[#94A3B8]">Jam Eksekusi (HH:mm)</label>
                   <input
                     type="time"
                     value={timeOfDay}
                     onChange={(e) => setTimeOfDay(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
                   />
                 </div>
               )}
@@ -689,8 +689,8 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                         }
                         className={`rounded border px-2 py-1 ${
                           active
-                            ? 'border-[#E92E9A] bg-[#E92E9A]/20 text-[#F6F2F6]'
-                            : 'border-[#302833] bg-[#09090B] text-[#AAA1AC]'
+                            ? 'border-[#10B981] bg-[#10B981]/20 text-[#F1F5F9]'
+                            : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]'
                         }`}
                       >
                         {lbl}
@@ -702,14 +702,14 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
 
               {scheduleMode === 'INTERVAL' && (
                 <div>
-                  <label className="block text-[11px] text-[#AAA1AC]">Interval (menit)</label>
+                  <label className="block text-[11px] text-[#94A3B8]">Interval (menit)</label>
                   <input
                     type="number"
                     min={1}
                     max={1440}
                     value={intervalMinutes}
                     onChange={(e) => setIntervalMinutes(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6]"
+                    className="mt-1 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9]"
                   />
                 </div>
               )}
@@ -720,14 +720,14 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                   value={quietHoursStart}
                   onChange={(e) => setQuietHoursStart(e.target.value)}
                   placeholder="Quiet start (misal 23:00)"
-                  className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-1.5 font-mono text-[11px] text-[#F6F2F6]"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
                 />
                 <input
                   type="text"
                   value={quietHoursEnd}
                   onChange={(e) => setQuietHoursEnd(e.target.value)}
                   placeholder="Quiet end (misal 05:00)"
-                  className="rounded-lg border border-[#302833] bg-[#09090B] px-2.5 py-1.5 font-mono text-[11px] text-[#F6F2F6]"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
                 />
               </div>
 
@@ -737,12 +737,12 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                 value={messageText}
                 onChange={(e) => setMessageText(e.target.value)}
                 placeholder="Isi pesan / caption (dukung {tanggal}, {jam}, {hari})"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] p-3 text-xs text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-3 text-xs text-[#F1F5F9]"
               />
 
-              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-dashed border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#AAA1AC] hover:border-[#E92E9A]/60">
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-dashed border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#94A3B8] hover:border-[#10B981]/60">
                 <span className="inline-flex items-center gap-2 truncate">
-                  <Upload className="h-3.5 w-3.5 text-[#E92E9A]" />
+                  <Upload className="h-3.5 w-3.5 text-[#10B981]" />
                   <span>{attachmentName || 'Lampirkan Foto / Video / Audio / PDF (Opsional)'}</span>
                 </span>
                 <input
@@ -755,42 +755,42 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+                className="w-full rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
               >
                 Simpan Tugas Terjadwal
               </button>
             </form>
           </section>
 
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-7 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#302833] pb-3">
-              <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-7 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#1E293B] pb-3">
+              <h3 className="font-display text-base font-bold text-[#F1F5F9]">
                 Antrean Tugas Terjadwal ({pluginsSnap?.scheduledTasks.length ?? 0})
               </h3>
-              <span className="font-mono text-[11px] text-[#AAA1AC]">
+              <span className="font-mono text-[11px] text-[#94A3B8]">
                 Cmd: #kirimchat 628xxx|YYYY-MM-DD HH:mm|pesan
               </span>
             </div>
 
-            <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {(pluginsSnap?.scheduledTasks ?? []).length === 0 ? (
-                <p className="p-5 text-xs text-[#AAA1AC]">Belum ada tugas terjadwal.</p>
+                <p className="p-5 text-xs text-[#94A3B8]">Belum ada tugas terjadwal.</p>
               ) : (
                 pluginsSnap?.scheduledTasks.map((task: ServerScheduledTask) => (
                   <div key={task.id} className="p-3.5 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <span className="font-display text-sm font-bold text-[#F6F2F6]">
+                        <span className="font-display text-sm font-bold text-[#F1F5F9]">
                           {task.title}
                         </span>
-                        <span className="ml-2 rounded border border-[#302833] bg-[#141217] px-1.5 py-0.5 font-mono text-[10px] text-[#F44BAA]">
+                        <span className="ml-2 rounded border border-[#1E293B] bg-[#0E1523] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]">
                           {task.recurrence && task.recurrence !== 'NONE'
                             ? task.recurrence
                             : task.scheduleKind || 'RECURRING'}{' '}
                           · {task.mediaKind || 'TEXT'}
                         </span>
                         {task.paused && (
-                          <span className="ml-2 rounded border border-[#F0B44D]/40 bg-[#F0B44D]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#F0B44D]">
+                          <span className="ml-2 rounded border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#FBBF24]">
                             PAUSED
                           </span>
                         )}
@@ -804,7 +804,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                               .then(setPluginsSnap)
                               .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Gagal kirim'))
                           }
-                          className="inline-flex items-center gap-1 rounded border border-[#35C98A]/45 bg-[#35C98A]/10 px-2 py-1 text-[11px] text-[#35C98A]"
+                          className="inline-flex items-center gap-1 rounded border border-[#34D399]/45 bg-[#34D399]/10 px-2 py-1 text-[11px] text-[#34D399]"
                         >
                           <Send className="h-3 w-3" />
                           <span>Kirim Sekarang</span>
@@ -816,7 +816,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                               .pauseScheduledTask(task.id, !task.paused)
                               .then(setPluginsSnap)
                           }
-                          className="rounded border border-[#302833] bg-[#141217] p-1 text-[#AAA1AC]"
+                          className="rounded border border-[#1E293B] bg-[#0E1523] p-1 text-[#94A3B8]"
                           aria-label={task.paused ? 'Resume' : 'Pause'}
                         >
                           {task.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
@@ -825,7 +825,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                           type="button"
                           onClick={() => handleEditTask(task)}
                           aria-label={`Edit jadwal ${task.title}`}
-                          className="rounded border border-[#302833] bg-[#141217] p-1 text-[#AAA1AC] hover:text-[#F44BAA]"
+                          className="rounded border border-[#1E293B] bg-[#0E1523] p-1 text-[#94A3B8] hover:text-[#22D3EE]"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -839,14 +839,14 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                             })
                           }
                           aria-label={`Hapus jadwal ${task.title}`}
-                          className="rounded border border-[#F06476]/40 bg-[#F06476]/10 p-1 text-[#F06476]"
+                          className="rounded border border-[#FB7185]/40 bg-[#FB7185]/10 p-1 text-[#FB7185]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
-                    <p className="text-xs text-[#AAA1AC] line-clamp-2">{task.messagePayload}</p>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#AAA1AC] tabular-nums">
+                    <p className="text-xs text-[#94A3B8] line-clamp-2">{task.messagePayload}</p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#94A3B8] tabular-nums">
                       <span>Target: {task.targetJid}</span>
                       {task.scheduledAtMs ? (
                         <span>
@@ -858,20 +858,20 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                       ) : (
                         <span>Interval: {task.intervalMinutes} menit</span>
                       )}
-                      {task.lastResultNote && <span className="text-[#35C98A]">{task.lastResultNote}</span>}
+                      {task.lastResultNote && <span className="text-[#34D399]">{task.lastResultNote}</span>}
                     </div>
                   </div>
                 ))
               )}
             </div>
 
-            <div className="pt-2 border-t border-[#302833]">
-              <h4 className="font-display text-sm font-bold text-[#F6F2F6]">
+            <div className="pt-2 border-t border-[#1E293B]">
+              <h4 className="font-display text-sm font-bold text-[#F1F5F9]">
                 Riwayat Pengiriman Jadwal ({pluginsSnap?.scheduleHistory?.length ?? 0})
               </h4>
-              <div className="mt-2 max-h-56 overflow-y-auto divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+              <div className="mt-2 max-h-56 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
                 {(pluginsSnap?.scheduleHistory ?? []).length === 0 ? (
-                  <p className="p-3.5 text-xs text-[#AAA1AC]">
+                  <p className="p-3.5 text-xs text-[#94A3B8]">
                     Belum ada riwayat pengiriman pesan terjadwal.
                   </p>
                 ) : (
@@ -881,20 +881,20 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                         <span
                           className={`mr-1.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                             h.status === 'SENT'
-                              ? 'bg-[#35C98A]/15 text-[#35C98A]'
+                              ? 'bg-[#34D399]/15 text-[#34D399]'
                               : h.status === 'EXPIRED'
-                                ? 'bg-[#F0B44D]/15 text-[#F0B44D]'
-                                : 'bg-[#F06476]/15 text-[#F06476]'
+                                ? 'bg-[#FBBF24]/15 text-[#FBBF24]'
+                                : 'bg-[#FB7185]/15 text-[#FB7185]'
                           }`}
                         >
                           {h.status}
                         </span>
-                        <span className="font-semibold text-[#F6F2F6]">{h.taskTitle}</span>
-                        <span className="ml-1.5 font-mono text-[10px] text-[#AAA1AC]">
+                        <span className="font-semibold text-[#F1F5F9]">{h.taskTitle}</span>
+                        <span className="ml-1.5 font-mono text-[10px] text-[#94A3B8]">
                           &rarr; {h.targetJid}
                         </span>
                       </div>
-                      <span className="font-mono text-[10px] text-[#AAA1AC]">
+                      <span className="font-mono text-[10px] text-[#94A3B8]">
                         {formatIndonesianDateTimeWithZone(h.executedAtMs, { timeZone: 'Asia/Jakarta' })}
                       </span>
                     </div>
@@ -909,8 +909,8 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
       {tab === 'templates' && (
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Templates */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-4">
-            <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4">
+            <h3 className="font-display text-base font-bold text-[#F1F5F9]">
               Template Pesan ({templates.length})
             </h3>
             <form onSubmit={(e) => void handleSaveTemplate(e)} className="space-y-2.5">
@@ -921,14 +921,14 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                   value={tplName}
                   onChange={(e) => setTplName(e.target.value)}
                   placeholder="Nama template"
-                  className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 />
                 <input
                   type="text"
                   value={tplCategory}
                   onChange={(e) => setTplCategory(e.target.value)}
                   placeholder="Kategori"
-                  className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
                 />
               </div>
               <textarea
@@ -937,21 +937,21 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                 value={tplContent}
                 onChange={(e) => setTplContent(e.target.value)}
                 placeholder="Isi template (bisa gunakan {nama}, {tanggal}, {jam})"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] p-2.5 text-xs text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5 text-xs text-[#F1F5F9]"
               />
               <button
                 type="submit"
-                className="w-full rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6]"
+                className="w-full rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
               >
                 Simpan Template
               </button>
             </form>
-            <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {templates.map((t) => (
                 <div key={t.id} className="p-3 text-xs space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-[#F6F2F6]">
-                      {t.name} <span className="font-mono text-[10px] text-[#AAA1AC]">[{t.category}]</span>
+                    <span className="font-semibold text-[#F1F5F9]">
+                      {t.name} <span className="font-mono text-[10px] text-[#94A3B8]">[{t.category}]</span>
                     </span>
                     <div className="flex items-center gap-2">
                       <button
@@ -961,7 +961,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                           setBcMessage(t.content);
                           setNoticeMsg(`Template "${t.name}" disalin ke form Scheduler & Broadcast.`);
                         }}
-                        className="text-[11px] text-[#F44BAA]"
+                        className="text-[11px] text-[#22D3EE]"
                       >
                         Pakai
                       </button>
@@ -975,23 +975,23 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                           })
                         }
                         aria-label={`Hapus template ${t.name}`}
-                        className="text-[#F06476]"
+                        className="text-[#FB7185]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
-                  <p className="text-[#AAA1AC]">{t.content}</p>
+                  <p className="text-[#94A3B8]">{t.content}</p>
                 </div>
               ))}
             </div>
           </section>
 
           {/* Config Profiles */}
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 space-y-4">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <BookmarkPlus className="h-4 w-4 text-[#E92E9A]" />
-              <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+              <BookmarkPlus className="h-4 w-4 text-[#10B981]" />
+              <h3 className="font-display text-base font-bold text-[#F1F5F9]">
                 Profil Konfigurasi ({profiles.length})
               </h3>
             </div>
@@ -1002,31 +1002,31 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                 value={profName}
                 onChange={(e) => setProfName(e.target.value)}
                 placeholder="Nama profil (misal: Mode Kerja / Mode Tidur)"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
               />
               <input
                 type="text"
                 value={profDesc}
                 onChange={(e) => setProfDesc(e.target.value)}
                 placeholder="Deskripsi profil"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
               />
               <button
                 type="submit"
-                className="w-full rounded-lg border border-[#E92E9A]/50 bg-[#E92E9A]/15 px-4 py-2 text-xs font-semibold text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#10B981]/50 bg-[#10B981]/15 px-4 py-2 text-xs font-semibold text-[#F1F5F9]"
               >
                 Simpan Konfigurasi Aktif sebagai Profil
               </button>
             </form>
-            <div className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {profiles.length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">Belum ada profil konfigurasi tersimpan.</p>
+                <p className="p-4 text-xs text-[#94A3B8]">Belum ada profil konfigurasi tersimpan.</p>
               ) : (
                 profiles.map((p) => (
                   <div key={p.id} className="flex items-center justify-between gap-2 p-3 text-xs">
                     <div>
-                      <p className="font-semibold text-[#F6F2F6]">{p.name}</p>
-                      <p className="text-[#AAA1AC]">{p.description}</p>
+                      <p className="font-semibold text-[#F1F5F9]">{p.name}</p>
+                      <p className="text-[#94A3B8]">{p.description}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -1036,7 +1036,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                           await onSyncConfigState();
                           setNoticeMsg(`Profil "${p.name}" diterapkan.`);
                         }}
-                        className="rounded border border-[#35C98A]/45 bg-[#35C98A]/10 px-2.5 py-1 text-[11px] font-semibold text-[#35C98A]"
+                        className="rounded border border-[#34D399]/45 bg-[#34D399]/10 px-2.5 py-1 text-[11px] font-semibold text-[#34D399]"
                       >
                         Terapkan
                       </button>
@@ -1050,7 +1050,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                           })
                         }
                         aria-label={`Hapus profil ${p.name}`}
-                        className="text-[#F06476]"
+                        className="text-[#FB7185]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1065,8 +1065,8 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
 
       {tab === 'broadcast' && (
         <div className="grid gap-6 lg:grid-cols-12">
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-5">
-            <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-5">
+            <h3 className="font-display text-base font-bold text-[#F1F5F9]">
               Broadcast Terkendali (Rate-Limited)
             </h3>
             <form onSubmit={(e) => void handleRunBroadcast(e)} className="mt-4 space-y-3">
@@ -1075,7 +1075,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                 value={bcTitle}
                 onChange={(e) => setBcTitle(e.target.value)}
                 placeholder="Judul Broadcast"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9]"
               />
               <textarea
                 rows={4}
@@ -1083,7 +1083,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                 value={bcTargets}
                 onChange={(e) => setBcTargets(e.target.value)}
                 placeholder="Daftar nomor/JID dipisah baris baru atau koma (maks 50 target)&#10;6281234567890&#10;120363xxxx@g.us"
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] p-2.5 font-mono text-xs text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5 font-mono text-xs text-[#F1F5F9]"
               />
               <textarea
                 rows={4}
@@ -1091,17 +1091,17 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                 value={bcMessage}
                 onChange={(e) => setBcMessage(e.target.value)}
                 placeholder="Isi pesan broadcast..."
-                className="w-full rounded-lg border border-[#302833] bg-[#09090B] p-2.5 text-xs text-[#F6F2F6]"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5 text-xs text-[#F1F5F9]"
               />
-              <div className="space-y-2.5 rounded-lg border border-[#302833] bg-[#09090B] p-3">
+              <div className="space-y-2.5 rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-[#F6F2F6]">Jeda Acak Aman (Anti-Ban)</span>
-                  <span className="font-mono text-[11px] text-[#35C98A]">
+                  <span className="font-medium text-[#F1F5F9]">Jeda Acak Aman (Anti-Ban)</span>
+                  <span className="font-mono text-[11px] text-[#34D399]">
                     {bcMinDelaySec}–{Math.max(bcMinDelaySec, bcMaxDelaySec)} detik / pesan
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
-                  <label className="space-y-1 text-[#AAA1AC]">
+                  <label className="space-y-1 text-[#94A3B8]">
                     <span>Min (detik)</span>
                     <input
                       type="number"
@@ -1113,10 +1113,10 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                         setBcMinDelaySec(v);
                         if (bcMaxDelaySec < v) setBcMaxDelaySec(v);
                       }}
-                      className="w-full rounded-md border border-[#302833] bg-[#141217] px-2.5 py-1.5 font-mono text-[#F6F2F6]"
+                      className="w-full rounded-md border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 font-mono text-[#F1F5F9]"
                     />
                   </label>
-                  <label className="space-y-1 text-[#AAA1AC]">
+                  <label className="space-y-1 text-[#94A3B8]">
                     <span>Max (detik)</span>
                     <input
                       type="number"
@@ -1127,7 +1127,7 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                         const v = Math.max(bcMinDelaySec, Math.min(60, Number(e.target.value) || bcMinDelaySec));
                         setBcMaxDelaySec(v);
                       }}
-                      className="w-full rounded-md border border-[#302833] bg-[#141217] px-2.5 py-1.5 font-mono text-[#F6F2F6]"
+                      className="w-full rounded-md border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 font-mono text-[#F1F5F9]"
                     />
                   </label>
                 </div>
@@ -1146,8 +1146,8 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
                       }}
                       className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors ${
                         bcMinDelaySec === p.min && bcMaxDelaySec === p.max
-                          ? 'border-[#E92E9A] bg-[#E92E9A]/20 text-[#F44BAA]'
-                          : 'border-[#302833] bg-[#141217] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                          ? 'border-[#10B981] bg-[#10B981]/20 text-[#22D3EE]'
+                          : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8] hover:text-[#F1F5F9]'
                       }`}
                     >
                       {p.label}
@@ -1158,29 +1158,29 @@ export const SchedulerBroadcastView: React.FC<SchedulerBroadcastViewProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[40px] rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+                className="w-full min-h-[40px] rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
               >
                 Jalankan Broadcast Aman
               </button>
             </form>
           </section>
 
-          <section className="rounded-xl border border-[#302833] bg-[#141217] p-5 lg:col-span-7">
-            <h3 className="font-display text-base font-bold text-[#F6F2F6]">
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-7">
+            <h3 className="font-display text-base font-bold text-[#F1F5F9]">
               Riwayat Broadcast ({broadcasts.length})
             </h3>
-            <div className="mt-3 divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+            <div className="mt-3 divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
               {broadcasts.length === 0 ? (
-                <p className="p-4 text-xs text-[#AAA1AC]">Belum ada riwayat broadcast.</p>
+                <p className="p-4 text-xs text-[#94A3B8]">Belum ada riwayat broadcast.</p>
               ) : (
                 broadcasts.map((job) => (
                   <div key={job.id} className="p-3.5 text-xs space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[#F6F2F6]">{job.title}</span>
-                      <span className="font-mono text-[11px] text-[#35C98A]">{job.status}</span>
+                      <span className="font-semibold text-[#F1F5F9]">{job.title}</span>
+                      <span className="font-mono text-[11px] text-[#34D399]">{job.status}</span>
                     </div>
-                    <p className="text-[#AAA1AC]">{job.note}</p>
-                    <p className="font-mono text-[11px] text-[#AAA1AC] tabular-nums">
+                    <p className="text-[#94A3B8]">{job.note}</p>
+                    <p className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
                       {formatIndonesianDateTime(job.createdAtMs)}
                     </p>
                   </div>

@@ -93,22 +93,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Security Lock (PIN & Android Biometric Policy) */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-        <div className="flex flex-col gap-3 border-b border-[#302833] pb-4 sm:flex-row sm:items-center sm:justify-between">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+        <div className="flex flex-col gap-3 border-b border-[#1E293B] pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
-            <KeyRound className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+            <KeyRound className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
             <div>
-              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+              <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                 Security Lock (PIN &amp; Biometric Policy)
               </h2>
-              <p className="text-xs text-[#AAA1AC]">
+              <p className="text-xs text-[#94A3B8]">
                 Protects Delete Session, Logout, and OWNER access rule removal from accidental changes.
               </p>
             </div>
           </div>
           <span
             className={`text-xs font-medium ${
-              securityLock.pinLockEnabled ? 'text-[#35C98A]' : 'text-[#AAA1AC]'
+              securityLock.pinLockEnabled ? 'text-[#34D399]' : 'text-[#94A3B8]'
             }`}
           >
             {securityLock.pinLockEnabled ? 'PIN Lock Active' : 'Unlocked'}
@@ -117,7 +117,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-12 md:items-end">
           <div className="md:col-span-5">
-            <label htmlFor="security-pin-input" className="block text-xs font-medium text-[#AAA1AC]">
+            <label htmlFor="security-pin-input" className="block text-xs font-medium text-[#94A3B8]">
               Operator Security PIN (4–6 digits)
             </label>
             <input
@@ -128,7 +128,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={pinDraft}
               onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, ''))}
               placeholder="e.g. 2580"
-              className="mt-1.5 w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-sm text-[#F6F2F6] tracking-widest focus:border-[#E92E9A] focus:outline-none"
+              className="mt-1.5 w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 font-mono text-sm text-[#F1F5F9] tracking-widest focus:border-[#10B981] focus:outline-none"
             />
           </div>
 
@@ -136,7 +136,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={() => handleSavePinLock(true)}
-              className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+              className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
             >
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{securityLock.pinLockEnabled ? 'Update PIN' : 'Enable PIN Lock'}</span>
@@ -145,7 +145,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleSavePinLock(false)}
-                className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#302833] bg-[#1C1720] px-4 py-2 text-xs font-medium text-[#F6F2F6] hover:border-[#F06476]/60"
+                className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#1E293B] bg-[#131D2E] px-4 py-2 text-xs font-medium text-[#F1F5F9] hover:border-[#FB7185]/60"
               >
                 <span>Disable PIN Lock</span>
               </button>
@@ -153,7 +153,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        <label className="mt-4 flex items-center gap-2.5 text-xs text-[#F6F2F6] cursor-pointer">
+        <label className="mt-4 flex items-center gap-2.5 text-xs text-[#F1F5F9] cursor-pointer">
           <input
             type="checkbox"
             checked={securityLock.biometricPreferred}
@@ -163,19 +163,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 biometricPreferred: e.target.checked,
               })
             }
-            className="h-4 w-4 accent-[#E92E9A]"
+            className="h-4 w-4 accent-[#10B981]"
           />
-          <Fingerprint className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+          <Fingerprint className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
           <span>Prefer Android BiometricPrompt hardware authentication on Android devices</span>
         </label>
 
         {pinError && (
-          <p role="alert" className="mt-2.5 text-xs font-medium text-[#F06476]">
+          <p role="alert" className="mt-2.5 text-xs font-medium text-[#FB7185]">
             {pinError}
           </p>
         )}
         {pinSaved && (
-          <p className="mt-2.5 text-xs font-medium text-[#35C98A]">{pinSaved}</p>
+          <p className="mt-2.5 text-xs font-medium text-[#34D399]">{pinSaved}</p>
         )}
       </section>
 
@@ -197,26 +197,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         onBackupExportedLog={onBackupExportedLog}
       />
 
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#302833] pb-4">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#1E293B] pb-4">
           <div className="flex items-center gap-2.5">
-            <Lock className="h-4 w-4 text-[#F0B44D]" aria-hidden="true" />
+            <Lock className="h-4 w-4 text-[#FBBF24]" aria-hidden="true" />
             <div>
-              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+              <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
                 AI Integration Governance
               </h2>
-              <p className="text-xs text-[#AAA1AC]">
+              <p className="text-xs text-[#94A3B8]">
                 Disabled by policy until owner approves provider/model, data scope, and spending limits.
               </p>
             </div>
           </div>
-          <span className="text-xs font-medium text-[#F0B44D]">
+          <span className="text-xs font-medium text-[#FBBF24]">
             {aiGovernance.enabled ? 'Enabled' : 'Disabled by Policy'}
           </span>
         </div>
 
         <div className="mt-4 space-y-3 text-sm">
-          <label className="flex items-center gap-3 cursor-pointer text-[#F6F2F6]">
+          <label className="flex items-center gap-3 cursor-pointer text-[#F1F5F9]">
             <input
               type="checkbox"
               checked={aiGovernance.ownerApprovedProvider}
@@ -227,11 +227,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   enabled: false,
                 })
               }
-              className="h-4 w-4 accent-[#E92E9A]"
+              className="h-4 w-4 accent-[#10B981]"
             />
             <span>Owner approved provider and model specification</span>
           </label>
-          <label className="flex items-center gap-3 cursor-pointer text-[#F6F2F6]">
+          <label className="flex items-center gap-3 cursor-pointer text-[#F1F5F9]">
             <input
               type="checkbox"
               checked={aiGovernance.ownerApprovedDataScope}
@@ -242,11 +242,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   enabled: false,
                 })
               }
-              className="h-4 w-4 accent-[#E92E9A]"
+              className="h-4 w-4 accent-[#10B981]"
             />
             <span>Owner approved message data-sharing scope</span>
           </label>
-          <label className="flex items-center gap-3 cursor-pointer text-[#F6F2F6]">
+          <label className="flex items-center gap-3 cursor-pointer text-[#F1F5F9]">
             <input
               type="checkbox"
               checked={aiGovernance.ownerApprovedSpendLimit}
@@ -257,13 +257,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   enabled: false,
                 })
               }
-              className="h-4 w-4 accent-[#E92E9A]"
+              className="h-4 w-4 accent-[#10B981]"
             />
             <span>Owner approved hard spending limits</span>
           </label>
         </div>
 
-        <p className="mt-4 text-xs text-[#AAA1AC]">
+        <p className="mt-4 text-xs text-[#94A3B8]">
           {allApproved
             ? 'All governance prerequisites checked. AI runtime wiring remains decoupled until explicitly provisioned in native build config (never entered in chat).'
             : 'All three owner governance approvals are required before AI features can be activated. API keys are never collected here.'}
@@ -271,51 +271,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </section>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-2.5">
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-2.5">
           <div className="flex items-center gap-2">
-            <Cpu className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
-            <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+            <Cpu className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
+            <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
               Native ARM64 &amp; Javet Compatibility
             </h3>
           </div>
-          <p className="text-xs leading-relaxed text-[#AAA1AC]">
-            Target ABI is locked to <span className="font-mono text-[#F6F2F6]">arm64-v8a</span>.
+          <p className="text-xs leading-relaxed text-[#94A3B8]">
+            Target ABI is locked to <span className="font-mono text-[#F1F5F9]">arm64-v8a</span>.
             Before declaring the embedded Node.js engine operational, verify Javet Maven artifact resolution (
-            <span className="font-mono text-[#F6F2F6]">javet-node-android</span>), WebSocket/TLS support, and Baileys crypto execution on physical ARM64 hardware.
+            <span className="font-mono text-[#F1F5F9]">javet-node-android</span>), WebSocket/TLS support, and Baileys crypto execution on physical ARM64 hardware.
           </p>
         </section>
 
-        <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-2.5">
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-2.5">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-[#35C98A]" aria-hidden="true" />
-            <h3 className="font-display text-base font-semibold text-[#F6F2F6]">
+            <ShieldCheck className="h-4 w-4 text-[#34D399]" aria-hidden="true" />
+            <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
               Credential &amp; Backup Isolation
             </h3>
           </div>
-          <p className="text-xs leading-relaxed text-[#AAA1AC]">
-            Android <span className="font-mono text-[#F6F2F6]">allowBackup</span> (auto-backup cloud tanpa enkripsi passphrase) tetap dinonaktifkan dan{' '}
-            <span className="font-mono text-[#F6F2F6]">data_extraction_rules.xml</span> mengecualikan{' '}
-            <span className="font-mono text-[#F6F2F6]">files/accounts/</span> serta{' '}
-            <span className="font-mono text-[#F6F2F6]">sharedpref</span>. Untuk pindah HP atau antisipasi aplikasi terhapus, gunakan fitur{' '}
-            <span className="font-medium text-[#F6F2F6]">Backup &amp; Pemulihan Sesi Terenkripsi</span> di atas.
+          <p className="text-xs leading-relaxed text-[#94A3B8]">
+            Android <span className="font-mono text-[#F1F5F9]">allowBackup</span> (auto-backup cloud tanpa enkripsi passphrase) tetap dinonaktifkan dan{' '}
+            <span className="font-mono text-[#F1F5F9]">data_extraction_rules.xml</span> mengecualikan{' '}
+            <span className="font-mono text-[#F1F5F9]">files/accounts/</span> serta{' '}
+            <span className="font-mono text-[#F1F5F9]">sharedpref</span>. Untuk pindah HP atau antisipasi aplikasi terhapus, gunakan fitur{' '}
+            <span className="font-medium text-[#F1F5F9]">Backup &amp; Pemulihan Sesi Terenkripsi</span> di atas.
           </p>
         </section>
       </div>
 
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-6">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <h3 className="font-display text-sm font-semibold text-[#F6F2F6]">
+            <h3 className="font-display text-sm font-semibold text-[#F1F5F9]">
               Local Console &amp; Settings Persistence
             </h3>
-            <p className="text-xs text-[#AAA1AC]">
+            <p className="text-xs text-[#94A3B8]">
               Preferensi Settings, daftar akun, aturan akses, dan jadwal disimpan di penyimpanan lokal browser agar tetap bertahan setelah reload.
             </p>
           </div>
           <button
             type="button"
             onClick={onResetWorkspace}
-            className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#302833] bg-[#09090B] px-3.5 py-2 text-xs font-medium text-[#AAA1AC] transition-all duration-150 hover:border-[#F06476]/60 hover:text-[#F06476] active:scale-[0.97] shrink-0 whitespace-nowrap"
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2 text-xs font-medium text-[#94A3B8] transition-all duration-150 hover:border-[#FB7185]/60 hover:text-[#FB7185] active:scale-[0.97] shrink-0 whitespace-nowrap"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Reset Workspace Defaults</span>

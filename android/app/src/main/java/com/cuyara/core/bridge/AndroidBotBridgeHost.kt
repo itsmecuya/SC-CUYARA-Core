@@ -77,7 +77,7 @@ class AndroidBotBridgeHost(
                     val info = JSONObject().apply {
                         put("isMock", false)
                         put("runtimeLabel", "CUYARA Core Android Native Host")
-                        put("sourceRepository", "https://github.com/itsmeecuya/CUYARA-Core")
+                        put("sourceRepository", "https://github.com/itsmecuya/CUYARA-Core")
                         put("connectionState", "DISCONNECTED")
                         put("connectedPhone", JSONObject.NULL)
                         put("connectedName", JSONObject.NULL)

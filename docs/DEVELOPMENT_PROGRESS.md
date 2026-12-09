@@ -150,7 +150,7 @@
 
 ### 1. Project Identity & Side-by-Side Co-Install Isolation
 - Forked working copy baseline into **CUYARA Core** (`com.cuyara.core`, Debug `com.cuyara.core.debug`, `versionName = "1.0.0"`, `versionCode = 1`), preserving **CUYARA Lite** (`com.cuyara.lite`) untouched.
-- Relocated all 16 Kotlin source files to `android/app/src/main/java/com/cuyara/core/` (and removed `com/cuyara/lite/`), isolated `AndroidManifest.xml` authorities (`${applicationId}.fileprovider`), `strings.xml` (`CUYARA Core`, `cuyara_core_runtime`), intent actions (`com.cuyara.core.action.*`), WebView bridge (`__CuyaraCoreSystemBridge`), native RPC (`__CuyaraCoreNativeRpc`), and repo targets (`itsmeecuya/SC-CUYARA-Core`, `itsmeecuya/CUYARA-Core`).
+- Relocated all 16 Kotlin source files to `android/app/src/main/java/com/cuyara/core/` (and removed `com/cuyara/lite/`), isolated `AndroidManifest.xml` authorities (`${applicationId}.fileprovider`), `strings.xml` (`CUYARA Core`, `cuyara_core_runtime`), intent actions (`com.cuyara.core.action.*`), WebView bridge (`__CuyaraCoreSystemBridge`), native RPC (`__CuyaraCoreNativeRpc`), and repo targets (`itsmecuya/SC-CUYARA-Core`, `itsmecuya/CUYARA-Core`).
 
 ### 2. Storage, Session & Cryptographic Isolation
 - Isolated all persistent directories (`AppStorageLayout.kt`: `core_bot/`, `core_data/`, `core_downloads/`; host runtime defaults: `data/core/`) and cryptographic salts/wrappers (`AndroidKeystoreSecretStore.kt`: `.keystore_core_master.enc`, `cuyara_core_master_wrap_v1`; `server/secretCrypto.ts`: `cuyara-core-secret-salt-v1`).
@@ -163,3 +163,47 @@
 ### 4. Signing Separation, Architecture Map & UI/UX Proposal
 - Updated `android/app/build.gradle.kts`, `android/keystore.properties.example`, and `.github/workflows/ci-build.yml` exclusively for `CUYARA_CORE_*` signing variables and designated alias `cuyara-core`, with fail-closed Release guards and zero Lite fallback.
 - Created `docs/UI_UX_PROPOSAL.md` with the 5-category feature migration matrix, Android runtime/recovery status map, 9-module Control Center architecture, and 3 Core UI/UX theme options awaiting owner approval.
+
+---
+
+## Control Center Continuation — `CORE-CONTROL-CENTER-01` (Obsidian Emerald Core)
+
+### 1. Obsidian Emerald Core Design System & Progressive Disclosure
+- Locked and applied **Obsidian Emerald Core** (`src/core/designTokens.ts`, `src/components/CorePrimitives.tsx`, `index.html`, `src/index.css`): obsidian canvas `#070B12`, surface `#0E1523`, elevated surface `#131D2E`, border `#1E293B`, primary emerald `#10B981`/`#34D399`, telemetry cyan `#06B6D4`/`#22D3EE`, semantic alerts (`#F59E0B`/`#FBBF24`, `#F43F5E`/`#FB7185`), and zero Lite magenta (`#E92E9A`) surfaces.
+- Implemented persistent UI preferences (`src/core/corePreferences.ts`: `BEGINNER` / `ADVANCED` experience mode, density, risky-action confirmations, log auto-scroll/retention, disconnect/plugin error alerts, and default drawer tab).
+
+### 2. Full 9-Module Control Center Audit & Remaining Fixes Completed
+- **Dashboard (`BotDashboardView.tsx`) & Beginner Guided Mode (`OnboardingGuideModal.tsx`, `App.tsx`)**: Connected real `SystemMonitorSnapshot`, latency telemetry, active queues, runtime lifecycle status, and guided steps without dummy metrics.
+- **Advanced Technical Drawer (`TechnicalDrawer.tsx`)**: Wired 5-tab inspector (`runtime`, `whatsapp`, `plugins`, `bridge`, `reliability`) and fixed Bridge fallback status so desktop web fallback reads real `reliabilitySnap.lifecycleState` and `ready && reachable` state instead of reporting `READY`/`true` unconditionally, while aligning `maxReconnectAttempts` fallback to `12`.
+- **Runtime Control, Multi-Bot, Pairing & Plugin Ecosystem (`SystemControlView.tsx`, `MultiBotView.tsx`, `PairingSessionView.tsx`, `PluginEcosystemView.tsx`)**:
+  - Added loading spinner state and explicit loading/retry panels on `monitor` and `analytics` tabs in `SystemControlView.tsx` so initial load/network errors never leave a blank canvas.
+  - Aligned `PluginEcosystemView.tsx` Core fallback version from `'2.0.0'` to `'1.0.0'` matching `server/openPluginHost.ts`.
+- **Activity Monitor, Terminal Command Console & Error Recovery (`ActivityRecoveryPanel.tsx`, `LogsBridgeView.tsx`, `App.tsx`)**:
+  - Wired `onExecuteCommand={handleExecuteCommand}` into `LogsBridgeView.tsx` with an interactive CLI prompt (`cuyara@<botId>:~#`), quick commands (`#menu`, `#status`, `#ping`, `#fitur`), error handling, and inline `CommandExecutionResult` output viewer.
+  - Standardized `ActivityRecoveryPanel.tsx` timestamps via `formatIndonesianTimeOnly`/`formatIndonesianDateTime`, aligned `maxReconnectAttempts` fallback to `12`, and added explicit `actionError` handling for failed `probe`/`reconnect` calls.
+- **Settings (`CoreSettingsPanel.tsx`) & Encrypted Configuration Migration UI (`EncryptedConfigMigrationPanel.tsx`)**: Connected UI directly to `/api/bot/migration/{export,preview,import}`, passphrase strength validation, `.cuyara.mig.enc` download, 1-way `CUYARA_ENC_BACKUP_V1` compatibility preview, conflict tables, and 4 resolution strategies.
+
+### 3. Non-Build Regression & Static Verification
+- Added `src/core/coreControlCenter.test.ts` validating `corePreferences`, `migrationHelpers`, and Obsidian Emerald Control Center invariants.
+- Executed allowed non-build checks: `npm run lint` (`0` errors), `src/core/*.test.ts` (`52/52 PASS`), and `server/*.test.ts` (`202/208 PASS`; `6` fail solely because `server-bundle.cjs` generation via `npm run bundle:android-assets` is prohibited in this stage).
+
+---
+
+## GitHub Audit, Production Build, Regression & Browser Verification (2026-12-09)
+
+### 1. `CORE-GITHUB-IDENTITY-AUDIT-01` & `CORE-GITHUB-SETUP-01`
+- Audited all workspace files for the incorrect owner typo `itsmeecuya` and corrected all `33` active occurrences across TypeScript/React UI, backend runtime (`server/whatsappRuntime.ts`, `server/qrPdfPlugin.ts`), Android Kotlin (`AppUpdateManager.kt`, `AndroidBotBridgeHost.kt`), CI (`.github/workflows/ci-build.yml`), tests, metadata (`metadata.json`, `index.html`, `cuyara-welcome.json`), `android/app/src/main/assets/bot-runtime/README.md`, and docs to **`itsmecuya`** (`itsmecuya/SC-CUYARA-Core` and `itsmecuya/CUYARA-Core`), leaving CUYARA Lite intact.
+- Verified `0` remaining `itsmeecuya` hits across both source files and compiled bundles.
+- Verified GitHub API reachability: `itsmecuya/SC-CUYARA-Core` returned HTTP `200`; `itsmecuya/CUYARA-Core` returned HTTP `404` (pending creation by owner).
+- Initialized local Git repository on branch `main`, configured `origin -> https://github.com/itsmecuya/SC-CUYARA-Core.git`, and verified `.gitignore` excludes `data/`, `.env*`, keystores, and Baileys session files.
+
+### 2. `CORE-BUILD-AND-ASSET-BUNDLE-01` & `CORE-REGRESSION-01`
+- Executed `npm run lint` (`0` errors), `npm run build` (`vite build` — `2470` modules), and `npm run bundle:android-assets` (`server-bundle.cjs` `16.75 MB` + `build-stamp.json` `com.cuyara.core` `1.0.0#1` + synced `android/app/src/main/assets/web/` + `project.zip` `97` entries / `5432.3 KB`).
+- Verified generated bundles contain `0` typo `itsmeecuya` occurrences, `0` stale `CUYARA-Lite` runtime strings, and `0` leaked secret/keystore files.
+- Re-ran full test suite `npx --yes tsx --test --test-concurrency=1 src/core/*.test.ts server/*.test.ts`: **260/260 PASS (`0` failed, `0` skipped)**.
+
+### 3. `CORE-BROWSER-VERIFICATION-01` & `CORE-ANDROID-VERIFICATION-01`
+- Verified live Express + Vite dev server (`http://127.0.0.1:3000`) via headless Chromium Playwright across all **14 Control Center areas** (Dashboard, Beginner Guided Mode, Advanced Technical Drawer, Runtime Monitor, Analytics, WhatsApp Account Manager, QR & Pairing Code UI, Plugin & Automation Center, Activity Monitor, Terminal & Command Execution `#status`, Logs, Error & Recovery, Settings, Encrypted Configuration Migration), responsive `390x844` check (`horizontalOverflow=false`), and live API checks (`#menu`, AES-256-GCM migration export/preview).
+- Audited Android build prerequisites in container: Gradle Debug/Release compilation, `apksigner`, and 16 KB ELF alignment are **BLOCKED** inside the current sandbox due to missing JDK, Android SDK, `android/gradlew`, and `cuyara-core` keystore, and must be executed in GitHub Actions or local Android Studio/SDK environment.
+
+

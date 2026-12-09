@@ -78,22 +78,22 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
   return (
     <div className="min-w-0 w-full space-y-4">
       {/* Release Auto-Check & GitHub Welcome Config Guide */}
-      <section className="rounded-xl border border-[#302833] bg-[#141217] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#302833] pb-3.5">
+      <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] pb-3.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <BellRing
               className={`h-4 w-4 shrink-0 ${
-                releaseStatus?.hasUpdate ? 'text-[#F0B44D]' : 'text-[#E92E9A]'
+                releaseStatus?.hasUpdate ? 'text-[#FBBF24]' : 'text-[#10B981]'
               }`}
               aria-hidden="true"
             />
             <div className="min-w-0">
-              <h2 className="font-display text-sm font-bold text-[#F6F2F6]">
+              <h2 className="font-display text-sm font-bold text-[#F1F5F9]">
                 Pembaruan Aplikasi &amp; Rilis Publik
               </h2>
-              <p className="text-xs text-[#AAA1AC]">
+              <p className="text-xs text-[#94A3B8]">
                 Versi terpasang:{' '}
-                <span className="font-mono font-semibold text-[#F6F2F6]">
+                <span className="font-mono font-semibold text-[#F1F5F9]">
                   v{installedVersionLabel}
                   {installedCodeSuffix}
                 </span>
@@ -101,7 +101,7 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
                 · Rilis terbaru:{' '}
                 <span
                   className={`font-mono font-semibold ${
-                    releaseStatus?.hasUpdate ? 'text-[#F0B44D]' : 'text-[#35C98A]'
+                    releaseStatus?.hasUpdate ? 'text-[#FBBF24]' : 'text-[#34D399]'
                   }`}
                 >
                   {releaseStatus?.latestVersion
@@ -123,10 +123,10 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
                 type="button"
                 onClick={onRefreshUpdateCheck}
                 disabled={checkingUpdate}
-                className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-medium text-[#F6F2F6] transition-all hover:border-[#E92E9A]/60 disabled:opacity-60"
+                className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-medium text-[#F1F5F9] transition-all hover:border-[#10B981]/60 disabled:opacity-60"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 text-[#E92E9A] ${checkingUpdate ? 'animate-spin' : ''}`}
+                  className={`h-3.5 w-3.5 text-[#10B981] ${checkingUpdate ? 'animate-spin' : ''}`}
                   aria-hidden="true"
                 />
                 <span>{checkingUpdate ? 'Mengecek…' : 'Cek Versi Rilis'}</span>
@@ -137,7 +137,7 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
               <button
                 type="button"
                 onClick={onOpenUpdateModal}
-                className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#F0B44D]/60 bg-[#F0B44D]/15 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold text-[#F0B44D] transition-all hover:bg-[#F0B44D]/25"
+                className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#FBBF24]/60 bg-[#FBBF24]/15 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold text-[#FBBF24] transition-all hover:bg-[#FBBF24]/25"
               >
                 <span>Download Update ({releaseStatus.latestVersion})</span>
               </button>
@@ -150,7 +150,7 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
                 }
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold text-[#F6F2F6] transition-all hover:bg-[#F44BAA]"
+                className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[#10B981] px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold text-[#052E16] transition-all hover:bg-[#34D399]"
               >
                 <span>Buka CUYARA-Core</span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -161,7 +161,7 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
               href={COMMUNITY_WHATSAPP_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#35C98A]/45 bg-[#35C98A]/10 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold text-[#35C98A] transition-all hover:bg-[#35C98A]/20"
+              className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#34D399]/45 bg-[#34D399]/10 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold text-[#34D399] transition-all hover:bg-[#34D399]/20"
             >
               <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Gabung Komunitas</span>
@@ -172,7 +172,7 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
               <button
                 type="button"
                 onClick={onPreviewWelcome}
-                className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-medium text-[#AAA1AC] transition-all hover:border-[#E92E9A]/60 hover:text-[#F6F2F6]"
+                className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-medium text-[#94A3B8] transition-all hover:border-[#10B981]/60 hover:text-[#F1F5F9]"
               >
                 <span>Info &amp; Sambutan</span>
               </button>
@@ -182,14 +182,14 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
       </section>
 
       {/* Secondary compact action bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#302833] bg-[#141217] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#0E1523] px-4 py-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <GitHubGlyph className="h-4 w-4 shrink-0 text-[#E92E9A]" />
+          <GitHubGlyph className="h-4 w-4 shrink-0 text-[#10B981]" />
           <div className="min-w-0">
-            <p className="truncate font-mono text-xs font-semibold text-[#F6F2F6]">
-              itsmeecuya/CUYARA-Core · README.md
+            <p className="truncate font-mono text-xs font-semibold text-[#F1F5F9]">
+              itsmecuya/CUYARA-Core · README.md
             </p>
-            <p className="truncate text-[11px] text-[#AAA1AC]">
+            <p className="truncate text-[11px] text-[#94A3B8]">
               {state?.source === 'network' && formattedTimestamp
                 ? `Dimuat langsung dari GitHub (${formattedTimestamp})`
                 : state?.source === 'cache-validated' && formattedTimestamp
@@ -206,10 +206,10 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
             type="button"
             onClick={() => void fetchReadme(true)}
             disabled={loading || refreshing}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] transition-all duration-150 hover:border-[#E92E9A]/60 active:scale-[0.97] disabled:opacity-60"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] transition-all duration-150 hover:border-[#10B981]/60 active:scale-[0.97] disabled:opacity-60"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 text-[#E92E9A] ${refreshing ? 'animate-spin' : ''}`}
+              className={`h-3.5 w-3.5 text-[#10B981] ${refreshing ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
             <span>{refreshing ? 'Memuat…' : 'Refresh'}</span>
@@ -219,20 +219,20 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
             href={CUYARA_README_BLOB_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] transition-all duration-150 hover:border-[#E92E9A]/60 active:scale-[0.97]"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] transition-all duration-150 hover:border-[#10B981]/60 active:scale-[0.97]"
           >
             <span>README Asli</span>
-            <ExternalLink className="h-3.5 w-3.5 text-[#AAA1AC]" aria-hidden="true" />
+            <ExternalLink className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
           </a>
 
           <a
             href={CUYARA_REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#302833] bg-[#1C1720] px-3 py-1.5 text-xs font-medium text-[#F6F2F6] transition-all duration-150 hover:border-[#E92E9A]/60 active:scale-[0.97]"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] transition-all duration-150 hover:border-[#10B981]/60 active:scale-[0.97]"
           >
             <span>Repository</span>
-            <ExternalLink className="h-3.5 w-3.5 text-[#AAA1AC]" aria-hidden="true" />
+            <ExternalLink className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
           </a>
         </div>
       </div>
@@ -241,21 +241,21 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
       {state?.source === 'cache-fallback' && state.errorMessage && (
         <div
           role="status"
-          className="flex flex-col gap-3 rounded-xl border border-[#F0B44D]/40 bg-[#F0B44D]/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
         >
-          <div className="flex items-start gap-2.5 text-xs text-[#F6F2F6]">
-            <Database className="mt-0.5 h-4 w-4 shrink-0 text-[#F0B44D]" aria-hidden="true" />
+          <div className="flex items-start gap-2.5 text-xs text-[#F1F5F9]">
+            <Database className="mt-0.5 h-4 w-4 shrink-0 text-[#FBBF24]" aria-hidden="true" />
             <div>
-              <p className="font-semibold text-[#F0B44D]">
+              <p className="font-semibold text-[#FBBF24]">
                 Menampilkan Konten Cache Terakhir
               </p>
-              <p className="mt-0.5 text-[#AAA1AC]">{state.errorMessage}</p>
+              <p className="mt-0.5 text-[#94A3B8]">{state.errorMessage}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => void fetchReadme(true)}
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[#F0B44D]/50 bg-[#141217] px-3 py-1 text-xs font-semibold text-[#F6F2F6] hover:border-[#F0B44D]"
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[#FBBF24]/50 bg-[#0E1523] px-3 py-1 text-xs font-semibold text-[#F1F5F9] hover:border-[#FBBF24]"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
             <span>Coba Lagi</span>
@@ -268,42 +268,42 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
         <section
           aria-busy="true"
           aria-label="Memuat README.md"
-          className="rounded-xl border border-[#302833] bg-[#141217] p-6 sm:p-8 space-y-5"
+          className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6 sm:p-8 space-y-5"
         >
-          <div className="flex items-center gap-3 text-sm text-[#AAA1AC]">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#302833] border-t-[#E92E9A]" />
-            <span>Mengambil README.md terbaru dari itsmeecuya/CUYARA-Core…</span>
+          <div className="flex items-center gap-3 text-sm text-[#94A3B8]">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#1E293B] border-t-[#10B981]" />
+            <span>Mengambil README.md terbaru dari itsmecuya/CUYARA-Core…</span>
           </div>
           <div className="space-y-3 animate-pulse">
-            <div className="h-8 w-2/3 rounded-lg bg-[#1C1720]" />
-            <div className="h-4 w-full rounded bg-[#1C1720]" />
-            <div className="h-4 w-5/6 rounded bg-[#1C1720]" />
-            <div className="h-32 w-full rounded-xl bg-[#1C1720]" />
-            <div className="h-4 w-3/4 rounded bg-[#1C1720]" />
+            <div className="h-8 w-2/3 rounded-lg bg-[#131D2E]" />
+            <div className="h-4 w-full rounded bg-[#131D2E]" />
+            <div className="h-4 w-5/6 rounded bg-[#131D2E]" />
+            <div className="h-32 w-full rounded-xl bg-[#131D2E]" />
+            <div className="h-4 w-3/4 rounded bg-[#131D2E]" />
           </div>
         </section>
       ) : state?.markdown ? (
         <article
           aria-label="CUYARA Core README"
-          className="min-w-0 w-full overflow-hidden rounded-xl border border-[#302833] bg-[#141217] p-4 sm:p-8"
+          className="min-w-0 w-full overflow-hidden rounded-xl border border-[#1E293B] bg-[#0E1523] p-4 sm:p-8"
         >
           <MarkdownRenderer markdown={state.markdown} />
         </article>
       ) : (
         <section
           role="alert"
-          className="rounded-xl border border-[#F06476]/40 bg-[#141217] p-6 sm:p-8 space-y-4"
+          className="rounded-xl border border-[#FB7185]/40 bg-[#0E1523] p-6 sm:p-8 space-y-4"
         >
           <div className="flex items-start gap-3">
             {state?.errorKind === 'offline' ? (
-              <WifiOff className="mt-0.5 h-5 w-5 shrink-0 text-[#F06476]" aria-hidden="true" />
+              <WifiOff className="mt-0.5 h-5 w-5 shrink-0 text-[#FB7185]" aria-hidden="true" />
             ) : state?.errorKind === 'empty' ? (
-              <FileWarning className="mt-0.5 h-5 w-5 shrink-0 text-[#F0B44D]" aria-hidden="true" />
+              <FileWarning className="mt-0.5 h-5 w-5 shrink-0 text-[#FBBF24]" aria-hidden="true" />
             ) : (
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#F06476]" aria-hidden="true" />
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#FB7185]" aria-hidden="true" />
             )}
             <div className="space-y-1">
-              <h2 className="font-display text-base font-bold text-[#F6F2F6]">
+              <h2 className="font-display text-base font-bold text-[#F1F5F9]">
                 {state?.errorKind === 'offline'
                   ? 'Tidak Ada Koneksi Internet'
                   : state?.errorKind === 'rate-limit'
@@ -312,7 +312,7 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
                   ? 'README Kosong'
                   : 'Gagal Memuat README.md'}
               </h2>
-              <p className="text-sm text-[#AAA1AC]">
+              <p className="text-sm text-[#94A3B8]">
                 {state?.errorMessage ??
                   'Tidak dapat mengambil file README.md dari repository resmi CUYARA Core dan belum ada cache tersimpan.'}
               </p>
@@ -323,7 +323,7 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
             <button
               type="button"
               onClick={() => void fetchReadme(true)}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] active:scale-[0.97]"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] active:scale-[0.97]"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Coba Lagi</span>
@@ -332,7 +332,7 @@ export const GitHubPage: React.FC<GitHubPageProps> = ({
               href={CUYARA_README_BLOB_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#302833] bg-[#1C1720] px-4 py-2 text-xs font-medium text-[#F6F2F6] hover:border-[#E92E9A]/60"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#1E293B] bg-[#131D2E] px-4 py-2 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/60"
             >
               <span>Buka README di GitHub</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
