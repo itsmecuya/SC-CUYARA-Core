@@ -1237,6 +1237,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                     <option value="REMOTE_LAN">REMOTE_LAN</option>
                     <option value="AI_ASSISTANT">AI_ASSISTANT</option>
                     <option value="SECURITY">SECURITY</option>
+                    <option value="BUSINESS">BUSINESS</option>
                     <option value="SYSTEM">SYSTEM</option>
                   </select>
                   <select

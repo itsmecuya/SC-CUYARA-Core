@@ -263,7 +263,7 @@ jobs:
       - name: Verify Signed Release APK Certificate, Package ID, Assets & 16 KB ELF Alignment
         if: env.CUYARA_CORE_STORE_FILE != ''
         env:
-          EXPECTED_RELEASE_SHA256: ${{ vars.CUYARA_CORE_EXPECTED_CERT_SHA256 }}
+          EXPECTED_RELEASE_SHA256: ${{ vars.CUYARA_CORE_EXPECTED_CERT_SHA256 || '5C:60:50:9C:4D:B3:A5:2F:54:55:2B:06:E0:97:96:18:03:3A:05:DE:04:7D:6E:D2:E3:F4:16:37:7F:8C:52:DE' }}
         run: |
           set -euo pipefail
           RELEASE_APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
@@ -275,14 +275,10 @@ jobs:
           grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" /tmp/release-apksigner.txt
           RELEASE_SHA256=$(grep -E "SHA-256 digest:" /tmp/release-apksigner.txt | head -n 1 | awk '{print $NF}')
           NORMALIZED_RELEASE_SHA256=$(printf '%s' "$RELEASE_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')
-          if [ -n "${EXPECTED_RELEASE_SHA256:-}" ]; then
-            NORMALIZED_EXPECTED_SHA256=$(printf '%s' "$EXPECTED_RELEASE_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')
-            if [ "$NORMALIZED_RELEASE_SHA256" != "$NORMALIZED_EXPECTED_SHA256" ]; then
-              echo "::error::Release APK certificate SHA-256 mismatch! Expected CUYARA Core key ($NORMALIZED_EXPECTED_SHA256), got $NORMALIZED_RELEASE_SHA256."
-              exit 1
-            fi
-          else
-            echo "::notice::CUYARA_CORE_EXPECTED_CERT_SHA256 repo variable not set yet; pin the SHA-256 fingerprint of alias cuyara-core after first verified signing test."
+          NORMALIZED_EXPECTED_SHA256=$(printf '%s' "$EXPECTED_RELEASE_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')
+          if [ "$NORMALIZED_RELEASE_SHA256" != "$NORMALIZED_EXPECTED_SHA256" ]; then
+            echo "::error::Release APK certificate SHA-256 mismatch! Expected CUYARA Core key ($NORMALIZED_EXPECTED_SHA256), got $NORMALIZED_RELEASE_SHA256."
+            exit 1
           fi
           if [ -n "${DEBUG_CERT_SHA256:-}" ] && [ "$RELEASE_SHA256" = "$DEBUG_CERT_SHA256" ]; then
             echo "::error::Release APK was signed with the same certificate as Debug APK! Release must use the permanent CUYARA Core Release keystore."
@@ -484,3 +480,48 @@ jobs:
             --notes-file release-notes.md
 
           echo "Published: https://github.com/$RELEASE_REPOSITORY/releases/tag/$TAG"
+
+      - name: Sync public README and SVG assets (non-fatal)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.CUYARA_CORE_RELEASE_TOKEN }}
+          RELEASE_REPOSITORY: itsmecuya/CUYARA-Core
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "::warning::CUYARA_CORE_RELEASE_TOKEN not set; skipping public README sync."
+            exit 0
+          fi
+
+          sync_file() {
+            local src="$1"
+            local dest="$2"
+            if [[ ! -f "$src" ]]; then
+              return 0
+            fi
+            local content_b64
+            content_b64=$(base64 -w 0 < "$src")
+            local current_sha=""
+            current_sha=$(gh api "repos/${RELEASE_REPOSITORY}/contents/${dest}?ref=main" --jq '.sha' 2>/dev/null || true)
+            if [[ -n "$current_sha" ]]; then
+              gh api --method PUT "repos/${RELEASE_REPOSITORY}/contents/${dest}" \
+                -f message="docs: sync ${dest} for CUYARA Core ${TAG}" \
+                -f branch="main" \
+                -f content="$content_b64" \
+                -f sha="$current_sha" >/dev/null
+            else
+              gh api --method PUT "repos/${RELEASE_REPOSITORY}/contents/${dest}" \
+                -f message="docs: add ${dest} for CUYARA Core ${TAG}" \
+                -f branch="main" \
+                -f content="$content_b64" >/dev/null
+            fi
+            echo "Synced ${dest} -> ${RELEASE_REPOSITORY}"
+          }
+
+          sync_file "docs/distribution/README.md" "README.md"
+          for svg in docs/distribution/assets/*.svg; do
+            [[ -f "$svg" ]] || continue
+            sync_file "$svg" "assets/$(basename "$svg")"
+          done

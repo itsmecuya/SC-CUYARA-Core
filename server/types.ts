@@ -843,7 +843,10 @@ export type AutomationTriggerType =
   | 'MESSAGE_EDITED'
   | 'SCHEDULE_TICK'
   | 'GROUP_EVENT'
-  | 'PLUGIN_EVENT';
+  | 'PLUGIN_EVENT'
+  | 'BUSINESS_LOW_STOCK'
+  | 'BUSINESS_ORDER_CREATED'
+  | 'BUSINESS_PAYMENT_PAID';
 
 export interface AutomationCondition {
   field: 'sender' | 'groupJid' | 'messageType' | 'keyword' | 'timeWindow' | 'isPriority' | 'pluginActive';
@@ -2201,6 +2204,7 @@ export type TelemetryEventSource =
   | 'REMOTE_LAN'
   | 'AI_ASSISTANT'
   | 'SECURITY'
+  | 'BUSINESS'
   | 'SYSTEM';
 
 export type TelemetryEventSeverity = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL';

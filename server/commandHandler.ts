@@ -367,17 +367,24 @@ export const REGISTERED_COMMANDS: CommandDefinitionInfo[] = [
     usage: '#ai Buat kalimat sapaan pelanggan',
   },
   {
-    name: 'produk',
-    aliases: ['produk'],
-    descriptionId: 'Lihat katalog produk Business Store atau detail produk (#produk [nama/SKU])',
-    descriptionEn: 'Browse Business Store products or product details (#produk [name/SKU])',
-    usage: '#produk',
+    name: 'katalog',
+    aliases: ['katalog', 'produk'],
+    descriptionId: 'Lihat katalog produk Business Center atau detail produk (#katalog [kategori] | #produk [SKU])',
+    descriptionEn: 'Browse Business Center product catalog or details (#katalog [category] | #produk [SKU])',
+    usage: '#katalog',
+  },
+  {
+    name: 'kategori',
+    aliases: ['kategori'],
+    descriptionId: 'Lihat daftar kategori produk toko',
+    descriptionEn: 'List store product categories',
+    usage: '#kategori',
   },
   {
     name: 'harga',
     aliases: ['harga'],
-    descriptionId: 'Cek harga dan varian produk Business Store (#harga <nama/SKU>)',
-    descriptionEn: 'Check product price and variants (#harga <name/SKU>)',
+    descriptionId: 'Cek harga, grosir, dan varian produk (#harga <nama/SKU>)',
+    descriptionEn: 'Check product price, wholesale tier, and variants (#harga <name/SKU>)',
     usage: '#harga KAOS-01',
   },
   {
@@ -388,17 +395,45 @@ export const REGISTERED_COMMANDS: CommandDefinitionInfo[] = [
     usage: '#stok',
   },
   {
+    name: 'keranjang',
+    aliases: ['keranjang', 'cart'],
+    descriptionId: 'Kelola keranjang belanja WhatsApp (#keranjang tambah <SKU> x1 | #keranjang promo <KODE>)',
+    descriptionEn: 'Manage WhatsApp shopping cart (#keranjang tambah <SKU> x1 | #keranjang promo <CODE>)',
+    usage: '#keranjang',
+  },
+  {
+    name: 'checkout',
+    aliases: ['checkout'],
+    descriptionId: 'Konfirmasi checkout keranjang WhatsApp menjadi pesanan',
+    descriptionEn: 'Confirm WhatsApp cart checkout into an order',
+    usage: '#checkout',
+  },
+  {
     name: 'pesanan',
     aliases: ['pesanan'],
-    descriptionId: 'Cek atau buat pesanan Business Store (#pesanan | #pesanan buat <SKU> x1)',
-    descriptionEn: 'Check or place Business Store orders (#pesanan | #pesanan buat <SKU> x1)',
+    descriptionId: 'Cek atau buat pesanan Business Center (#pesanan | #pesanan buat <SKU> x1)',
+    descriptionEn: 'Check or place Business Center orders (#pesanan | #pesanan buat <SKU> x1)',
     usage: '#pesanan',
+  },
+  {
+    name: 'bisnis',
+    aliases: ['bisnis', 'omzet', 'laporanstok', 'orderstatus'],
+    descriptionId: 'Perintah ringkasan bisnis, omzet, laporan stok, dan status order khusus Owner/Admin',
+    descriptionEn: 'Owner/Admin business summary, revenue, stock report, and order status commands',
+    usage: '#bisnis',
+  },
+  {
+    name: 'stoppromo',
+    aliases: ['stoppromo', 'mulaipromo'],
+    descriptionId: 'Atur opt-out / opt-in pesan promosi WhatsApp dari toko',
+    descriptionEn: 'Opt-out or opt-in from store WhatsApp marketing messages',
+    usage: '#stoppromo',
   },
   {
     name: 'bantuanstore',
     aliases: ['bantuanstore'],
-    descriptionId: 'Panduan lengkap perintah Business Store & Pembayaran QRIS',
-    descriptionEn: 'Full Business Store & QRIS command guide',
+    descriptionId: 'Panduan lengkap perintah Business Center, Storefront & Pembayaran QRIS',
+    descriptionEn: 'Full Business Center, Storefront & QRIS command guide',
     usage: '#bantuanstore',
   },
   {
@@ -1423,8 +1458,8 @@ export class CommandHandler {
           ]
         ),
         ...renderSection(
-          lang === 'id' ? '🛒 BUSINESS STORE & QRIS' : '🛒 BUSINESS STORE & QRIS',
-          ['produk', 'harga', 'stok', 'pesanan', 'bantuanstore', 'qris'],
+          lang === 'id' ? '🛒 BUSINESS CENTER & QRIS' : '🛒 BUSINESS CENTER & QRIS',
+          ['katalog', 'kategori', 'harga', 'stok', 'keranjang', 'checkout', 'pesanan', 'bisnis', 'stoppromo', 'bantuanstore', 'qris'],
           [
             staticQrisReady
               ? '┃ ℹ️ Static QRIS asli telah diunggah dan siap dikirim via #qris.'
@@ -2766,9 +2801,20 @@ export class CommandHandler {
 
     if (
       (name === 'produk' ||
+        name === 'katalog' ||
+        name === 'kategori' ||
         name === 'harga' ||
         name === 'stok' ||
+        name === 'keranjang' ||
+        name === 'cart' ||
+        name === 'checkout' ||
         name === 'pesanan' ||
+        name === 'stoppromo' ||
+        name === 'mulaipromo' ||
+        name === 'bisnis' ||
+        name === 'omzet' ||
+        name === 'laporanstok' ||
+        name === 'orderstatus' ||
         name === 'bantuanstore') &&
       this.ctx.storeManager
     ) {

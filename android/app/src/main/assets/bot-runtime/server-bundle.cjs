@@ -45,10 +45,10 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // node_modules/dotenv/lib/main.js
 var require_main = __commonJS({
   "node_modules/dotenv/lib/main.js"(exports2, module2) {
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var path38 = require("path");
     var os9 = require("os");
-    var crypto21 = require("crypto");
+    var crypto22 = require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -177,7 +177,7 @@ var require_main = __commonJS({
       if (options && options.path && options.path.length > 0) {
         if (Array.isArray(options.path)) {
           for (const filepath of options.path) {
-            if (fs44.existsSync(filepath)) {
+            if (fs45.existsSync(filepath)) {
               possibleVaultPath = filepath.endsWith(".vault") ? filepath : `${filepath}.vault`;
             }
           }
@@ -187,7 +187,7 @@ var require_main = __commonJS({
       } else {
         possibleVaultPath = path38.resolve(process.cwd(), ".env.vault");
       }
-      if (fs44.existsSync(possibleVaultPath)) {
+      if (fs45.existsSync(possibleVaultPath)) {
         return possibleVaultPath;
       }
       return null;
@@ -240,7 +240,7 @@ var require_main = __commonJS({
       const parsedAll = {};
       for (const path39 of optionPaths) {
         try {
-          const parsed = DotenvModule.parse(fs44.readFileSync(path39, { encoding }));
+          const parsed = DotenvModule.parse(fs45.readFileSync(path39, { encoding }));
           DotenvModule.populate(parsedAll, parsed, options);
         } catch (e2) {
           if (debug31) {
@@ -292,7 +292,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto21.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto22.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error) {
@@ -1667,8 +1667,8 @@ var require_node = __commonJS({
           }
           break;
         case "FILE":
-          var fs44 = require("fs");
-          stream2 = new fs44.SyncWriteStream(fd2, { autoClose: false });
+          var fs45 = require("fs");
+          stream2 = new fs45.SyncWriteStream(fd2, { autoClose: false });
           stream2._type = "fs";
           break;
         case "PIPE":
@@ -19440,7 +19440,7 @@ var require_view = __commonJS({
     "use strict";
     var debug31 = require_src()("express:view");
     var path38 = require("path");
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var dirname = path38.dirname;
     var basename3 = path38.basename;
     var extname = path38.extname;
@@ -19506,7 +19506,7 @@ var require_view = __commonJS({
     function tryStat(path39) {
       debug31('stat "%s"', path39);
       try {
-        return fs44.statSync(path39);
+        return fs45.statSync(path39);
       } catch (e2) {
         return void 0;
       }
@@ -19740,14 +19740,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = etag;
-    var crypto21 = require("crypto");
+    var crypto22 = require("crypto");
     var Stats2 = require("fs").Stats;
     var toString3 = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash2 = crypto21.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash2 = crypto22.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash2 + '"';
     }
@@ -19861,7 +19861,7 @@ var require_types = __commonJS({
 var require_mime = __commonJS({
   "node_modules/mime/mime.js"(exports2, module2) {
     var path38 = require("path");
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     function Mime() {
       this.types = /* @__PURE__ */ Object.create(null);
       this.extensions = /* @__PURE__ */ Object.create(null);
@@ -19882,7 +19882,7 @@ var require_mime = __commonJS({
     };
     Mime.prototype.load = function(file) {
       this._loading = file;
-      var map = {}, content = fs44.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
+      var map = {}, content = fs45.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
       lines.forEach(function(line) {
         var fields = line.replace(/\s*#.*|^\s*|\s*$/g, "").split(/\s+/);
         map[fields.shift()] = fields;
@@ -20120,7 +20120,7 @@ var require_send = __commonJS({
     var escapeHtml = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var mime = require_mime();
     var ms = require_ms2();
     var onFinished = require_on_finished();
@@ -20453,7 +20453,7 @@ var require_send = __commonJS({
       var i2 = 0;
       var self2 = this;
       debug31('stat "%s"', path39);
-      fs44.stat(path39, function onstat(err, stat4) {
+      fs45.stat(path39, function onstat(err, stat4) {
         if (err && err.code === "ENOENT" && !extname(path39) && path39[path39.length - 1] !== sep) {
           return next(err);
         }
@@ -20468,7 +20468,7 @@ var require_send = __commonJS({
         }
         var p = path39 + "." + self2._extensions[i2++];
         debug31('stat "%s"', p);
-        fs44.stat(p, function(err2, stat4) {
+        fs45.stat(p, function(err2, stat4) {
           if (err2) return next(err2);
           if (stat4.isDirectory()) return next();
           self2.emit("file", p, stat4);
@@ -20486,7 +20486,7 @@ var require_send = __commonJS({
         }
         var p = join4(path39, self2._index[i2]);
         debug31('stat "%s"', p);
-        fs44.stat(p, function(err2, stat4) {
+        fs45.stat(p, function(err2, stat4) {
           if (err2) return next(err2);
           if (stat4.isDirectory()) return next();
           self2.emit("file", p, stat4);
@@ -20498,7 +20498,7 @@ var require_send = __commonJS({
     SendStream.prototype.stream = function stream(path39, options) {
       var self2 = this;
       var res = this.res;
-      var stream2 = fs44.createReadStream(path39, options);
+      var stream2 = fs45.createReadStream(path39, options);
       this.emit("stream", stream2);
       stream2.pipe(res);
       function cleanup() {
@@ -22665,11 +22665,11 @@ var require_request = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports2) {
-    var crypto21 = require("crypto");
+    var crypto22 = require("crypto");
     exports2.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto21.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto22.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports2.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -22678,7 +22678,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto21.createHash("sha1").update(str).digest("hex");
+      return crypto22.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -23694,6 +23694,27 @@ var require_buffer_util = __commonJS({
       }
       return target;
     }
+    function concatSlow(list, totalLength) {
+      if (list.length === 0) return EMPTY_BUFFER2;
+      if (list.length === 1) {
+        const buf = list[0];
+        if (buf.length === buf.buffer.byteLength) return buf;
+        const target2 = Buffer.allocUnsafeSlow(buf.length);
+        target2.set(buf);
+        return target2;
+      }
+      const target = Buffer.allocUnsafeSlow(totalLength);
+      let offset = 0;
+      for (let i2 = 0; i2 < list.length; i2++) {
+        const buf = list[i2];
+        target.set(buf, offset);
+        offset += buf.length;
+      }
+      if (offset < totalLength) {
+        return new FastBuffer(target.buffer, target.byteOffset, offset);
+      }
+      return target;
+    }
     function _mask(source, mask, output, offset, length) {
       for (let i2 = 0; i2 < length; i2++) {
         output[offset + i2] = source[i2] ^ mask[i2 & 3];
@@ -23726,6 +23747,7 @@ var require_buffer_util = __commonJS({
     }
     module2.exports = {
       concat,
+      concatSlow,
       mask: _mask,
       toArrayBuffer,
       toBuffer: toBuffer2,
@@ -24099,10 +24121,8 @@ var require_permessage_deflate = __commonJS({
             callback(err);
             return;
           }
-          const data2 = bufferUtil.concat(
-            this._inflate[kBuffers],
-            this._inflate[kTotalLength]
-          );
+          const concat = fin ? bufferUtil.concat : bufferUtil.concatSlow;
+          const data2 = concat(this._inflate[kBuffers], this._inflate[kTotalLength]);
           if (this._inflate._readableState.endEmitted) {
             this._inflate.close();
             this._inflate = null;
@@ -24470,7 +24490,10 @@ var require_receiver = __commonJS({
        * @private
        */
       _write(chunk2, encoding, cb) {
-        if (this._opcode === 8 && this._state == GET_INFO) return cb();
+        if (this._errored || this._opcode === 8 && this._state === GET_INFO) {
+          cb();
+          return;
+        }
         if (this._maxBufferedChunks > 0 && this._buffers.length >= this._maxBufferedChunks) {
           cb(
             this.createError(
@@ -24496,7 +24519,15 @@ var require_receiver = __commonJS({
        */
       consume(n) {
         this._bufferedBytes -= n;
-        if (n === this._buffers[0].length) return this._buffers.shift();
+        if (n === this._buffers[0].length) {
+          const buf = this._buffers.shift();
+          if (!this._fin && !this._compressed && this._state === GET_DATA && buf.length !== buf.buffer.byteLength) {
+            const dst2 = Buffer.allocUnsafeSlow(n);
+            dst2.set(buf);
+            return dst2;
+          }
+          return buf;
+        }
         if (n < this._buffers[0].length) {
           const buf = this._buffers[0];
           this._buffers[0] = new FastBuffer(
@@ -24504,9 +24535,19 @@ var require_receiver = __commonJS({
             buf.byteOffset + n,
             buf.length - n
           );
+          if (!this._fin && !this._compressed && this._state === GET_DATA) {
+            const dst2 = Buffer.allocUnsafeSlow(n);
+            dst2.set(new Uint8Array(buf.buffer, buf.byteOffset, n));
+            return dst2;
+          }
           return new FastBuffer(buf.buffer, buf.byteOffset, n);
         }
-        const dst = Buffer.allocUnsafe(n);
+        let dst;
+        if (!this._fin && !this._compressed && this._state === GET_DATA) {
+          dst = Buffer.allocUnsafeSlow(n);
+        } else {
+          dst = Buffer.allocUnsafe(n);
+        }
         do {
           const buf = this._buffers[0];
           const offset = dst.length - n;
@@ -32089,7 +32130,7 @@ var require_session_builder = __commonJS({
     var BaseKeyType = require_base_key_type();
     var ChainType = require_chain_type();
     var SessionRecord3 = require_session_record();
-    var crypto21 = require_crypto();
+    var crypto22 = require_crypto();
     var curve2 = require_curve();
     var errors = require_errors();
     var queueJob = require_queue_job();
@@ -32210,7 +32251,7 @@ var require_session_builder = __commonJS({
           const a4 = curve2.calculateAgreement(theirEphemeralPubKey, ourEphemeralKey.privKey);
           sharedSecret.set(new Uint8Array(a4), 32 * 4);
         }
-        const masterKey = crypto21.deriveSecrets(
+        const masterKey = crypto22.deriveSecrets(
           Buffer.from(sharedSecret),
           Buffer.alloc(32),
           Buffer.from("WhisperText")
@@ -32239,7 +32280,7 @@ var require_session_builder = __commonJS({
       calculateSendingRatchet(session, remoteKey) {
         const ratchet = session.currentRatchet;
         const sharedSecret = curve2.calculateAgreement(remoteKey, ratchet.ephemeralKeyPair.privKey);
-        const masterKey = crypto21.deriveSecrets(sharedSecret, ratchet.rootKey, Buffer.from("WhisperRatchet"));
+        const masterKey = crypto22.deriveSecrets(sharedSecret, ratchet.rootKey, Buffer.from("WhisperRatchet"));
         session.addChain(ratchet.ephemeralKeyPair.pubKey, {
           messageKeys: {},
           chainKey: {
@@ -32839,7 +32880,7 @@ var require_session_cipher = __commonJS({
     var ProtocolAddress3 = require_protocol_address();
     var SessionBuilder3 = require_session_builder();
     var SessionRecord3 = require_session_record();
-    var crypto21 = require_crypto();
+    var crypto22 = require_crypto();
     var curve2 = require_curve();
     var errors = require_errors();
     var protobufs = require_protobufs();
@@ -32906,7 +32947,7 @@ var require_session_cipher = __commonJS({
             throw new Error("Tried to encrypt on a receiving chain");
           }
           this.fillMessageKeys(chain, chain.chainKey.counter + 1);
-          const keys = crypto21.deriveSecrets(
+          const keys = crypto22.deriveSecrets(
             chain.messageKeys[chain.chainKey.counter],
             Buffer.alloc(32),
             Buffer.from("WhisperMessageKeys")
@@ -32916,14 +32957,14 @@ var require_session_cipher = __commonJS({
           msg.ephemeralKey = session.currentRatchet.ephemeralKeyPair.pubKey;
           msg.counter = chain.chainKey.counter;
           msg.previousCounter = session.currentRatchet.previousCounter;
-          msg.ciphertext = crypto21.encrypt(keys[0], data, keys[2].slice(0, 16));
+          msg.ciphertext = crypto22.encrypt(keys[0], data, keys[2].slice(0, 16));
           const msgBuf = protobufs.WhisperMessage.encode(msg).finish();
           const macInput = Buffer.alloc(msgBuf.byteLength + 33 * 2 + 1);
           macInput.set(ourIdentityKey.pubKey);
           macInput.set(session.indexInfo.remoteIdentityKey, 33);
           macInput[33 * 2] = this._encodeTupleByte(VERSION, VERSION);
           macInput.set(msgBuf, 33 * 2 + 1);
-          const mac = crypto21.calculateMAC(keys[1], macInput);
+          const mac = crypto22.calculateMAC(keys[1], macInput);
           const result = Buffer.alloc(msgBuf.byteLength + 9);
           result[0] = this._encodeTupleByte(VERSION, VERSION);
           result.set(msgBuf, 1);
@@ -33050,7 +33091,7 @@ var require_session_cipher = __commonJS({
         }
         const messageKey = chain.messageKeys[message.counter];
         delete chain.messageKeys[message.counter];
-        const keys = crypto21.deriveSecrets(
+        const keys = crypto22.deriveSecrets(
           messageKey,
           Buffer.alloc(32),
           Buffer.from("WhisperMessageKeys")
@@ -33061,8 +33102,8 @@ var require_session_cipher = __commonJS({
         macInput.set(ourIdentityKey.pubKey, 33);
         macInput[33 * 2] = this._encodeTupleByte(VERSION, VERSION);
         macInput.set(messageProto, 33 * 2 + 1);
-        crypto21.verifyMAC(macInput, keys[1], messageBuffer.slice(-8), 8);
-        const plaintext = crypto21.decrypt(keys[0], message.ciphertext, keys[2].slice(0, 16));
+        crypto22.verifyMAC(macInput, keys[1], messageBuffer.slice(-8), 8);
+        const plaintext = crypto22.decrypt(keys[0], message.ciphertext, keys[2].slice(0, 16));
         delete session.pendingPreKey;
         return plaintext;
       }
@@ -33077,8 +33118,8 @@ var require_session_cipher = __commonJS({
           throw new errors.SessionError("Chain closed");
         }
         const key = chain.chainKey.key;
-        chain.messageKeys[chain.chainKey.counter + 1] = crypto21.calculateMAC(key, Buffer.from([1]));
-        chain.chainKey.key = crypto21.calculateMAC(key, Buffer.from([2]));
+        chain.messageKeys[chain.chainKey.counter + 1] = crypto22.calculateMAC(key, Buffer.from([1]));
+        chain.chainKey.key = crypto22.calculateMAC(key, Buffer.from([2]));
         chain.chainKey.counter += 1;
         return this.fillMessageKeys(chain, counter);
       }
@@ -33105,7 +33146,7 @@ var require_session_cipher = __commonJS({
       calculateRatchet(session, remoteKey, sending) {
         let ratchet = session.currentRatchet;
         const sharedSecret = curve2.calculateAgreement(remoteKey, ratchet.ephemeralKeyPair.privKey);
-        const masterKey = crypto21.deriveSecrets(
+        const masterKey = crypto22.deriveSecrets(
           sharedSecret,
           ratchet.rootKey,
           Buffer.from("WhisperRatchet"),
@@ -51881,7 +51922,7 @@ var require_atomic_sleep = __commonJS({
 var require_sonic_boom = __commonJS({
   "node_modules/sonic-boom/index.js"(exports2, module2) {
     "use strict";
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var EventEmitter4 = require("events");
     var inherits = require("util").inherits;
     var path38 = require("path");
@@ -51938,20 +51979,20 @@ var require_sonic_boom = __commonJS({
       const mode = sonic.mode;
       if (sonic.sync) {
         try {
-          if (sonic.mkdir) fs44.mkdirSync(path38.dirname(file), { recursive: true });
-          const fd = fs44.openSync(file, flags, mode);
+          if (sonic.mkdir) fs45.mkdirSync(path38.dirname(file), { recursive: true });
+          const fd = fs45.openSync(file, flags, mode);
           fileOpened(null, fd);
         } catch (err) {
           fileOpened(err);
           throw err;
         }
       } else if (sonic.mkdir) {
-        fs44.mkdir(path38.dirname(file), { recursive: true }, (err) => {
+        fs45.mkdir(path38.dirname(file), { recursive: true }, (err) => {
           if (err) return fileOpened(err);
-          fs44.open(file, flags, mode, fileOpened);
+          fs45.open(file, flags, mode, fileOpened);
         });
       } else {
-        fs44.open(file, flags, mode, fileOpened);
+        fs45.open(file, flags, mode, fileOpened);
       }
     }
     function SonicBoom(opts) {
@@ -51992,8 +52033,8 @@ var require_sonic_boom = __commonJS({
         this.flush = flushBuffer;
         this.flushSync = flushBufferSync;
         this._actualWrite = actualWriteBuffer;
-        fsWriteSync = () => fs44.writeSync(this.fd, this._writingBuf);
-        fsWrite = () => fs44.write(this.fd, this._writingBuf, this.release);
+        fsWriteSync = () => fs45.writeSync(this.fd, this._writingBuf);
+        fsWrite = () => fs45.write(this.fd, this._writingBuf, this.release);
       } else if (contentMode === void 0 || contentMode === kContentModeUtf8) {
         this._writingBuf = "";
         this.write = write2;
@@ -52002,15 +52043,15 @@ var require_sonic_boom = __commonJS({
         this._actualWrite = actualWrite;
         fsWriteSync = () => {
           if (Buffer.isBuffer(this._writingBuf)) {
-            return fs44.writeSync(this.fd, this._writingBuf);
+            return fs45.writeSync(this.fd, this._writingBuf);
           }
-          return fs44.writeSync(this.fd, this._writingBuf, "utf8");
+          return fs45.writeSync(this.fd, this._writingBuf, "utf8");
         };
         fsWrite = () => {
           if (Buffer.isBuffer(this._writingBuf)) {
-            return fs44.write(this.fd, this._writingBuf, this.release);
+            return fs45.write(this.fd, this._writingBuf, this.release);
           }
-          return fs44.write(this.fd, this._writingBuf, "utf8", this.release);
+          return fs45.write(this.fd, this._writingBuf, "utf8", this.release);
         };
       } else {
         throw new Error(`SonicBoom supports "${kContentModeUtf8}" and "${kContentModeBuffer}", but passed ${contentMode}`);
@@ -52067,7 +52108,7 @@ var require_sonic_boom = __commonJS({
           }
         }
         if (this._fsync) {
-          fs44.fsyncSync(this.fd);
+          fs45.fsyncSync(this.fd);
         }
         const len = this._len;
         if (this._reopening) {
@@ -52181,7 +52222,7 @@ var require_sonic_boom = __commonJS({
       const onDrain = () => {
         if (!this._fsync) {
           try {
-            fs44.fsync(this.fd, (err) => {
+            fs45.fsync(this.fd, (err) => {
               this._flushPending = false;
               cb(err);
             });
@@ -52283,7 +52324,7 @@ var require_sonic_boom = __commonJS({
       const fd = this.fd;
       this.once("ready", () => {
         if (fd !== this.fd) {
-          fs44.close(fd, (err) => {
+          fs45.close(fd, (err) => {
             if (err) {
               return this.emit("error", err);
             }
@@ -52332,7 +52373,7 @@ var require_sonic_boom = __commonJS({
           buf = this._bufs[0];
         }
         try {
-          const n = Buffer.isBuffer(buf) ? fs44.writeSync(this.fd, buf) : fs44.writeSync(this.fd, buf, "utf8");
+          const n = Buffer.isBuffer(buf) ? fs45.writeSync(this.fd, buf) : fs45.writeSync(this.fd, buf, "utf8");
           const releasedBufObj = releaseWritingBuf(buf, this._len, n);
           buf = releasedBufObj.writingBuf;
           this._len = releasedBufObj.len;
@@ -52348,7 +52389,7 @@ var require_sonic_boom = __commonJS({
         }
       }
       try {
-        fs44.fsyncSync(this.fd);
+        fs45.fsyncSync(this.fd);
       } catch {
       }
     }
@@ -52369,7 +52410,7 @@ var require_sonic_boom = __commonJS({
           buf = mergeBuf(this._bufs[0], this._lens[0]);
         }
         try {
-          const n = fs44.writeSync(this.fd, buf);
+          const n = fs45.writeSync(this.fd, buf);
           buf = buf.subarray(n);
           this._len = Math.max(this._len - n, 0);
           if (buf.length <= 0) {
@@ -52397,13 +52438,13 @@ var require_sonic_boom = __commonJS({
       this._writingBuf = this._writingBuf.length ? this._writingBuf : this._bufs.shift() || "";
       if (this.sync) {
         try {
-          const written = Buffer.isBuffer(this._writingBuf) ? fs44.writeSync(this.fd, this._writingBuf) : fs44.writeSync(this.fd, this._writingBuf, "utf8");
+          const written = Buffer.isBuffer(this._writingBuf) ? fs45.writeSync(this.fd, this._writingBuf) : fs45.writeSync(this.fd, this._writingBuf, "utf8");
           release2(null, written);
         } catch (err) {
           release2(err);
         }
       } else {
-        fs44.write(this.fd, this._writingBuf, release2);
+        fs45.write(this.fd, this._writingBuf, release2);
       }
     }
     function actualWriteBuffer() {
@@ -52412,7 +52453,7 @@ var require_sonic_boom = __commonJS({
       this._writingBuf = this._writingBuf.length ? this._writingBuf : mergeBuf(this._bufs.shift(), this._lens.shift());
       if (this.sync) {
         try {
-          const written = fs44.writeSync(this.fd, this._writingBuf);
+          const written = fs45.writeSync(this.fd, this._writingBuf);
           release2(null, written);
         } catch (err) {
           release2(err);
@@ -52421,7 +52462,7 @@ var require_sonic_boom = __commonJS({
         if (kCopyBuffer) {
           this._writingBuf = Buffer.from(this._writingBuf);
         }
-        fs44.write(this.fd, this._writingBuf, release2);
+        fs45.write(this.fd, this._writingBuf, release2);
       }
     }
     function actualClose(sonic) {
@@ -52437,12 +52478,12 @@ var require_sonic_boom = __commonJS({
       sonic._lens = [];
       assert(typeof sonic.fd === "number", `sonic.fd must be a number, got ${typeof sonic.fd}`);
       try {
-        fs44.fsync(sonic.fd, closeWrapped);
+        fs45.fsync(sonic.fd, closeWrapped);
       } catch {
       }
       function closeWrapped() {
         if (sonic.fd !== 1 && sonic.fd !== 2) {
-          fs44.close(sonic.fd, done);
+          fs45.close(sonic.fd, done);
         } else {
           done();
         }
@@ -66698,22 +66739,22 @@ var require_crypto3 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.NodeCrypto = void 0;
-    var crypto21 = require("crypto");
+    var crypto22 = require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto21.createHash("sha256").update(str).digest("base64");
+        return crypto22.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto21.randomBytes(count).toString("base64");
+        return crypto22.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto21.createVerify("RSA-SHA256");
+        const verifier = crypto22.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto21.createSign("RSA-SHA256");
+        const signer = crypto22.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -66731,7 +66772,7 @@ var require_crypto3 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto21.createHash("sha256").update(str).digest("hex");
+        return crypto22.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -66743,7 +66784,7 @@ var require_crypto3 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer2(key);
-        return toArrayBuffer(crypto21.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto22.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports2.NodeCrypto = NodeCrypto;
@@ -66974,7 +67015,7 @@ var require_util2 = __commonJS({
     exports2.removeUndefinedValuesInObject = removeUndefinedValuesInObject;
     exports2.isValidFile = isValidFile;
     exports2.getWellKnownCertificateConfigFileLocation = getWellKnownCertificateConfigFileLocation;
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var os9 = require("os");
     var path38 = require("path");
     var WELL_KNOWN_CERTIFICATE_CONFIG_FILE = "certificate_config.json";
@@ -67062,7 +67103,7 @@ var require_util2 = __commonJS({
     }
     async function isValidFile(filePath) {
       try {
-        const stats = await fs44.promises.lstat(filePath);
+        const stats = await fs45.promises.lstat(filePath);
         return stats.isFile();
       } catch (e2) {
         return false;
@@ -67598,10 +67639,10 @@ var require_oauth2client = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto21 = (0, crypto_1.createCrypto)();
-        const randomString = crypto21.randomBytesBase64(96);
+        const crypto22 = (0, crypto_1.createCrypto)();
+        const randomString = crypto22.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto21.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto22.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -68042,7 +68083,7 @@ var require_oauth2client = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto21 = (0, crypto_1.createCrypto)();
+        const crypto22 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -68055,7 +68096,7 @@ var require_oauth2client = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto21.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto22.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -68066,7 +68107,7 @@ var require_oauth2client = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto21.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto22.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -68083,7 +68124,7 @@ var require_oauth2client = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto21.verify(cert, signed, signature);
+        const verified = await crypto22.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -68458,14 +68499,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports2, module2) {
     var Buffer4 = require_safe_buffer().Buffer;
-    var crypto21 = require("crypto");
+    var crypto22 = require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util = require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto21.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto22.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -68555,17 +68596,17 @@ var require_jwa = __commonJS({
       return function sign(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto21.createHmac("sha" + bits, secret);
+        var hmac = crypto22.createHmac("sha" + bits, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase64(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual2 = "timingSafeEqual" in crypto21 ? function timingSafeEqual3(a, b) {
+    var timingSafeEqual2 = "timingSafeEqual" in crypto22 ? function timingSafeEqual3(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto21.timingSafeEqual(a, b);
+      return crypto22.timingSafeEqual(a, b);
     } : function timingSafeEqual3(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -68582,7 +68623,7 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto21.createSign("RSA-SHA" + bits);
+        var signer = crypto22.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig);
       };
@@ -68592,7 +68633,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto21.createVerify("RSA-SHA" + bits);
+        var verifier = crypto22.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -68601,11 +68642,11 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto21.createSign("RSA-SHA" + bits);
+        var signer = crypto22.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto21.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto21.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto22.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto22.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig);
       };
@@ -68615,12 +68656,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto21.createVerify("RSA-SHA" + bits);
+        var verifier = crypto22.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto21.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto21.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto22.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto22.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -69017,10 +69058,10 @@ var require_getCredentials = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.getCredentials = getCredentials;
     var path38 = require("path");
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var util_1 = require("util");
     var errorWithCode_1 = require_errorWithCode();
-    var readFile2 = fs44.readFile ? (0, util_1.promisify)(fs44.readFile) : async () => {
+    var readFile2 = fs45.readFile ? (0, util_1.promisify)(fs45.readFile) : async () => {
       throw new errorWithCode_1.ErrorWithCode("use key rather than keyFile.", "MISSING_CREDENTIALS");
     };
     var ExtensionFiles;
@@ -70697,12 +70738,12 @@ var require_filesubjecttokensupplier = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.FileSubjectTokenSupplier = void 0;
     var util_1 = require("util");
-    var fs44 = require("fs");
-    var readFile2 = (0, util_1.promisify)(fs44.readFile ?? (() => {
+    var fs45 = require("fs");
+    var readFile2 = (0, util_1.promisify)(fs45.readFile ?? (() => {
     }));
-    var realpath = (0, util_1.promisify)(fs44.realpath ?? (() => {
+    var realpath = (0, util_1.promisify)(fs45.realpath ?? (() => {
     }));
-    var lstat = (0, util_1.promisify)(fs44.lstat ?? (() => {
+    var lstat = (0, util_1.promisify)(fs45.lstat ?? (() => {
     }));
     var FileSubjectTokenSupplier = class {
       filePath;
@@ -70820,7 +70861,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.CertificateSubjectTokenSupplier = exports2.InvalidConfigurationError = exports2.CertificateSourceUnavailableError = exports2.CERTIFICATE_CONFIGURATION_ENV_VARIABLE = void 0;
     var util_1 = require_util2();
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var crypto_1 = require("crypto");
     var https3 = require("https");
     exports2.CERTIFICATE_CONFIGURATION_ENV_VARIABLE = "GOOGLE_API_CERTIFICATE_CONFIG";
@@ -70914,7 +70955,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
         const configPath = this.certificateConfigPath;
         let fileContents;
         try {
-          fileContents = await fs44.promises.readFile(configPath, "utf8");
+          fileContents = await fs45.promises.readFile(configPath, "utf8");
         } catch (err) {
           throw new CertificateSourceUnavailableError(`Failed to read certificate config file at: ${configPath}`);
         }
@@ -70939,14 +70980,14 @@ var require_certificatesubjecttokensupplier = __commonJS({
       async #getKeyAndCert(certPath, keyPath) {
         let cert, key;
         try {
-          cert = await fs44.promises.readFile(certPath);
+          cert = await fs45.promises.readFile(certPath);
           new crypto_1.X509Certificate(cert);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           throw new CertificateSourceUnavailableError(`Failed to read certificate file at ${certPath}: ${message}`);
         }
         try {
-          key = await fs44.promises.readFile(keyPath);
+          key = await fs45.promises.readFile(keyPath);
           (0, crypto_1.createPrivateKey)(key);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
@@ -70965,7 +71006,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
           return JSON.stringify([leafCert.raw.toString("base64")]);
         }
         try {
-          const chainPems = await fs44.promises.readFile(this.trustChainPath, "utf8");
+          const chainPems = await fs45.promises.readFile(this.trustChainPath, "utf8");
           const pemBlocks = chainPems.match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
           const chainCerts = pemBlocks.map((pem, index) => {
             try {
@@ -71196,14 +71237,14 @@ var require_awsrequestsigner = __commonJS({
       }
     };
     exports2.AwsRequestSigner = AwsRequestSigner;
-    async function sign(crypto21, key, msg) {
-      return await crypto21.signWithHmacSha256(key, msg);
+    async function sign(crypto22, key, msg) {
+      return await crypto22.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto21, key, dateStamp, region, serviceName) {
-      const kDate = await sign(crypto21, `AWS4${key}`, dateStamp);
-      const kRegion = await sign(crypto21, kDate, region);
-      const kService = await sign(crypto21, kRegion, serviceName);
-      const kSigning = await sign(crypto21, kService, "aws4_request");
+    async function getSigningKey(crypto22, key, dateStamp, region, serviceName) {
+      const kDate = await sign(crypto22, `AWS4${key}`, dateStamp);
+      const kRegion = await sign(crypto22, kDate, region);
+      const kService = await sign(crypto22, kRegion, serviceName);
+      const kSigning = await sign(crypto22, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -71667,7 +71708,7 @@ var require_pluggable_auth_handler = __commonJS({
     exports2.PluggableAuthHandler = exports2.ExecutableError = void 0;
     var executable_response_1 = require_executable_response();
     var childProcess = require("child_process");
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var ExecutableError = class extends Error {
       /**
        * The exit code returned by the executable.
@@ -71752,14 +71793,14 @@ var require_pluggable_auth_handler = __commonJS({
         }
         let filePath;
         try {
-          filePath = await fs44.promises.realpath(this.outputFile);
+          filePath = await fs45.promises.realpath(this.outputFile);
         } catch {
           return void 0;
         }
-        if (!(await fs44.promises.lstat(filePath)).isFile()) {
+        if (!(await fs45.promises.lstat(filePath)).isFile()) {
           return void 0;
         }
-        const responseString = await fs44.promises.readFile(filePath, {
+        const responseString = await fs45.promises.readFile(filePath, {
           encoding: "utf8"
         });
         if (responseString === "") {
@@ -72169,8 +72210,8 @@ var require_gdchclient = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GdchClient = exports2.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto21 = require("crypto");
-    var fs44 = require("fs");
+    var crypto22 = require("crypto");
+    var fs45 = require("fs");
     var https3 = require("https");
     var oauth2client_1 = require_oauth2client();
     var DEFAULT_LIFETIME_IN_SECONDS = 3600;
@@ -72360,7 +72401,7 @@ var require_gdchclient = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto21.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto22.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -72393,7 +72434,7 @@ var require_gdchclient = __commonJS({
         const currentPath = this.caCertPath;
         this.caAgentPromise = (async () => {
           try {
-            const ca = await fs44.promises.readFile(currentPath);
+            const ca = await fs45.promises.readFile(currentPath);
             return new https3.Agent({ ca });
           } catch (err) {
             if (this.cachedCaCertPath === currentPath) {
@@ -72453,7 +72494,7 @@ var require_googleauth = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GoogleAuth = exports2.GoogleAuthExceptionMessages = void 0;
     var child_process_1 = require("child_process");
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var gaxios_1 = require_src5();
     var gcpMetadata = require_src7();
     var os9 = require("os");
@@ -72755,7 +72796,7 @@ var require_googleauth = __commonJS({
           return null;
         }
         const location = path38.join(configDir, "application_default_credentials.json");
-        if (!fs44.existsSync(location)) {
+        if (!fs45.existsSync(location)) {
           return null;
         }
         const client = await this._getApplicationCredentialsFromFilePath(location, options);
@@ -72772,8 +72813,8 @@ var require_googleauth = __commonJS({
           throw new Error("The file path is invalid.");
         }
         try {
-          filePath = fs44.realpathSync(filePath);
-          if (!fs44.lstatSync(filePath).isFile()) {
+          filePath = fs45.realpathSync(filePath);
+          if (!fs45.lstatSync(filePath).isFile()) {
             throw new Error();
           }
         } catch (err) {
@@ -72782,7 +72823,7 @@ var require_googleauth = __commonJS({
           }
           throw err;
         }
-        const readStream = fs44.createReadStream(filePath);
+        const readStream = fs45.createReadStream(filePath);
         return this.fromStream(readStream, options);
       }
       /**
@@ -73110,7 +73151,7 @@ var require_googleauth = __commonJS({
           return this._cacheClientFromJSON(this.jsonContent, this.clientOptions);
         } else if (this.keyFilename) {
           const filePath = path38.resolve(this.keyFilename);
-          const stream = fs44.createReadStream(filePath);
+          const stream = fs45.createReadStream(filePath);
           return await this.fromStreamAsync(stream, this.clientOptions);
         } else if (this.apiKey) {
           const client = await this.fromAPIKey(this.apiKey, this.clientOptions);
@@ -73223,24 +73264,24 @@ var require_googleauth = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto21 = (0, crypto_1.createCrypto)();
+        const crypto22 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign = await crypto21.sign(client.key, data);
+          const sign = await crypto22.sign(client.key, data);
           return sign;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto21, creds.client_email, data, endpoint);
+        return this.signBlob(crypto22, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto21, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto22, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto21.encodeBase64StringUtf8(data)
+            payload: crypto22.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -77636,7 +77677,7 @@ var require_utils5 = __commonJS({
 // node_modules/qrcode/lib/renderer/png.js
 var require_png2 = __commonJS({
   "node_modules/qrcode/lib/renderer/png.js"(exports2) {
-    var fs44 = require("fs");
+    var fs45 = require("fs");
     var PNG = require_png().PNG;
     var Utils = require_utils5();
     exports2.render = function render(qrData, options) {
@@ -77688,7 +77729,7 @@ var require_png2 = __commonJS({
         called = true;
         cb.apply(null, args);
       };
-      const stream = fs44.createWriteStream(path38);
+      const stream = fs45.createWriteStream(path38);
       stream.on("error", done);
       stream.on("close", done);
       exports2.renderToFileStream(stream, qrData, options);
@@ -77755,9 +77796,9 @@ var require_utf82 = __commonJS({
         cb = options;
         options = void 0;
       }
-      const fs44 = require("fs");
+      const fs45 = require("fs");
       const utf8 = exports2.render(qrData, options);
-      fs44.writeFile(path38, utf8, cb);
+      fs45.writeFile(path38, utf8, cb);
     };
   }
 });
@@ -77931,10 +77972,10 @@ var require_svg = __commonJS({
         cb = options;
         options = void 0;
       }
-      const fs44 = require("fs");
+      const fs45 = require("fs");
       const svgTag = exports2.render(qrData, options);
       const xmlStr = '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">' + svgTag;
-      fs44.writeFile(path38, xmlStr, cb);
+      fs45.writeFile(path38, xmlStr, cb);
     };
   }
 });
@@ -85664,9 +85705,9 @@ var require_xlsx = __commonJS({
           }
           return o;
         }
-        var fs44;
+        var fs45;
         function get_fs() {
-          return fs44 || (fs44 = require("fs"));
+          return fs45 || (fs45 = require("fs"));
         }
         function parse2(file, options) {
           if (file[0] == 80 && file[1] == 75) return parse_zip2(file, options);
@@ -85942,7 +85983,7 @@ var require_xlsx = __commonJS({
         }
         function read_file(filename2, options) {
           get_fs();
-          return parse2(fs44.readFileSync(filename2), options);
+          return parse2(fs45.readFileSync(filename2), options);
         }
         function read3(blob, options) {
           var type = options && options.type;
@@ -86268,7 +86309,7 @@ var require_xlsx = __commonJS({
         function write_file(cfb, filename2, options) {
           get_fs();
           var o = _write(cfb, options);
-          fs44.writeFileSync(filename2, o);
+          fs45.writeFileSync(filename2, o);
         }
         function a2s2(o) {
           var out = new Array(o.length);
@@ -86280,7 +86321,7 @@ var require_xlsx = __commonJS({
           switch (options && options.type || "buffer") {
             case "file":
               get_fs();
-              fs44.writeFileSync(options.filename, o);
+              fs45.writeFileSync(options.filename, o);
               return o;
             case "binary":
               return typeof o == "string" ? o : a2s2(o);
@@ -113270,7 +113311,7 @@ var require_xlsx = __commonJS({
         return out;
       }
       var qreg = /"/g;
-      function make_csv_row(sheet, r2, R, cols, fs44, rs, FS, o) {
+      function make_csv_row(sheet, r2, R, cols, fs45, rs, FS, o) {
         var isempty = true;
         var row = [], txt = "", rr = encode_row(R);
         for (var C2 = r2.s.c; C2 <= r2.e.c; ++C2) {
@@ -113280,7 +113321,7 @@ var require_xlsx = __commonJS({
           else if (val.v != null) {
             isempty = false;
             txt = "" + (o.rawNumbers && val.t == "n" ? val.v : format_cell(val, null, o));
-            for (var i2 = 0, cc = 0; i2 !== txt.length; ++i2) if ((cc = txt.charCodeAt(i2)) === fs44 || cc === rs || cc === 34 || o.forceQuotes) {
+            for (var i2 = 0, cc = 0; i2 !== txt.length; ++i2) if ((cc = txt.charCodeAt(i2)) === fs45 || cc === rs || cc === 34 || o.forceQuotes) {
               txt = '"' + txt.replace(qreg, '""') + '"';
               break;
             }
@@ -113300,7 +113341,7 @@ var require_xlsx = __commonJS({
         var o = opts == null ? {} : opts;
         if (sheet == null || sheet["!ref"] == null) return "";
         var r2 = safe_decode_range(sheet["!ref"]);
-        var FS = o.FS !== void 0 ? o.FS : ",", fs44 = FS.charCodeAt(0);
+        var FS = o.FS !== void 0 ? o.FS : ",", fs45 = FS.charCodeAt(0);
         var RS = o.RS !== void 0 ? o.RS : "\n", rs = RS.charCodeAt(0);
         var endregex = new RegExp((FS == "|" ? "\\|" : FS) + "+$");
         var row = "", cols = [];
@@ -113311,7 +113352,7 @@ var require_xlsx = __commonJS({
         var w = 0;
         for (var R = r2.s.r; R <= r2.e.r; ++R) {
           if ((rowinfo[R] || {}).hidden) continue;
-          row = make_csv_row(sheet, r2, R, cols, fs44, rs, FS, o);
+          row = make_csv_row(sheet, r2, R, cols, fs45, rs, FS, o);
           if (row == null) {
             continue;
           }
@@ -113583,7 +113624,7 @@ var require_xlsx = __commonJS({
           return stream;
         }
         var r2 = safe_decode_range(sheet["!ref"]);
-        var FS = o.FS !== void 0 ? o.FS : ",", fs44 = FS.charCodeAt(0);
+        var FS = o.FS !== void 0 ? o.FS : ",", fs45 = FS.charCodeAt(0);
         var RS = o.RS !== void 0 ? o.RS : "\n", rs = RS.charCodeAt(0);
         var endregex = new RegExp((FS == "|" ? "\\|" : FS) + "+$");
         var row = "", cols = [];
@@ -113601,7 +113642,7 @@ var require_xlsx = __commonJS({
           while (R <= r2.e.r) {
             ++R;
             if ((rowinfo[R - 1] || {}).hidden) continue;
-            row = make_csv_row(sheet, r2, R - 1, cols, fs44, rs, FS, o);
+            row = make_csv_row(sheet, r2, R - 1, cols, fs45, rs, FS, o);
             if (row != null) {
               if (o.strip) row = row.replace(endregex, "");
               if (row || o.blankrows !== false) return stream.push((w++ ? RS : "") + row);
@@ -182593,9 +182634,9 @@ module.exports = __toCommonJS(server_exports);
 })();
 
 // server.ts
-var import_node_crypto19 = __toESM(require("node:crypto"), 1);
+var import_node_crypto20 = __toESM(require("node:crypto"), 1);
 var import_express2 = __toESM(require_express2(), 1);
-var import_node_fs39 = __toESM(require("node:fs"), 1);
+var import_node_fs40 = __toESM(require("node:fs"), 1);
 var import_node_http3 = __toESM(require("node:http"), 1);
 var import_node_path37 = __toESM(require("node:path"), 1);
 var import_node_url3 = require("node:url");
@@ -182612,8 +182653,8 @@ var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
 
 // server/apiController.ts
-var import_node_crypto18 = __toESM(require("node:crypto"), 1);
-var import_node_fs38 = __toESM(require("node:fs"), 1);
+var import_node_crypto19 = __toESM(require("node:crypto"), 1);
+var import_node_fs39 = __toESM(require("node:fs"), 1);
 var import_node_path36 = __toESM(require("node:path"), 1);
 var import_express = __toESM(require_express2(), 1);
 
@@ -297019,17 +297060,24 @@ var REGISTERED_COMMANDS = [
     usage: "#ai Buat kalimat sapaan pelanggan"
   },
   {
-    name: "produk",
-    aliases: ["produk"],
-    descriptionId: "Lihat katalog produk Business Store atau detail produk (#produk [nama/SKU])",
-    descriptionEn: "Browse Business Store products or product details (#produk [name/SKU])",
-    usage: "#produk"
+    name: "katalog",
+    aliases: ["katalog", "produk"],
+    descriptionId: "Lihat katalog produk Business Center atau detail produk (#katalog [kategori] | #produk [SKU])",
+    descriptionEn: "Browse Business Center product catalog or details (#katalog [category] | #produk [SKU])",
+    usage: "#katalog"
+  },
+  {
+    name: "kategori",
+    aliases: ["kategori"],
+    descriptionId: "Lihat daftar kategori produk toko",
+    descriptionEn: "List store product categories",
+    usage: "#kategori"
   },
   {
     name: "harga",
     aliases: ["harga"],
-    descriptionId: "Cek harga dan varian produk Business Store (#harga <nama/SKU>)",
-    descriptionEn: "Check product price and variants (#harga <name/SKU>)",
+    descriptionId: "Cek harga, grosir, dan varian produk (#harga <nama/SKU>)",
+    descriptionEn: "Check product price, wholesale tier, and variants (#harga <name/SKU>)",
     usage: "#harga KAOS-01"
   },
   {
@@ -297040,17 +297088,45 @@ var REGISTERED_COMMANDS = [
     usage: "#stok"
   },
   {
+    name: "keranjang",
+    aliases: ["keranjang", "cart"],
+    descriptionId: "Kelola keranjang belanja WhatsApp (#keranjang tambah <SKU> x1 | #keranjang promo <KODE>)",
+    descriptionEn: "Manage WhatsApp shopping cart (#keranjang tambah <SKU> x1 | #keranjang promo <CODE>)",
+    usage: "#keranjang"
+  },
+  {
+    name: "checkout",
+    aliases: ["checkout"],
+    descriptionId: "Konfirmasi checkout keranjang WhatsApp menjadi pesanan",
+    descriptionEn: "Confirm WhatsApp cart checkout into an order",
+    usage: "#checkout"
+  },
+  {
     name: "pesanan",
     aliases: ["pesanan"],
-    descriptionId: "Cek atau buat pesanan Business Store (#pesanan | #pesanan buat <SKU> x1)",
-    descriptionEn: "Check or place Business Store orders (#pesanan | #pesanan buat <SKU> x1)",
+    descriptionId: "Cek atau buat pesanan Business Center (#pesanan | #pesanan buat <SKU> x1)",
+    descriptionEn: "Check or place Business Center orders (#pesanan | #pesanan buat <SKU> x1)",
     usage: "#pesanan"
+  },
+  {
+    name: "bisnis",
+    aliases: ["bisnis", "omzet", "laporanstok", "orderstatus"],
+    descriptionId: "Perintah ringkasan bisnis, omzet, laporan stok, dan status order khusus Owner/Admin",
+    descriptionEn: "Owner/Admin business summary, revenue, stock report, and order status commands",
+    usage: "#bisnis"
+  },
+  {
+    name: "stoppromo",
+    aliases: ["stoppromo", "mulaipromo"],
+    descriptionId: "Atur opt-out / opt-in pesan promosi WhatsApp dari toko",
+    descriptionEn: "Opt-out or opt-in from store WhatsApp marketing messages",
+    usage: "#stoppromo"
   },
   {
     name: "bantuanstore",
     aliases: ["bantuanstore"],
-    descriptionId: "Panduan lengkap perintah Business Store & Pembayaran QRIS",
-    descriptionEn: "Full Business Store & QRIS command guide",
+    descriptionId: "Panduan lengkap perintah Business Center, Storefront & Pembayaran QRIS",
+    descriptionEn: "Full Business Center, Storefront & QRIS command guide",
     usage: "#bantuanstore"
   },
   {
@@ -297889,8 +297965,8 @@ var CommandHandler = class {
           ]
         ),
         ...renderSection(
-          lang === "id" ? "\u{1F6D2} BUSINESS STORE & QRIS" : "\u{1F6D2} BUSINESS STORE & QRIS",
-          ["produk", "harga", "stok", "pesanan", "bantuanstore", "qris"],
+          lang === "id" ? "\u{1F6D2} BUSINESS CENTER & QRIS" : "\u{1F6D2} BUSINESS CENTER & QRIS",
+          ["katalog", "kategori", "harga", "stok", "keranjang", "checkout", "pesanan", "bisnis", "stoppromo", "bantuanstore", "qris"],
           [
             staticQrisReady ? "\u2503 \u2139\uFE0F Static QRIS asli telah diunggah dan siap dikirim via #qris." : "\u2503 \u2139\uFE0F Static QRIS belum diunggah oleh pemilik di menu Payment Settings."
           ]
@@ -299067,7 +299143,7 @@ Tambah: *${prefix}autoreact add mantap | \u{1F525}*`
         };
       }
     }
-    if ((name === "produk" || name === "harga" || name === "stok" || name === "pesanan" || name === "bantuanstore") && this.ctx.storeManager) {
+    if ((name === "produk" || name === "katalog" || name === "kategori" || name === "harga" || name === "stok" || name === "keranjang" || name === "cart" || name === "checkout" || name === "pesanan" || name === "stoppromo" || name === "mulaipromo" || name === "bisnis" || name === "omzet" || name === "laporanstok" || name === "orderstatus" || name === "bantuanstore") && this.ctx.storeManager) {
       const out = this.ctx.storeManager.executeTextCommand({
         commandName: name,
         argsText,
@@ -300365,7 +300441,7 @@ async function runMediaCommand(cmd, args, options) {
 }
 
 // server/multiBotManager.ts
-var import_node_fs37 = __toESM(require("node:fs"), 1);
+var import_node_fs38 = __toESM(require("node:fs"), 1);
 var import_node_path35 = __toESM(require("node:path"), 1);
 
 // server/aiSettingsManager.ts
@@ -315505,8 +315581,8 @@ var GeminiNextGenEnvironmentFiles = class {
       try {
         const req = globalThis.require;
         if (req) {
-          const fs44 = req("fs");
-          buffer = fs44.readFileSync(params.file);
+          const fs45 = req("fs");
+          buffer = fs45.readFileSync(params.file);
         }
       } catch (_j) {
       }
@@ -315514,8 +315590,8 @@ var GeminiNextGenEnvironmentFiles = class {
         try {
           const mod = (_b = (_a2 = globalThis.process.mainModule) === null || _a2 === void 0 ? void 0 : _a2.require) !== null && _b !== void 0 ? _b : globalThis.require;
           if (mod) {
-            const fs44 = mod("fs");
-            buffer = fs44.readFileSync(params.file);
+            const fs45 = mod("fs");
+            buffer = fs45.readFileSync(params.file);
           }
         } catch (_k) {
         }
@@ -331044,14 +331120,14 @@ function isKeystoreBackedEnv() {
   }
 }
 var AiSettingsManager = class {
-  constructor(storageRootDir, crypto21, logger) {
+  constructor(storageRootDir, crypto22, logger) {
     this.health = /* @__PURE__ */ new Map();
     this.decryptedKeyCache = /* @__PURE__ */ new Map();
     const resolvedRoot = import_node_path8.default.resolve(storageRootDir);
     import_node_fs9.default.mkdirSync(resolvedRoot, { recursive: true });
     this.storageRootDir = resolvedRoot;
     this.filePath = resolveSafeSubpath(resolvedRoot, "ai-settings.json");
-    this.crypto = crypto21;
+    this.crypto = crypto22;
     this.logger = logger;
     this.state = buildDefaultStoredSettings();
     this.load();
@@ -331639,28 +331715,178 @@ ${input.sanitizedContext}` : input.promptText;
 };
 
 // server/paymentManager.ts
-var import_node_crypto4 = __toESM(require("node:crypto"), 1);
-var import_node_fs11 = __toESM(require("node:fs"), 1);
+var import_node_crypto5 = __toESM(require("node:crypto"), 1);
+var import_node_fs12 = __toESM(require("node:fs"), 1);
 var import_node_path10 = __toESM(require("node:path"), 1);
 var import_qrcode = __toESM(require_lib6(), 1);
 
-// server/storeManager.ts
+// server/businessStoreEngine.ts
+var import_node_crypto4 = __toESM(require("node:crypto"), 1);
 var import_node_fs10 = __toESM(require("node:fs"), 1);
 var import_node_path9 = __toESM(require("node:path"), 1);
-function generateId2(prefix) {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+// server/businessTypes.ts
+var BUSINESS_ROLE_PERMISSIONS = {
+  OWNER: [
+    "store:manage",
+    "store:archive",
+    "product:read",
+    "product:write",
+    "inventory:read",
+    "inventory:write",
+    "inventory:transfer",
+    "pos:operate",
+    "pos:shift",
+    "order:read",
+    "order:write",
+    "transaction:read",
+    "transaction:refund",
+    "customer:read",
+    "customer:write",
+    "marketing:manage",
+    "reseller:manage",
+    "finance:read",
+    "finance:write",
+    "ai:query",
+    "ai:execute",
+    "settings:manage",
+    "audit:read",
+    "secrets:manage"
+  ],
+  ADMIN: [
+    "store:manage",
+    "product:read",
+    "product:write",
+    "inventory:read",
+    "inventory:write",
+    "inventory:transfer",
+    "pos:operate",
+    "pos:shift",
+    "order:read",
+    "order:write",
+    "transaction:read",
+    "transaction:refund",
+    "customer:read",
+    "customer:write",
+    "marketing:manage",
+    "reseller:manage",
+    "finance:read",
+    "finance:write",
+    "ai:query",
+    "ai:execute",
+    "settings:manage",
+    "audit:read"
+  ],
+  MANAGER: [
+    "store:manage",
+    "product:read",
+    "product:write",
+    "inventory:read",
+    "inventory:write",
+    "inventory:transfer",
+    "pos:operate",
+    "pos:shift",
+    "order:read",
+    "order:write",
+    "transaction:read",
+    "transaction:refund",
+    "customer:read",
+    "customer:write",
+    "marketing:manage",
+    "reseller:manage",
+    "finance:read",
+    "ai:query"
+  ],
+  CASHIER: [
+    "product:read",
+    "inventory:read",
+    "pos:operate",
+    "pos:shift",
+    "order:read",
+    "order:write",
+    "transaction:read",
+    "customer:read",
+    "customer:write"
+  ],
+  INVENTORY: [
+    "product:read",
+    "product:write",
+    "inventory:read",
+    "inventory:write",
+    "inventory:transfer",
+    "order:read"
+  ],
+  MARKETING: [
+    "product:read",
+    "customer:read",
+    "customer:write",
+    "marketing:manage",
+    "reseller:manage",
+    "ai:query"
+  ],
+  AUDITOR: [
+    "product:read",
+    "inventory:read",
+    "order:read",
+    "transaction:read",
+    "customer:read",
+    "finance:read",
+    "audit:read",
+    "ai:query"
+  ]
+};
+
+// server/businessStoreEngine.ts
+var DEFAULT_STORE_ID = "store_default";
+var ALLOWED_ORDER_TRANSITIONS = {
+  PENDING: ["CONFIRMED", "PROCESSING", "READY", "SHIPPED", "COMPLETED", "CANCELLED"],
+  CONFIRMED: ["PROCESSING", "READY", "SHIPPED", "COMPLETED", "CANCELLED"],
+  PROCESSING: ["READY", "SHIPPED", "COMPLETED", "CANCELLED"],
+  READY: ["SHIPPED", "COMPLETED", "CANCELLED"],
+  SHIPPED: ["COMPLETED", "CANCELLED", "REFUNDED"],
+  COMPLETED: ["REFUNDED"],
+  CANCELLED: [],
+  REFUNDED: []
+};
+var DEFAULT_WHOLESALE_TIERS = [
+  { tier: "BRONZE", discountPercent: 5, minOrderQty: 5, label: "Reseller Bronze" },
+  { tier: "SILVER", discountPercent: 10, minOrderQty: 10, label: "Reseller Silver" },
+  { tier: "GOLD", discountPercent: 15, minOrderQty: 25, label: "Reseller Gold" },
+  { tier: "DISTRIBUTOR", discountPercent: 22, minOrderQty: 50, label: "Distributor Utama" }
+];
+var DEFAULT_STORE_SETTINGS = {
+  allowNegativeStock: false,
+  taxRatePercent: 0,
+  defaultShippingCost: 0,
+  lowStockDefaultThreshold: 5,
+  whatsappNotifications: {
+    notifyOwnerNewOrder: true,
+    notifyOwnerLowStock: true,
+    notifyCustomerOrderStatus: true,
+    notifyCustomerPaymentStatus: true,
+    enableCatalogBot: true,
+    enableInteractiveCartBot: true
+  },
+  receiptFooter: "Terima kasih telah berbelanja di CUYARA Business Center."
+};
+function genId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${import_node_crypto4.default.randomBytes(3).toString("hex")}`;
 }
-function generateOrderCode() {
+function genCode(prefix) {
   const now = /* @__PURE__ */ new Date();
   const ymd = `${now.getFullYear().toString().slice(-2)}${String(now.getMonth() + 1).padStart(2, "0")}${String(
     now.getDate()
   ).padStart(2, "0")}`;
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `ORD-${ymd}-${rand}`;
+  const rand = import_node_crypto4.default.randomBytes(2).toString("hex").toUpperCase();
+  return `${prefix}-${ymd}-${rand}`;
+}
+function slugify(raw) {
+  return String(raw ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "umum";
 }
 function formatRupiah(amount) {
-  const safe = Math.max(0, Math.round(Number(amount) || 0));
-  return `Rp ${safe.toLocaleString("id-ID")}`;
+  const safe = Math.round(Number(amount) || 0);
+  const sign = safe < 0 ? "-" : "";
+  return `${sign}Rp ${Math.abs(safe).toLocaleString("id-ID")}`;
 }
 function detectImageExtensionFromBuffer(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
@@ -331675,110 +331901,584 @@ function detectImageExtensionFromBuffer(buf) {
   }
   return null;
 }
-var DEFAULT_STORE_PROFILE = {
-  storeName: "CUYARA Store",
-  tagline: "Produk & Layanan Digital Otomatis",
-  description: "Katalog resmi yang terhubung ke bot WhatsApp CUYARA Core.",
-  phoneNumber: "",
-  address: "",
-  openHours: "08:00 - 22:00 WIB",
-  logoFileName: null,
-  assignedBotMode: "GLOBAL",
-  assignedBotId: "default",
-  adminPhones: [],
-  enabled: true,
-  updatedAtMs: Date.now()
-};
-var StoreManager = class {
-  constructor(storageRootDir, logger) {
+function mapWorkflowToLegacyOrderStatus(status) {
+  if (status === "PENDING" || status === "CONFIRMED") return "NEW";
+  if (status === "PROCESSING" || status === "READY" || status === "SHIPPED") return "PROCESSING";
+  if (status === "COMPLETED") return "COMPLETED";
+  return "CANCELLED";
+}
+function mapLegacyToWorkflowOrderStatus(status) {
+  const up = String(status ?? "").toUpperCase();
+  if (up === "NEW" || up === "PENDING") return "PENDING";
+  if (up === "CONFIRMED") return "CONFIRMED";
+  if (up === "PROCESSING") return "PROCESSING";
+  if (up === "READY") return "READY";
+  if (up === "SHIPPED") return "SHIPPED";
+  if (up === "COMPLETED") return "COMPLETED";
+  if (up === "REFUNDED") return "REFUNDED";
+  if (up === "CANCELLED") return "CANCELLED";
+  return "PENDING";
+}
+function mapPaymentToLegacyStatus(status) {
+  if (status === "PAID") return "PAID";
+  if (status === "FAILED") return "FAILED";
+  if (status === "EXPIRED" || status === "REFUNDED") return "EXPIRED";
+  if (status === "PENDING" || status === "PARTIAL") return "PENDING";
+  return "UNPAID";
+}
+function buildDefaultStore(now = Date.now()) {
+  return {
+    id: DEFAULT_STORE_ID,
+    code: "MAIN-01",
+    name: "CUYARA Store",
+    tagline: "Produk & Layanan Otomatis",
+    description: "Toko utama CUYARA Core Business Center.",
+    phoneNumber: "",
+    address: "",
+    openHours: "08:00 - 22:00 WIB",
+    logoFileName: null,
+    status: "ACTIVE",
+    assignedBotMode: "GLOBAL",
+    assignedBotId: "default",
+    adminPhones: [],
+    enabled: true,
+    settings: {
+      ...DEFAULT_STORE_SETTINGS,
+      whatsappNotifications: { ...DEFAULT_STORE_SETTINGS.whatsappNotifications }
+    },
+    createdAtMs: now,
+    updatedAtMs: now
+  };
+}
+var BusinessStoreEngine = class {
+  constructor(storageRootDir, logger, options) {
+    this.telemetryBus = null;
+    this.automationHook = null;
+    this.notificationHook = null;
     const resolvedRoot = import_node_path9.default.resolve(storageRootDir);
     import_node_fs10.default.mkdirSync(resolvedRoot, { recursive: true });
-    this.filePath = resolveSafeSubpath(resolvedRoot, "business-store.json");
+    this.centerFilePath = resolveSafeSubpath(resolvedRoot, "business-center.json");
+    this.legacyFilePath = resolveSafeSubpath(resolvedRoot, "business-store.json");
     this.mediaDir = resolveSafeSubpath(resolvedRoot, "store_media");
     import_node_fs10.default.mkdirSync(this.mediaDir, { recursive: true });
     this.logger = logger;
-    this.state = {
-      profile: { ...DEFAULT_STORE_PROFILE },
-      products: [],
-      orders: []
-    };
-    this.load();
+    this.telemetryBus = options?.telemetryBus ?? null;
+    this.state = this.createEmptyState();
+    this.loadOrMigrate();
   }
-  load() {
-    if (!import_node_fs10.default.existsSync(this.filePath)) {
-      this.save();
-      return;
+  setTelemetryBus(bus) {
+    this.telemetryBus = bus;
+  }
+  setAutomationHook(hook) {
+    this.automationHook = hook;
+  }
+  setNotificationHook(hook) {
+    this.notificationHook = hook;
+  }
+  createEmptyState() {
+    const now = Date.now();
+    return {
+      version: 2,
+      activeStoreId: DEFAULT_STORE_ID,
+      stores: [buildDefaultStore(now)],
+      categories: [
+        {
+          id: "cat_umum",
+          storeId: DEFAULT_STORE_ID,
+          name: "Umum",
+          slug: "umum",
+          description: "Kategori produk umum",
+          sortOrder: 0,
+          createdAtMs: now,
+          updatedAtMs: now
+        }
+      ],
+      products: [],
+      stockMovements: [],
+      suppliers: [],
+      purchases: [],
+      customers: [],
+      orders: [],
+      transactions: [],
+      shifts: [],
+      expenses: [],
+      promotions: [],
+      campaigns: [],
+      resellers: [],
+      wholesaleTiers: DEFAULT_WHOLESALE_TIERS.map((t2) => ({ ...t2 })),
+      staff: [
+        {
+          id: "staff_owner",
+          storeId: DEFAULT_STORE_ID,
+          name: "Owner Utama",
+          role: "OWNER",
+          active: true,
+          createdAtMs: now,
+          updatedAtMs: now
+        }
+      ],
+      auditLogs: [],
+      processedIdempotencyKeys: {},
+      updatedAtMs: now
+    };
+  }
+  loadOrMigrate() {
+    if (import_node_fs10.default.existsSync(this.centerFilePath)) {
+      try {
+        const parsed = JSON.parse(import_node_fs10.default.readFileSync(this.centerFilePath, "utf8"));
+        const empty = this.createEmptyState();
+        this.state = {
+          ...empty,
+          ...parsed,
+          version: 2,
+          stores: Array.isArray(parsed.stores) && parsed.stores.length > 0 ? parsed.stores : empty.stores,
+          categories: Array.isArray(parsed.categories) ? parsed.categories : empty.categories,
+          products: Array.isArray(parsed.products) ? parsed.products : [],
+          stockMovements: Array.isArray(parsed.stockMovements) ? parsed.stockMovements : [],
+          suppliers: Array.isArray(parsed.suppliers) ? parsed.suppliers : [],
+          purchases: Array.isArray(parsed.purchases) ? parsed.purchases : [],
+          customers: Array.isArray(parsed.customers) ? parsed.customers : [],
+          orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+          transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+          shifts: Array.isArray(parsed.shifts) ? parsed.shifts : [],
+          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+          promotions: Array.isArray(parsed.promotions) ? parsed.promotions : [],
+          campaigns: Array.isArray(parsed.campaigns) ? parsed.campaigns : [],
+          resellers: Array.isArray(parsed.resellers) ? parsed.resellers : [],
+          wholesaleTiers: Array.isArray(parsed.wholesaleTiers) && parsed.wholesaleTiers.length > 0 ? parsed.wholesaleTiers : empty.wholesaleTiers,
+          staff: Array.isArray(parsed.staff) && parsed.staff.length > 0 ? parsed.staff : empty.staff,
+          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+          processedIdempotencyKeys: parsed.processedIdempotencyKeys && typeof parsed.processedIdempotencyKeys === "object" ? parsed.processedIdempotencyKeys : {}
+        };
+        if (!this.state.stores.some((s2) => s2.id === this.state.activeStoreId)) {
+          this.state.activeStoreId = this.state.stores[0].id;
+        }
+        return;
+      } catch {
+        this.state = this.createEmptyState();
+      }
     }
-    try {
-      const parsed = JSON.parse(import_node_fs10.default.readFileSync(this.filePath, "utf8"));
-      this.state = {
-        profile: {
-          ...DEFAULT_STORE_PROFILE,
-          ...parsed.profile ?? {},
-          adminPhones: Array.isArray(parsed.profile?.adminPhones) ? parsed.profile.adminPhones.map((n) => normalizePhoneDigits(n)).filter(Boolean) : []
-        },
-        products: Array.isArray(parsed.products) ? parsed.products : [],
-        orders: Array.isArray(parsed.orders) ? parsed.orders : []
-      };
-    } catch {
-      this.state = {
-        profile: { ...DEFAULT_STORE_PROFILE },
-        products: [],
-        orders: []
-      };
+    if (import_node_fs10.default.existsSync(this.legacyFilePath)) {
+      try {
+        const legacy = JSON.parse(import_node_fs10.default.readFileSync(this.legacyFilePath, "utf8"));
+        const base = this.createEmptyState();
+        const now = Date.now();
+        if (legacy.profile) {
+          base.stores[0] = {
+            ...base.stores[0],
+            name: legacy.profile.storeName || base.stores[0].name,
+            tagline: legacy.profile.tagline ?? base.stores[0].tagline,
+            description: legacy.profile.description ?? base.stores[0].description,
+            phoneNumber: normalizePhoneDigits(legacy.profile.phoneNumber ?? ""),
+            address: legacy.profile.address ?? "",
+            openHours: legacy.profile.openHours ?? base.stores[0].openHours,
+            logoFileName: legacy.profile.logoFileName ?? null,
+            assignedBotMode: legacy.profile.assignedBotMode ?? "GLOBAL",
+            assignedBotId: legacy.profile.assignedBotId ?? "default",
+            adminPhones: Array.isArray(legacy.profile.adminPhones) ? legacy.profile.adminPhones.map((n) => normalizePhoneDigits(n)).filter(Boolean) : [],
+            enabled: typeof legacy.profile.enabled === "boolean" ? legacy.profile.enabled : true,
+            updatedAtMs: legacy.profile.updatedAtMs ?? now
+          };
+        }
+        if (Array.isArray(legacy.products)) {
+          base.products = legacy.products.map((p) => ({
+            id: p.id,
+            storeId: DEFAULT_STORE_ID,
+            sku: p.sku,
+            name: p.name,
+            category: p.category || "Umum",
+            unit: "pcs",
+            costPrice: 0,
+            price: p.price,
+            wholesalePrice: 0,
+            wholesaleMinQty: 5,
+            stock: p.stock,
+            lowStockThreshold: 5,
+            status: p.status,
+            description: p.description || "",
+            variants: Array.isArray(p.variants) ? p.variants : [],
+            imageFileName: p.imageFileName ?? null,
+            createdAtMs: p.updatedAtMs ?? now,
+            updatedAtMs: p.updatedAtMs ?? now
+          }));
+        }
+        if (Array.isArray(legacy.orders)) {
+          base.orders = legacy.orders.map((o) => {
+            const wfStatus = mapLegacyToWorkflowOrderStatus(o.orderStatus);
+            const payStatus = o.paymentStatus || "UNPAID";
+            return {
+              id: o.id,
+              storeId: DEFAULT_STORE_ID,
+              orderCode: o.orderCode,
+              channel: "WHATSAPP",
+              customerName: o.customerName,
+              customerPhone: o.customerPhone,
+              botId: o.botId || "default",
+              items: (o.items ?? []).map((it) => ({
+                productId: it.productId,
+                sku: it.sku,
+                name: it.name,
+                variantName: it.variantName,
+                qty: it.qty,
+                unit: "pcs",
+                unitPrice: it.unitPrice,
+                costPriceSnapshot: 0,
+                discountAmount: 0,
+                lineTotal: it.unitPrice * it.qty
+              })),
+              subtotal: o.totalAmount,
+              discountAmount: 0,
+              taxAmount: 0,
+              shippingCost: 0,
+              totalAmount: o.totalAmount,
+              paidAmount: payStatus === "PAID" ? o.totalAmount : 0,
+              cogsTotal: 0,
+              orderStatus: wfStatus,
+              legacyOrderStatus: o.orderStatus,
+              paymentStatus: payStatus,
+              legacyPaymentStatus: o.paymentStatus,
+              paymentMethod: "QRIS",
+              paymentRef: o.paymentRef,
+              note: o.note,
+              history: (o.history ?? []).map((h2) => ({
+                atMs: h2.atMs,
+                note: h2.note,
+                orderStatus: mapLegacyToWorkflowOrderStatus(h2.orderStatus),
+                legacyOrderStatus: h2.orderStatus,
+                paymentStatus: h2.paymentStatus || "UNPAID",
+                actor: "legacy-migration"
+              })),
+              createdAtMs: o.createdAtMs,
+              updatedAtMs: o.updatedAtMs
+            };
+          });
+        }
+        this.state = base;
+      } catch {
+        this.state = this.createEmptyState();
+      }
     }
+    this.save();
   }
   save() {
-    const tmp = `${this.filePath}.tmp`;
+    this.state.updatedAtMs = Date.now();
+    const tmp = `${this.centerFilePath}.tmp`;
     import_node_fs10.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
-    import_node_fs10.default.renameSync(tmp, this.filePath);
+    import_node_fs10.default.renameSync(tmp, this.centerFilePath);
   }
-  getSnapshot() {
+  emitTelemetry(eventType, message, options) {
+    try {
+      this.telemetryBus?.emit({
+        source: "BUSINESS",
+        category: "BUSINESS_CENTER",
+        eventType,
+        severity: options?.severity ?? "INFO",
+        outcome: options?.outcome ?? "INFO",
+        botId: options?.botId,
+        message,
+        metadata: options?.metadata
+      });
+    } catch {
+    }
+  }
+  appendAudit(storeId, actor, role, action, entityType, entityId, detail) {
+    const entry = {
+      id: genId("aud"),
+      storeId,
+      actor: actor || "owner",
+      role,
+      action,
+      entityType,
+      entityId,
+      detail,
+      createdAtMs: Date.now()
+    };
+    this.state.auditLogs = [entry, ...this.state.auditLogs].slice(0, 800);
+  }
+  checkPermission(role, permission) {
+    const list = BUSINESS_ROLE_PERMISSIONS[role] ?? [];
+    return list.includes(permission);
+  }
+  requirePermission(role, permission) {
+    if (!this.checkPermission(role, permission)) {
+      throw new Error(`Akses ditolak: peran ${role} tidak memiliki izin ${permission}.`);
+    }
+  }
+  // --- Store Resolution & Snapshot ---
+  getActiveStore() {
+    return this.state.stores.find((s2) => s2.id === this.state.activeStoreId) || this.state.stores[0];
+  }
+  getStoreById(storeId) {
+    const id = String(storeId || this.state.activeStoreId || DEFAULT_STORE_ID).trim();
+    const found = this.state.stores.find((s2) => s2.id === id);
+    if (!found) {
+      throw new Error(`Toko "${id}" tidak ditemukan.`);
+    }
+    return found;
+  }
+  setActiveStore(storeId) {
+    const found = this.getStoreById(storeId);
+    if (found.status === "ARCHIVED") {
+      throw new Error(`Toko "${found.name}" berstatus ARCHIVED dan tidak dapat dijadikan toko aktif.`);
+    }
+    this.state.activeStoreId = found.id;
+    this.save();
+    return this.getCenterSnapshot(found.id);
+  }
+  getCenterSnapshot(storeId) {
+    const scopedStoreId = storeId || this.state.activeStoreId;
+    const filterByStore = storeId === "ALL" ? () => true : (item) => item.storeId === scopedStoreId;
     return {
-      profile: {
-        ...this.state.profile,
-        adminPhones: [...this.state.profile.adminPhones]
-      },
-      products: this.state.products.map((p) => ({
+      activeStoreId: this.state.activeStoreId,
+      stores: this.state.stores.map((s2) => ({
+        ...s2,
+        adminPhones: [...s2.adminPhones],
+        settings: {
+          ...s2.settings,
+          whatsappNotifications: { ...s2.settings.whatsappNotifications }
+        }
+      })),
+      categories: this.state.categories.filter(filterByStore).map((c3) => ({ ...c3 })),
+      products: this.state.products.filter(filterByStore).map((p) => ({
         ...p,
         variants: p.variants.map((v) => ({ ...v }))
       })),
-      orders: this.state.orders.map((o) => ({
+      stockMovements: this.state.stockMovements.filter(filterByStore).slice(0, 300).map((m3) => ({ ...m3 })),
+      suppliers: this.state.suppliers.filter(filterByStore).map((s2) => ({ ...s2 })),
+      purchases: this.state.purchases.filter(filterByStore).slice(0, 200).map((p) => ({ ...p, items: p.items.map((i2) => ({ ...i2 })) })),
+      customers: this.state.customers.filter(filterByStore).map((c3) => ({ ...c3, tags: [...c3.tags] })),
+      orders: this.state.orders.filter(filterByStore).slice(0, 500).map((o) => ({
         ...o,
         items: o.items.map((i2) => ({ ...i2 })),
         history: o.history.map((h2) => ({ ...h2 }))
+      })),
+      transactions: this.state.transactions.filter(filterByStore).slice(0, 500).map((t2) => ({ ...t2 })),
+      shifts: this.state.shifts.filter(filterByStore).slice(0, 120).map((s2) => ({ ...s2 })),
+      expenses: this.state.expenses.filter(filterByStore).slice(0, 300).map((e2) => ({ ...e2 })),
+      promotions: this.state.promotions.filter(filterByStore).map((p) => ({ ...p })),
+      campaigns: this.state.campaigns.filter(filterByStore).slice(0, 120).map((c3) => ({ ...c3 })),
+      resellers: this.state.resellers.filter(filterByStore).map((r2) => ({ ...r2 })),
+      wholesaleTiers: this.state.wholesaleTiers.map((w) => ({ ...w })),
+      staff: this.state.staff.filter(filterByStore).map((st) => ({ ...st })),
+      auditLogs: this.state.auditLogs.filter(filterByStore).slice(0, 250).map((a) => ({ ...a })),
+      updatedAtMs: this.state.updatedAtMs
+    };
+  }
+  // --- Legacy StoreSnapshot Compatibility ---
+  getLegacyStoreSnapshot(storeId) {
+    const store = storeId ? this.getStoreById(storeId) : this.getActiveStore();
+    return {
+      profile: {
+        storeName: store.name,
+        tagline: store.tagline,
+        description: store.description,
+        phoneNumber: store.phoneNumber,
+        address: store.address,
+        openHours: store.openHours,
+        logoFileName: store.logoFileName,
+        assignedBotMode: store.assignedBotMode,
+        assignedBotId: store.assignedBotId,
+        adminPhones: [...store.adminPhones],
+        enabled: store.enabled,
+        updatedAtMs: store.updatedAtMs
+      },
+      products: this.state.products.filter((p) => p.storeId === store.id).map((p) => ({
+        id: p.id,
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        price: p.price,
+        stock: p.stock,
+        status: p.status,
+        description: p.description,
+        variants: p.variants.map((v) => ({
+          name: v.name,
+          priceDelta: v.priceDelta,
+          stock: v.stock
+        })),
+        imageFileName: p.imageFileName,
+        updatedAtMs: p.updatedAtMs
+      })),
+      orders: this.state.orders.filter((o) => o.storeId === store.id).map((o) => ({
+        id: o.id,
+        orderCode: o.orderCode,
+        customerName: o.customerName,
+        customerPhone: o.customerPhone,
+        botId: o.botId,
+        items: o.items.map((it) => ({
+          productId: it.productId,
+          sku: it.sku,
+          name: it.name,
+          variantName: it.variantName,
+          qty: it.qty,
+          unitPrice: it.unitPrice
+        })),
+        totalAmount: o.totalAmount,
+        orderStatus: o.legacyOrderStatus,
+        paymentStatus: o.legacyPaymentStatus,
+        paymentRef: o.paymentRef,
+        note: o.note,
+        history: o.history.map((h2) => ({
+          atMs: h2.atMs,
+          note: h2.note,
+          orderStatus: h2.legacyOrderStatus ?? mapWorkflowToLegacyOrderStatus(h2.orderStatus),
+          paymentStatus: mapPaymentToLegacyStatus(h2.paymentStatus)
+        })),
+        createdAtMs: o.createdAtMs,
+        updatedAtMs: o.updatedAtMs
       }))
     };
   }
-  isBotAllowed(botId) {
-    if (!this.state.profile.enabled) return false;
-    if (this.state.profile.assignedBotMode === "GLOBAL") return true;
-    return this.state.profile.assignedBotId === botId;
+  isBotAllowed(botId, storeId) {
+    const store = storeId ? this.getStoreById(storeId) : this.getActiveStore();
+    if (!store.enabled || store.status === "ARCHIVED") return false;
+    if (store.assignedBotMode === "GLOBAL") return true;
+    return store.assignedBotId === botId;
   }
-  isStoreAdmin(isOwner, senderDigits) {
+  resolveStoreForBot(botId, preferredStoreId) {
+    if (preferredStoreId) {
+      const target = this.getStoreById(preferredStoreId);
+      if (target.status === "ACTIVE") return target;
+    }
+    const active = this.getActiveStore();
+    if (active.enabled && active.status === "ACTIVE" && (active.assignedBotMode === "GLOBAL" || active.assignedBotId === botId)) {
+      return active;
+    }
+    const specific = this.state.stores.find(
+      (s2) => s2.status === "ACTIVE" && s2.enabled && s2.assignedBotMode === "SPECIFIC" && s2.assignedBotId === botId
+    );
+    if (specific) return specific;
+    return active;
+  }
+  isStoreAdmin(isOwner, senderDigits, storeId) {
     if (isOwner) return true;
     const clean = normalizePhoneDigits(senderDigits);
-    return Boolean(clean && this.state.profile.adminPhones.includes(clean));
+    if (!clean) return false;
+    const store = storeId ? this.getStoreById(storeId) : this.getActiveStore();
+    if (store.adminPhones.includes(clean)) return true;
+    const staff = this.state.staff.find(
+      (st) => st.storeId === store.id && st.active && st.phone && normalizePhoneDigits(st.phone) === clean && ["OWNER", "ADMIN", "MANAGER"].includes(st.role)
+    );
+    return Boolean(staff);
   }
-  updateProfile(patch) {
-    const nextScope = patch.assignedBotMode === "SPECIFIC" ? "SPECIFIC" : patch.assignedBotMode === "GLOBAL" ? "GLOBAL" : this.state.profile.assignedBotMode;
-    this.state.profile = {
-      ...this.state.profile,
-      storeName: typeof patch.storeName === "string" && patch.storeName.trim() ? patch.storeName.trim().slice(0, 80) : this.state.profile.storeName,
-      tagline: typeof patch.tagline === "string" ? patch.tagline.trim().slice(0, 140) : this.state.profile.tagline,
-      description: typeof patch.description === "string" ? patch.description.trim().slice(0, 500) : this.state.profile.description,
-      phoneNumber: typeof patch.phoneNumber === "string" ? normalizePhoneDigits(patch.phoneNumber) : this.state.profile.phoneNumber,
-      address: typeof patch.address === "string" ? patch.address.trim().slice(0, 200) : this.state.profile.address,
-      openHours: typeof patch.openHours === "string" ? patch.openHours.trim().slice(0, 80) : this.state.profile.openHours,
-      assignedBotMode: nextScope,
-      assignedBotId: typeof patch.assignedBotId === "string" && patch.assignedBotId.trim() ? patch.assignedBotId.trim() : this.state.profile.assignedBotId,
-      adminPhones: Array.isArray(patch.adminPhones) ? Array.from(new Set(patch.adminPhones.map((n) => normalizePhoneDigits(n)).filter(Boolean))) : this.state.profile.adminPhones,
-      enabled: typeof patch.enabled === "boolean" ? patch.enabled : this.state.profile.enabled,
-      updatedAtMs: Date.now()
+  // --- Store CRUD ---
+  createStore(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "store:manage");
+    const name = String(input.name ?? "").trim();
+    if (!name) throw new Error("Nama toko wajib diisi.");
+    const now = Date.now();
+    const code = (String(input.code ?? "").trim().toUpperCase() || `STR-${(this.state.stores.length + 1).toString().padStart(2, "0")}`).slice(0, 24);
+    if (this.state.stores.some((s2) => s2.code.toUpperCase() === code)) {
+      throw new Error(`Kode toko "${code}" sudah digunakan.`);
+    }
+    const store = {
+      id: genId("store"),
+      code,
+      name: name.slice(0, 80),
+      tagline: String(input.tagline ?? "").trim().slice(0, 140),
+      description: String(input.description ?? "").trim().slice(0, 500),
+      phoneNumber: normalizePhoneDigits(input.phoneNumber ?? ""),
+      address: String(input.address ?? "").trim().slice(0, 200),
+      openHours: String(input.openHours ?? "08:00 - 22:00 WIB").trim().slice(0, 80),
+      logoFileName: null,
+      status: "ACTIVE",
+      assignedBotMode: input.assignedBotMode === "SPECIFIC" ? "SPECIFIC" : "GLOBAL",
+      assignedBotId: String(input.assignedBotId ?? "default").trim() || "default",
+      adminPhones: Array.isArray(input.adminPhones) ? Array.from(new Set(input.adminPhones.map((n) => normalizePhoneDigits(n)).filter(Boolean))) : [],
+      enabled: true,
+      settings: {
+        ...DEFAULT_STORE_SETTINGS,
+        ...input.settings ?? {},
+        whatsappNotifications: {
+          ...DEFAULT_STORE_SETTINGS.whatsappNotifications,
+          ...input.settings?.whatsappNotifications ?? {}
+        }
+      },
+      createdAtMs: now,
+      updatedAtMs: now
     };
+    this.state.stores.push(store);
+    this.state.categories.push({
+      id: genId("cat"),
+      storeId: store.id,
+      name: "Umum",
+      slug: "umum",
+      description: "Kategori default toko",
+      sortOrder: 0,
+      createdAtMs: now,
+      updatedAtMs: now
+    });
+    this.appendAudit(store.id, actor, role, "STORE_CREATED", "STORE", store.id, `Toko baru "${store.name}" (${store.code}) dibuat.`);
     this.save();
-    this.logger.push("INFO", "STORE", `Profil toko "${this.state.profile.storeName}" diperbarui.`);
-    return this.getSnapshot();
+    this.emitTelemetry("STORE_CREATED", `Toko "${store.name}" (${store.code}) dibuat.`, {
+      outcome: "SUCCESS",
+      metadata: { storeId: store.id, code: store.code }
+    });
+    return { ...store };
+  }
+  updateStore(storeId, patch, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "store:manage");
+    const store = this.getStoreById(storeId);
+    if (typeof patch.code === "string" && patch.code.trim()) {
+      const nextCode = patch.code.trim().toUpperCase().slice(0, 24);
+      if (this.state.stores.some((s2) => s2.id !== store.id && s2.code.toUpperCase() === nextCode)) {
+        throw new Error(`Kode toko "${nextCode}" sudah dipakai toko lain.`);
+      }
+      store.code = nextCode;
+    }
+    if (typeof patch.name === "string" && patch.name.trim()) {
+      store.name = patch.name.trim().slice(0, 80);
+    }
+    if (typeof patch.tagline === "string") store.tagline = patch.tagline.trim().slice(0, 140);
+    if (typeof patch.description === "string") store.description = patch.description.trim().slice(0, 500);
+    if (typeof patch.phoneNumber === "string") store.phoneNumber = normalizePhoneDigits(patch.phoneNumber);
+    if (typeof patch.address === "string") store.address = patch.address.trim().slice(0, 200);
+    if (typeof patch.openHours === "string") store.openHours = patch.openHours.trim().slice(0, 80);
+    if (patch.assignedBotMode === "GLOBAL" || patch.assignedBotMode === "SPECIFIC") {
+      store.assignedBotMode = patch.assignedBotMode;
+    }
+    if (typeof patch.assignedBotId === "string" && patch.assignedBotId.trim()) {
+      store.assignedBotId = patch.assignedBotId.trim();
+    }
+    if (Array.isArray(patch.adminPhones)) {
+      store.adminPhones = Array.from(new Set(patch.adminPhones.map((n) => normalizePhoneDigits(n)).filter(Boolean)));
+    }
+    if (typeof patch.enabled === "boolean") store.enabled = patch.enabled;
+    if (patch.settings) {
+      store.settings = {
+        ...store.settings,
+        ...patch.settings,
+        allowNegativeStock: typeof patch.settings.allowNegativeStock === "boolean" ? patch.settings.allowNegativeStock : store.settings.allowNegativeStock,
+        taxRatePercent: patch.settings.taxRatePercent !== void 0 ? Math.max(0, Math.min(50, Number(patch.settings.taxRatePercent) || 0)) : store.settings.taxRatePercent,
+        defaultShippingCost: patch.settings.defaultShippingCost !== void 0 ? Math.max(0, Math.round(Number(patch.settings.defaultShippingCost) || 0)) : store.settings.defaultShippingCost,
+        lowStockDefaultThreshold: patch.settings.lowStockDefaultThreshold !== void 0 ? Math.max(0, Math.floor(Number(patch.settings.lowStockDefaultThreshold) || 0)) : store.settings.lowStockDefaultThreshold,
+        whatsappNotifications: {
+          ...store.settings.whatsappNotifications,
+          ...patch.settings.whatsappNotifications ?? {}
+        }
+      };
+    }
+    store.updatedAtMs = Date.now();
+    this.appendAudit(store.id, actor, role, "STORE_UPDATED", "STORE", store.id, `Pengaturan toko "${store.name}" diperbarui.`);
+    this.save();
+    this.logger.push("INFO", "STORE", `Profil toko "${store.name}" diperbarui.`);
+    return { ...store };
+  }
+  archiveStore(storeId, archive = true, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "store:archive");
+    const store = this.getStoreById(storeId);
+    if (archive && this.state.stores.filter((s2) => s2.status === "ACTIVE").length <= 1 && store.status === "ACTIVE") {
+      throw new Error("Minimal satu toko aktif harus dipertahankan.");
+    }
+    store.status = archive ? "ARCHIVED" : "ACTIVE";
+    store.updatedAtMs = Date.now();
+    if (archive && this.state.activeStoreId === store.id) {
+      const nextActive = this.state.stores.find((s2) => s2.id !== store.id && s2.status === "ACTIVE");
+      if (nextActive) this.state.activeStoreId = nextActive.id;
+    }
+    this.appendAudit(store.id, actor, role, archive ? "STORE_ARCHIVED" : "STORE_RESTORED", "STORE", store.id, `Status toko "${store.name}" -> ${store.status}`);
+    this.save();
+    return { ...store };
   }
   saveImageFromBase64(base64Raw, prefix) {
     const stripped = base64Raw.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "").trim();
@@ -331804,36 +332504,90 @@ var StoreManager = class {
     const mimeType = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
     return { absPath, mimeType, fileName: clean };
   }
-  uploadProfileLogo(imageBase64) {
-    const prevLogo = this.state.profile.logoFileName;
+  uploadProfileLogo(imageBase64, storeId) {
+    const store = storeId ? this.getStoreById(storeId) : this.getActiveStore();
+    const prevLogo = store.logoFileName;
     const fileName = this.saveImageFromBase64(imageBase64, "store_logo");
-    this.state.profile.logoFileName = fileName;
-    this.state.profile.updatedAtMs = Date.now();
+    store.logoFileName = fileName;
+    store.updatedAtMs = Date.now();
     this.save();
     if (prevLogo && prevLogo !== fileName) {
       const oldAbs = resolveSafeSubpath(this.mediaDir, import_node_path9.default.basename(prevLogo));
       if (import_node_fs10.default.existsSync(oldAbs)) import_node_fs10.default.unlinkSync(oldAbs);
     }
-    return this.getSnapshot();
+    return { ...store };
   }
-  upsertProduct(input) {
+  // --- Categories ---
+  upsertCategory(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "product:write");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const name = String(input.name ?? "").trim();
+    if (!name) throw new Error("Nama kategori wajib diisi.");
+    const slug = slugify(name);
+    const existing = input.id ? this.state.categories.find((c3) => c3.id === input.id && c3.storeId === store.id) : void 0;
+    const conflict = this.state.categories.find(
+      (c3) => c3.storeId === store.id && c3.slug === slug && c3.id !== existing?.id
+    );
+    if (conflict) throw new Error(`Kategori "${name}" sudah ada di toko ini.`);
+    const now = Date.now();
+    const cat = {
+      id: existing?.id || genId("cat"),
+      storeId: store.id,
+      name: name.slice(0, 60),
+      slug,
+      description: String(input.description ?? existing?.description ?? "").trim().slice(0, 200),
+      sortOrder: typeof input.sortOrder === "number" ? input.sortOrder : existing?.sortOrder ?? 0,
+      createdAtMs: existing?.createdAtMs ?? now,
+      updatedAtMs: now
+    };
+    this.state.categories = [cat, ...this.state.categories.filter((c3) => c3.id !== cat.id)];
+    this.appendAudit(store.id, actor, role, "CATEGORY_UPSERT", "CATEGORY", cat.id, `Kategori "${cat.name}" disimpan.`);
+    this.save();
+    return { ...cat };
+  }
+  deleteCategory(storeId, categoryId, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "product:write");
+    this.state.categories = this.state.categories.filter((c3) => !(c3.id === categoryId && c3.storeId === storeId));
+    this.appendAudit(storeId, actor, role, "CATEGORY_DELETED", "CATEGORY", categoryId, `Kategori ${categoryId} dihapus.`);
+    this.save();
+  }
+  // --- Products ---
+  upsertProduct(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "product:write");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
     const name = String(input.name ?? "").trim();
     if (!name) throw new Error("Nama produk wajib diisi.");
     const price = Math.max(0, Math.round(Number(input.price ?? 0)));
-    if (!Number.isFinite(price)) throw new Error("Harga produk tidak valid.");
-    const stock = Math.max(0, Math.floor(Number(input.stock ?? 0)));
-    if (!Number.isFinite(stock)) throw new Error("Stok produk tidak valid.");
-    const existing = input.id ? this.state.products.find((p) => p.id === input.id) : void 0;
+    if (!Number.isFinite(price)) throw new Error("Harga jual tidak valid.");
+    const costPrice = Math.max(0, Math.round(Number(input.costPrice ?? 0)));
+    if (!Number.isFinite(costPrice)) throw new Error("Harga modal (HPP) tidak valid.");
+    const wholesalePrice = Math.max(0, Math.round(Number(input.wholesalePrice ?? 0)));
+    const wholesaleMinQty = Math.max(1, Math.floor(Number(input.wholesaleMinQty ?? 5) || 5));
+    const rawStock = Math.floor(Number(input.stock ?? 0));
+    if (!Number.isFinite(rawStock)) throw new Error("Stok produk tidak valid.");
+    if (!store.settings.allowNegativeStock && rawStock < 0) {
+      throw new Error("Stok negatif tidak diizinkan oleh kebijakan toko.");
+    }
+    const existing = input.id ? this.state.products.find((p) => p.id === input.id && p.storeId === store.id) : void 0;
     const cleanSku = String(
       input.sku || existing?.sku || `${name.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 5) || "PRD"}-${Math.floor(
         100 + Math.random() * 899
       )}`
     ).trim().toUpperCase();
     const conflictSku = this.state.products.find(
-      (p) => p.sku.toUpperCase() === cleanSku && p.id !== existing?.id
+      (p) => p.storeId === store.id && p.sku.toUpperCase() === cleanSku && p.id !== existing?.id
     );
     if (conflictSku) {
-      throw new Error(`SKU "${cleanSku}" sudah digunakan oleh produk lain.`);
+      throw new Error(`SKU "${cleanSku}" sudah digunakan di toko ${store.name}.`);
+    }
+    const barcode = typeof input.barcode === "string" ? input.barcode.trim().slice(0, 64) : existing?.barcode;
+    if (barcode) {
+      const conflictBarcode = this.state.products.find(
+        (p) => p.storeId === store.id && p.barcode === barcode && p.id !== existing?.id
+      );
+      if (conflictBarcode) {
+        throw new Error(`Barcode "${barcode}" sudah dipakai produk "${conflictBarcode.name}".`);
+      }
     }
     let imageFileName = existing?.imageFileName ?? null;
     if (input.removeImage) {
@@ -331843,192 +332597,1249 @@ var StoreManager = class {
     }
     const variants = Array.isArray(input.variants) ? input.variants.filter((v) => v && typeof v.name === "string" && v.name.trim()).map((v) => ({
       name: v.name.trim().slice(0, 60),
+      skuSuffix: typeof v.skuSuffix === "string" ? v.skuSuffix.trim().slice(0, 20) : void 0,
       priceDelta: Number.isFinite(Number(v.priceDelta)) ? Math.round(Number(v.priceDelta)) : 0,
+      costDelta: Number.isFinite(Number(v.costDelta)) ? Math.round(Number(v.costDelta)) : 0,
       stock: typeof v.stock === "number" && Number.isFinite(v.stock) ? Math.max(0, Math.floor(v.stock)) : void 0
     })) : existing?.variants ?? [];
     let status = input.status === "DRAFT" || input.status === "OUT_OF_STOCK" || input.status === "ACTIVE" ? input.status : existing?.status || "ACTIVE";
-    if (stock === 0 && status === "ACTIVE") {
+    if (rawStock <= 0 && status === "ACTIVE") {
       status = "OUT_OF_STOCK";
-    } else if (stock > 0 && status === "OUT_OF_STOCK" && input.status !== "OUT_OF_STOCK") {
+    } else if (rawStock > 0 && status === "OUT_OF_STOCK" && input.status !== "OUT_OF_STOCK") {
       status = "ACTIVE";
     }
+    const catName = String(input.category || existing?.category || "Umum").trim().slice(0, 50) || "Umum";
+    let catObj = this.state.categories.find(
+      (c3) => c3.storeId === store.id && (c3.id === input.categoryId || c3.name.toLowerCase() === catName.toLowerCase())
+    );
+    if (!catObj) {
+      catObj = this.upsertCategory({ storeId: store.id, name: catName }, actor, role);
+    }
+    const now = Date.now();
     const product = {
-      id: existing?.id || generateId2("prod"),
+      id: existing?.id || genId("prod"),
+      storeId: store.id,
       sku: cleanSku,
+      barcode: barcode || void 0,
       name: name.slice(0, 120),
-      category: String(input.category || existing?.category || "UMUM").trim().slice(0, 50),
+      categoryId: catObj.id,
+      category: catObj.name,
+      unit: String(input.unit ?? existing?.unit ?? "pcs").trim().slice(0, 20) || "pcs",
+      costPrice,
       price,
-      stock,
+      wholesalePrice,
+      wholesaleMinQty,
+      stock: rawStock,
+      lowStockThreshold: Math.max(
+        0,
+        Math.floor(
+          Number(
+            input.lowStockThreshold ?? existing?.lowStockThreshold ?? store.settings.lowStockDefaultThreshold
+          )
+        )
+      ),
       status,
       description: String(input.description ?? existing?.description ?? "").trim().slice(0, 1e3),
       variants,
       imageFileName,
-      updatedAtMs: Date.now()
+      createdAtMs: existing?.createdAtMs ?? now,
+      updatedAtMs: now
     };
+    const stockBefore = existing ? existing.stock : 0;
     this.state.products = [product, ...this.state.products.filter((p) => p.id !== product.id)];
+    if (!existing && product.stock !== 0) {
+      this.pushStockMovement({
+        storeId: store.id,
+        product,
+        type: "STOCK_IN",
+        qtyDelta: product.stock,
+        stockBefore: 0,
+        stockAfter: product.stock,
+        unitCost: product.costPrice,
+        reason: "Stok awal produk baru",
+        actor
+      });
+    } else if (existing && product.stock !== stockBefore) {
+      this.pushStockMovement({
+        storeId: store.id,
+        product,
+        type: "ADJUSTMENT",
+        qtyDelta: product.stock - stockBefore,
+        stockBefore,
+        stockAfter: product.stock,
+        unitCost: product.costPrice,
+        reason: "Penyesuaian stok via edit produk",
+        actor
+      });
+    }
+    this.appendAudit(store.id, actor, role, existing ? "PRODUCT_UPDATED" : "PRODUCT_CREATED", "PRODUCT", product.id, `${product.sku} - ${product.name}`);
     this.save();
-    this.logger.push("INFO", "STORE", `Produk "${product.name}" (${product.sku}) disimpan.`);
-    return this.getSnapshot();
+    this.emitTelemetry("PRODUCT_SAVED", `Produk ${product.sku} (${product.name}) disimpan di ${store.name}.`, {
+      outcome: "SUCCESS",
+      metadata: { storeId: store.id, productId: product.id, sku: product.sku, stock: product.stock }
+    });
+    this.checkLowStockAndNotify(store, product);
+    return { ...product, variants: product.variants.map((v) => ({ ...v })) };
   }
-  deleteProduct(id) {
+  deleteProduct(id, storeId, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "product:write");
     const cleanId = String(id ?? "").trim();
-    const target = this.state.products.find((p) => p.id === cleanId);
-    this.state.products = this.state.products.filter((p) => p.id !== cleanId);
-    this.save();
-    if (target?.imageFileName) {
+    const target = this.state.products.find((p) => p.id === cleanId && (!storeId || p.storeId === storeId));
+    if (!target) return;
+    this.state.products = this.state.products.filter((p) => p.id !== target.id);
+    if (target.imageFileName) {
       const abs = resolveSafeSubpath(this.mediaDir, import_node_path9.default.basename(target.imageFileName));
       if (import_node_fs10.default.existsSync(abs)) import_node_fs10.default.unlinkSync(abs);
     }
-    if (target) {
-      this.logger.push("WARN", "STORE", `Produk "${target.name}" (${target.sku}) dihapus.`);
-    }
-    return this.getSnapshot();
+    this.appendAudit(target.storeId, actor, role, "PRODUCT_DELETED", "PRODUCT", target.id, `${target.sku} - ${target.name} dihapus.`);
+    this.save();
   }
-  findProductByQuery(query) {
+  findProductByQuery(query, storeId) {
+    const sid = storeId || this.state.activeStoreId;
     const q = String(query ?? "").trim().toLowerCase();
     if (!q) return null;
-    return this.state.products.find((p) => p.sku.toLowerCase() === q) || this.state.products.find((p) => p.name.toLowerCase() === q) || this.state.products.find(
-      (p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)
-    ) || null;
+    const list = this.state.products.filter((p) => p.storeId === sid);
+    return list.find((p) => p.sku.toLowerCase() === q || p.barcode && p.barcode.toLowerCase() === q) || list.find((p) => p.name.toLowerCase() === q) || list.find((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)) || null;
   }
-  adjustProductStock(queryOrId, newStock) {
-    const target = this.state.products.find((p) => p.id === queryOrId) || this.findProductByQuery(queryOrId);
-    if (!target) {
-      throw new Error(`Produk "${queryOrId}" tidak ditemukan.`);
+  exportProductsCsv(storeId) {
+    const store = storeId ? this.getStoreById(storeId) : this.getActiveStore();
+    const list = this.state.products.filter((p) => p.storeId === store.id);
+    const header = ["sku", "barcode", "name", "category", "unit", "costPrice", "price", "wholesalePrice", "wholesaleMinQty", "stock", "lowStockThreshold", "status"];
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = list.map(
+      (p) => [
+        p.sku,
+        p.barcode ?? "",
+        p.name,
+        p.category,
+        p.unit,
+        p.costPrice,
+        p.price,
+        p.wholesalePrice,
+        p.wholesaleMinQty,
+        p.stock,
+        p.lowStockThreshold,
+        p.status
+      ].map(esc).join(",")
+    );
+    return [header.join(","), ...rows].join("\n");
+  }
+  importProductsCsv(csvText, storeId, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "product:write");
+    const store = storeId ? this.getStoreById(storeId) : this.getActiveStore();
+    const lines = String(csvText ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) {
+      throw new Error("CSV minimal berisi header dan 1 baris produk.");
     }
-    const safeStock = Math.max(0, Math.floor(Number(newStock)));
-    if (!Number.isFinite(safeStock)) throw new Error("Nilai stok tidak valid.");
-    target.stock = safeStock;
-    target.status = safeStock === 0 ? "OUT_OF_STOCK" : target.status === "DRAFT" ? "DRAFT" : "ACTIVE";
-    target.updatedAtMs = Date.now();
-    this.save();
-    this.logger.push("INFO", "STORE", `Stok "${target.name}" (${target.sku}) diubah menjadi ${safeStock}.`);
-    return { ...target };
+    const headers = lines[0].split(",").map((h2) => h2.replace(/^"|"$/g, "").trim().toLowerCase());
+    let imported = 0;
+    const errors = [];
+    for (let i2 = 1; i2 < lines.length; i2 += 1) {
+      const cols = lines[i2].match(/("([^"]|"")*"|[^,]*)/g)?.filter((_, idx) => idx % 2 === 0) ?? lines[i2].split(",");
+      const row = {};
+      headers.forEach((h2, idx) => {
+        row[h2] = String(cols[idx] ?? "").replace(/^"|"$/g, "").replace(/""/g, '"').trim();
+      });
+      try {
+        const existing = row.sku ? this.state.products.find((p) => p.storeId === store.id && p.sku.toUpperCase() === row.sku.toUpperCase()) : void 0;
+        this.upsertProduct(
+          {
+            id: existing?.id,
+            storeId: store.id,
+            sku: row.sku || void 0,
+            barcode: row.barcode || void 0,
+            name: row.name,
+            category: row.category || "Umum",
+            unit: row.unit || "pcs",
+            costPrice: Number(row.costprice || 0),
+            price: Number(row.price || 0),
+            wholesalePrice: Number(row.wholesaleprice || 0),
+            wholesaleMinQty: Number(row.wholesaleminqty || 5),
+            stock: Number(row.stock || 0),
+            lowStockThreshold: Number(row.lowstockthreshold || store.settings.lowStockDefaultThreshold),
+            status: ["ACTIVE", "DRAFT", "OUT_OF_STOCK"].includes((row.status || "").toUpperCase()) ? row.status.toUpperCase() : "ACTIVE"
+          },
+          actor,
+          role
+        );
+        imported += 1;
+      } catch (err) {
+        errors.push(`Baris ${i2 + 1}: ${err instanceof Error ? err.message : "Gagal impor"}`);
+      }
+    }
+    return { imported, errors };
   }
-  createOrder(input) {
-    const customerName = String(input.customerName ?? "").trim() || "Pelanggan";
-    const customerPhone = normalizePhoneDigits(input.customerPhone);
-    if (!customerPhone || customerPhone.length < 6) {
+  // --- Inventory Management ---
+  pushStockMovement(params) {
+    const rec = {
+      id: genId("stk"),
+      storeId: params.storeId,
+      productId: params.product.id,
+      sku: params.product.sku,
+      productName: params.product.name,
+      variantName: params.variantName,
+      type: params.type,
+      qtyDelta: params.qtyDelta,
+      stockBefore: params.stockBefore,
+      stockAfter: params.stockAfter,
+      unitCost: params.unitCost,
+      reason: params.reason.trim().slice(0, 200) || params.type,
+      referenceId: params.referenceId,
+      transferPairStoreId: params.transferPairStoreId,
+      actor: params.actor || "system",
+      createdAtMs: Date.now()
+    };
+    this.state.stockMovements = [rec, ...this.state.stockMovements].slice(0, 2e3);
+    return rec;
+  }
+  checkLowStockAndNotify(store, product) {
+    if (product.stock > product.lowStockThreshold) return;
+    this.emitTelemetry(
+      "INVENTORY_LOW_STOCK",
+      `Stok rendah "${product.name}" (${product.sku}) di ${store.name}: tersisa ${product.stock} ${product.unit}.`,
+      {
+        severity: product.stock <= 0 ? "ERROR" : "WARN",
+        outcome: "INFO",
+        botId: store.assignedBotId,
+        metadata: { storeId: store.id, productId: product.id, sku: product.sku, stock: product.stock, threshold: product.lowStockThreshold }
+      }
+    );
+    this.automationHook?.({
+      trigger: "BUSINESS_LOW_STOCK",
+      storeId: store.id,
+      botId: store.assignedBotId,
+      summary: `Stok rendah ${product.name} (${product.sku}): ${product.stock} ${product.unit}`,
+      metadata: { storeId: store.id, sku: product.sku, stock: product.stock }
+    });
+    if (store.settings.whatsappNotifications.notifyOwnerLowStock && store.adminPhones.length > 0) {
+      void this.notificationHook?.({
+        storeId: store.id,
+        botId: store.assignedBotId,
+        targetPhones: store.adminPhones,
+        kind: "LOW_STOCK",
+        message: `\u26A0\uFE0F *ALERT STOK RENDAH (${store.name})*
+Produk: *${product.name}* (${product.sku})
+Sisa Stok: *${product.stock} ${product.unit}* (Batas: ${product.lowStockThreshold})`
+      });
+    }
+  }
+  recordStockMovement(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "inventory:write");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const product = this.state.products.find((p) => p.storeId === store.id && p.id === input.productIdOrSku) || this.findProductByQuery(input.productIdOrSku, store.id);
+    if (!product) throw new Error(`Produk "${input.productIdOrSku}" tidak ditemukan di toko ${store.name}.`);
+    const reason = String(input.reason ?? "").trim();
+    if (!reason) throw new Error("Alasan pergerakan stok wajib diisi.");
+    const qtyNum = Math.floor(Number(input.qty));
+    if (!Number.isFinite(qtyNum)) throw new Error("Jumlah stok tidak valid.");
+    const before = product.stock;
+    let delta = 0;
+    if (input.type === "STOCK_IN") {
+      if (qtyNum <= 0) throw new Error("Jumlah stok masuk harus > 0.");
+      delta = qtyNum;
+    } else if (input.type === "STOCK_OUT") {
+      if (qtyNum <= 0) throw new Error("Jumlah stok keluar harus > 0.");
+      delta = -qtyNum;
+    } else {
+      if (!store.settings.allowNegativeStock && qtyNum < 0) {
+        throw new Error("Penyesuaian ke stok negatif ditolak oleh kebijakan toko.");
+      }
+      delta = qtyNum - before;
+    }
+    const after = before + delta;
+    if (!store.settings.allowNegativeStock && after < 0) {
+      throw new Error(`Stok "${product.name}" tidak mencukupi (tersedia ${before}, diminta keluar ${Math.abs(delta)}).`);
+    }
+    product.stock = after;
+    if (typeof input.unitCost === "number" && Number.isFinite(input.unitCost) && input.unitCost >= 0) {
+      product.costPrice = Math.round(input.unitCost);
+    }
+    product.status = after <= 0 ? "OUT_OF_STOCK" : product.status === "DRAFT" ? "DRAFT" : "ACTIVE";
+    product.updatedAtMs = Date.now();
+    const movement = this.pushStockMovement({
+      storeId: store.id,
+      product,
+      type: input.type,
+      qtyDelta: delta,
+      stockBefore: before,
+      stockAfter: after,
+      unitCost: product.costPrice,
+      reason,
+      referenceId: input.referenceId,
+      actor
+    });
+    this.appendAudit(store.id, actor, role, `INVENTORY_${input.type}`, "PRODUCT", product.id, `${product.sku}: ${before} -> ${after} (${reason})`);
+    this.save();
+    this.emitTelemetry("INVENTORY_MOVEMENT", `${input.type} ${product.sku}: ${before} -> ${after} (${reason})`, {
+      outcome: "SUCCESS",
+      metadata: { storeId: store.id, sku: product.sku, before, after, type: input.type }
+    });
+    this.checkLowStockAndNotify(store, product);
+    return { product: { ...product }, movement };
+  }
+  adjustProductStock(queryOrId, newStock, storeId, actor = "owner") {
+    const res = this.recordStockMovement(
+      {
+        storeId,
+        productIdOrSku: queryOrId,
+        type: "ADJUSTMENT",
+        qty: newStock,
+        reason: "Penyesuaian stok cepat"
+      },
+      actor,
+      "OWNER"
+    );
+    return res.product;
+  }
+  transferStockBetweenStores(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "inventory:transfer");
+    const fromStore = this.getStoreById(input.fromStoreId);
+    const toStore = this.getStoreById(input.toStoreId);
+    if (fromStore.id === toStore.id) throw new Error("Toko asal dan tujuan transfer harus berbeda.");
+    const qty = Math.floor(Number(input.qty));
+    if (!Number.isFinite(qty) || qty <= 0) throw new Error("Jumlah transfer harus > 0.");
+    const src = this.state.products.find((p) => p.storeId === fromStore.id && p.id === input.productIdOrSku) || this.findProductByQuery(input.productIdOrSku, fromStore.id);
+    if (!src) throw new Error(`Produk "${input.productIdOrSku}" tidak ditemukan di ${fromStore.name}.`);
+    if (!fromStore.settings.allowNegativeStock && src.stock < qty) {
+      throw new Error(`Stok "${src.name}" di ${fromStore.name} hanya ${src.stock} (diminta ${qty}).`);
+    }
+    let dest = this.state.products.find(
+      (p) => p.storeId === toStore.id && p.sku.toUpperCase() === src.sku.toUpperCase()
+    );
+    const now = Date.now();
+    const transferId = genId("trf");
+    const reason = String(input.reason ?? "").trim() || `Transfer stok ${fromStore.code} -> ${toStore.code}`;
+    const srcBefore = src.stock;
+    src.stock -= qty;
+    src.status = src.stock <= 0 ? "OUT_OF_STOCK" : src.status;
+    src.updatedAtMs = now;
+    this.pushStockMovement({
+      storeId: fromStore.id,
+      product: src,
+      type: "TRANSFER_OUT",
+      qtyDelta: -qty,
+      stockBefore: srcBefore,
+      stockAfter: src.stock,
+      unitCost: src.costPrice,
+      reason,
+      referenceId: transferId,
+      transferPairStoreId: toStore.id,
+      actor
+    });
+    if (!dest) {
+      dest = {
+        ...src,
+        id: genId("prod"),
+        storeId: toStore.id,
+        stock: 0,
+        status: "ACTIVE",
+        variants: src.variants.map((v) => ({ ...v })),
+        createdAtMs: now,
+        updatedAtMs: now
+      };
+      this.state.products.unshift(dest);
+    }
+    const destBefore = dest.stock;
+    dest.stock += qty;
+    dest.status = dest.stock > 0 && dest.status === "OUT_OF_STOCK" ? "ACTIVE" : dest.status;
+    dest.updatedAtMs = now;
+    this.pushStockMovement({
+      storeId: toStore.id,
+      product: dest,
+      type: "TRANSFER_IN",
+      qtyDelta: qty,
+      stockBefore: destBefore,
+      stockAfter: dest.stock,
+      unitCost: src.costPrice,
+      reason,
+      referenceId: transferId,
+      transferPairStoreId: fromStore.id,
+      actor
+    });
+    this.appendAudit(fromStore.id, actor, role, "STOCK_TRANSFER", "PRODUCT", src.id, `Transfer ${qty} ${src.sku} ke ${toStore.name}`);
+    this.save();
+    this.emitTelemetry("STOCK_TRANSFER", `Transfer ${qty}x ${src.sku}: ${fromStore.name} -> ${toStore.name}`, {
+      outcome: "SUCCESS",
+      metadata: { transferId, fromStoreId: fromStore.id, toStoreId: toStore.id, sku: src.sku, qty }
+    });
+    this.checkLowStockAndNotify(fromStore, src);
+    return { fromProduct: { ...src }, toProduct: { ...dest }, transferId };
+  }
+  upsertSupplier(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "inventory:write");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const name = String(input.name ?? "").trim();
+    if (!name) throw new Error("Nama supplier wajib diisi.");
+    const existing = input.id ? this.state.suppliers.find((s2) => s2.id === input.id && s2.storeId === store.id) : void 0;
+    const now = Date.now();
+    const sup = {
+      id: existing?.id || genId("sup"),
+      storeId: store.id,
+      name: name.slice(0, 100),
+      phone: normalizePhoneDigits(input.phone ?? ""),
+      email: typeof input.email === "string" ? input.email.trim().slice(0, 100) : existing?.email,
+      address: typeof input.address === "string" ? input.address.trim().slice(0, 200) : existing?.address,
+      notes: typeof input.notes === "string" ? input.notes.trim().slice(0, 300) : existing?.notes,
+      createdAtMs: existing?.createdAtMs ?? now,
+      updatedAtMs: now
+    };
+    this.state.suppliers = [sup, ...this.state.suppliers.filter((s2) => s2.id !== sup.id)];
+    this.appendAudit(store.id, actor, role, "SUPPLIER_SAVED", "SUPPLIER", sup.id, `Supplier "${sup.name}" disimpan.`);
+    this.save();
+    return { ...sup };
+  }
+  recordPurchase(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "inventory:write");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    if (!Array.isArray(input.items) || input.items.length === 0) {
+      throw new Error("Minimal 1 item pembelian stok wajib dipilih.");
+    }
+    const supplier = input.supplierId ? this.state.suppliers.find((s2) => s2.id === input.supplierId && s2.storeId === store.id) : void 0;
+    const supplierName = supplier?.name || String(input.supplierName ?? "").trim() || "Supplier Umum";
+    const purchaseId = genId("pur");
+    const builtItems = [];
+    for (const reqItem of input.items) {
+      const qty = Math.floor(Number(reqItem.qty));
+      const unitCost = Math.max(0, Math.round(Number(reqItem.unitCost)));
+      if (!Number.isFinite(qty) || qty <= 0) throw new Error("Qty pembelian harus > 0.");
+      const prod = this.state.products.find((p) => p.storeId === store.id && p.id === reqItem.productIdOrSku) || this.findProductByQuery(reqItem.productIdOrSku, store.id);
+      if (!prod) throw new Error(`Produk "${reqItem.productIdOrSku}" tidak ditemukan.`);
+      builtItems.push({
+        productId: prod.id,
+        sku: prod.sku,
+        name: prod.name,
+        qty,
+        unitCost,
+        lineTotal: qty * unitCost
+      });
+    }
+    for (const item of builtItems) {
+      const prod = this.state.products.find((p) => p.id === item.productId);
+      const before = prod.stock;
+      prod.stock += item.qty;
+      prod.costPrice = item.unitCost;
+      if (prod.stock > 0 && prod.status === "OUT_OF_STOCK") prod.status = "ACTIVE";
+      prod.updatedAtMs = Date.now();
+      this.pushStockMovement({
+        storeId: store.id,
+        product: prod,
+        type: "PURCHASE_IN",
+        qtyDelta: item.qty,
+        stockBefore: before,
+        stockAfter: prod.stock,
+        unitCost: item.unitCost,
+        reason: `Pembelian dari ${supplierName}`,
+        referenceId: purchaseId,
+        actor
+      });
+    }
+    const totalCost = builtItems.reduce((s2, i2) => s2 + i2.lineTotal, 0);
+    const record = {
+      id: purchaseId,
+      storeId: store.id,
+      purchaseCode: genCode("PO"),
+      supplierId: supplier?.id,
+      supplierName,
+      items: builtItems,
+      totalCost,
+      note: typeof input.note === "string" ? input.note.trim().slice(0, 250) : void 0,
+      actor,
+      createdAtMs: Date.now()
+    };
+    this.state.purchases = [record, ...this.state.purchases].slice(0, 300);
+    this.appendAudit(store.id, actor, role, "PURCHASE_RECORDED", "PURCHASE", record.id, `${record.purchaseCode} total ${formatRupiah(totalCost)}`);
+    this.save();
+    return { ...record };
+  }
+  getInventoryValuation(storeId) {
+    const store = storeId ? this.getStoreById(storeId) : this.getActiveStore();
+    const prods = this.state.products.filter((p) => p.storeId === store.id);
+    let totalUnits = 0;
+    let valuationAtCost = 0;
+    let valuationAtRetail = 0;
+    const lowStockProducts = [];
+    for (const p of prods) {
+      const qty = Math.max(0, p.stock);
+      totalUnits += qty;
+      valuationAtCost += qty * (p.costPrice || 0);
+      valuationAtRetail += qty * (p.price || 0);
+      if (p.stock <= p.lowStockThreshold) {
+        lowStockProducts.push({ ...p });
+      }
+    }
+    return {
+      storeId: store.id,
+      skuCount: prods.length,
+      totalUnits,
+      valuationAtCost,
+      valuationAtRetail,
+      lowStockProducts
+    };
+  }
+  // --- Customer CRM ---
+  upsertCustomer(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "customer:write");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const phone = normalizePhoneDigits(input.phone);
+    if (!phone || phone.length < 6) throw new Error("Nomor WhatsApp pelanggan tidak valid.");
+    const existing = input.id && this.state.customers.find((c3) => c3.id === input.id && c3.storeId === store.id) || this.state.customers.find((c3) => c3.storeId === store.id && c3.phone === phone);
+    const now = Date.now();
+    const nextOptIn = typeof input.marketingOptIn === "boolean" ? input.marketingOptIn : existing?.marketingOptIn ?? true;
+    const cust = {
+      id: existing?.id || genId("cust"),
+      storeId: store.id,
+      name: String(input.name ?? existing?.name ?? "Pelanggan").trim().slice(0, 100) || "Pelanggan",
+      phone,
+      address: typeof input.address === "string" ? input.address.trim().slice(0, 250) : existing?.address ?? "",
+      notes: typeof input.notes === "string" ? input.notes.trim().slice(0, 400) : existing?.notes ?? "",
+      tags: Array.isArray(input.tags) ? Array.from(new Set(input.tags.map((t2) => String(t2).trim()).filter(Boolean))).slice(0, 15) : existing?.tags ?? [],
+      segment: input.segment ?? existing?.segment ?? "NEW",
+      loyaltyPoints: existing?.loyaltyPoints ?? 0,
+      totalOrders: existing?.totalOrders ?? 0,
+      totalSpent: existing?.totalSpent ?? 0,
+      marketingOptIn: nextOptIn,
+      optOutAtMs: nextOptIn ? null : existing?.optOutAtMs ?? now,
+      lastOrderAtMs: existing?.lastOrderAtMs ?? null,
+      createdAtMs: existing?.createdAtMs ?? now,
+      updatedAtMs: now
+    };
+    this.state.customers = [cust, ...this.state.customers.filter((c3) => c3.id !== cust.id)];
+    this.appendAudit(store.id, actor, role, "CUSTOMER_SAVED", "CUSTOMER", cust.id, `${cust.name} (${maskPhoneNumber(cust.phone, true)})`);
+    this.save();
+    return { ...cust, tags: [...cust.tags] };
+  }
+  setCustomerMarketingOptIn(storeId, phoneRaw, optIn) {
+    const phone = normalizePhoneDigits(phoneRaw);
+    if (!phone) return null;
+    const cust = this.state.customers.find((c3) => c3.storeId === storeId && c3.phone === phone);
+    if (!cust) return null;
+    cust.marketingOptIn = optIn;
+    cust.optOutAtMs = optIn ? null : Date.now();
+    cust.updatedAtMs = Date.now();
+    this.save();
+    return { ...cust };
+  }
+  touchCustomerOnOrder(storeId, customerName, customerPhone, orderTotal, isWholesale) {
+    const phone = normalizePhoneDigits(customerPhone);
+    if (!phone || phone.length < 6) return null;
+    const now = Date.now();
+    let cust = this.state.customers.find((c3) => c3.storeId === storeId && c3.phone === phone);
+    if (!cust) {
+      cust = {
+        id: genId("cust"),
+        storeId,
+        name: customerName || "Pelanggan",
+        phone,
+        address: "",
+        notes: "",
+        tags: isWholesale ? ["reseller"] : [],
+        segment: isWholesale ? "WHOLESALE" : "NEW",
+        loyaltyPoints: 0,
+        totalOrders: 0,
+        totalSpent: 0,
+        marketingOptIn: true,
+        optOutAtMs: null,
+        lastOrderAtMs: null,
+        createdAtMs: now,
+        updatedAtMs: now
+      };
+      this.state.customers.unshift(cust);
+    }
+    if (customerName && customerName !== "Pelanggan") {
+      cust.name = customerName.slice(0, 100);
+    }
+    cust.totalOrders += 1;
+    cust.totalSpent += Math.max(0, Math.round(orderTotal));
+    cust.loyaltyPoints += Math.floor(Math.max(0, orderTotal) / 1e4);
+    cust.lastOrderAtMs = now;
+    cust.updatedAtMs = now;
+    if (isWholesale) {
+      cust.segment = "WHOLESALE";
+    } else if (cust.totalSpent >= 2e6 || cust.totalOrders >= 10) {
+      cust.segment = "VIP";
+    } else if (cust.totalOrders >= 2) {
+      cust.segment = "REPEAT";
+    }
+    return cust;
+  }
+  // --- Cart & Pricing Engine ---
+  calculateCart(input) {
+    const store = this.getStoreById(input.storeId);
+    const reseller = input.resellerId ? this.state.resellers.find((r2) => r2.id === input.resellerId && r2.storeId === store.id && r2.active) : void 0;
+    const resellerRule = reseller ? this.state.wholesaleTiers.find((t2) => t2.tier === reseller.tier) : void 0;
+    const resellerDiscountPct = reseller ? reseller.discountPercentOverride ?? resellerRule?.discountPercent ?? 0 : 0;
+    const lines = [];
+    const stockIssues = [];
+    for (const reqLine of input.items ?? []) {
+      const qty = Math.max(1, Math.floor(Number(reqLine.qty || 1)));
+      const prod = this.state.products.find((p) => p.storeId === store.id && p.id === reqLine.productIdOrSku) || this.findProductByQuery(reqLine.productIdOrSku, store.id);
+      if (!prod) {
+        throw new Error(`Produk "${reqLine.productIdOrSku}" tidak ditemukan di toko ${store.name}.`);
+      }
+      let baseUnitPrice = prod.price;
+      let costUnit = prod.costPrice || 0;
+      let variantName;
+      if (reqLine.variantName) {
+        const v = prod.variants.find(
+          (item) => item.name.toLowerCase() === reqLine.variantName.trim().toLowerCase()
+        );
+        if (v) {
+          variantName = v.name;
+          baseUnitPrice = Math.max(0, prod.price + (v.priceDelta || 0));
+          costUnit = Math.max(0, costUnit + (v.costDelta || 0));
+        }
+      }
+      let effectiveUnitPrice = baseUnitPrice;
+      let wholesaleApplied = false;
+      if (prod.wholesalePrice > 0 && (reseller || qty >= (prod.wholesaleMinQty || 5))) {
+        effectiveUnitPrice = Math.min(effectiveUnitPrice, prod.wholesalePrice);
+        wholesaleApplied = true;
+      } else if (reseller && resellerDiscountPct > 0) {
+        effectiveUnitPrice = Math.max(0, Math.round(baseUnitPrice * (1 - resellerDiscountPct / 100)));
+        wholesaleApplied = true;
+      }
+      const rawLineGross = effectiveUnitPrice * qty;
+      const lineDiscount = Math.min(rawLineGross, Math.max(0, Math.round(Number(reqLine.manualDiscount || 0))));
+      const lineTotal = Math.max(0, rawLineGross - lineDiscount);
+      if (!store.settings.allowNegativeStock && prod.stock < qty) {
+        stockIssues.push({
+          sku: prod.sku,
+          name: prod.name,
+          requested: qty,
+          available: prod.stock
+        });
+      }
+      lines.push({
+        productId: prod.id,
+        sku: prod.sku,
+        name: prod.name,
+        category: prod.category,
+        variantName,
+        qty,
+        unit: prod.unit,
+        baseUnitPrice,
+        effectiveUnitPrice,
+        costPriceSnapshot: costUnit,
+        lineDiscount,
+        lineTotal,
+        wholesaleApplied,
+        availableStock: prod.stock
+      });
+    }
+    const subtotal = lines.reduce((s2, l) => s2 + l.effectiveUnitPrice * l.qty, 0);
+    const itemDiscountTotal = lines.reduce((s2, l) => s2 + l.lineDiscount, 0);
+    const netAfterItemDiscount = Math.max(0, subtotal - itemDiscountTotal);
+    let promoDiscountAmount = 0;
+    let appliedPromoCode = null;
+    const promoRaw = String(input.promoCode ?? "").trim().toUpperCase();
+    if (promoRaw) {
+      const now = Date.now();
+      const promo = this.state.promotions.find(
+        (p) => p.storeId === store.id && p.code.toUpperCase() === promoRaw
+      );
+      if (!promo) throw new Error(`Kode promo "${promoRaw}" tidak ditemukan.`);
+      if (!promo.active) throw new Error(`Kode promo "${promoRaw}" sedang tidak aktif.`);
+      if (now < promo.validFromMs || now > promo.validUntilMs) {
+        throw new Error(`Kode promo "${promoRaw}" berada di luar periode berlaku.`);
+      }
+      if (promo.usageLimit > 0 && promo.usedCount >= promo.usageLimit) {
+        throw new Error(`Kuota penggunaan kode promo "${promoRaw}" telah habis.`);
+      }
+      if (netAfterItemDiscount < promo.minPurchase) {
+        throw new Error(
+          `Minimum belanja promo "${promoRaw}" adalah ${formatRupiah(promo.minPurchase)}.`
+        );
+      }
+      if (promo.type === "BUNDLE" && Array.isArray(promo.bundleProductIds) && promo.bundleProductIds.length > 0) {
+        const inCartIds = new Set(lines.map((l) => l.productId));
+        const hasAll = promo.bundleProductIds.every((pid) => inCartIds.has(pid));
+        if (!hasAll) {
+          throw new Error(`Promo bundle "${promoRaw}" memerlukan semua produk bundle ada di keranjang.`);
+        }
+      }
+      if (promo.type === "PERCENT") {
+        promoDiscountAmount = Math.round(netAfterItemDiscount * Math.min(100, Math.max(0, promo.value)) / 100);
+        if (promo.maxDiscount && promo.maxDiscount > 0) {
+          promoDiscountAmount = Math.min(promoDiscountAmount, promo.maxDiscount);
+        }
+      } else {
+        promoDiscountAmount = Math.round(Math.max(0, promo.value));
+      }
+      promoDiscountAmount = Math.min(netAfterItemDiscount, promoDiscountAmount);
+      appliedPromoCode = promo.code;
+    }
+    const manualDiscountAmount = Math.min(
+      Math.max(0, netAfterItemDiscount - promoDiscountAmount),
+      Math.max(0, Math.round(Number(input.manualDiscountAmount || 0)))
+    );
+    const discountAmount = itemDiscountTotal + promoDiscountAmount + manualDiscountAmount;
+    const taxableBase = Math.max(0, subtotal - discountAmount);
+    const applyTax = input.applyTax !== false;
+    const taxRatePercent = applyTax ? store.settings.taxRatePercent : 0;
+    const taxAmount = taxRatePercent > 0 ? Math.round(taxableBase * taxRatePercent / 100) : 0;
+    const shippingCost = Math.max(
+      0,
+      Math.round(
+        input.shippingCost !== void 0 ? Number(input.shippingCost) : store.settings.defaultShippingCost
+      )
+    );
+    const totalAmount = taxableBase + taxAmount + shippingCost;
+    const estimatedCogs = lines.reduce((s2, l) => s2 + l.costPriceSnapshot * l.qty, 0);
+    const estimatedGrossProfit = taxableBase - estimatedCogs;
+    return {
+      storeId: store.id,
+      items: lines,
+      subtotal,
+      itemDiscountTotal,
+      promoDiscountAmount,
+      manualDiscountAmount,
+      discountAmount,
+      appliedPromoCode,
+      taxRatePercent,
+      taxAmount,
+      shippingCost,
+      totalAmount,
+      estimatedCogs,
+      estimatedGrossProfit,
+      stockIssues,
+      valid: lines.length > 0 && stockIssues.length === 0
+    };
+  }
+  // --- Orders & Stock Integrity ---
+  createOrder(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "order:write");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const idemKey = String(input.idempotencyKey ?? "").trim();
+    if (idemKey) {
+      const prev = this.state.processedIdempotencyKeys[`${store.id}:${idemKey}`];
+      if (prev && prev.kind === "ORDER") {
+        const existingOrder = this.state.orders.find((o) => o.id === prev.entityId);
+        if (existingOrder) {
+          return { order: { ...existingOrder }, duplicateSkipped: true };
+        }
+      }
+    }
+    const channel = input.channel ?? "ONLINE";
+    const rawPhone = normalizePhoneDigits(input.customerPhone ?? "");
+    if (channel !== "POS" && (!rawPhone || rawPhone.length < 6)) {
       throw new Error("Nomor WhatsApp pelanggan wajib diisi dengan format valid.");
     }
     if (!Array.isArray(input.items) || input.items.length === 0) {
       throw new Error("Minimal 1 item produk wajib dipilih untuk membuat pesanan.");
     }
+    const cart = this.calculateCart({
+      storeId: store.id,
+      items: input.items,
+      promoCode: input.promoCode,
+      resellerId: input.resellerId,
+      manualDiscountAmount: input.manualDiscountAmount,
+      shippingCost: input.shippingCost
+    });
+    if (!input.allowStockOverride && cart.stockIssues.length > 0) {
+      const first = cart.stockIssues[0];
+      throw new Error(`Stok produk "${first.name}" tersisa ${first.available} (diminta ${first.requested}).`);
+    }
+    const orderId = genId("ord");
+    const orderCode = genCode("ORD");
+    const now = Date.now();
     const builtItems = [];
-    for (const reqItem of input.items) {
-      const qty = Math.max(1, Math.floor(Number(reqItem.qty || 1)));
-      const prod = this.state.products.find((p) => p.id === reqItem.productIdOrSku) || this.findProductByQuery(reqItem.productIdOrSku);
-      if (!prod) {
-        throw new Error(`Produk "${reqItem.productIdOrSku}" tidak ditemukan.`);
-      }
-      if (prod.stock < qty) {
-        throw new Error(`Stok produk "${prod.name}" tersisa ${prod.stock} (diminta ${qty}).`);
-      }
-      let unitPrice = prod.price;
-      let matchedVariantName;
-      if (reqItem.variantName) {
-        const variant = prod.variants.find(
-          (v) => v.name.toLowerCase() === reqItem.variantName.trim().toLowerCase()
-        );
-        if (variant) {
-          matchedVariantName = variant.name;
-          unitPrice = Math.max(0, prod.price + (variant.priceDelta ?? 0));
-        }
-      }
-      prod.stock -= qty;
-      if (prod.stock === 0 && prod.status === "ACTIVE") {
+    for (const line of cart.items) {
+      const prod = this.state.products.find((p) => p.id === line.productId);
+      const before = prod.stock;
+      prod.stock -= line.qty;
+      if (prod.stock <= 0 && prod.status === "ACTIVE") {
         prod.status = "OUT_OF_STOCK";
       }
-      prod.updatedAtMs = Date.now();
+      prod.updatedAtMs = now;
+      this.pushStockMovement({
+        storeId: store.id,
+        product: prod,
+        variantName: line.variantName,
+        type: "SALE",
+        qtyDelta: -line.qty,
+        stockBefore: before,
+        stockAfter: prod.stock,
+        unitCost: line.costPriceSnapshot,
+        reason: `Penjualan ${orderCode} (${channel})`,
+        referenceId: orderId,
+        actor
+      });
       builtItems.push({
         productId: prod.id,
         sku: prod.sku,
         name: prod.name,
-        variantName: matchedVariantName,
-        qty,
-        unitPrice
+        category: prod.category,
+        variantName: line.variantName,
+        qty: line.qty,
+        unit: line.unit,
+        unitPrice: line.effectiveUnitPrice,
+        costPriceSnapshot: line.costPriceSnapshot,
+        discountAmount: line.lineDiscount,
+        lineTotal: line.lineTotal
       });
     }
-    const totalAmount = builtItems.reduce((sum, item) => sum + item.unitPrice * item.qty, 0);
-    const now = Date.now();
-    const order = {
-      id: generateId2("ord"),
-      orderCode: generateOrderCode(),
+    if (cart.appliedPromoCode) {
+      const promo = this.state.promotions.find(
+        (p) => p.storeId === store.id && p.code === cart.appliedPromoCode
+      );
+      if (promo) {
+        promo.usedCount += 1;
+        promo.updatedAtMs = now;
+      }
+    }
+    const customerName = String(input.customerName ?? "").trim() || (channel === "POS" ? "Pelanggan Toko" : "Pelanggan");
+    const touchedCustomer = rawPhone ? this.touchCustomerOnOrder(
+      store.id,
       customerName,
-      customerPhone,
-      botId: input.botId || "default",
+      rawPhone,
+      cart.totalAmount,
+      Boolean(input.resellerId || channel === "WHOLESALE")
+    ) : null;
+    if (input.resellerId) {
+      const res = this.state.resellers.find((r2) => r2.id === input.resellerId && r2.storeId === store.id);
+      if (res) {
+        res.totalOrders += 1;
+        res.totalPurchased += cart.totalAmount;
+        if (input.paymentMethod === "CREDIT") {
+          res.currentBalance += cart.totalAmount;
+        }
+        res.updatedAtMs = now;
+      }
+    }
+    const initialWorkflowStatus = channel === "POS" && (input.paidAmount ?? 0) >= cart.totalAmount ? "COMPLETED" : "PENDING";
+    const paymentMethod = input.paymentMethod ?? (channel === "POS" ? "CASH" : "QRIS");
+    const order = {
+      id: orderId,
+      storeId: store.id,
+      orderCode,
+      idempotencyKey: idemKey || void 0,
+      channel,
+      customerId: touchedCustomer?.id,
+      customerName,
+      customerPhone: rawPhone,
+      resellerId: input.resellerId,
+      botId: input.botId || store.assignedBotId || "default",
+      shiftId: input.shiftId,
       items: builtItems,
-      totalAmount,
-      orderStatus: "NEW",
+      subtotal: cart.subtotal,
+      discountAmount: cart.discountAmount,
+      promoCode: cart.appliedPromoCode ?? void 0,
+      taxAmount: cart.taxAmount,
+      shippingCost: cart.shippingCost,
+      totalAmount: cart.totalAmount,
+      paidAmount: 0,
+      cogsTotal: cart.estimatedCogs,
+      orderStatus: initialWorkflowStatus,
+      legacyOrderStatus: mapWorkflowToLegacyOrderStatus(initialWorkflowStatus),
       paymentStatus: "UNPAID",
+      legacyPaymentStatus: "UNPAID",
+      paymentMethod,
+      paymentRef: input.paymentRef,
       note: typeof input.note === "string" ? input.note.trim().slice(0, 300) : void 0,
       history: [
         {
           atMs: now,
-          note: "Pesanan dibuat",
-          orderStatus: "NEW",
-          paymentStatus: "UNPAID"
+          note: `Pesanan dibuat via ${channel}`,
+          orderStatus: initialWorkflowStatus,
+          legacyOrderStatus: mapWorkflowToLegacyOrderStatus(initialWorkflowStatus),
+          paymentStatus: "UNPAID",
+          actor
         }
       ],
       createdAtMs: now,
       updatedAtMs: now
     };
-    this.state.orders = [order, ...this.state.orders].slice(0, 500);
+    this.state.orders = [order, ...this.state.orders].slice(0, 1e3);
+    if (idemKey) {
+      this.state.processedIdempotencyKeys[`${store.id}:${idemKey}`] = {
+        kind: "ORDER",
+        entityId: order.id,
+        atMs: now
+      };
+    }
+    let createdTx;
+    if (typeof input.paidAmount === "number" && input.paidAmount > 0) {
+      createdTx = this.recordTransactionInternal(order, {
+        amount: input.paidAmount,
+        method: paymentMethod,
+        cashTendered: input.cashTendered,
+        splitLines: input.splitLines,
+        reference: input.paymentRef,
+        shiftId: input.shiftId,
+        actor,
+        note: `Pembayaran awal (${channel})`
+      });
+    }
+    this.appendAudit(store.id, actor, role, "ORDER_CREATED", "ORDER", order.id, `${order.orderCode} (${channel}) total ${formatRupiah(order.totalAmount)}`);
     this.save();
     this.logger.push(
       "SUCCESS",
       "STORE",
-      `[bot:${order.botId}] Pesanan baru ${order.orderCode} dari ${maskPhoneNumber(customerPhone, true)} total ${formatRupiah(
-        order.totalAmount
-      )}.`
+      `[${store.code}] Pesanan ${order.orderCode} (${channel}) ${rawPhone ? maskPhoneNumber(rawPhone, true) : customerName} total ${formatRupiah(order.totalAmount)}.`
     );
-    return { order, snapshot: this.getSnapshot() };
+    this.emitTelemetry("ORDER_CREATED", `Order ${order.orderCode} (${channel}) dibuat: ${formatRupiah(order.totalAmount)}`, {
+      outcome: "SUCCESS",
+      botId: order.botId,
+      metadata: { storeId: store.id, orderCode: order.orderCode, channel, totalAmount: order.totalAmount }
+    });
+    this.automationHook?.({
+      trigger: "BUSINESS_ORDER_CREATED",
+      storeId: store.id,
+      botId: order.botId,
+      summary: `Order baru ${order.orderCode} senilai ${formatRupiah(order.totalAmount)}`,
+      metadata: { storeId: store.id, orderCode: order.orderCode, totalAmount: order.totalAmount, channel }
+    });
+    for (const line of builtItems) {
+      const prod = this.state.products.find((p) => p.id === line.productId);
+      if (prod) this.checkLowStockAndNotify(store, prod);
+    }
+    if (store.settings.whatsappNotifications.notifyOwnerNewOrder && store.adminPhones.length > 0 && channel !== "POS") {
+      void this.notificationHook?.({
+        storeId: store.id,
+        botId: order.botId,
+        targetPhones: store.adminPhones,
+        kind: "NEW_ORDER_OWNER",
+        message: `\u{1F6D2} *PESANAN BARU ${order.orderCode}*
+Toko: ${store.name}
+Pelanggan: ${order.customerName}
+Total: *${formatRupiah(order.totalAmount)}*
+Status: ${order.orderStatus} \xB7 Bayar: ${order.paymentStatus}`
+      });
+    }
+    return { order: { ...order }, duplicateSkipped: false, transaction: createdTx };
   }
-  updateOrderStatus(idOrCode, patch) {
+  updateOrderStatus(idOrCode, patch, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "order:write");
     const q = String(idOrCode ?? "").trim().toUpperCase();
     const order = this.state.orders.find(
-      (o) => o.id.toUpperCase() === q || o.orderCode.toUpperCase() === q
+      (o) => (!patch.storeId || o.storeId === patch.storeId) && (o.id.toUpperCase() === q || o.orderCode.toUpperCase() === q)
     );
     if (!order) {
       throw new Error(`Pesanan "${idOrCode}" tidak ditemukan.`);
     }
     const prevStatus = order.orderStatus;
-    const nextOrderStatus = patch.orderStatus ?? order.orderStatus;
-    const nextPaymentStatus = patch.paymentStatus ?? order.paymentStatus;
-    if (prevStatus !== "CANCELLED" && nextOrderStatus === "CANCELLED") {
+    const nextOrderStatus = patch.orderStatus ? mapLegacyToWorkflowOrderStatus(patch.orderStatus) : order.orderStatus;
+    if (nextOrderStatus !== prevStatus && !patch.forceTransition) {
+      const allowed = ALLOWED_ORDER_TRANSITIONS[prevStatus] ?? [];
+      if (!allowed.includes(nextOrderStatus)) {
+        throw new Error(
+          `Transisi status pesanan tidak valid: ${prevStatus} -> ${nextOrderStatus}.`
+        );
+      }
+    }
+    const nextPaymentStatus = patch.paymentStatus ? String(patch.paymentStatus).toUpperCase() : order.paymentStatus;
+    if (prevStatus !== "CANCELLED" && prevStatus !== "REFUNDED" && nextOrderStatus === "CANCELLED") {
       for (const item of order.items) {
         const prod = this.state.products.find((p) => p.id === item.productId);
         if (prod) {
+          const before = prod.stock;
           prod.stock += item.qty;
           if (prod.stock > 0 && prod.status === "OUT_OF_STOCK") {
             prod.status = "ACTIVE";
           }
           prod.updatedAtMs = Date.now();
+          this.pushStockMovement({
+            storeId: order.storeId,
+            product: prod,
+            variantName: item.variantName,
+            type: "CANCEL_RESTOCK",
+            qtyDelta: item.qty,
+            stockBefore: before,
+            stockAfter: prod.stock,
+            unitCost: item.costPriceSnapshot,
+            reason: `Restock pembatalan ${order.orderCode}`,
+            referenceId: order.id,
+            actor
+          });
         }
       }
     }
     order.orderStatus = nextOrderStatus;
+    order.legacyOrderStatus = mapWorkflowToLegacyOrderStatus(nextOrderStatus);
     order.paymentStatus = nextPaymentStatus;
-    if (patch.paymentRef) {
-      order.paymentRef = patch.paymentRef;
+    order.legacyPaymentStatus = mapPaymentToLegacyStatus(nextPaymentStatus);
+    if (nextPaymentStatus === "PAID" && order.paidAmount < order.totalAmount) {
+      order.paidAmount = order.totalAmount;
     }
-    if (patch.note) {
-      order.note = patch.note;
-    }
-    order.updatedAtMs = Date.now();
+    if (patch.paymentRef) order.paymentRef = patch.paymentRef;
+    if (patch.note) order.note = patch.note;
+    const now = Date.now();
+    order.updatedAtMs = now;
     order.history.unshift({
-      atMs: Date.now(),
+      atMs: now,
       note: patch.note || `Status -> ${nextOrderStatus} / Pembayaran -> ${nextPaymentStatus}`,
       orderStatus: nextOrderStatus,
-      paymentStatus: nextPaymentStatus
+      legacyOrderStatus: order.legacyOrderStatus,
+      paymentStatus: nextPaymentStatus,
+      actor
     });
+    this.appendAudit(order.storeId, actor, role, "ORDER_STATUS_UPDATED", "ORDER", order.id, `${order.orderCode}: ${prevStatus} -> ${nextOrderStatus} (${nextPaymentStatus})`);
     this.save();
-    this.logger.push(
-      nextPaymentStatus === "PAID" || nextOrderStatus === "COMPLETED" ? "SUCCESS" : "INFO",
-      "STORE",
-      `[bot:${order.botId}] Pesanan ${order.orderCode} diperbarui (${nextOrderStatus} / ${nextPaymentStatus}).`
+    this.emitTelemetry("ORDER_UPDATED", `Order ${order.orderCode} diperbarui (${nextOrderStatus} / ${nextPaymentStatus}).`, {
+      outcome: "SUCCESS",
+      botId: order.botId,
+      metadata: { orderCode: order.orderCode, orderStatus: nextOrderStatus, paymentStatus: nextPaymentStatus }
+    });
+    const store = this.getStoreById(order.storeId);
+    if (store.settings.whatsappNotifications.notifyCustomerOrderStatus && order.customerPhone && order.channel !== "POS" && prevStatus !== nextOrderStatus) {
+      void this.notificationHook?.({
+        storeId: store.id,
+        botId: order.botId,
+        targetPhones: [order.customerPhone],
+        kind: "CUSTOMER_ORDER_STATUS",
+        message: `\u{1F4E6} *UPDATE PESANAN ${order.orderCode}*
+Toko: ${store.name}
+Status Pesanan: *${nextOrderStatus}*
+Pembayaran: *${nextPaymentStatus}*
+Total: ${formatRupiah(order.totalAmount)}`
+      });
+    }
+    return { ...order };
+  }
+  recordTransactionInternal(order, input) {
+    const amount = Math.max(0, Math.round(Number(input.amount)));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error("Nominal pembayaran harus lebih dari 0.");
+    }
+    if (input.method === "SPLIT") {
+      if (!Array.isArray(input.splitLines) || input.splitLines.length < 2) {
+        throw new Error("Split payment memerlukan minimal 2 metode pembayaran.");
+      }
+      const splitSum = input.splitLines.reduce((s2, l) => s2 + Math.round(Number(l.amount || 0)), 0);
+      if (splitSum !== amount) {
+        throw new Error(`Total split payment (${formatRupiah(splitSum)}) tidak sama dengan nominal (${formatRupiah(amount)}).`);
+      }
+    }
+    const now = Date.now();
+    const cashTendered = input.method === "CASH" && typeof input.cashTendered === "number" ? Math.max(amount, Math.round(input.cashTendered)) : void 0;
+    const changeAmount = cashTendered !== void 0 ? cashTendered - amount : void 0;
+    const tx = {
+      id: genId("tx"),
+      storeId: order.storeId,
+      txCode: genCode("TRX"),
+      orderId: order.id,
+      orderCode: order.orderCode,
+      idempotencyKey: input.idempotencyKey,
+      type: "PAYMENT",
+      method: input.method,
+      amount,
+      cashTendered,
+      changeAmount,
+      splitLines: input.splitLines,
+      reference: input.reference,
+      status: "RECORDED",
+      shiftId: input.shiftId || order.shiftId,
+      actor: input.actor || "owner",
+      note: input.note,
+      createdAtMs: now
+    };
+    this.state.transactions = [tx, ...this.state.transactions].slice(0, 1500);
+    if (input.idempotencyKey) {
+      this.state.processedIdempotencyKeys[`${order.storeId}:tx:${input.idempotencyKey}`] = {
+        kind: "TX",
+        entityId: tx.id,
+        atMs: now
+      };
+    }
+    order.paidAmount = Math.min(order.totalAmount, order.paidAmount + amount);
+    const prevPay = order.paymentStatus;
+    if (order.paidAmount >= order.totalAmount) {
+      order.paymentStatus = "PAID";
+      order.legacyPaymentStatus = "PAID";
+      if (order.orderStatus === "PENDING") {
+        order.orderStatus = order.channel === "POS" ? "COMPLETED" : "PROCESSING";
+        order.legacyOrderStatus = mapWorkflowToLegacyOrderStatus(order.orderStatus);
+      }
+    } else {
+      order.paymentStatus = "PARTIAL";
+      order.legacyPaymentStatus = "PENDING";
+    }
+    order.paymentMethod = input.method;
+    if (input.reference) order.paymentRef = input.reference;
+    order.updatedAtMs = now;
+    order.history.unshift({
+      atMs: now,
+      note: `Pembayaran ${formatRupiah(amount)} via ${input.method} (${tx.txCode})`,
+      orderStatus: order.orderStatus,
+      legacyOrderStatus: order.legacyOrderStatus,
+      paymentStatus: order.paymentStatus,
+      actor: input.actor
+    });
+    const shiftId = tx.shiftId;
+    if (shiftId) {
+      const shift = this.state.shifts.find((s2) => s2.id === shiftId && s2.status === "OPEN");
+      if (shift) {
+        shift.transactionCount += 1;
+        if (input.method === "CASH") {
+          shift.cashSalesTotal += amount;
+        } else if (input.method === "SPLIT" && input.splitLines) {
+          for (const line of input.splitLines) {
+            if (line.method === "CASH") shift.cashSalesTotal += line.amount;
+            else shift.nonCashSalesTotal += line.amount;
+          }
+        } else {
+          shift.nonCashSalesTotal += amount;
+        }
+        shift.expectedClosingCash = shift.openingCash + shift.cashSalesTotal - shift.refundCashTotal;
+      }
+    }
+    if (prevPay !== "PAID" && order.paymentStatus === "PAID") {
+      this.emitTelemetry("PAYMENT_PAID", `Pembayaran lunas ${order.orderCode} (${formatRupiah(order.totalAmount)}) via ${input.method}.`, {
+        outcome: "SUCCESS",
+        botId: order.botId,
+        metadata: { orderCode: order.orderCode, txCode: tx.txCode, method: input.method, amount: order.totalAmount }
+      });
+      this.automationHook?.({
+        trigger: "BUSINESS_PAYMENT_PAID",
+        storeId: order.storeId,
+        botId: order.botId,
+        summary: `Pembayaran lunas ${order.orderCode} (${formatRupiah(order.totalAmount)})`,
+        metadata: { orderCode: order.orderCode, txCode: tx.txCode, method: input.method }
+      });
+    }
+    return tx;
+  }
+  recordTransaction(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "order:write");
+    const q = String(input.orderIdOrCode ?? "").trim().toUpperCase();
+    const order = this.state.orders.find(
+      (o) => (!input.storeId || o.storeId === input.storeId) && (o.id.toUpperCase() === q || o.orderCode.toUpperCase() === q)
     );
-    return this.getSnapshot();
+    if (!order) throw new Error(`Pesanan "${input.orderIdOrCode}" tidak ditemukan.`);
+    if (order.orderStatus === "CANCELLED" || order.orderStatus === "REFUNDED") {
+      throw new Error(`Pesanan ${order.orderCode} berstatus ${order.orderStatus} dan tidak menerima pembayaran.`);
+    }
+    const idemKey = String(input.idempotencyKey ?? "").trim();
+    if (idemKey) {
+      const prev = this.state.processedIdempotencyKeys[`${order.storeId}:tx:${idemKey}`];
+      if (prev && prev.kind === "TX") {
+        const existingTx = this.state.transactions.find((t2) => t2.id === prev.entityId);
+        if (existingTx) {
+          return { transaction: { ...existingTx }, order: { ...order }, duplicateSkipped: true };
+        }
+      }
+    }
+    const tx = this.recordTransactionInternal(order, {
+      idempotencyKey: idemKey || void 0,
+      method: input.method,
+      amount: input.amount,
+      cashTendered: input.cashTendered,
+      splitLines: input.splitLines,
+      reference: input.reference,
+      shiftId: input.shiftId,
+      actor,
+      note: input.note
+    });
+    this.appendAudit(order.storeId, actor, role, "PAYMENT_RECORDED", "TRANSACTION", tx.id, `${tx.txCode} untuk ${order.orderCode}: ${formatRupiah(tx.amount)}`);
+    this.save();
+    const store = this.getStoreById(order.storeId);
+    if (store.settings.whatsappNotifications.notifyCustomerPaymentStatus && order.customerPhone && order.channel !== "POS") {
+      void this.notificationHook?.({
+        storeId: store.id,
+        botId: order.botId,
+        targetPhones: [order.customerPhone],
+        kind: "CUSTOMER_PAYMENT_STATUS",
+        message: `\u{1F4B3} *PEMBAYARAN TERCATAT (${order.orderCode})*
+Nominal: ${formatRupiah(tx.amount)} (${tx.method})
+Status Pembayaran: *${order.paymentStatus}*
+Ref: ${tx.txCode}`
+      });
+    }
+    return { transaction: { ...tx }, order: { ...order }, duplicateSkipped: false };
+  }
+  processRefund(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "transaction:refund");
+    const q = String(input.orderIdOrCode ?? "").trim().toUpperCase();
+    const order = this.state.orders.find(
+      (o) => (!input.storeId || o.storeId === input.storeId) && (o.id.toUpperCase() === q || o.orderCode.toUpperCase() === q)
+    );
+    if (!order) throw new Error(`Pesanan "${input.orderIdOrCode}" tidak ditemukan.`);
+    if (order.orderStatus === "REFUNDED") {
+      throw new Error(`Pesanan ${order.orderCode} sudah pernah direfund.`);
+    }
+    const reason = String(input.reason ?? "").trim();
+    if (!reason) throw new Error("Alasan refund wajib diisi.");
+    const maxRefundable = Math.max(0, order.paidAmount);
+    if (maxRefundable <= 0) {
+      throw new Error(`Pesanan ${order.orderCode} belum memiliki pembayaran tercatat untuk direfund.`);
+    }
+    const refundAmount = input.amount !== void 0 ? Math.min(maxRefundable, Math.max(1, Math.round(Number(input.amount)))) : maxRefundable;
+    const now = Date.now();
+    const method = input.method ?? order.paymentMethod ?? "CASH";
+    const tx = {
+      id: genId("tx"),
+      storeId: order.storeId,
+      txCode: genCode("RFD"),
+      orderId: order.id,
+      orderCode: order.orderCode,
+      type: "REFUND",
+      method,
+      amount: refundAmount,
+      status: "RECORDED",
+      shiftId: order.shiftId,
+      actor,
+      note: reason,
+      createdAtMs: now
+    };
+    this.state.transactions = [tx, ...this.state.transactions].slice(0, 1500);
+    order.paidAmount = Math.max(0, order.paidAmount - refundAmount);
+    if (order.paidAmount === 0) {
+      order.orderStatus = "REFUNDED";
+      order.legacyOrderStatus = "CANCELLED";
+      order.paymentStatus = "REFUNDED";
+      order.legacyPaymentStatus = "EXPIRED";
+    } else {
+      order.paymentStatus = "PARTIAL";
+      order.legacyPaymentStatus = "PENDING";
+    }
+    if (input.restockItems) {
+      for (const item of order.items) {
+        const prod = this.state.products.find((p) => p.id === item.productId);
+        if (prod) {
+          const before = prod.stock;
+          prod.stock += item.qty;
+          if (prod.stock > 0 && prod.status === "OUT_OF_STOCK") prod.status = "ACTIVE";
+          prod.updatedAtMs = now;
+          this.pushStockMovement({
+            storeId: order.storeId,
+            product: prod,
+            variantName: item.variantName,
+            type: "REFUND_RESTOCK",
+            qtyDelta: item.qty,
+            stockBefore: before,
+            stockAfter: prod.stock,
+            unitCost: item.costPriceSnapshot,
+            reason: `Restock refund ${order.orderCode}: ${reason}`,
+            referenceId: tx.id,
+            actor
+          });
+        }
+      }
+    }
+    if (order.shiftId && method === "CASH") {
+      const shift = this.state.shifts.find((s2) => s2.id === order.shiftId && s2.status === "OPEN");
+      if (shift) {
+        shift.refundCashTotal += refundAmount;
+        shift.expectedClosingCash = shift.openingCash + shift.cashSalesTotal - shift.refundCashTotal;
+      }
+    }
+    order.updatedAtMs = now;
+    order.history.unshift({
+      atMs: now,
+      note: `Refund ${formatRupiah(refundAmount)} (${reason})${input.restockItems ? " + restock" : ""}`,
+      orderStatus: order.orderStatus,
+      legacyOrderStatus: order.legacyOrderStatus,
+      paymentStatus: order.paymentStatus,
+      actor
+    });
+    this.appendAudit(order.storeId, actor, role, "ORDER_REFUNDED", "ORDER", order.id, `Refund ${order.orderCode} ${formatRupiah(refundAmount)}`);
+    this.save();
+    this.emitTelemetry("PAYMENT_REFUND", `Refund ${order.orderCode}: ${formatRupiah(refundAmount)} (${reason})`, {
+      severity: "WARN",
+      outcome: "SUCCESS",
+      metadata: { orderCode: order.orderCode, refundAmount, restockItems: Boolean(input.restockItems) }
+    });
+    return { transaction: { ...tx }, order: { ...order } };
   }
   markOrderPaidByRef(orderCodeOrId, paymentRef) {
     const clean = String(orderCodeOrId ?? "").trim().toUpperCase();
@@ -332037,93 +333848,841 @@ var StoreManager = class {
       (o) => o.orderCode.toUpperCase() === clean || o.id.toUpperCase() === clean
     );
     if (!order) return false;
-    this.updateOrderStatus(order.id, {
-      paymentStatus: "PAID",
-      orderStatus: order.orderStatus === "NEW" ? "PROCESSING" : order.orderStatus,
-      paymentRef,
-      note: `Pembayaran QRIS terverifikasi (ref: ${paymentRef})`
-    });
+    const idemKey = `qris_webhook:${paymentRef}:${order.orderCode}`;
+    const remaining = Math.max(0, order.totalAmount - order.paidAmount);
+    if (remaining <= 0) return true;
+    this.recordTransaction(
+      {
+        storeId: order.storeId,
+        orderIdOrCode: order.id,
+        idempotencyKey: idemKey,
+        method: "QRIS",
+        amount: remaining,
+        reference: paymentRef,
+        note: `Pembayaran QRIS terverifikasi (ref: ${paymentRef})`
+      },
+      "payment-webhook",
+      "ADMIN"
+    );
     return true;
   }
-  deleteOrder(id) {
+  deleteOrder(id, storeId, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "order:write");
     const cleanId = String(id ?? "").trim();
-    this.state.orders = this.state.orders.filter((o) => o.id !== cleanId && o.orderCode !== cleanId);
+    const target = this.state.orders.find(
+      (o) => (!storeId || o.storeId === storeId) && (o.id === cleanId || o.orderCode === cleanId)
+    );
+    if (!target) return;
+    this.state.orders = this.state.orders.filter((o) => o.id !== target.id);
+    this.appendAudit(target.storeId, actor, role, "ORDER_DELETED", "ORDER", target.id, `${target.orderCode} dihapus.`);
     this.save();
-    return this.getSnapshot();
+  }
+  buildReceiptText(orderIdOrCode) {
+    const q = String(orderIdOrCode ?? "").trim().toUpperCase();
+    const order = this.state.orders.find((o) => o.id.toUpperCase() === q || o.orderCode.toUpperCase() === q);
+    if (!order) throw new Error(`Pesanan "${orderIdOrCode}" tidak ditemukan.`);
+    const store = this.getStoreById(order.storeId);
+    const lines = [
+      `==============================`,
+      `${store.name.toUpperCase()}`,
+      store.address ? store.address : "",
+      store.phoneNumber ? `Telp/WA: ${store.phoneNumber}` : "",
+      `==============================`,
+      `No Order : ${order.orderCode}`,
+      `Tanggal  : ${new Date(order.createdAtMs).toLocaleString("id-ID")}`,
+      `Kanal    : ${order.channel}`,
+      `Pelanggan: ${order.customerName}`,
+      `------------------------------`,
+      ...order.items.map(
+        (it) => `${it.name}${it.variantName ? ` (${it.variantName})` : ""}
+  ${it.qty} x ${formatRupiah(it.unitPrice)} = ${formatRupiah(it.lineTotal)}`
+      ),
+      `------------------------------`,
+      `Subtotal : ${formatRupiah(order.subtotal)}`,
+      order.discountAmount > 0 ? `Diskon   : -${formatRupiah(order.discountAmount)}` : "",
+      order.taxAmount > 0 ? `Pajak    : ${formatRupiah(order.taxAmount)}` : "",
+      order.shippingCost > 0 ? `Ongkir   : ${formatRupiah(order.shippingCost)}` : "",
+      `TOTAL    : ${formatRupiah(order.totalAmount)}`,
+      `Bayar    : ${formatRupiah(order.paidAmount)} (${order.paymentMethod} - ${order.paymentStatus})`,
+      `==============================`,
+      store.settings.receiptFooter || "Terima kasih!"
+    ];
+    return lines.filter(Boolean).join("\n");
+  }
+  // --- POS Shifts & Offline Sync ---
+  openCashierShift(input, actor = "cashier", role = "CASHIER") {
+    this.requirePermission(role, "pos:shift");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const existingOpen = this.state.shifts.find((s2) => s2.storeId === store.id && s2.status === "OPEN");
+    if (existingOpen) {
+      throw new Error(`Shift kasir "${existingOpen.cashierName}" masih terbuka. Tutup shift sebelumnya terlebih dahulu.`);
+    }
+    const openingCash = Math.max(0, Math.round(Number(input.openingCash || 0)));
+    const shift = {
+      id: genId("shf"),
+      storeId: store.id,
+      cashierName: String(input.cashierName ?? "").trim() || actor || "Kasir",
+      status: "OPEN",
+      openingCash,
+      cashSalesTotal: 0,
+      nonCashSalesTotal: 0,
+      refundCashTotal: 0,
+      expectedClosingCash: openingCash,
+      actualClosingCash: null,
+      variance: null,
+      transactionCount: 0,
+      openedAtMs: Date.now(),
+      closedAtMs: null
+    };
+    this.state.shifts = [shift, ...this.state.shifts].slice(0, 150);
+    this.appendAudit(store.id, actor, role, "SHIFT_OPENED", "SHIFT", shift.id, `Shift ${shift.cashierName} dibuka modal ${formatRupiah(openingCash)}`);
+    this.save();
+    this.emitTelemetry("POS_SHIFT_OPENED", `Shift kasir "${shift.cashierName}" dibuka di ${store.name}.`, {
+      outcome: "SUCCESS",
+      metadata: { storeId: store.id, shiftId: shift.id, openingCash }
+    });
+    return { ...shift };
+  }
+  closeCashierShift(shiftId, input, actor = "cashier", role = "CASHIER") {
+    this.requirePermission(role, "pos:shift");
+    const shift = this.state.shifts.find((s2) => s2.id === shiftId);
+    if (!shift) throw new Error("Shift kasir tidak ditemukan.");
+    if (shift.status === "CLOSED") throw new Error("Shift kasir sudah ditutup.");
+    const actual = Math.max(0, Math.round(Number(input.actualClosingCash || 0)));
+    shift.status = "CLOSED";
+    shift.actualClosingCash = actual;
+    shift.variance = actual - shift.expectedClosingCash;
+    shift.closedAtMs = Date.now();
+    shift.closingNote = typeof input.closingNote === "string" ? input.closingNote.trim().slice(0, 250) : void 0;
+    this.appendAudit(
+      shift.storeId,
+      actor,
+      role,
+      "SHIFT_CLOSED",
+      "SHIFT",
+      shift.id,
+      `Shift ${shift.cashierName} ditutup. Selisih kas: ${formatRupiah(shift.variance)}`
+    );
+    this.save();
+    this.emitTelemetry("POS_SHIFT_CLOSED", `Shift kasir "${shift.cashierName}" ditutup (selisih ${formatRupiah(shift.variance)}).`, {
+      severity: shift.variance !== 0 ? "WARN" : "INFO",
+      outcome: "SUCCESS",
+      metadata: { shiftId: shift.id, expected: shift.expectedClosingCash, actual, variance: shift.variance }
+    });
+    return { ...shift };
+  }
+  syncOfflinePosBatch(items, actor = "cashier", role = "CASHIER") {
+    this.requirePermission(role, "pos:operate");
+    const outcomes = [];
+    let syncedCount = 0;
+    let conflictCount = 0;
+    let duplicateCount = 0;
+    for (const item of items ?? []) {
+      const idemKey = String(item.idempotencyKey || item.clientTxId || "").trim();
+      if (!idemKey) {
+        outcomes.push({
+          clientTxId: item.clientTxId,
+          idempotencyKey: "",
+          status: "FAILED",
+          error: "idempotencyKey wajib ada untuk sinkronisasi POS offline."
+        });
+        continue;
+      }
+      if (item.conflictResolution === "DISCARD") {
+        outcomes.push({
+          clientTxId: item.clientTxId,
+          idempotencyKey: idemKey,
+          status: "DISCARDED"
+        });
+        continue;
+      }
+      try {
+        const store = this.getStoreById(item.storeId);
+        const existingKey = this.state.processedIdempotencyKeys[`${store.id}:${idemKey}`];
+        if (existingKey && existingKey.kind === "ORDER") {
+          const ord = this.state.orders.find((o) => o.id === existingKey.entityId);
+          duplicateCount += 1;
+          outcomes.push({
+            clientTxId: item.clientTxId,
+            idempotencyKey: idemKey,
+            status: "DUPLICATE_SKIPPED",
+            orderId: ord?.id,
+            orderCode: ord?.orderCode
+          });
+          continue;
+        }
+        let effectiveItems = item.items;
+        if (item.conflictResolution === "ADJUST_QTY") {
+          effectiveItems = item.items.map((line) => {
+            const prod = this.state.products.find((p) => p.storeId === store.id && p.id === line.productIdOrSku) || this.findProductByQuery(line.productIdOrSku, store.id);
+            if (!prod || prod.stock <= 0) return null;
+            return { ...line, qty: Math.min(line.qty, prod.stock) };
+          }).filter((x3) => Boolean(x3));
+          if (effectiveItems.length === 0) {
+            outcomes.push({
+              clientTxId: item.clientTxId,
+              idempotencyKey: idemKey,
+              status: "CONFLICT",
+              conflictReason: "Semua produk dalam transaksi offline kehabisan stok saat ini."
+            });
+            conflictCount += 1;
+            continue;
+          }
+        }
+        const cart = this.calculateCart({
+          storeId: store.id,
+          items: effectiveItems,
+          promoCode: item.promoCode,
+          manualDiscountAmount: item.manualDiscountAmount,
+          shippingCost: item.shippingCost
+        });
+        if (cart.stockIssues.length > 0 && item.conflictResolution !== "FORCE_APPLY") {
+          conflictCount += 1;
+          outcomes.push({
+            clientTxId: item.clientTxId,
+            idempotencyKey: idemKey,
+            status: "CONFLICT",
+            conflictReason: `Stok berubah saat offline (${cart.stockIssues[0].name}: diminta ${cart.stockIssues[0].requested}, tersisa ${cart.stockIssues[0].available}).`,
+            conflictDetails: cart.stockIssues
+          });
+          continue;
+        }
+        const created = this.createOrder(
+          {
+            storeId: store.id,
+            idempotencyKey: idemKey,
+            channel: "POS",
+            customerName: item.customerName || "Pelanggan POS Offline",
+            customerPhone: item.customerPhone,
+            shiftId: item.shiftId,
+            items: effectiveItems,
+            promoCode: item.promoCode,
+            manualDiscountAmount: item.manualDiscountAmount,
+            shippingCost: item.shippingCost,
+            paymentMethod: item.paymentMethod,
+            paidAmount: item.paidAmount > 0 ? item.paidAmount : cart.totalAmount,
+            cashTendered: item.cashTendered,
+            splitLines: item.splitLines,
+            paymentRef: item.paymentRef,
+            note: `${item.note ? `${item.note} \xB7 ` : ""}[POS Offline Sync]`,
+            allowStockOverride: item.conflictResolution === "FORCE_APPLY"
+          },
+          actor,
+          role
+        );
+        syncedCount += 1;
+        outcomes.push({
+          clientTxId: item.clientTxId,
+          idempotencyKey: idemKey,
+          status: "SYNCED",
+          orderId: created.order.id,
+          orderCode: created.order.orderCode
+        });
+      } catch (err) {
+        outcomes.push({
+          clientTxId: item.clientTxId,
+          idempotencyKey: idemKey,
+          status: "FAILED",
+          error: err instanceof Error ? err.message : "Gagal sinkronisasi transaksi POS."
+        });
+      }
+    }
+    this.emitTelemetry(
+      "POS_OFFLINE_SYNC",
+      `Sinkronisasi POS offline selesai: ${syncedCount} synced, ${duplicateCount} duplikat dilewati, ${conflictCount} konflik.`,
+      {
+        severity: conflictCount > 0 ? "WARN" : "INFO",
+        outcome: conflictCount > 0 ? "INFO" : "SUCCESS",
+        metadata: { syncedCount, duplicateCount, conflictCount }
+      }
+    );
+    return { outcomes, syncedCount, conflictCount, duplicateCount };
+  }
+  // --- Marketing & Promotions ---
+  upsertPromotion(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "marketing:manage");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const code = String(input.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+    if (!code) throw new Error("Kode promo wajib diisi (huruf/angka).");
+    const name = String(input.name ?? "").trim() || code;
+    const existing = input.id ? this.state.promotions.find((p) => p.id === input.id && p.storeId === store.id) : void 0;
+    const conflict = this.state.promotions.find(
+      (p) => p.storeId === store.id && p.code === code && p.id !== existing?.id
+    );
+    if (conflict) throw new Error(`Kode promo "${code}" sudah ada di toko ini.`);
+    const now = Date.now();
+    const promo = {
+      id: existing?.id || genId("prm"),
+      storeId: store.id,
+      code,
+      name: name.slice(0, 80),
+      type: input.type,
+      value: Math.max(0, Number(input.value || 0)),
+      minPurchase: Math.max(0, Math.round(Number(input.minPurchase ?? 0))),
+      maxDiscount: input.maxDiscount ? Math.max(0, Math.round(Number(input.maxDiscount))) : void 0,
+      bundleProductIds: Array.isArray(input.bundleProductIds) ? input.bundleProductIds : existing?.bundleProductIds,
+      targetSegment: input.targetSegment ?? existing?.targetSegment ?? "ALL",
+      usageLimit: Math.max(0, Math.floor(Number(input.usageLimit ?? existing?.usageLimit ?? 0))),
+      usedCount: existing?.usedCount ?? 0,
+      validFromMs: input.validFromMs ?? existing?.validFromMs ?? now - 6e4,
+      validUntilMs: input.validUntilMs ?? existing?.validUntilMs ?? now + 30 * 864e5,
+      active: typeof input.active === "boolean" ? input.active : existing?.active ?? true,
+      createdAtMs: existing?.createdAtMs ?? now,
+      updatedAtMs: now
+    };
+    this.state.promotions = [promo, ...this.state.promotions.filter((p) => p.id !== promo.id)];
+    this.appendAudit(store.id, actor, role, "PROMO_SAVED", "PROMOTION", promo.id, `Promo ${promo.code} (${promo.type} ${promo.value})`);
+    this.save();
+    return { ...promo };
+  }
+  deletePromotion(storeId, promoId, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "marketing:manage");
+    this.state.promotions = this.state.promotions.filter((p) => !(p.id === promoId && p.storeId === storeId));
+    this.appendAudit(storeId, actor, role, "PROMO_DELETED", "PROMOTION", promoId, `Promo ${promoId} dihapus.`);
+    this.save();
+  }
+  createCampaign(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "marketing:manage");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const targetSegment = input.targetSegment ?? "ALL";
+    const eligible = this.state.customers.filter(
+      (c3) => c3.storeId === store.id && c3.marketingOptIn && (targetSegment === "ALL" || c3.segment === targetSegment)
+    );
+    const campaign = {
+      id: genId("cmp"),
+      storeId: store.id,
+      title: String(input.title ?? "").trim().slice(0, 100) || "Campaign Promo",
+      messageTemplate: String(input.messageTemplate ?? "").trim().slice(0, 1e3),
+      targetSegment,
+      promotionCode: input.promotionCode?.trim().toUpperCase() || void 0,
+      eligibleCount: eligible.length,
+      sentCount: 0,
+      failedCount: 0,
+      status: "DRAFT",
+      approvedAtMs: null,
+      sentAtMs: null,
+      createdAtMs: Date.now()
+    };
+    if (!campaign.messageTemplate) throw new Error("Template pesan campaign wajib diisi.");
+    this.state.campaigns = [campaign, ...this.state.campaigns].slice(0, 150);
+    this.appendAudit(store.id, actor, role, "CAMPAIGN_DRAFTED", "CAMPAIGN", campaign.id, `Draft "${campaign.title}" (${eligible.length} target opt-in)`);
+    this.save();
+    return { ...campaign };
+  }
+  getEligibleCampaignRecipients(campaignId) {
+    const campaign = this.state.campaigns.find((c3) => c3.id === campaignId);
+    if (!campaign) throw new Error("Campaign tidak ditemukan.");
+    const recipients = this.state.customers.filter(
+      (c3) => c3.storeId === campaign.storeId && c3.marketingOptIn && (campaign.targetSegment === "ALL" || c3.segment === campaign.targetSegment)
+    );
+    return { campaign: { ...campaign }, recipients };
+  }
+  markCampaignDispatched(campaignId, result, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "marketing:manage");
+    const campaign = this.state.campaigns.find((c3) => c3.id === campaignId);
+    if (!campaign) throw new Error("Campaign tidak ditemukan.");
+    const now = Date.now();
+    campaign.status = "SENT";
+    campaign.approvedBy = actor;
+    campaign.approvedAtMs = now;
+    campaign.sentAtMs = now;
+    campaign.sentCount = result.sentCount;
+    campaign.failedCount = result.failedCount;
+    this.appendAudit(campaign.storeId, actor, role, "CAMPAIGN_SENT", "CAMPAIGN", campaign.id, `Campaign "${campaign.title}" terkirim ${result.sentCount}, gagal ${result.failedCount}`);
+    this.save();
+    return { ...campaign };
+  }
+  // --- Reseller & Wholesale ---
+  upsertReseller(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "reseller:manage");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const phone = normalizePhoneDigits(input.phone);
+    if (!phone || phone.length < 6) throw new Error("Nomor WhatsApp reseller wajib diisi dengan format valid.");
+    const existing = input.id ? this.state.resellers.find((r2) => r2.id === input.id && r2.storeId === store.id) : void 0;
+    const now = Date.now();
+    const reseller = {
+      id: existing?.id || genId("rsl"),
+      storeId: store.id,
+      name: String(input.name ?? "").trim().slice(0, 100) || "Reseller",
+      businessName: String(input.businessName ?? existing?.businessName ?? "").trim().slice(0, 120),
+      phone,
+      tier: input.tier ?? existing?.tier ?? "BRONZE",
+      discountPercentOverride: typeof input.discountPercentOverride === "number" && Number.isFinite(input.discountPercentOverride) ? Math.max(0, Math.min(80, input.discountPercentOverride)) : existing?.discountPercentOverride,
+      creditLimit: Math.max(0, Math.round(Number(input.creditLimit ?? existing?.creditLimit ?? 0))),
+      currentBalance: existing?.currentBalance ?? 0,
+      totalOrders: existing?.totalOrders ?? 0,
+      totalPurchased: existing?.totalPurchased ?? 0,
+      active: typeof input.active === "boolean" ? input.active : existing?.active ?? true,
+      notes: typeof input.notes === "string" ? input.notes.trim().slice(0, 300) : existing?.notes,
+      createdAtMs: existing?.createdAtMs ?? now,
+      updatedAtMs: now
+    };
+    this.state.resellers = [reseller, ...this.state.resellers.filter((r2) => r2.id !== reseller.id)];
+    this.appendAudit(store.id, actor, role, "RESELLER_SAVED", "RESELLER", reseller.id, `Reseller "${reseller.name}" (${reseller.tier})`);
+    this.save();
+    return { ...reseller };
+  }
+  updateWholesaleTiers(tiers, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "reseller:manage");
+    this.state.wholesaleTiers = tiers.map((t2) => ({
+      tier: t2.tier,
+      discountPercent: Math.max(0, Math.min(80, Number(t2.discountPercent) || 0)),
+      minOrderQty: Math.max(1, Math.floor(Number(t2.minOrderQty) || 1)),
+      label: String(t2.label || t2.tier).slice(0, 50)
+    }));
+    this.appendAudit(this.state.activeStoreId, actor, role, "WHOLESALE_TIERS_UPDATED", "WHOLESALE", "tiers", "Tier harga grosir diperbarui.");
+    this.save();
+    return this.state.wholesaleTiers.map((t2) => ({ ...t2 }));
+  }
+  // --- Expenses & Finance Intelligence ---
+  recordExpense(input, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "finance:write");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const title = String(input.title ?? "").trim();
+    if (!title) throw new Error("Judul biaya operasional wajib diisi.");
+    const amount = Math.max(1, Math.round(Number(input.amount || 0)));
+    const expense = {
+      id: genId("exp"),
+      storeId: store.id,
+      category: input.category,
+      title: title.slice(0, 120),
+      amount,
+      note: typeof input.note === "string" ? input.note.trim().slice(0, 250) : void 0,
+      incurredAtMs: input.incurredAtMs ?? Date.now(),
+      actor,
+      createdAtMs: Date.now()
+    };
+    this.state.expenses = [expense, ...this.state.expenses].slice(0, 1e3);
+    this.appendAudit(store.id, actor, role, "EXPENSE_RECORDED", "EXPENSE", expense.id, `${expense.category}: ${expense.title} (${formatRupiah(expense.amount)})`);
+    this.save();
+    return { ...expense };
+  }
+  deleteExpense(storeId, expenseId, actor = "owner", role = "OWNER") {
+    this.requirePermission(role, "finance:write");
+    this.state.expenses = this.state.expenses.filter((e2) => !(e2.id === expenseId && e2.storeId === storeId));
+    this.appendAudit(storeId, actor, role, "EXPENSE_DELETED", "EXPENSE", expenseId, `Biaya ${expenseId} dihapus.`);
+    this.save();
+  }
+  generateFinancialReport(query, role = "OWNER") {
+    this.requirePermission(role, "finance:read");
+    const period = query?.period ?? "MONTHLY";
+    const now = Date.now();
+    let fromMs = query?.fromMs ?? 0;
+    let toMs = query?.toMs ?? now;
+    if (query?.fromMs === void 0) {
+      if (period === "DAILY") {
+        const d = /* @__PURE__ */ new Date();
+        d.setHours(0, 0, 0, 0);
+        fromMs = d.getTime();
+      } else if (period === "WEEKLY") {
+        fromMs = now - 7 * 864e5;
+      } else if (period === "MONTHLY") {
+        fromMs = now - 30 * 864e5;
+      }
+    }
+    const targetStoreId = query?.storeId ?? this.state.activeStoreId;
+    const matchStore = (sid) => targetStoreId === "ALL" || sid === targetStoreId;
+    const ordersInRange = this.state.orders.filter(
+      (o) => matchStore(o.storeId) && o.createdAtMs >= fromMs && o.createdAtMs <= toMs
+    );
+    const activeOrders = ordersInRange.filter(
+      (o) => o.orderStatus !== "CANCELLED" && o.orderStatus !== "REFUNDED"
+    );
+    const cancelledOrderCount = ordersInRange.filter((o) => o.orderStatus === "CANCELLED").length;
+    const refundedOrderCount = ordersInRange.filter((o) => o.orderStatus === "REFUNDED").length;
+    const completedOrderCount = activeOrders.filter((o) => o.orderStatus === "COMPLETED").length;
+    let grossSales = 0;
+    let discountsTotal = 0;
+    let taxCollected = 0;
+    let shippingCollected = 0;
+    let cogsTotal = 0;
+    let missingCostItemCount = 0;
+    const byCategoryMap = /* @__PURE__ */ new Map();
+    const topProductsMap = /* @__PURE__ */ new Map();
+    const byCustomerMap = /* @__PURE__ */ new Map();
+    for (const o of activeOrders) {
+      grossSales += o.subtotal;
+      discountsTotal += o.discountAmount;
+      taxCollected += o.taxAmount;
+      shippingCollected += o.shippingCost;
+      const custKey = o.customerPhone || o.customerName;
+      const custAgg = byCustomerMap.get(custKey) ?? {
+        customerKey: custKey,
+        customerName: o.customerName,
+        orders: 0,
+        totalSpent: 0
+      };
+      custAgg.orders += 1;
+      custAgg.totalSpent += o.totalAmount;
+      byCustomerMap.set(custKey, custAgg);
+      for (const item of o.items) {
+        const lineCost = (item.costPriceSnapshot || 0) * item.qty;
+        if (!item.costPriceSnapshot || item.costPriceSnapshot <= 0) {
+          missingCostItemCount += 1;
+        }
+        cogsTotal += lineCost;
+        const lineProfit = item.lineTotal - lineCost;
+        const catName = item.category || "Umum";
+        const catAgg = byCategoryMap.get(catName) ?? {
+          category: catName,
+          qty: 0,
+          revenue: 0,
+          cogs: 0,
+          grossProfit: 0
+        };
+        catAgg.qty += item.qty;
+        catAgg.revenue += item.lineTotal;
+        catAgg.cogs += lineCost;
+        catAgg.grossProfit += lineProfit;
+        byCategoryMap.set(catName, catAgg);
+        const prodAgg = topProductsMap.get(item.productId) ?? {
+          productId: item.productId,
+          sku: item.sku,
+          name: item.name,
+          qty: 0,
+          revenue: 0,
+          grossProfit: 0
+        };
+        prodAgg.qty += item.qty;
+        prodAgg.revenue += item.lineTotal;
+        prodAgg.grossProfit += lineProfit;
+        topProductsMap.set(item.productId, prodAgg);
+      }
+    }
+    const txInRange = this.state.transactions.filter(
+      (t2) => matchStore(t2.storeId) && t2.createdAtMs >= fromMs && t2.createdAtMs <= toMs && t2.status === "RECORDED"
+    );
+    let refundsTotal = 0;
+    let cashCollected = 0;
+    let nonCashCollected = 0;
+    const byPaymentMethod = {};
+    for (const tx of txInRange) {
+      if (tx.type === "REFUND") {
+        refundsTotal += tx.amount;
+        continue;
+      }
+      const pm = byPaymentMethod[tx.method] ?? { count: 0, amount: 0 };
+      pm.count += 1;
+      pm.amount += tx.amount;
+      byPaymentMethod[tx.method] = pm;
+      if (tx.method === "CASH") {
+        cashCollected += tx.amount;
+      } else if (tx.method === "SPLIT" && Array.isArray(tx.splitLines)) {
+        for (const sl of tx.splitLines) {
+          if (sl.method === "CASH") cashCollected += sl.amount;
+          else nonCashCollected += sl.amount;
+        }
+      } else {
+        nonCashCollected += tx.amount;
+      }
+    }
+    const netRevenue = Math.max(0, grossSales - discountsTotal);
+    const grossProfit = netRevenue - cogsTotal;
+    const grossMarginPercent = netRevenue > 0 ? Math.round(grossProfit / netRevenue * 1e3) / 10 : 0;
+    const purchasesInRange = this.state.purchases.filter(
+      (p) => matchStore(p.storeId) && p.createdAtMs >= fromMs && p.createdAtMs <= toMs
+    );
+    const purchaseSpendTotal = purchasesInRange.reduce((s2, p) => s2 + p.totalCost, 0);
+    const expensesInRange = this.state.expenses.filter(
+      (e2) => matchStore(e2.storeId) && e2.incurredAtMs >= fromMs && e2.incurredAtMs <= toMs
+    );
+    const operationalExpensesTotal = expensesInRange.reduce((s2, e2) => s2 + e2.amount, 0);
+    const expensesByCategory = {};
+    for (const exp of expensesInRange) {
+      expensesByCategory[exp.category] = (expensesByCategory[exp.category] ?? 0) + exp.amount;
+    }
+    const hasCompleteCostData = activeOrders.length > 0 && missingCostItemCount === 0;
+    const netProfit = hasCompleteCostData ? grossProfit - operationalExpensesTotal : null;
+    const netMarginPercent = netProfit !== null && netRevenue > 0 ? Math.round(netProfit / netRevenue * 1e3) / 10 : null;
+    const outstandingReceivables = activeOrders.reduce(
+      (s2, o) => s2 + Math.max(0, o.totalAmount - o.paidAmount),
+      0
+    );
+    const matchingProducts = this.state.products.filter((p) => matchStore(p.storeId));
+    const inventoryValuationAtCost = matchingProducts.reduce((s2, p) => s2 + Math.max(0, p.stock) * (p.costPrice || 0), 0);
+    const inventoryValuationAtRetail = matchingProducts.reduce((s2, p) => s2 + Math.max(0, p.stock) * (p.price || 0), 0);
+    const lowStockCount = matchingProducts.filter((p) => p.stock <= p.lowStockThreshold).length;
+    const byStore = this.state.stores.filter((st) => targetStoreId === "ALL" || st.id === targetStoreId).map((st) => {
+      const stOrders = activeOrders.filter((o) => o.storeId === st.id);
+      const rev = stOrders.reduce((s2, o) => s2 + Math.max(0, o.subtotal - o.discountAmount), 0);
+      const cogs = stOrders.reduce((s2, o) => s2 + o.cogsTotal, 0);
+      const gp = rev - cogs;
+      const ex = expensesInRange.filter((e2) => e2.storeId === st.id).reduce((s2, e2) => s2 + e2.amount, 0);
+      const missingCost = stOrders.some((o) => o.items.some((i2) => !i2.costPriceSnapshot || i2.costPriceSnapshot <= 0));
+      return {
+        storeId: st.id,
+        storeName: st.name,
+        orders: stOrders.length,
+        revenue: rev,
+        cogs,
+        grossProfit: gp,
+        expenses: ex,
+        netProfit: stOrders.length > 0 && !missingCost ? gp - ex : null
+      };
+    });
+    return {
+      storeId: targetStoreId,
+      period,
+      fromMs,
+      toMs,
+      orderCount: activeOrders.length,
+      completedOrderCount,
+      cancelledOrderCount,
+      refundedOrderCount,
+      grossSales,
+      discountsTotal,
+      taxCollected,
+      shippingCollected,
+      refundsTotal,
+      netRevenue,
+      cogsTotal,
+      grossProfit,
+      grossMarginPercent,
+      purchaseSpendTotal,
+      operationalExpensesTotal,
+      netProfit,
+      netMarginPercent,
+      hasCompleteCostData,
+      missingCostItemCount,
+      averageOrderValue: activeOrders.length > 0 ? Math.round(netRevenue / activeOrders.length) : 0,
+      cashCollected,
+      nonCashCollected,
+      outstandingReceivables,
+      inventoryValuationAtCost,
+      inventoryValuationAtRetail,
+      lowStockCount,
+      byPaymentMethod,
+      byCategory: Array.from(byCategoryMap.values()).sort((a, b) => b.revenue - a.revenue),
+      topProducts: Array.from(topProductsMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 15),
+      byCustomer: Array.from(byCustomerMap.values()).sort((a, b) => b.totalSpent - a.totalSpent).slice(0, 15),
+      byStore,
+      expensesByCategory,
+      sourceOrderIds: activeOrders.map((o) => o.id)
+    };
+  }
+  exportFinancialReportCsv(report) {
+    const lines = [
+      "Section,Metric,Value",
+      `Summary,Period,${report.period}`,
+      `Summary,Orders,${report.orderCount}`,
+      `Summary,GrossSales,${report.grossSales}`,
+      `Summary,Discounts,${report.discountsTotal}`,
+      `Summary,NetRevenue,${report.netRevenue}`,
+      `Summary,COGS,${report.cogsTotal}`,
+      `Summary,GrossProfit,${report.grossProfit}`,
+      `Summary,OperationalExpenses,${report.operationalExpensesTotal}`,
+      `Summary,NetProfit,${report.netProfit ?? "INCOMPLETE_COST_DATA"}`,
+      `Summary,CashCollected,${report.cashCollected}`,
+      `Summary,NonCashCollected,${report.nonCashCollected}`,
+      ...report.topProducts.map((p) => `TopProduct,${p.sku} - ${p.name.replace(/,/g, " ")},${p.revenue}`),
+      ...report.byCategory.map((c3) => `Category,${c3.category.replace(/,/g, " ")},${c3.revenue}`)
+    ];
+    return lines.join("\n");
+  }
+  // --- Staff & RBAC ---
+  upsertStaffMember(input, actor = "owner", actorRole = "OWNER") {
+    this.requirePermission(actorRole, "settings:manage");
+    const store = input.storeId ? this.getStoreById(input.storeId) : this.getActiveStore();
+    const name = String(input.name ?? "").trim();
+    if (!name) throw new Error("Nama staf wajib diisi.");
+    const existing = input.id ? this.state.staff.find((s2) => s2.id === input.id && s2.storeId === store.id) : void 0;
+    const now = Date.now();
+    const member = {
+      id: existing?.id || genId("stf"),
+      storeId: store.id,
+      name: name.slice(0, 80),
+      phone: input.phone ? normalizePhoneDigits(input.phone) : existing?.phone,
+      username: typeof input.username === "string" ? input.username.trim().slice(0, 50) : existing?.username,
+      role: input.role,
+      active: typeof input.active === "boolean" ? input.active : existing?.active ?? true,
+      createdAtMs: existing?.createdAtMs ?? now,
+      updatedAtMs: now
+    };
+    this.state.staff = [member, ...this.state.staff.filter((s2) => s2.id !== member.id)];
+    this.appendAudit(store.id, actor, actorRole, "STAFF_SAVED", "STAFF", member.id, `Staf "${member.name}" peran ${member.role}`);
+    this.save();
+    return { ...member };
+  }
+  deleteStaffMember(storeId, staffId, actor = "owner", actorRole = "OWNER") {
+    this.requirePermission(actorRole, "settings:manage");
+    if (staffId === "staff_owner") throw new Error("Akun Owner utama tidak dapat dihapus.");
+    this.state.staff = this.state.staff.filter((s2) => !(s2.id === staffId && s2.storeId === storeId));
+    this.appendAudit(storeId, actor, actorRole, "STAFF_DELETED", "STAFF", staffId, `Staf ${staffId} dihapus.`);
+    this.save();
+  }
+  exportBackupJson() {
+    return JSON.stringify(this.state, null, 2);
+  }
+};
+
+// server/businessWhatsappHandler.ts
+var import_node_fs11 = __toESM(require("node:fs"), 1);
+var BusinessWhatsappHandler = class {
+  constructor(engine, logger) {
+    this.carts = /* @__PURE__ */ new Map();
+    this.recentInboundKeys = /* @__PURE__ */ new Map();
+    this.engine = engine;
+    this.logger = logger;
+  }
+  cartKey(storeId, senderDigits) {
+    return `${storeId}:${normalizePhoneDigits(senderDigits) || "anon"}`;
+  }
+  getOrCreateCart(storeId, senderDigits) {
+    const key = this.cartKey(storeId, senderDigits);
+    let session = this.carts.get(key);
+    if (!session || Date.now() - session.updatedAtMs > 6 * 36e5) {
+      session = {
+        senderDigits: normalizePhoneDigits(senderDigits),
+        storeId,
+        items: [],
+        updatedAtMs: Date.now()
+      };
+      this.carts.set(key, session);
+    }
+    return session;
+  }
+  clearCart(storeId, senderDigits) {
+    this.carts.delete(this.cartKey(storeId, senderDigits));
+  }
+  isDuplicateEvent(eventId) {
+    if (!eventId) return false;
+    const now = Date.now();
+    const prev = this.recentInboundKeys.get(eventId);
+    if (prev && now - prev < 15e3) return true;
+    this.recentInboundKeys.set(eventId, now);
+    if (this.recentInboundKeys.size > 400) {
+      for (const [k2, ts] of this.recentInboundKeys.entries()) {
+        if (now - ts >= 15e3) this.recentInboundKeys.delete(k2);
+      }
+    }
+    return false;
   }
   executeTextCommand(params) {
-    if (!this.isBotAllowed(params.botId)) {
+    const store = this.engine.resolveStoreForBot(params.botId, params.storeId);
+    if (!this.engine.isBotAllowed(params.botId, store.id)) {
       return {
-        text: `Store "${this.state.profile.storeName}" tidak diaktifkan untuk bot ini.`
+        text: `Store "${store.name}" tidak diaktifkan untuk bot ini.`
       };
     }
     const name = params.commandName.toLowerCase();
     const args = params.argsText.trim();
-    const isAdmin = this.isStoreAdmin(params.isOwner, params.senderDigits);
+    const isAdmin = this.engine.isStoreAdmin(params.isOwner, params.senderDigits, store.id);
+    const snap = this.engine.getCenterSnapshot(store.id);
+    const senderDigits = normalizePhoneDigits(params.senderDigits);
     if (name === "bantuanstore") {
       return {
         text: [
-          `=== BANTUAN ${this.state.profile.storeName.toUpperCase()} ===`,
-          this.state.profile.tagline ? `${this.state.profile.tagline}` : "",
+          `=== BANTUAN ${store.name.toUpperCase()} ===`,
+          store.tagline ? `${store.tagline}` : "",
+          store.openHours ? `Jam Buka: ${store.openHours}` : "",
           "",
-          `\u2022 ${params.prefix}produk \u2014 Lihat daftar produk aktif`,
+          `\u2022 ${params.prefix}katalog / ${params.prefix}produk \u2014 Lihat daftar produk`,
+          `\u2022 ${params.prefix}kategori \u2014 Lihat kategori produk`,
           `\u2022 ${params.prefix}produk [nama/SKU] \u2014 Detail & foto produk`,
-          `\u2022 ${params.prefix}harga [nama/SKU] \u2014 Cek harga & varian produk`,
+          `\u2022 ${params.prefix}harga [nama/SKU] \u2014 Cek harga, grosir & varian`,
           `\u2022 ${params.prefix}stok [nama/SKU] \u2014 Cek ketersediaan stok`,
-          `\u2022 ${params.prefix}pesanan \u2014 Cek riwayat pesanan Anda`,
-          `\u2022 ${params.prefix}pesanan buat [SKU/nama] x[qty] \u2014 Buat pesanan cepat`,
-          `\u2022 ${params.prefix}qris / ${params.prefix}qris <nominal> \u2014 Pembayaran QRIS & rekening`,
-          isAdmin ? `
-*Admin Toko:*
-\u2022 ${params.prefix}stok update [SKU/nama] [jumlah]
-\u2022 ${params.prefix}pesanan [kode] status [NEW|PROCESSING|COMPLETED|CANCELLED]` : ""
+          `\u2022 ${params.prefix}keranjang tambah [SKU] x[qty] \u2014 Tambah ke keranjang`,
+          `\u2022 ${params.prefix}keranjang \u2014 Lihat isi & total keranjang`,
+          `\u2022 ${params.prefix}keranjang promo [KODE] \u2014 Pakai kode promo`,
+          `\u2022 ${params.prefix}checkout \u2014 Konfirmasi pesanan dari keranjang`,
+          `\u2022 ${params.prefix}pesanan \u2014 Cek riwayat & status pesanan Anda`,
+          `\u2022 ${params.prefix}pesanan buat [SKU] x[qty] \u2014 Pesan cepat 1 produk`,
+          `\u2022 ${params.prefix}qris / ${params.prefix}qris <nominal> \u2014 Pembayaran QRIS`,
+          `\u2022 ${params.prefix}stoppromo / ${params.prefix}mulaipromo \u2014 Atur izin pesan promo`,
+          isAdmin ? [
+            "",
+            "*Admin / Owner Toko:*",
+            `\u2022 ${params.prefix}bisnis \u2014 Ringkasan toko & metrik hari ini`,
+            `\u2022 ${params.prefix}omzet [harian|mingguan|bulanan] \u2014 Laporan penjualan & laba`,
+            `\u2022 ${params.prefix}laporanstok \u2014 Produk stok menipis & valuasi`,
+            `\u2022 ${params.prefix}stok update [SKU] [jumlah]`,
+            `\u2022 ${params.prefix}orderstatus [kode] [CONFIRMED|PROCESSING|READY|SHIPPED|COMPLETED|CANCELLED]`
+          ].join("\n") : ""
         ].filter(Boolean).join("\n")
       };
     }
-    if (name === "produk") {
-      if (!args) {
-        const active = this.state.products.filter((p) => p.status !== "DRAFT");
+    if (name === "stoppromo") {
+      const updated = this.engine.setCustomerMarketingOptIn(store.id, senderDigits, false);
+      return {
+        text: updated ? `\u2705 Nomor Anda telah berhenti berlangganan pesan promo dari ${store.name}.` : `\u2705 Preferensi penolakan pesan promo dicatat untuk ${store.name}.`
+      };
+    }
+    if (name === "mulaipromo") {
+      const updated = this.engine.setCustomerMarketingOptIn(store.id, senderDigits, true);
+      return {
+        text: updated ? `\u2705 Nomor Anda aktif menerima info promo & penawaran resmi dari ${store.name}.` : `Nomor Anda belum terdaftar sebagai pelanggan ${store.name}.`
+      };
+    }
+    if (name === "kategori") {
+      if (snap.categories.length === 0) {
+        return { text: `${store.name}: belum ada kategori produk.` };
+      }
+      const counts = /* @__PURE__ */ new Map();
+      for (const p of snap.products) {
+        if (p.status !== "DRAFT") {
+          counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
+        }
+      }
+      return {
+        text: [
+          `*KATEGORI ${store.name.toUpperCase()}*`,
+          ...snap.categories.map((c3) => `\u2022 ${c3.name} (${counts.get(c3.name) ?? 0} produk)`),
+          `
+Ketik \`${params.prefix}katalog <nama_kategori>\` untuk memfilter produk.`
+        ].join("\n")
+      };
+    }
+    if (name === "katalog" || name === "produk") {
+      if (!args || name === "katalog") {
+        let active = snap.products.filter((p) => p.status !== "DRAFT");
+        if (args) {
+          const q = args.toLowerCase();
+          const filtered = active.filter(
+            (p) => p.category.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)
+          );
+          if (filtered.length > 0) active = filtered;
+        }
         if (active.length === 0) {
-          return {
-            text: `${this.state.profile.storeName}: belum ada produk aktif di katalog saat ini.`
-          };
+          return { text: `${store.name}: belum ada produk aktif di katalog saat ini.` };
         }
         return {
           text: [
-            `*KATALOG ${this.state.profile.storeName.toUpperCase()}*`,
+            `*KATALOG ${store.name.toUpperCase()}*`,
+            store.openHours ? `Buka: ${store.openHours}` : "",
             ...active.slice(0, 20).map(
               (p, i2) => `${i2 + 1}. *${p.name}* (${p.sku})
-   Harga: ${formatRupiah(p.price)} \xB7 Stok: ${p.stock} (${p.status})`
+   Harga: ${formatRupiah(p.price)}${p.wholesalePrice > 0 ? ` \xB7 Grosir \u2265${p.wholesaleMinQty}: ${formatRupiah(p.wholesalePrice)}` : ""} \xB7 Stok: ${p.stock} ${p.unit} (${p.status})`
             ),
             "",
-            `Ketik \`${params.prefix}produk [nama/SKU]\` untuk detail atau \`${params.prefix}pesanan buat [SKU] x1\` untuk pesan.`
-          ].join("\n")
+            `Ketik \`${params.prefix}produk [SKU]\` untuk detail atau \`${params.prefix}keranjang tambah [SKU] x1\`.`
+          ].filter(Boolean).join("\n")
         };
       }
-      const prod = this.findProductByQuery(args);
+      const prod = this.engine.findProductByQuery(args, store.id);
       if (!prod || prod.status === "DRAFT" && !isAdmin) {
-        return { text: `Produk "${args}" tidak ditemukan di katalog ${this.state.profile.storeName}.` };
+        return { text: `Produk "${args}" tidak ditemukan di katalog ${store.name}.` };
       }
       const variantsLine = prod.variants.length > 0 ? `Varian: ${prod.variants.map((v) => `${v.name} (${formatRupiah(prod.price + (v.priceDelta ?? 0))})`).join(", ")}` : "";
+      const wholesaleLine = prod.wholesalePrice > 0 ? `Harga Grosir (min ${prod.wholesaleMinQty} ${prod.unit}): ${formatRupiah(prod.wholesalePrice)}` : "";
       const text = [
         `*${prod.name}*`,
         `SKU: ${prod.sku} \xB7 Kategori: ${prod.category}`,
-        `Harga: ${formatRupiah(prod.price)}`,
-        `Stok: ${prod.stock} \xB7 Status: ${prod.status}`,
+        `Harga: ${formatRupiah(prod.price)} / ${prod.unit}`,
+        wholesaleLine,
+        `Stok: ${prod.stock} ${prod.unit} \xB7 Status: ${prod.status}`,
         variantsLine,
         prod.description ? `
 ${prod.description}` : "",
         `
-Pesan cepat: \`${params.prefix}pesanan buat ${prod.sku} x1\``
+Tambah ke keranjang: \`${params.prefix}keranjang tambah ${prod.sku} x1\``,
+        `Pesan cepat: \`${params.prefix}pesanan buat ${prod.sku} x1\``
       ].filter(Boolean).join("\n");
-      const media = prod.imageFileName ? this.getMediaFile(prod.imageFileName) : null;
+      const media = prod.imageFileName ? this.engine.getMediaFile(prod.imageFileName) : null;
       return media ? { text, imageAbsPath: media.absPath, imageMimeType: media.mimeType } : { text };
     }
     if (name === "harga") {
-      if (!args) {
-        return { text: `Gunakan: ${params.prefix}harga <nama atau SKU produk>` };
-      }
-      const prod = this.findProductByQuery(args);
+      if (!args) return { text: `Gunakan: ${params.prefix}harga <nama atau SKU produk>` };
+      const prod = this.engine.findProductByQuery(args, store.id);
       if (!prod || prod.status === "DRAFT" && !isAdmin) {
         return { text: `Produk "${args}" tidak ditemukan.` };
       }
@@ -332132,11 +334691,147 @@ Pesan cepat: \`${params.prefix}pesanan buat ${prod.sku} x1\``
       );
       return {
         text: [
-          `Harga *${prod.name}* (${prod.sku}): ${formatRupiah(prod.price)}`,
+          `Harga *${prod.name}* (${prod.sku}): ${formatRupiah(prod.price)} / ${prod.unit}`,
+          prod.wholesalePrice > 0 ? `Harga Grosir (min ${prod.wholesaleMinQty}): ${formatRupiah(prod.wholesalePrice)}` : "",
           ...variantLines.length > 0 ? ["Daftar Varian:", ...variantLines] : [],
-          `Stok tersedia: ${prod.stock}`
-        ].join("\n")
+          `Stok tersedia: ${prod.stock} ${prod.unit}`
+        ].filter(Boolean).join("\n")
       };
+    }
+    if (name === "keranjang" || name === "cart") {
+      if (!store.settings.whatsappNotifications.enableInteractiveCartBot) {
+        return { text: `Keranjang interaktif sedang dinonaktifkan di ${store.name}. Gunakan \`${params.prefix}pesanan buat\`.` };
+      }
+      const cart = this.getOrCreateCart(store.id, senderDigits);
+      const tokens = args.split(/\s+/).filter(Boolean);
+      const sub = (tokens[0] || "").toLowerCase();
+      if (sub === "kosongkan" || sub === "clear" || sub === "hapussemua") {
+        this.clearCart(store.id, senderDigits);
+        return { text: `\u{1F5D1}\uFE0F Keranjang belanja Anda di ${store.name} telah dikosongkan.` };
+      }
+      if (sub === "promo" || sub === "kode") {
+        const code = (tokens[1] || "").toUpperCase();
+        if (!code) return { text: `Format: ${params.prefix}keranjang promo <KODE_PROMO>` };
+        cart.promoCode = code;
+        cart.updatedAtMs = Date.now();
+        if (cart.items.length === 0) {
+          return { text: `\u{1F39F}\uFE0F Kode promo *${code}* dipasang. Tambahkan produk dengan \`${params.prefix}keranjang tambah <SKU> x1\`.` };
+        }
+      }
+      if (sub === "hapus" || sub === "remove" || sub === "del") {
+        const q = tokens.slice(1).join(" ").toLowerCase();
+        if (!q) return { text: `Format: ${params.prefix}keranjang hapus <SKU>` };
+        cart.items = cart.items.filter((it) => it.sku.toLowerCase() !== q && !it.name.toLowerCase().includes(q));
+        cart.updatedAtMs = Date.now();
+        return { text: `\u2705 Item "${q}" dihapus dari keranjang.` };
+      }
+      if (sub === "tambah" || sub === "add") {
+        const skuOrName = tokens[1];
+        if (!skuOrName) return { text: `Format: ${params.prefix}keranjang tambah <SKU> x<qty> [varian]` };
+        const qtyToken = tokens[2] || "x1";
+        const qtyRaw = qtyToken.toLowerCase().startsWith("x") ? Number(qtyToken.slice(1)) : Number(qtyToken);
+        const qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? Math.floor(qtyRaw) : 1;
+        const variantName = tokens.slice(3).join(" ").trim() || void 0;
+        const prod = this.engine.findProductByQuery(skuOrName, store.id);
+        if (!prod || prod.status === "DRAFT" && !isAdmin) {
+          return { text: `Produk "${skuOrName}" tidak ditemukan.` };
+        }
+        const existing = cart.items.find(
+          (it) => it.productId === prod.id && (it.variantName || "") === (variantName || "")
+        );
+        if (existing) {
+          existing.qty += qty;
+        } else {
+          cart.items.push({ productId: prod.id, sku: prod.sku, name: prod.name, variantName, qty });
+        }
+        cart.updatedAtMs = Date.now();
+      }
+      if (cart.items.length === 0) {
+        return {
+          text: [
+            `\u{1F6D2} Keranjang Anda di *${store.name}* masih kosong.`,
+            `Tambah produk: \`${params.prefix}keranjang tambah <SKU> x1\``,
+            `Lihat katalog: \`${params.prefix}katalog\``
+          ].join("\n")
+        };
+      }
+      try {
+        const calc = this.engine.calculateCart({
+          storeId: store.id,
+          items: cart.items.map((it) => ({
+            productIdOrSku: it.productId,
+            variantName: it.variantName,
+            qty: it.qty
+          })),
+          promoCode: cart.promoCode
+        });
+        return {
+          text: [
+            `\u{1F6D2} *KERANJANG ${store.name.toUpperCase()}*`,
+            ...calc.items.map(
+              (l, i2) => `${i2 + 1}. *${l.name}* (${l.sku})${l.variantName ? ` [${l.variantName}]` : ""}
+   ${l.qty} x ${formatRupiah(l.effectiveUnitPrice)} = ${formatRupiah(l.lineTotal)}`
+            ),
+            `------------------------------`,
+            `Subtotal: ${formatRupiah(calc.subtotal)}`,
+            calc.discountAmount > 0 ? `Diskon${calc.appliedPromoCode ? ` (${calc.appliedPromoCode})` : ""}: -${formatRupiah(calc.discountAmount)}` : "",
+            calc.taxAmount > 0 ? `Pajak: ${formatRupiah(calc.taxAmount)}` : "",
+            calc.shippingCost > 0 ? `Ongkir: ${formatRupiah(calc.shippingCost)}` : "",
+            `Total: *${formatRupiah(calc.totalAmount)}*`,
+            calc.stockIssues.length > 0 ? `
+\u26A0\uFE0F Perhatian stok: ${calc.stockIssues.map((s2) => `${s2.name} sisa ${s2.available}`).join(", ")}` : "",
+            `
+Ketik \`${params.prefix}checkout\` untuk konfirmasi pesanan, atau \`${params.prefix}keranjang kosongkan\`.`
+          ].filter(Boolean).join("\n")
+        };
+      } catch (err) {
+        return { text: `\u26A0\uFE0F ${err instanceof Error ? err.message : "Gagal menghitung keranjang."}` };
+      }
+    }
+    if (name === "checkout") {
+      const cart = this.getOrCreateCart(store.id, senderDigits);
+      if (cart.items.length === 0) {
+        return {
+          text: `Keranjang Anda kosong. Gunakan \`${params.prefix}keranjang tambah <SKU> x1\` atau \`${params.prefix}pesanan buat <SKU> x1\`.`
+        };
+      }
+      const phone = senderDigits || store.phoneNumber || "628000000000";
+      try {
+        const created = this.engine.createOrder(
+          {
+            storeId: store.id,
+            channel: "WHATSAPP",
+            customerName: params.senderName || "Pelanggan WA",
+            customerPhone: phone,
+            botId: params.botId,
+            items: cart.items.map((it) => ({
+              productIdOrSku: it.productId,
+              variantName: it.variantName,
+              qty: it.qty
+            })),
+            promoCode: cart.promoCode,
+            note: args || void 0
+          },
+          params.senderName || phone,
+          isAdmin ? "ADMIN" : "CASHIER"
+        );
+        this.clearCart(store.id, senderDigits);
+        const ord = created.order;
+        return {
+          text: [
+            `\u2705 *CHECKOUT BERHASIL \u2014 ${store.name}*`,
+            `Kode Order: *${ord.orderCode}*`,
+            ...ord.items.map((it) => `\u2022 ${it.name} x${it.qty} = ${formatRupiah(it.lineTotal)}`),
+            ord.discountAmount > 0 ? `Diskon: -${formatRupiah(ord.discountAmount)}` : "",
+            `Total Tagihan: *${formatRupiah(ord.totalAmount)}*`,
+            `Status: ${ord.orderStatus} \xB7 Bayar: ${ord.paymentStatus}`,
+            `
+Lakukan pembayaran via \`${params.prefix}qris ${ord.totalAmount} ${ord.orderCode}\`.`
+          ].filter(Boolean).join("\n")
+        };
+      } catch (err) {
+        return { text: `\u274C Checkout gagal: ${err instanceof Error ? err.message : "Error"}` };
+      }
     }
     if (name === "stok") {
       const tokens = args.split(/\s+/).filter(Boolean);
@@ -332150,25 +334845,25 @@ Pesan cepat: \`${params.prefix}pesanan buat ${prod.sku} x1\``
         if (!Number.isFinite(qty) || qty < 0) {
           return { text: `Jumlah stok tidak valid: ${qtyRaw}` };
         }
-        const updated = this.adjustProductStock(query, qty);
+        const updated = this.engine.adjustProductStock(query, qty, store.id, `wa:${senderDigits}`);
         return {
-          text: `Stok *${updated.name}* (${updated.sku}) berhasil diubah menjadi *${updated.stock}* (${updated.status}).`
+          text: `Stok *${updated.name}* (${updated.sku}) berhasil diubah menjadi *${updated.stock} ${updated.unit}* (${updated.status}).`
         };
       }
       if (!args) {
-        const active = this.state.products.filter((p) => p.status !== "DRAFT");
+        const active = snap.products.filter((p) => p.status !== "DRAFT");
         if (active.length === 0) return { text: "Belum ada produk terdaftar." };
         return {
           text: [
-            `*RINGKASAN STOK ${this.state.profile.storeName.toUpperCase()}*`,
-            ...active.slice(0, 25).map((p) => `\u2022 ${p.sku} \xB7 ${p.name}: *${p.stock}* (${p.status})`)
+            `*RINGKASAN STOK ${store.name.toUpperCase()}*`,
+            ...active.slice(0, 25).map((p) => `\u2022 ${p.sku} \xB7 ${p.name}: *${p.stock} ${p.unit}* (${p.status})`)
           ].join("\n")
         };
       }
-      const prod = this.findProductByQuery(args);
+      const prod = this.engine.findProductByQuery(args, store.id);
       if (!prod) return { text: `Produk "${args}" tidak ditemukan.` };
       return {
-        text: `Stok *${prod.name}* (${prod.sku}): *${prod.stock}* unit (Status: ${prod.status}).`
+        text: `Stok *${prod.name}* (${prod.sku}): *${prod.stock} ${prod.unit}* (Status: ${prod.status}).`
       };
     }
     if (name === "pesanan") {
@@ -332176,22 +334871,26 @@ Pesan cepat: \`${params.prefix}pesanan buat ${prod.sku} x1\``
       const sub = (tokens[0] || "").toLowerCase();
       if (sub === "buat" || sub === "order") {
         const skuOrName = tokens[1];
-        if (!skuOrName) {
-          return { text: `Format: ${params.prefix}pesanan buat <SKU|nama> x<jumlah>` };
-        }
+        if (!skuOrName) return { text: `Format: ${params.prefix}pesanan buat <SKU|nama> x<jumlah>` };
         const maybeQty = tokens[2]?.toLowerCase().startsWith("x") ? Number(tokens[2].slice(1)) : Number(tokens[2] || 1);
         const qty = Number.isFinite(maybeQty) && maybeQty > 0 ? Math.floor(maybeQty) : 1;
-        const prod = this.findProductByQuery(skuOrName);
+        const prod = this.engine.findProductByQuery(skuOrName, store.id);
         if (!prod || prod.status === "DRAFT" && !isAdmin) {
           return { text: `Produk "${skuOrName}" tidak ditemukan.` };
         }
-        const phone = params.senderDigits || this.state.profile.phoneNumber || "628000000000";
-        const { order } = this.createOrder({
-          customerName: params.senderName || "Pelanggan WA",
-          customerPhone: phone,
-          botId: params.botId,
-          items: [{ productIdOrSku: prod.id, qty }]
-        });
+        const phone = senderDigits || store.phoneNumber || "628000000000";
+        const { order } = this.engine.createOrder(
+          {
+            storeId: store.id,
+            channel: "WHATSAPP",
+            customerName: params.senderName || "Pelanggan WA",
+            customerPhone: phone,
+            botId: params.botId,
+            items: [{ productIdOrSku: prod.id, qty }]
+          },
+          params.senderName || phone,
+          isAdmin ? "ADMIN" : "CASHIER"
+        );
         return {
           text: [
             `\u2705 *PESANAN BERHASIL DIBUAT*`,
@@ -332210,11 +334909,8 @@ Lakukan pembayaran via \`${params.prefix}qris\` atau \`${params.prefix}qris ${or
         }
         const code = tokens[0];
         const nextStatus = tokens[2].toUpperCase();
-        if (!["NEW", "PROCESSING", "COMPLETED", "CANCELLED"].includes(nextStatus)) {
-          return { text: "Status valid: NEW, PROCESSING, COMPLETED, CANCELLED." };
-        }
-        this.updateOrderStatus(code, { orderStatus: nextStatus });
-        return { text: `Status pesanan *${code.toUpperCase()}* diperbarui menjadi *${nextStatus}*.` };
+        const updated = this.engine.updateOrderStatus(code, { storeId: store.id, orderStatus: nextStatus }, `wa:${senderDigits}`, "ADMIN");
+        return { text: `Status pesanan *${updated.orderCode}* diperbarui menjadi *${updated.orderStatus}*.` };
       }
       if (tokens.length >= 3 && tokens[1].toLowerCase() === "bayar") {
         if (!isAdmin) {
@@ -332225,14 +334921,14 @@ Lakukan pembayaran via \`${params.prefix}qris\` atau \`${params.prefix}qris ${or
         if (!["UNPAID", "PENDING", "PAID", "FAILED", "EXPIRED"].includes(payStatus)) {
           return { text: "Status pembayaran valid: UNPAID, PENDING, PAID, FAILED, EXPIRED." };
         }
-        this.updateOrderStatus(code, { paymentStatus: payStatus });
-        return { text: `Pembayaran pesanan *${code.toUpperCase()}* diperbarui menjadi *${payStatus}*.` };
+        const updated = this.engine.updateOrderStatus(code, { storeId: store.id, paymentStatus: payStatus }, `wa:${senderDigits}`, "ADMIN");
+        return { text: `Pembayaran pesanan *${updated.orderCode}* diperbarui menjadi *${updated.paymentStatus}*.` };
       }
       if (tokens.length === 1) {
         const code = tokens[0].toUpperCase();
-        const found = this.state.orders.find((o) => o.orderCode.toUpperCase() === code || o.id.toUpperCase() === code);
+        const found = snap.orders.find((o) => o.orderCode.toUpperCase() === code || o.id.toUpperCase() === code);
         if (!found) return { text: `Pesanan "${tokens[0]}" tidak ditemukan.` };
-        if (!isAdmin && found.customerPhone !== normalizePhoneDigits(params.senderDigits)) {
+        if (!isAdmin && found.customerPhone !== senderDigits) {
           return { text: "Akses ditolak: Anda hanya dapat melihat detail pesanan milik nomor Anda sendiri." };
         }
         return {
@@ -332241,15 +334937,13 @@ Lakukan pembayaran via \`${params.prefix}qris\` atau \`${params.prefix}qris ${or
             `Pelanggan: ${found.customerName}`,
             `Total: ${formatRupiah(found.totalAmount)}`,
             `Status Pesanan: ${found.orderStatus}`,
-            `Pembayaran: ${found.paymentStatus}`,
+            `Pembayaran: ${found.paymentStatus} (${formatRupiah(found.paidAmount)})`,
             "Item:",
-            ...found.items.map((it) => `\u2022 ${it.name} (${it.sku}) x${it.qty} = ${formatRupiah(it.unitPrice * it.qty)}`)
+            ...found.items.map((it) => `\u2022 ${it.name} (${it.sku}) x${it.qty} = ${formatRupiah(it.lineTotal)}`)
           ].join("\n")
         };
       }
-      const visibleOrders = isAdmin ? this.state.orders : this.state.orders.filter(
-        (o) => o.customerPhone === normalizePhoneDigits(params.senderDigits)
-      );
+      const visibleOrders = isAdmin ? snap.orders : snap.orders.filter((o) => o.customerPhone === senderDigits);
       if (visibleOrders.length === 0) {
         return {
           text: isAdmin ? "Belum ada pesanan tercatat di Business Store." : `Anda belum memiliki pesanan aktif. Buat pesanan via \`${params.prefix}pesanan buat <SKU> x1\`.`
@@ -332266,11 +334960,68 @@ Cek detail: \`${params.prefix}pesanan <kode_pesanan>\``
         ].join("\n")
       };
     }
+    if (name === "bisnis" || name === "omzet" || name === "laporanstok" || name === "orderstatus") {
+      if (!isAdmin) {
+        return { text: "\u26D4 Akses ditolak: perintah laporan dan manajemen bisnis hanya untuk Owner/Admin toko." };
+      }
+      if (name === "orderstatus") {
+        const tokens = args.split(/\s+/).filter(Boolean);
+        if (tokens.length < 2) {
+          return { text: `Format: ${params.prefix}orderstatus <KODE_ORDER> <CONFIRMED|PROCESSING|READY|SHIPPED|COMPLETED|CANCELLED>` };
+        }
+        try {
+          const updated = this.engine.updateOrderStatus(
+            tokens[0],
+            { storeId: store.id, orderStatus: tokens[1].toUpperCase() },
+            `wa:${senderDigits}`,
+            "OWNER"
+          );
+          return { text: `\u2705 Order *${updated.orderCode}* diperbarui ke *${updated.orderStatus}*.` };
+        } catch (err) {
+          return { text: `\u274C ${err instanceof Error ? err.message : "Gagal memperbarui status order."}` };
+        }
+      }
+      if (name === "laporanstok") {
+        const val = this.engine.getInventoryValuation(store.id);
+        return {
+          text: [
+            `\u{1F4E6} *LAPORAN STOK \u2014 ${store.name}*`,
+            `Total SKU: ${val.skuCount} \xB7 Total Unit: ${val.totalUnits}`,
+            `Valuasi Modal (HPP): ${formatRupiah(val.valuationAtCost)}`,
+            `Potensi Nilai Jual: ${formatRupiah(val.valuationAtRetail)}`,
+            val.lowStockProducts.length > 0 ? `
+\u26A0\uFE0F *Stok Menipis (${val.lowStockProducts.length}):*
+` + val.lowStockProducts.slice(0, 12).map((p) => `\u2022 ${p.sku} ${p.name}: *${p.stock} ${p.unit}* (min ${p.lowStockThreshold})`).join("\n") : "\n\u2705 Semua stok produk aman di atas batas minimum."
+          ].join("\n")
+        };
+      }
+      const periodArg = args.toLowerCase();
+      const period = periodArg === "harian" || periodArg === "daily" ? "DAILY" : periodArg === "mingguan" || periodArg === "weekly" ? "WEEKLY" : "MONTHLY";
+      const report = this.engine.generateFinancialReport({ storeId: store.id, period }, "OWNER");
+      return {
+        text: [
+          `\u{1F4CA} *RINGKASAN BISNIS \u2014 ${store.name} (${period})*`,
+          `Jumlah Order: *${report.orderCount}* (Selesai: ${report.completedOrderCount}, Batal: ${report.cancelledOrderCount})`,
+          `Pendapatan Bersih: *${formatRupiah(report.netRevenue)}*`,
+          `HPP (COGS): ${formatRupiah(report.cogsTotal)}`,
+          `Laba Kotor: *${formatRupiah(report.grossProfit)}* (${report.grossMarginPercent}%)`,
+          `Biaya Operasional: ${formatRupiah(report.operationalExpensesTotal)}`,
+          `Laba Bersih: ${report.netProfit !== null ? `*${formatRupiah(report.netProfit)}*` : "_Data HPP belum lengkap di semua item_"}`,
+          `Stok Menipis: ${report.lowStockCount} produk`,
+          report.topProducts.length > 0 ? `
+*Produk Terlaris:*
+` + report.topProducts.slice(0, 5).map((p, idx) => `${idx + 1}. ${p.name} (${p.qty}x \xB7 ${formatRupiah(p.revenue)})`).join("\n") : ""
+        ].filter(Boolean).join("\n")
+      };
+    }
     return { text: `Perintah store tidak dikenal. Ketik ${params.prefix}bantuanstore.` };
   }
   async handleWhatsAppStoreCommand(sock, msg, commandName, argsText, prefix, botId, senderDigits, isOwner, rememberSentId, onSent) {
     const remoteJid = msg.key.remoteJid || "";
     if (!remoteJid) return false;
+    if (msg.key.id && this.isDuplicateEvent(msg.key.id)) {
+      return false;
+    }
     const result = this.executeTextCommand({
       commandName,
       argsText,
@@ -332281,11 +335032,11 @@ Cek detail: \`${params.prefix}pesanan <kode_pesanan>\``
       isOwner
     });
     try {
-      if (result.imageAbsPath && import_node_fs10.default.existsSync(result.imageAbsPath)) {
+      if (result.imageAbsPath && import_node_fs11.default.existsSync(result.imageAbsPath)) {
         const sent = await sock.sendMessage(
           remoteJid,
           {
-            image: import_node_fs10.default.readFileSync(result.imageAbsPath),
+            image: import_node_fs11.default.readFileSync(result.imageAbsPath),
             mimetype: result.imageMimeType || "image/jpeg",
             caption: result.text
           },
@@ -332312,6 +335063,407 @@ Cek detail: \`${params.prefix}pesanan <kode_pesanan>\``
       );
       return false;
     }
+  }
+};
+
+// server/businessAiAssistant.ts
+var BusinessAiAssistant = class {
+  constructor(engine) {
+    this.engine = engine;
+  }
+  async queryBusinessAssistant(params) {
+    this.engine.requirePermission(params.role, "ai:query");
+    const storeId = params.storeId || this.engine.getActiveStore().id;
+    const snap = this.engine.getCenterSnapshot(storeId);
+    const store = this.engine.getStoreById(storeId);
+    const canReadFinance = this.engine.checkPermission(params.role, "finance:read");
+    const reportMonthly = canReadFinance ? this.engine.generateFinancialReport({ storeId, period: "MONTHLY" }, params.role) : null;
+    const reportWeekly = canReadFinance ? this.engine.generateFinancialReport({ storeId, period: "WEEKLY" }, params.role) : null;
+    const valuation = this.engine.getInventoryValuation(storeId);
+    const question = sanitizeLogText(String(params.question ?? "").trim());
+    if (!question) {
+      throw new Error("Pertanyaan AI Business Assistant tidak boleh kosong.");
+    }
+    const qLower = question.toLowerCase();
+    const citations = [];
+    const suggestedActions = [];
+    const warnings = [];
+    if (!canReadFinance) {
+      warnings.push(
+        `Peran ${params.role} tidak memiliki izin finance:read; data laba rugi dan HPP disembunyikan.`
+      );
+    }
+    citations.push({ label: "Toko Aktif", value: `${store.name} (${store.code})` });
+    citations.push({ label: "Total Produk", value: `${snap.products.length} SKU` });
+    citations.push({
+      label: "Stok Menipis",
+      value: `${valuation.lowStockProducts.length} produk`
+    });
+    if (reportMonthly && reportWeekly) {
+      citations.push({
+        label: "Omzet 30 Hari",
+        value: `${formatRupiah(reportMonthly.netRevenue)} (${reportMonthly.orderCount} order)`
+      });
+      citations.push({
+        label: "Laba Kotor 7 Hari",
+        value: formatRupiah(reportWeekly.grossProfit)
+      });
+    }
+    for (const p of valuation.lowStockProducts.slice(0, 3)) {
+      suggestedActions.push({
+        id: `restock_${p.id}`,
+        kind: "RESTOCK_DRAFT",
+        title: `Saran Restock: ${p.name} (${p.sku})`,
+        description: `Stok tersisa ${p.stock} ${p.unit} (batas ${p.lowStockThreshold}). Disarankan tambah minimal ${Math.max(10, p.lowStockThreshold * 3 - p.stock)} ${p.unit}.`,
+        payload: {
+          storeId: store.id,
+          productIdOrSku: p.sku,
+          qty: Math.max(10, p.lowStockThreshold * 3 - p.stock),
+          reason: "Rekomendasi reorder AI Business Assistant"
+        },
+        requiresApproval: true,
+        approved: false
+      });
+    }
+    const soldCounts = /* @__PURE__ */ new Map();
+    for (const o of snap.orders) {
+      if (o.orderStatus === "CANCELLED") continue;
+      for (const it of o.items) {
+        soldCounts.set(it.productId, (soldCounts.get(it.productId) ?? 0) + it.qty);
+      }
+    }
+    const slowProducts = snap.products.filter((p) => p.status === "ACTIVE" && p.stock > 0 && (soldCounts.get(p.id) ?? 0) === 0).slice(0, 2);
+    if (slowProducts.length > 0) {
+      const targetProd = slowProducts[0];
+      suggestedActions.push({
+        id: `promo_${targetProd.id}`,
+        kind: "PROMOTION_DRAFT",
+        title: `Draft Promo Produk Slow-Moving: ${targetProd.name}`,
+        description: `Produk ${targetProd.sku} memiliki stok ${targetProd.stock} ${targetProd.unit} namun belum terjual di periode aktif. Draft diskon 10% siap direview.`,
+        payload: {
+          storeId: store.id,
+          code: `HEMAT${targetProd.sku.replace(/[^A-Z0-9]/g, "").slice(0, 6)}`,
+          name: `Promo ${targetProd.name}`,
+          type: "PERCENT",
+          value: 10,
+          minPurchase: targetProd.price
+        },
+        requiresApproval: true,
+        approved: false
+      });
+    }
+    const optInCount = snap.customers.filter((c3) => c3.marketingOptIn).length;
+    if (optInCount > 0) {
+      suggestedActions.push({
+        id: `camp_${store.id}`,
+        kind: "CAMPAIGN_DRAFT",
+        title: `Draft Campaign WhatsApp (${optInCount} Pelanggan Opt-In)`,
+        description: `Campaign penawaran khusus hanya menargetkan pelanggan yang menyetujui pesan promo.`,
+        payload: {
+          storeId: store.id,
+          title: `Penawaran Spesial ${store.name}`,
+          messageTemplate: `Halo kak! Ada stok terbaru & penawaran spesial di ${store.name}. Balas #katalog untuk melihat produk.`,
+          targetSegment: "ALL"
+        },
+        requiresApproval: true,
+        approved: false
+      });
+    }
+    const buildDeterministicAnswer = () => {
+      if (qLower.includes("laku") || qLower.includes("laris") || qLower.includes("top")) {
+        if (!reportMonthly || reportMonthly.topProducts.length === 0) {
+          return `Belum ada transaksi penjualan aktif di ${store.name} pada periode 30 hari terakhir.`;
+        }
+        return [
+          `Produk terlaris di ${store.name} (30 hari terakhir):`,
+          ...reportMonthly.topProducts.slice(0, 5).map((p, i2) => `${i2 + 1}. ${p.name} (${p.sku}) \u2014 terjual ${p.qty} unit, omzet ${formatRupiah(p.revenue)}`)
+        ].join("\n");
+      }
+      if (qLower.includes("stok") || qLower.includes("habis") || qLower.includes("reorder")) {
+        if (valuation.lowStockProducts.length === 0) {
+          return `Seluruh ${valuation.skuCount} SKU di ${store.name} berada di atas batas minimum stok.`;
+        }
+        return [
+          `Terdapat ${valuation.lowStockProducts.length} produk dengan stok menipis di ${store.name}:`,
+          ...valuation.lowStockProducts.slice(0, 8).map(
+            (p) => `\u2022 ${p.name} (${p.sku}): tersisa ${p.stock} ${p.unit} (batas ${p.lowStockThreshold})`
+          )
+        ].join("\n");
+      }
+      if (qLower.includes("laba") || qLower.includes("profit") || qLower.includes("omzet") || qLower.includes("keuangan")) {
+        if (!canReadFinance || !reportWeekly || !reportMonthly) {
+          return `Akses data keuangan dibatasi untuk peran ${params.role}. Hubungi Owner/Admin toko.`;
+        }
+        return [
+          `Ringkasan Keuangan ${store.name}:`,
+          `\u2022 7 hari terakhir: Omzet ${formatRupiah(reportWeekly.netRevenue)}, HPP ${formatRupiah(reportWeekly.cogsTotal)}, Laba Kotor ${formatRupiah(reportWeekly.grossProfit)} (${reportWeekly.grossMarginPercent}%).`,
+          `\u2022 30 hari terakhir: Omzet ${formatRupiah(reportMonthly.netRevenue)}, Biaya Operasional ${formatRupiah(reportMonthly.operationalExpensesTotal)}, Laba Bersih ${reportMonthly.netProfit !== null ? formatRupiah(reportMonthly.netProfit) : "belum dapat dihitung penuh karena sebagian item belum memiliki harga modal (HPP)"}.`
+        ].join("\n");
+      }
+      if (qLower.includes("banding") || qLower.includes("toko") || qLower.includes("cabang")) {
+        if (!canReadFinance) {
+          return `Perbandingan performa finansial antar toko membutuhkan izin finance:read.`;
+        }
+        const multi = this.engine.generateFinancialReport({ storeId: "ALL", period: "MONTHLY" }, params.role);
+        return [
+          `Perbandingan performa ${multi.byStore.length} toko (30 hari):`,
+          ...multi.byStore.map(
+            (s2) => `\u2022 ${s2.storeName}: ${s2.orders} order \xB7 Omzet ${formatRupiah(s2.revenue)} \xB7 Laba Kotor ${formatRupiah(s2.grossProfit)}`
+          )
+        ].join("\n");
+      }
+      return [
+        `Ringkasan Data Aktual ${store.name}:`,
+        `\u2022 Produk aktif: ${snap.products.filter((p) => p.status === "ACTIVE").length}/${snap.products.length} SKU (stok menipis: ${valuation.lowStockProducts.length})`,
+        `\u2022 Pelanggan CRM: ${snap.customers.length} kontak (${optInCount} opt-in promo)`,
+        reportMonthly ? `\u2022 Penjualan 30 hari: ${reportMonthly.orderCount} order \xB7 Omzet ${formatRupiah(reportMonthly.netRevenue)} \xB7 Laba Kotor ${formatRupiah(reportMonthly.grossProfit)}` : "\u2022 Data finansial disembunyikan sesuai izin peran Anda."
+      ].join("\n");
+    };
+    const deterministic = buildDeterministicAnswer();
+    if (params.useGemini === false) {
+      return {
+        answer: deterministic,
+        usedGemini: false,
+        citations,
+        suggestedActions,
+        warnings
+      };
+    }
+    try {
+      const contextPayload = {
+        store: { name: store.name, code: store.code, openHours: store.openHours },
+        inventory: {
+          skuCount: valuation.skuCount,
+          totalUnits: valuation.totalUnits,
+          lowStock: valuation.lowStockProducts.slice(0, 10).map((p) => ({
+            sku: p.sku,
+            name: p.name,
+            stock: p.stock,
+            threshold: p.lowStockThreshold
+          }))
+        },
+        customers: {
+          total: snap.customers.length,
+          optInPromo: optInCount
+        },
+        ...canReadFinance && reportMonthly && reportWeekly ? {
+          financeWeekly: {
+            orders: reportWeekly.orderCount,
+            revenue: reportWeekly.netRevenue,
+            cogs: reportWeekly.cogsTotal,
+            grossProfit: reportWeekly.grossProfit
+          },
+          financeMonthly: {
+            orders: reportMonthly.orderCount,
+            revenue: reportMonthly.netRevenue,
+            cogs: reportMonthly.cogsTotal,
+            grossProfit: reportMonthly.grossProfit,
+            expenses: reportMonthly.operationalExpensesTotal,
+            netProfit: reportMonthly.netProfit,
+            topProducts: reportMonthly.topProducts.slice(0, 5)
+          }
+        } : { financeRestricted: true }
+      };
+      const text = await generateGeminiContextualText({
+        systemInstruction: "Anda adalah AI Business Assistant untuk CUYARA Core. Jawab dalam Bahasa Indonesia secara ringkas dan akurat HANYA menggunakan angka pada JSON fakta bisnis yang diberikan. DILARANG mengarang angka atau mengakses data di luar konteks.",
+        contents: `Pertanyaan user: ${question}
+
+Fakta Bisnis Aktual (JSON):
+${JSON.stringify(contextPayload)}`
+      });
+      return {
+        answer: text.trim() || deterministic,
+        usedGemini: true,
+        citations,
+        suggestedActions,
+        warnings
+      };
+    } catch {
+      return {
+        answer: deterministic,
+        usedGemini: false,
+        citations,
+        suggestedActions,
+        warnings
+      };
+    }
+  }
+};
+
+// server/storeManager.ts
+var StoreManager = class {
+  constructor(storageRootDir, logger, options) {
+    this.engine = new BusinessStoreEngine(storageRootDir, logger, options);
+    this.whatsappHandler = new BusinessWhatsappHandler(this.engine, logger);
+    this.aiAssistant = new BusinessAiAssistant(this.engine);
+  }
+  getEngine() {
+    return this.engine;
+  }
+  getWhatsappHandler() {
+    return this.whatsappHandler;
+  }
+  getAiAssistant() {
+    return this.aiAssistant;
+  }
+  getSnapshot() {
+    return this.engine.getLegacyStoreSnapshot();
+  }
+  isBotAllowed(botId) {
+    return this.engine.isBotAllowed(botId);
+  }
+  isStoreAdmin(isOwner, senderDigits) {
+    return this.engine.isStoreAdmin(isOwner, senderDigits);
+  }
+  updateProfile(patch) {
+    const active = this.engine.getActiveStore();
+    this.engine.updateStore(active.id, {
+      name: patch.storeName,
+      tagline: patch.tagline,
+      description: patch.description,
+      phoneNumber: patch.phoneNumber,
+      address: patch.address,
+      openHours: patch.openHours,
+      assignedBotMode: patch.assignedBotMode,
+      assignedBotId: patch.assignedBotId,
+      adminPhones: patch.adminPhones,
+      enabled: patch.enabled
+    });
+    return this.getSnapshot();
+  }
+  getMediaFile(fileName) {
+    return this.engine.getMediaFile(fileName);
+  }
+  uploadProfileLogo(imageBase64) {
+    this.engine.uploadProfileLogo(imageBase64);
+    return this.getSnapshot();
+  }
+  upsertProduct(input) {
+    this.engine.upsertProduct({
+      id: input.id,
+      sku: input.sku,
+      name: input.name,
+      category: input.category,
+      price: input.price,
+      stock: input.stock,
+      status: input.status,
+      description: input.description,
+      variants: input.variants,
+      imageBase64: input.imageBase64,
+      removeImage: input.removeImage
+    });
+    return this.getSnapshot();
+  }
+  deleteProduct(id) {
+    this.engine.deleteProduct(id);
+    return this.getSnapshot();
+  }
+  findProductByQuery(query) {
+    const p = this.engine.findProductByQuery(query);
+    if (!p) return null;
+    return {
+      id: p.id,
+      sku: p.sku,
+      name: p.name,
+      category: p.category,
+      price: p.price,
+      stock: p.stock,
+      status: p.status,
+      description: p.description,
+      variants: p.variants.map((v) => ({ name: v.name, priceDelta: v.priceDelta, stock: v.stock })),
+      imageFileName: p.imageFileName,
+      updatedAtMs: p.updatedAtMs
+    };
+  }
+  adjustProductStock(queryOrId, newStock) {
+    const p = this.engine.adjustProductStock(queryOrId, newStock);
+    return {
+      id: p.id,
+      sku: p.sku,
+      name: p.name,
+      category: p.category,
+      price: p.price,
+      stock: p.stock,
+      status: p.status,
+      description: p.description,
+      variants: p.variants.map((v) => ({ name: v.name, priceDelta: v.priceDelta, stock: v.stock })),
+      imageFileName: p.imageFileName,
+      updatedAtMs: p.updatedAtMs
+    };
+  }
+  createOrder(input) {
+    const res = this.engine.createOrder({
+      channel: "ONLINE",
+      customerName: input.customerName,
+      customerPhone: input.customerPhone,
+      botId: input.botId,
+      items: input.items,
+      note: input.note
+    });
+    const snap = this.getSnapshot();
+    const mappedOrder = snap.orders.find((o) => o.id === res.order.id) ?? {
+      id: res.order.id,
+      orderCode: res.order.orderCode,
+      customerName: res.order.customerName,
+      customerPhone: res.order.customerPhone,
+      botId: res.order.botId,
+      items: res.order.items.map((i2) => ({
+        productId: i2.productId,
+        sku: i2.sku,
+        name: i2.name,
+        variantName: i2.variantName,
+        qty: i2.qty,
+        unitPrice: i2.unitPrice
+      })),
+      totalAmount: res.order.totalAmount,
+      orderStatus: res.order.legacyOrderStatus,
+      paymentStatus: res.order.legacyPaymentStatus,
+      paymentRef: res.order.paymentRef,
+      note: res.order.note,
+      history: res.order.history.map((h2) => ({
+        atMs: h2.atMs,
+        note: h2.note,
+        orderStatus: h2.legacyOrderStatus ?? "NEW",
+        paymentStatus: res.order.legacyPaymentStatus
+      })),
+      createdAtMs: res.order.createdAtMs,
+      updatedAtMs: res.order.updatedAtMs
+    };
+    return { order: mappedOrder, snapshot: snap };
+  }
+  updateOrderStatus(idOrCode, patch) {
+    this.engine.updateOrderStatus(idOrCode, {
+      orderStatus: patch.orderStatus,
+      paymentStatus: patch.paymentStatus,
+      paymentRef: patch.paymentRef,
+      note: patch.note,
+      forceTransition: true
+    });
+    return this.getSnapshot();
+  }
+  markOrderPaidByRef(orderCodeOrId, paymentRef) {
+    return this.engine.markOrderPaidByRef(orderCodeOrId, paymentRef);
+  }
+  deleteOrder(id) {
+    this.engine.deleteOrder(id);
+    return this.getSnapshot();
+  }
+  executeTextCommand(params) {
+    return this.whatsappHandler.executeTextCommand(params);
+  }
+  async handleWhatsAppStoreCommand(sock, msg, commandName, argsText, prefix, botId, senderDigits, isOwner, rememberSentId, onSent) {
+    return this.whatsappHandler.handleWhatsAppStoreCommand(
+      sock,
+      msg,
+      commandName,
+      argsText,
+      prefix,
+      botId,
+      senderDigits,
+      isOwner,
+      rememberSentId,
+      onSent
+    );
   }
 };
 
@@ -332494,7 +335646,7 @@ function buildLocalDynamicQrisPayload(baseStaticPayload, amount) {
     crc
   };
 }
-function generateId3(prefix) {
+function generateId2(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 function buildDefaultStoredPayment() {
@@ -332528,10 +335680,10 @@ function buildDefaultStoredPayment() {
 var PaymentManager = class {
   constructor(storageRootDir, secretCrypto, logger, onOrderPaid) {
     const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
-    import_node_fs11.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "payments.json");
     this.paymentsDir = resolveSafeSubpath(resolvedRoot, "payments");
-    import_node_fs11.default.mkdirSync(this.paymentsDir, { recursive: true });
+    import_node_fs12.default.mkdirSync(this.paymentsDir, { recursive: true });
     this.crypto = secretCrypto;
     this.logger = logger;
     this.onOrderPaid = onOrderPaid;
@@ -332539,12 +335691,12 @@ var PaymentManager = class {
     this.load();
   }
   load() {
-    if (!import_node_fs11.default.existsSync(this.filePath)) {
+    if (!import_node_fs12.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.filePath, "utf8"));
       this.state = {
         ...buildDefaultStoredPayment(),
         ...parsed,
@@ -332558,8 +335710,8 @@ var PaymentManager = class {
   }
   save() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs11.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: "utf8", mode: 384 });
-    import_node_fs11.default.renameSync(tmp, this.filePath);
+    import_node_fs12.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: "utf8", mode: 384 });
+    import_node_fs12.default.renameSync(tmp, this.filePath);
   }
   isBotAllowed(botId) {
     if (this.state.botScope === "GLOBAL") return true;
@@ -332574,7 +335726,7 @@ var PaymentManager = class {
       paymentNote: this.state.paymentNote,
       staticQrisEnabled: this.state.staticQrisEnabled,
       staticQrisUploaded: Boolean(
-        this.state.staticQrisFileName && import_node_fs11.default.existsSync(resolveSafeSubpath(this.paymentsDir, import_node_path10.default.basename(this.state.staticQrisFileName)))
+        this.state.staticQrisFileName && import_node_fs12.default.existsSync(resolveSafeSubpath(this.paymentsDir, import_node_path10.default.basename(this.state.staticQrisFileName)))
       ),
       staticQrisFileName: this.state.staticQrisFileName,
       staticQrisMimeType: this.state.staticQrisMimeType,
@@ -332606,7 +335758,7 @@ var PaymentManager = class {
     }
     if (Array.isArray(input.bankAccounts)) {
       this.state.bankAccounts = input.bankAccounts.filter((b) => b && b.bankName?.trim() && b.accountNumber?.trim()).map((b) => ({
-        id: b.id || generateId3("bank"),
+        id: b.id || generateId2("bank"),
         bankName: b.bankName.trim().slice(0, 60),
         accountNumber: b.accountNumber.trim().slice(0, 40),
         accountHolder: String(b.accountHolder ?? "").trim().slice(0, 80),
@@ -332615,7 +335767,7 @@ var PaymentManager = class {
     }
     if (Array.isArray(input.ewallets)) {
       this.state.ewallets = input.ewallets.filter((e2) => e2 && e2.provider?.trim() && e2.number?.trim()).map((e2) => ({
-        id: e2.id || generateId3("ewallet"),
+        id: e2.id || generateId2("ewallet"),
         provider: e2.provider.trim().slice(0, 40),
         number: e2.number.trim().slice(0, 40),
         holder: String(e2.holder ?? "").trim().slice(0, 80),
@@ -332654,7 +335806,7 @@ var PaymentManager = class {
     const prevName = this.state.staticQrisFileName;
     const nextName = `static_qris_${Date.now().toString(36)}.${detected.ext}`;
     const absPath = resolveSafeSubpath(this.paymentsDir, nextName);
-    import_node_fs11.default.writeFileSync(absPath, buf);
+    import_node_fs12.default.writeFileSync(absPath, buf);
     this.state.staticQrisFileName = nextName;
     this.state.staticQrisMimeType = detected.mime;
     this.state.staticQrisEnabled = true;
@@ -332663,7 +335815,7 @@ var PaymentManager = class {
     this.save();
     if (prevName && prevName !== nextName) {
       const oldAbs = resolveSafeSubpath(this.paymentsDir, import_node_path10.default.basename(prevName));
-      if (import_node_fs11.default.existsSync(oldAbs)) import_node_fs11.default.unlinkSync(oldAbs);
+      if (import_node_fs12.default.existsSync(oldAbs)) import_node_fs12.default.unlinkSync(oldAbs);
     }
     this.logger.push("INFO", "PAYMENT", `Gambar Static QRIS asli diunggah (${nextName}).`);
     return this.getPublicSettings();
@@ -332671,7 +335823,7 @@ var PaymentManager = class {
   removeStaticQris() {
     if (this.state.staticQrisFileName) {
       const abs = resolveSafeSubpath(this.paymentsDir, import_node_path10.default.basename(this.state.staticQrisFileName));
-      if (import_node_fs11.default.existsSync(abs)) import_node_fs11.default.unlinkSync(abs);
+      if (import_node_fs12.default.existsSync(abs)) import_node_fs12.default.unlinkSync(abs);
     }
     this.state.staticQrisFileName = null;
     this.state.staticQrisMimeType = null;
@@ -332687,8 +335839,8 @@ var PaymentManager = class {
   getStaticQrisFile() {
     if (!this.state.staticQrisFileName) return null;
     const absPath = resolveSafeSubpath(this.paymentsDir, import_node_path10.default.basename(this.state.staticQrisFileName));
-    if (!import_node_fs11.default.existsSync(absPath)) return null;
-    const buffer = import_node_fs11.default.readFileSync(absPath);
+    if (!import_node_fs12.default.existsSync(absPath)) return null;
+    const buffer = import_node_fs12.default.readFileSync(absPath);
     if (buffer.length === 0) return null;
     return {
       absPath,
@@ -332783,7 +335935,7 @@ var PaymentManager = class {
         "Dynamic QRIS belum aktif atau provider belum dipilih. Gunakan #qris tanpa nominal untuk Static QRIS atau aktifkan Dynamic QRIS (Lokal EMVCo / Gateway) di Pengaturan Pembayaran."
       );
     }
-    const txId = generateId3("qris");
+    const txId = generateId2("qris");
     const refId = params.orderCode?.trim() || `CUYARA-${Date.now().toString(36).toUpperCase()}`;
     const expiresAtMs = Date.now() + this.state.dynamicExpiryMinutes * 6e4;
     let qrString;
@@ -332948,13 +336100,13 @@ var PaymentManager = class {
         if (!signatureKey) {
           throw new Error("Webhook Midtrans ditolak: signature_key wajib disertakan.");
         }
-        const expected = import_node_crypto4.default.createHash("sha512").update(`${orderId}${statusCode}${grossAmount}${serverKey}`).digest("hex").toLowerCase();
-        if (expected.length !== signatureKey.length || !import_node_crypto4.default.timingSafeEqual(Buffer.from(expected), Buffer.from(signatureKey))) {
+        const expected = import_node_crypto5.default.createHash("sha512").update(`${orderId}${statusCode}${grossAmount}${serverKey}`).digest("hex").toLowerCase();
+        if (expected.length !== signatureKey.length || !import_node_crypto5.default.timingSafeEqual(Buffer.from(expected), Buffer.from(signatureKey))) {
           throw new Error("Signature webhook Midtrans tidak valid.");
         }
       } else {
         const tokenHeader = getHeader("x-callback-token") || getHeader("x-cuyara-signature");
-        if (!tokenHeader || tokenHeader.length !== webhookSecret.length || !import_node_crypto4.default.timingSafeEqual(Buffer.from(tokenHeader), Buffer.from(webhookSecret))) {
+        if (!tokenHeader || tokenHeader.length !== webhookSecret.length || !import_node_crypto5.default.timingSafeEqual(Buffer.from(tokenHeader), Buffer.from(webhookSecret))) {
           throw new Error("Token webhook pembayaran tidak valid.");
         }
       }
@@ -332963,7 +336115,7 @@ var PaymentManager = class {
         throw new Error("Webhook ditolak: Webhook Secret belum dikonfigurasi.");
       }
       const tokenHeader = getHeader("x-callback-token") || getHeader("x-cuyara-signature");
-      if (!tokenHeader || tokenHeader.length !== webhookSecret.length || !import_node_crypto4.default.timingSafeEqual(Buffer.from(tokenHeader), Buffer.from(webhookSecret))) {
+      if (!tokenHeader || tokenHeader.length !== webhookSecret.length || !import_node_crypto5.default.timingSafeEqual(Buffer.from(tokenHeader), Buffer.from(webhookSecret))) {
         throw new Error("Token webhook pembayaran tidak valid.");
       }
     }
@@ -333181,7 +336333,7 @@ ${reason}`
 
 // server/openPluginHost.ts
 var import_node_child_process2 = require("node:child_process");
-var import_node_fs12 = __toESM(require("node:fs"), 1);
+var import_node_fs13 = __toESM(require("node:fs"), 1);
 var import_node_module = require("node:module");
 var import_node_os3 = __toESM(require("node:os"), 1);
 var import_node_path11 = __toESM(require("node:path"), 1);
@@ -333230,10 +336382,21 @@ var PROTECTED_CORE_COMMANDS = /* @__PURE__ */ new Set([
   "sa",
   "qris",
   "produk",
+  "katalog",
+  "kategori",
   "harga",
   "stok",
+  "keranjang",
+  "cart",
+  "checkout",
   "pesanan",
   "bantuanstore",
+  "stoppromo",
+  "mulaipromo",
+  "bisnis",
+  "omzet",
+  "laporanstok",
+  "orderstatus",
   "ai",
   "self",
   "public"
@@ -333244,7 +336407,7 @@ var DISALLOWED_PLUGIN_PATTERNS = [
     reason: "Akses langsung ke folder/file kredensial auth WhatsApp dilarang demi keamanan sesi."
   },
   {
-    pattern: /\.cuyara_master\.key|ai-settings\.json|payments\.json|bots\.json|business-store\.json/i,
+    pattern: /\.cuyara_master\.key|ai-settings\.json|payments\.json|bots\.json|business-store\.json|business-center\.json/i,
     reason: "Akses langsung ke file kunci enkripsi, AI API key, pembayaran, atau registry internal dilarang."
   },
   {
@@ -333645,10 +336808,10 @@ async function validatePluginSourceCode(rawCode, options) {
         errors.push(`Syntax error ESM: ${err instanceof Error ? err.message : "ESM syntax error"}`);
       }
     } else {
-      const checkDir = import_node_fs12.default.mkdtempSync(import_node_path11.default.join(import_node_os3.default.tmpdir(), "cuyara-plgchk-"));
+      const checkDir = import_node_fs13.default.mkdtempSync(import_node_path11.default.join(import_node_os3.default.tmpdir(), "cuyara-plgchk-"));
       try {
         const tmpMjs = import_node_path11.default.join(checkDir, "validate.mjs");
-        import_node_fs12.default.writeFileSync(tmpMjs, code, "utf8");
+        import_node_fs13.default.writeFileSync(tmpMjs, code, "utf8");
         await execFileAsync2(process.execPath, ["--check", tmpMjs], { timeout: 5e3 });
       } catch (err) {
         const errCode = err && typeof err === "object" && "code" in err ? String(err.code || "") : "";
@@ -333663,7 +336826,7 @@ async function validatePluginSourceCode(rawCode, options) {
           errors.push(`Syntax error ESM: ${msg}`);
         }
       } finally {
-        import_node_fs12.default.rmSync(checkDir, { recursive: true, force: true });
+        import_node_fs13.default.rmSync(checkDir, { recursive: true, force: true });
       }
     }
   }
@@ -333739,10 +336902,10 @@ var OpenPluginHost = class {
     this.lifecycleQueue = Promise.resolve();
     this.disposed = false;
     const resolvedRoot = import_node_path11.default.resolve(storageRootDir);
-    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs13.default.mkdirSync(resolvedRoot, { recursive: true });
     this.storageRootDir = resolvedRoot;
     this.pluginDataRootDir = resolveSafeSubpath(resolvedRoot, "plugin-storage");
-    import_node_fs12.default.mkdirSync(this.pluginDataRootDir, { recursive: true });
+    import_node_fs13.default.mkdirSync(this.pluginDataRootDir, { recursive: true });
     this.registryPath = resolveSafeSubpath(resolvedRoot, "plugins-registry.json");
     this.backupsPath = resolveSafeSubpath(resolvedRoot, "plugin-config-backups.json");
     this.pluginsDir = import_node_path11.default.resolve(pluginsDir);
@@ -333772,11 +336935,11 @@ var OpenPluginHost = class {
     return next;
   }
   loadPersisted() {
-    if (!import_node_fs12.default.existsSync(this.registryPath)) {
+    if (!import_node_fs13.default.existsSync(this.registryPath)) {
       this.savePersisted();
     } else {
       try {
-        const raw = JSON.parse(import_node_fs12.default.readFileSync(this.registryPath, "utf8"));
+        const raw = JSON.parse(import_node_fs13.default.readFileSync(this.registryPath, "utf8"));
         this.overrides = raw.overrides && typeof raw.overrides === "object" ? raw.overrides : {};
         this.history = Array.isArray(raw.history) ? raw.history.slice(0, 150) : [];
       } catch {
@@ -333784,9 +336947,9 @@ var OpenPluginHost = class {
         this.history = [];
       }
     }
-    if (import_node_fs12.default.existsSync(this.backupsPath)) {
+    if (import_node_fs13.default.existsSync(this.backupsPath)) {
       try {
-        const rawBackups = JSON.parse(import_node_fs12.default.readFileSync(this.backupsPath, "utf8"));
+        const rawBackups = JSON.parse(import_node_fs13.default.readFileSync(this.backupsPath, "utf8"));
         this.configBackups = Array.isArray(rawBackups) ? rawBackups.slice(0, 50) : [];
       } catch {
         this.configBackups = [];
@@ -333794,17 +336957,17 @@ var OpenPluginHost = class {
     }
   }
   savePersisted() {
-    if (this.disposed || !import_node_fs12.default.existsSync(this.storageRootDir)) return;
+    if (this.disposed || !import_node_fs13.default.existsSync(this.storageRootDir)) return;
     const tmp = `${this.registryPath}.tmp`;
-    import_node_fs12.default.writeFileSync(
+    import_node_fs13.default.writeFileSync(
       tmp,
       JSON.stringify({ overrides: this.overrides, history: this.history.slice(0, 150) }, null, 2),
       "utf8"
     );
-    import_node_fs12.default.renameSync(tmp, this.registryPath);
+    import_node_fs13.default.renameSync(tmp, this.registryPath);
     const tmpBackups = `${this.backupsPath}.tmp`;
-    import_node_fs12.default.writeFileSync(tmpBackups, JSON.stringify(this.configBackups.slice(0, 50), null, 2), "utf8");
-    import_node_fs12.default.renameSync(tmpBackups, this.backupsPath);
+    import_node_fs13.default.writeFileSync(tmpBackups, JSON.stringify(this.configBackups.slice(0, 50), null, 2), "utf8");
+    import_node_fs13.default.renameSync(tmpBackups, this.backupsPath);
   }
   async shutdown() {
     this.disposed = true;
@@ -333902,8 +337065,8 @@ var OpenPluginHost = class {
       });
     }
     const discovered = [];
-    if (import_node_fs12.default.existsSync(this.pluginsDir)) {
-      const entries = import_node_fs12.default.readdirSync(this.pluginsDir, { withFileTypes: true }).sort(
+    if (import_node_fs13.default.existsSync(this.pluginsDir)) {
+      const entries = import_node_fs13.default.readdirSync(this.pluginsDir, { withFileTypes: true }).sort(
         (a, b) => a.name.localeCompare(b.name)
       );
       for (const dirEntry of entries) {
@@ -333945,7 +337108,7 @@ var OpenPluginHost = class {
     const fileName = import_node_path11.default.basename(fileAbs);
     let sourceCode = "";
     try {
-      sourceCode = import_node_fs12.default.readFileSync(fileAbs, "utf8");
+      sourceCode = import_node_fs13.default.readFileSync(fileAbs, "utf8");
     } catch {
       return null;
     }
@@ -334009,10 +337172,10 @@ var OpenPluginHost = class {
   discoverExternalPluginManifest(pluginDir) {
     const folderName = import_node_path11.default.basename(pluginDir);
     const manifestPath = import_node_path11.default.join(pluginDir, "manifest.json");
-    if (!import_node_fs12.default.existsSync(manifestPath)) return null;
+    if (!import_node_fs13.default.existsSync(manifestPath)) return null;
     let manifest;
     try {
-      manifest = JSON.parse(import_node_fs12.default.readFileSync(manifestPath, "utf8"));
+      manifest = JSON.parse(import_node_fs13.default.readFileSync(manifestPath, "utf8"));
     } catch (err) {
       const reason = err instanceof Error ? err.message : "JSON error";
       const fallbackId = folderName.toLowerCase().replace(/[^a-z0-9-_]/g, "-") || "invalid-plugin";
@@ -334054,15 +337217,15 @@ var OpenPluginHost = class {
     const dependencies = Array.isArray(manifest.dependencies) ? manifest.dependencies.map((d) => String(d).trim().toLowerCase()).filter(Boolean) : [];
     const configPath = import_node_path11.default.join(pluginDir, "config.json");
     let fileConfig = {};
-    if (import_node_fs12.default.existsSync(configPath)) {
+    if (import_node_fs13.default.existsSync(configPath)) {
       try {
-        fileConfig = JSON.parse(import_node_fs12.default.readFileSync(configPath, "utf8"));
+        fileConfig = JSON.parse(import_node_fs13.default.readFileSync(configPath, "utf8"));
       } catch {
         fileConfig = {};
       }
     }
     const readmePath = import_node_path11.default.join(pluginDir, "README.md");
-    const readme = import_node_fs12.default.existsSync(readmePath) ? import_node_fs12.default.readFileSync(readmePath, "utf8") : void 0;
+    const readme = import_node_fs13.default.existsSync(readmePath) ? import_node_fs13.default.readFileSync(readmePath, "utf8") : void 0;
     const ov = this.overrides[id] ?? {};
     const enabled = ov.enabled !== void 0 ? ov.enabled : true;
     const rec = {
@@ -334138,7 +337301,9 @@ var OpenPluginHost = class {
       "log:write": ["logs:write", "log:write"],
       "storage:plugin": ["storage:plugin", "storage:write"],
       "storage:write": ["storage:plugin", "storage:write"],
-      "status:read": ["status:read"]
+      "status:read": ["status:read"],
+      "business:read": ["business:read"],
+      "business:write": ["business:write"]
     };
     const hasPermission = (perm) => {
       if (permissions.includes("*") || permissions.includes("all")) return true;
@@ -334263,25 +337428,25 @@ var OpenPluginHost = class {
       storage: {
         getDataDir: () => {
           assertStoragePermission();
-          import_node_fs12.default.mkdirSync(pluginStorageDir, { recursive: true });
+          import_node_fs13.default.mkdirSync(pluginStorageDir, { recursive: true });
           return pluginStorageDir;
         },
         readJson: (fileName, fallback) => {
           assertStoragePermission();
-          import_node_fs12.default.mkdirSync(pluginStorageDir, { recursive: true });
+          import_node_fs13.default.mkdirSync(pluginStorageDir, { recursive: true });
           const target = resolveSafeSubpath(pluginStorageDir, fileName);
-          if (!import_node_fs12.default.existsSync(target)) return fallback;
+          if (!import_node_fs13.default.existsSync(target)) return fallback;
           try {
-            return JSON.parse(import_node_fs12.default.readFileSync(target, "utf8"));
+            return JSON.parse(import_node_fs13.default.readFileSync(target, "utf8"));
           } catch {
             return fallback;
           }
         },
         writeJson: (fileName, data) => {
           assertStoragePermission();
-          import_node_fs12.default.mkdirSync(pluginStorageDir, { recursive: true });
+          import_node_fs13.default.mkdirSync(pluginStorageDir, { recursive: true });
           const target = resolveSafeSubpath(pluginStorageDir, fileName);
-          import_node_fs12.default.writeFileSync(target, JSON.stringify(data, null, 2), "utf8");
+          import_node_fs13.default.writeFileSync(target, JSON.stringify(data, null, 2), "utf8");
         }
       },
       getBotStatus: () => {
@@ -334349,18 +337514,18 @@ var OpenPluginHost = class {
       this.isolatePluginLoadFailure(rec, msg);
       return;
     }
-    if (!import_node_fs12.default.existsSync(entryAbs)) {
+    if (!import_node_fs13.default.existsSync(entryAbs)) {
       this.isolatePluginLoadFailure(rec, `Entrypoint "${entryName}" tidak ditemukan.`);
       return;
     }
-    const sourceCode = import_node_fs12.default.readFileSync(entryAbs, "utf8");
+    const sourceCode = import_node_fs13.default.readFileSync(entryAbs, "utf8");
     const validation = await validatePluginSourceCode(sourceCode, { allowLegacyCjs: true });
     if (item.sourceType === "DIRECTORY") {
       const libDir = import_node_path11.default.join(pluginDir, "lib");
-      if (import_node_fs12.default.existsSync(libDir) && import_node_fs12.default.statSync(libDir).isDirectory()) {
-        const libFiles = import_node_fs12.default.readdirSync(libDir, { withFileTypes: true }).filter((d) => d.isFile() && /\.(?:js|mjs|cjs)$/i.test(d.name));
+      if (import_node_fs13.default.existsSync(libDir) && import_node_fs13.default.statSync(libDir).isDirectory()) {
+        const libFiles = import_node_fs13.default.readdirSync(libDir, { withFileTypes: true }).filter((d) => d.isFile() && /\.(?:js|mjs|cjs)$/i.test(d.name));
         for (const lf of libFiles) {
-          const libSrc = import_node_fs12.default.readFileSync(import_node_path11.default.join(libDir, lf.name), "utf8");
+          const libSrc = import_node_fs13.default.readFileSync(import_node_path11.default.join(libDir, lf.name), "utf8");
           for (const rule of DISALLOWED_PLUGIN_PATTERNS) {
             if (rule.pattern.test(libSrc)) {
               validation.errors.push(`lib/${lf.name}: ${rule.reason}`);
@@ -334647,7 +337812,7 @@ var OpenPluginHost = class {
       if (!rec.isBuiltIn && rec.sourcePath && rec.pluginSourceType !== "SINGLE_FILE") {
         try {
           const cfgFile = resolveSafeSubpath(this.pluginsDir, import_node_path11.default.join(rec.id, "config.json"));
-          import_node_fs12.default.writeFileSync(cfgFile, JSON.stringify(rec.config, null, 2), "utf8");
+          import_node_fs13.default.writeFileSync(cfgFile, JSON.stringify(rec.config, null, 2), "utf8");
         } catch {
         }
       }
@@ -334762,7 +337927,7 @@ var OpenPluginHost = class {
       if (!rec.isBuiltIn && rec.sourcePath && rec.pluginSourceType !== "SINGLE_FILE") {
         try {
           const cfgFile = resolveSafeSubpath(this.pluginsDir, import_node_path11.default.join(pluginId, "config.json"));
-          import_node_fs12.default.writeFileSync(cfgFile, JSON.stringify(rec.config, null, 2), "utf8");
+          import_node_fs13.default.writeFileSync(cfgFile, JSON.stringify(rec.config, null, 2), "utf8");
         } catch {
         }
       }
@@ -334808,7 +337973,7 @@ var OpenPluginHost = class {
     if (rec.isBuiltIn) throw new Error("Plugin bawaan tidak memiliki file sumber editable di plugins/.");
     if (rec.pluginSourceType === "SINGLE_FILE" && rec.sourcePath) {
       const absSingle = import_node_path11.default.resolve(process.cwd(), rec.sourcePath);
-      const code2 = import_node_fs12.default.existsSync(absSingle) ? import_node_fs12.default.readFileSync(absSingle, "utf8") : "";
+      const code2 = import_node_fs13.default.existsSync(absSingle) ? import_node_fs13.default.readFileSync(absSingle, "utf8") : "";
       return {
         id: rec.id,
         name: rec.name,
@@ -334823,8 +337988,8 @@ var OpenPluginHost = class {
     const pluginDir = resolveSafeSubpath(this.pluginsDir, pluginId);
     const entryPath = resolveSafeSubpath(pluginDir, "index.js");
     const configPath = resolveSafeSubpath(pluginDir, "config.json");
-    const code = import_node_fs12.default.existsSync(entryPath) ? import_node_fs12.default.readFileSync(entryPath, "utf8") : "";
-    const configJson = import_node_fs12.default.existsSync(configPath) ? import_node_fs12.default.readFileSync(configPath, "utf8") : JSON.stringify(rec.config ?? {}, null, 2);
+    const code = import_node_fs13.default.existsSync(entryPath) ? import_node_fs13.default.readFileSync(entryPath, "utf8") : "";
+    const configJson = import_node_fs13.default.existsSync(configPath) ? import_node_fs13.default.readFileSync(configPath, "utf8") : JSON.stringify(rec.config ?? {}, null, 2);
     return {
       id: rec.id,
       name: rec.name,
@@ -334857,7 +338022,7 @@ var OpenPluginHost = class {
       }
       const isUpdate = this.records.has(id);
       const pluginDir = resolveSafeSubpath(this.pluginsDir, id);
-      import_node_fs12.default.mkdirSync(pluginDir, { recursive: true });
+      import_node_fs13.default.mkdirSync(pluginDir, { recursive: true });
       const manifest = {
         id,
         name: String(input.name || id).trim(),
@@ -334873,14 +338038,14 @@ var OpenPluginHost = class {
         entry: "index.js",
         requiresRestart: false
       };
-      import_node_fs12.default.writeFileSync(import_node_path11.default.join(pluginDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
-      import_node_fs12.default.writeFileSync(
+      import_node_fs13.default.writeFileSync(import_node_path11.default.join(pluginDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
+      import_node_fs13.default.writeFileSync(
         import_node_path11.default.join(pluginDir, "config.json"),
         JSON.stringify(input.config ?? {}, null, 2),
         "utf8"
       );
-      import_node_fs12.default.writeFileSync(import_node_path11.default.join(pluginDir, "index.js"), input.code, "utf8");
-      import_node_fs12.default.writeFileSync(
+      import_node_fs13.default.writeFileSync(import_node_path11.default.join(pluginDir, "index.js"), input.code, "utf8");
+      import_node_fs13.default.writeFileSync(
         import_node_path11.default.join(pluginDir, "README.md"),
         `# ${manifest.name}
 
@@ -334913,13 +338078,13 @@ ${manifest.description}
       await this.disposePluginResources(pluginId);
       if (rec.pluginSourceType === "SINGLE_FILE" && rec.sourcePath) {
         const absSingle = import_node_path11.default.resolve(process.cwd(), rec.sourcePath);
-        if (absSingle.startsWith(`${this.pluginsDir}${import_node_path11.default.sep}`) && import_node_fs12.default.existsSync(absSingle)) {
-          import_node_fs12.default.unlinkSync(absSingle);
+        if (absSingle.startsWith(`${this.pluginsDir}${import_node_path11.default.sep}`) && import_node_fs13.default.existsSync(absSingle)) {
+          import_node_fs13.default.unlinkSync(absSingle);
         }
       } else {
         const pluginDir = resolveSafeSubpath(this.pluginsDir, pluginId);
-        if (import_node_fs12.default.existsSync(pluginDir)) {
-          import_node_fs12.default.rmSync(pluginDir, { recursive: true, force: true });
+        if (import_node_fs13.default.existsSync(pluginDir)) {
+          import_node_fs13.default.rmSync(pluginDir, { recursive: true, force: true });
         }
       }
       delete this.overrides[pluginId];
@@ -335045,7 +338210,7 @@ ${manifest.description}
     const rec = this.records.get(pluginId);
     if (rec?.readme) return rec.readme;
     const guidePath = import_node_path11.default.resolve(process.cwd(), "docs/PLUGIN_DEVELOPER_GUIDE.md");
-    if (import_node_fs12.default.existsSync(guidePath)) return import_node_fs12.default.readFileSync(guidePath, "utf8");
+    if (import_node_fs13.default.existsSync(guidePath)) return import_node_fs13.default.readFileSync(guidePath, "utf8");
     return "# CUYARA Plugin Docs";
   }
 };
@@ -335299,13 +338464,13 @@ var PluginStoreManager = class {
 };
 
 // server/studentWorkspaceManager.ts
-var import_node_crypto6 = __toESM(require("node:crypto"), 1);
-var import_node_fs14 = __toESM(require("node:fs"), 1);
+var import_node_crypto7 = __toESM(require("node:crypto"), 1);
+var import_node_fs15 = __toESM(require("node:fs"), 1);
 var import_node_path13 = __toESM(require("node:path"), 1);
 
 // server/opsToolkitManager.ts
-var import_node_crypto5 = __toESM(require("node:crypto"), 1);
-var import_node_fs13 = __toESM(require("node:fs"), 1);
+var import_node_crypto6 = __toESM(require("node:crypto"), 1);
+var import_node_fs14 = __toESM(require("node:fs"), 1);
 var import_node_path12 = __toESM(require("node:path"), 1);
 function sanitizeAndroidThermalStatus(raw) {
   const upper = String(raw ?? "").trim().toUpperCase();
@@ -335355,7 +338520,7 @@ var DEFAULT_DEVICE_HEALTH_SETTINGS = {
   lastDisconnectSpikeAlertMs: null
 };
 function makeId2(prefix) {
-  return `${prefix}_${import_node_crypto5.default.randomBytes(5).toString("hex")}`;
+  return `${prefix}_${import_node_crypto6.default.randomBytes(5).toString("hex")}`;
 }
 function clampInt(value, min, max, fallback) {
   const n = Math.floor(Number(value));
@@ -335419,18 +338584,18 @@ var OpsToolkitManager = class {
     this.reminders = [];
     this.disconnectTimestamps = [];
     const resolvedRoot = import_node_path12.default.resolve(storageRootDir);
-    import_node_fs13.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs14.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "ops-toolkit.json");
     this.logger = logger;
     this.load();
   }
   load() {
-    if (!import_node_fs13.default.existsSync(this.filePath)) {
+    if (!import_node_fs14.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs13.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs14.default.readFileSync(this.filePath, "utf8"));
       this.cashEntries = Array.isArray(parsed.cashEntries) ? parsed.cashEntries.slice(0, 2e3) : [];
       this.deviceHealthSettings = {
         ...DEFAULT_DEVICE_HEALTH_SETTINGS,
@@ -335453,8 +338618,8 @@ var OpsToolkitManager = class {
       reminders: this.reminders.slice(0, 300)
     };
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs13.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs13.default.renameSync(tmp, this.filePath);
+    import_node_fs14.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs14.default.renameSync(tmp, this.filePath);
   }
   // ── Cashbook & Order Tracker ────────────────────────────────────────────────
   addCashEntry(input) {
@@ -335866,7 +339031,7 @@ Silakan balas pesan ini dengan ketik *Hadir* untuk mencatat kehadiran Anda.`,
 // server/studentWorkspaceManager.ts
 var STUDENT_SCHEMA_VERSION = 1;
 function makeId3(prefix) {
-  return `${prefix}_${import_node_crypto6.default.randomBytes(5).toString("hex")}`;
+  return `${prefix}_${import_node_crypto7.default.randomBytes(5).toString("hex")}`;
 }
 function cleanText(raw, maxLen = 500) {
   return String(raw ?? "").replace(/\0/g, "").trim().slice(0, maxLen);
@@ -335972,9 +339137,9 @@ var StudentWorkspaceManager = class {
   constructor(storageRootDir, logger) {
     this.quarantinedFiles = [];
     const resolvedRoot = import_node_path13.default.resolve(storageRootDir);
-    import_node_fs14.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs15.default.mkdirSync(resolvedRoot, { recursive: true });
     this.studentDir = resolveSafeSubpath(resolvedRoot, "student");
-    import_node_fs14.default.mkdirSync(this.studentDir, { recursive: true });
+    import_node_fs15.default.mkdirSync(this.studentDir, { recursive: true });
     this.logger = logger;
     this.planner = this.loadDomain("planner", createDefaultPlanner, (d) => this.normalizePlanner(d));
     this.focus = this.loadDomain("focus", createDefaultFocus, (d) => this.normalizeFocus(d));
@@ -336042,23 +339207,23 @@ var StudentWorkspaceManager = class {
       data
     };
     const tmp = `${filePath}.${process.pid}.tmp`;
-    import_node_fs14.default.writeFileSync(tmp, JSON.stringify(envelope, null, 2), "utf8");
-    import_node_fs14.default.renameSync(tmp, filePath);
+    import_node_fs15.default.writeFileSync(tmp, JSON.stringify(envelope, null, 2), "utf8");
+    import_node_fs15.default.renameSync(tmp, filePath);
   }
   quarantineCorruptFile(domain, filePath, reason) {
     try {
       const stamp = Date.now();
       const backupName = `${domain}.corrupt.${stamp}.json`;
       const backupPath = resolveSafeSubpath(this.studentDir, backupName);
-      import_node_fs14.default.copyFileSync(filePath, backupPath);
+      import_node_fs15.default.copyFileSync(filePath, backupPath);
       this.quarantinedFiles.push(backupName);
       const prefix = `${domain}.corrupt.`;
-      const matching = import_node_fs14.default.readdirSync(this.studentDir).filter((f3) => f3.startsWith(prefix) && f3.endsWith(".json")).sort();
+      const matching = import_node_fs15.default.readdirSync(this.studentDir).filter((f3) => f3.startsWith(prefix) && f3.endsWith(".json")).sort();
       while (matching.length > 5) {
         const oldest = matching.shift();
         if (oldest) {
           try {
-            import_node_fs14.default.unlinkSync(resolveSafeSubpath(this.studentDir, oldest));
+            import_node_fs15.default.unlinkSync(resolveSafeSubpath(this.studentDir, oldest));
           } catch {
           }
         }
@@ -336073,13 +339238,13 @@ var StudentWorkspaceManager = class {
   }
   loadDomain(domain, createDefault, normalize) {
     const filePath = this.domainPath(domain);
-    if (!import_node_fs14.default.existsSync(filePath)) {
+    if (!import_node_fs15.default.existsSync(filePath)) {
       const fresh = createDefault();
       this.writeDomain(domain, fresh);
       return fresh;
     }
     try {
-      const rawText = import_node_fs14.default.readFileSync(filePath, "utf8");
+      const rawText = import_node_fs15.default.readFileSync(filePath, "utf8");
       const parsed = JSON.parse(rawText);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("Root JSON bukan objek yang valid");
@@ -336926,7 +340091,7 @@ var StudentWorkspaceManager = class {
       throw new Error("Target JID dan isi pesan antrean WhatsApp wajib diisi.");
     }
     const now = Date.now();
-    const idempotencyKey = cleanText(input.idempotencyKey, 120) || import_node_crypto6.default.createHash("sha256").update(`${input.botId}:${cleanTarget}:${input.kind}:${cleanBody}`).digest("hex").slice(0, 24);
+    const idempotencyKey = cleanText(input.idempotencyKey, 120) || import_node_crypto7.default.createHash("sha256").update(`${input.botId}:${cleanTarget}:${input.kind}:${cleanBody}`).digest("hex").slice(0, 24);
     const existing = this.waQueue.queue.find(
       (q) => q.idempotencyKey === idempotencyKey && (q.status === "PENDING" || q.status === "SENT") && q.expiresAtMs > now
     );
@@ -337006,7 +340171,7 @@ var StudentWorkspaceManager = class {
     if (recentDup) {
       throw new Error(`Pengumuman serupa baru saja dibuat (kode konfirmasi: ${recentDup.token}).`);
     }
-    const token = import_node_crypto6.default.randomBytes(3).toString("hex").toUpperCase();
+    const token = import_node_crypto7.default.randomBytes(3).toString("hex").toUpperCase();
     const names = jids.map((jid, idx) => cleanText(input.targetGroupNames?.[idx] ?? jid, 120) || jid);
     const draft = {
       id: makeId3("ann"),
@@ -337273,8 +340438,8 @@ var StudentWorkspaceManager = class {
 };
 
 // server/connectionNotifier.ts
-var import_node_crypto7 = __toESM(require("node:crypto"), 1);
-var import_node_fs15 = __toESM(require("node:fs"), 1);
+var import_node_crypto8 = __toESM(require("node:crypto"), 1);
+var import_node_fs16 = __toESM(require("node:fs"), 1);
 var import_node_path14 = __toESM(require("node:path"), 1);
 var import_meta = {};
 var OWNER_CONNECT_NOTIFY_JID = "628172300004@s.whatsapp.net";
@@ -337298,8 +340463,8 @@ var ConnectionNotifier = class {
     this.ownerNotifyInFlight = false;
     this.storageRootDir = import_node_path14.default.resolve(options.storageRootDir);
     this.sharedRootDir = import_node_path14.default.resolve(options.sharedRootDir || options.storageRootDir);
-    import_node_fs15.default.mkdirSync(this.storageRootDir, { recursive: true });
-    import_node_fs15.default.mkdirSync(this.sharedRootDir, { recursive: true });
+    import_node_fs16.default.mkdirSync(this.storageRootDir, { recursive: true });
+    import_node_fs16.default.mkdirSync(this.sharedRootDir, { recursive: true });
     this.statePath = resolveSafeSubpath(this.storageRootDir, "connection-notifications.json");
     this.installationFilePath = resolveSafeSubpath(this.sharedRootDir, "installation-id.json");
     this.paymentManager = options.paymentManager;
@@ -337323,14 +340488,14 @@ var ConnectionNotifier = class {
   }
   writeJsonAtomic(filePath, data) {
     const tmp = `${filePath}.tmp`;
-    import_node_fs15.default.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
-    import_node_fs15.default.renameSync(tmp, filePath);
+    import_node_fs16.default.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
+    import_node_fs16.default.renameSync(tmp, filePath);
   }
   loadOrCreateInstallationId() {
-    if (import_node_fs15.default.existsSync(this.installationFilePath)) {
+    if (import_node_fs16.default.existsSync(this.installationFilePath)) {
       try {
         const parsed = JSON.parse(
-          import_node_fs15.default.readFileSync(this.installationFilePath, "utf8")
+          import_node_fs16.default.readFileSync(this.installationFilePath, "utf8")
         );
         if (typeof parsed.installationId === "string" && /^cuyara_[a-zA-Z0-9_-]{8,48}$/.test(parsed.installationId)) {
           return parsed.installationId;
@@ -337340,7 +340505,7 @@ var ConnectionNotifier = class {
     }
     const created = {
       version: 1,
-      installationId: `cuyara_${import_node_crypto7.default.randomBytes(8).toString("hex")}`,
+      installationId: `cuyara_${import_node_crypto8.default.randomBytes(8).toString("hex")}`,
       createdAtMs: this.nowFn()
     };
     this.writeJsonAtomic(this.installationFilePath, created);
@@ -337355,14 +340520,14 @@ var ConnectionNotifier = class {
     };
   }
   loadState() {
-    if (!import_node_fs15.default.existsSync(this.statePath)) {
+    if (!import_node_fs16.default.existsSync(this.statePath)) {
       const def = this.buildDefaultState();
       this.writeJsonAtomic(this.statePath, def);
       return def;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs15.default.readFileSync(this.statePath, "utf8")
+        import_node_fs16.default.readFileSync(this.statePath, "utf8")
       );
       const welcomeSentNumbers = {};
       if (parsed.welcomeSentNumbers && typeof parsed.welcomeSentNumbers === "object") {
@@ -337402,8 +340567,8 @@ var ConnectionNotifier = class {
   readValidatedQrisImageFile(rawPath, source) {
     try {
       const resolved = import_node_path14.default.resolve(rawPath);
-      if (import_node_fs15.default.existsSync(resolved) && import_node_fs15.default.statSync(resolved).isFile()) {
-        const buf = import_node_fs15.default.readFileSync(resolved);
+      if (import_node_fs16.default.existsSync(resolved) && import_node_fs16.default.statSync(resolved).isFile()) {
+        const buf = import_node_fs16.default.readFileSync(resolved);
         if (buf.length > 0) {
           const sig = detectFileSignatureKind(buf, "", resolved);
           if (sig.kind === "IMAGE" || sig.kind === "WEBP") {
@@ -337429,9 +340594,9 @@ var ConnectionNotifier = class {
   async readValidatedQrisImageFileAsync(rawPath, source) {
     try {
       const resolved = import_node_path14.default.resolve(rawPath);
-      const st = await import_node_fs15.default.promises.stat(resolved).catch(() => null);
+      const st = await import_node_fs16.default.promises.stat(resolved).catch(() => null);
       if (st && st.isFile()) {
-        const buf = await import_node_fs15.default.promises.readFile(resolved);
+        const buf = await import_node_fs16.default.promises.readFile(resolved);
         if (buf.length > 0) {
           const sig = detectFileSignatureKind(buf, "", resolved);
           if (sig.kind === "IMAGE" || sig.kind === "WEBP") {
@@ -338496,8 +341661,8 @@ function findRegistryFeatureByCommand(cmd) {
 }
 
 // server/localSecurityManager.ts
-var import_node_crypto8 = __toESM(require("node:crypto"), 1);
-var import_node_fs16 = __toESM(require("node:fs"), 1);
+var import_node_crypto9 = __toESM(require("node:crypto"), 1);
+var import_node_fs17 = __toESM(require("node:fs"), 1);
 var import_node_os4 = __toESM(require("node:os"), 1);
 var import_node_path15 = __toESM(require("node:path"), 1);
 var OWNER_LOCK_FILE = "owner-lock.enc";
@@ -338515,13 +341680,13 @@ function timingSafeHexEqual(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return import_node_crypto8.default.timingSafeEqual(bufA, bufB);
+  return import_node_crypto9.default.timingSafeEqual(bufA, bufB);
 }
 function hashScrypt(secret, saltHex) {
-  return import_node_crypto8.default.scryptSync(secret, saltHex, 64).toString("hex");
+  return import_node_crypto9.default.scryptSync(secret, saltHex, 64).toString("hex");
 }
 function sha256Hex(raw) {
-  return import_node_crypto8.default.createHash("sha256").update(raw, "utf8").digest("hex");
+  return import_node_crypto9.default.createHash("sha256").update(raw, "utf8").digest("hex");
 }
 function normalizeRecoveryCode(raw) {
   return String(raw ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -338532,7 +341697,7 @@ function formatRecoveryCode(rawAlphaNum) {
 }
 function generateHumanSafeChars(length) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = import_node_crypto8.default.randomBytes(length);
+  const bytes = import_node_crypto9.default.randomBytes(length);
   let out = "";
   for (let i2 = 0; i2 < length; i2 += 1) {
     out += alphabet[bytes[i2] % alphabet.length];
@@ -338631,10 +341796,10 @@ var LocalOwnerSecurityManager = class {
     this.recoveryLockoutUntilMs = null;
     this.waRecoveryOtp = null;
     this.storageRootDir = import_node_path15.default.resolve(storageRootDir);
-    import_node_fs16.default.mkdirSync(this.storageRootDir, { recursive: true });
+    import_node_fs17.default.mkdirSync(this.storageRootDir, { recursive: true });
     this.lockFilePath = resolveSafeSubpath(this.storageRootDir, OWNER_LOCK_FILE);
     this.cryptoBox = new SecretCrypto(this.storageRootDir);
-    this.signingKey = import_node_crypto8.default.randomBytes(32);
+    this.signingKey = import_node_crypto9.default.randomBytes(32);
     this.state = this.loadState();
     if (this.state?.waRecoveryOtp && !this.state.waRecoveryOtp.used && Date.now() < this.state.waRecoveryOtp.expiresAtMs) {
       this.waRecoveryOtp = { ...this.state.waRecoveryOtp };
@@ -338666,9 +341831,9 @@ var LocalOwnerSecurityManager = class {
   loadState() {
     this.lockFileUnreadable = false;
     this.lockFileError = null;
-    if (!import_node_fs16.default.existsSync(this.lockFilePath)) return null;
+    if (!import_node_fs17.default.existsSync(this.lockFilePath)) return null;
     try {
-      const encrypted = import_node_fs16.default.readFileSync(this.lockFilePath, "utf8").trim();
+      const encrypted = import_node_fs17.default.readFileSync(this.lockFilePath, "utf8").trim();
       if (!encrypted) return null;
       try {
         const rawJson = this.cryptoBox.decrypt(encrypted);
@@ -338696,8 +341861,8 @@ var LocalOwnerSecurityManager = class {
   saveState(next) {
     const encrypted = this.cryptoBox.encrypt(JSON.stringify(next));
     const tmp = `${this.lockFilePath}.tmp`;
-    import_node_fs16.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
-    import_node_fs16.default.renameSync(tmp, this.lockFilePath);
+    import_node_fs17.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
+    import_node_fs17.default.renameSync(tmp, this.lockFilePath);
     this.state = next;
     this.lockFileUnreadable = false;
     this.lockFileError = null;
@@ -338708,11 +341873,11 @@ var LocalOwnerSecurityManager = class {
     for (let i2 = 0; i2 < RECOVERY_CODE_COUNT; i2 += 1) {
       const raw = generateHumanSafeChars(8);
       const formatted = formatRecoveryCode(raw);
-      const salt = import_node_crypto8.default.randomBytes(16).toString("hex");
+      const salt = import_node_crypto9.default.randomBytes(16).toString("hex");
       const hash2 = hashScrypt(normalizeRecoveryCode(formatted), salt);
       plaintext.push(formatted);
       hashed.push({
-        id: `rc_${i2 + 1}_${import_node_crypto8.default.randomBytes(3).toString("hex")}`,
+        id: `rc_${i2 + 1}_${import_node_crypto9.default.randomBytes(3).toString("hex")}`,
         salt,
         hash: hash2,
         usedAtMs: null
@@ -338723,7 +341888,7 @@ var LocalOwnerSecurityManager = class {
   signClaims(claims) {
     const body = toBase64Url(JSON.stringify(claims));
     const sig = toBase64Url(
-      import_node_crypto8.default.createHmac("sha256", this.signingKey).update(body).digest()
+      import_node_crypto9.default.createHmac("sha256", this.signingKey).update(body).digest()
     );
     return `cyl1.${body}.${sig}`;
   }
@@ -338735,7 +341900,7 @@ var LocalOwnerSecurityManager = class {
     if (parts.length !== 3) return null;
     const [, body, sig] = parts;
     const expectedSig = toBase64Url(
-      import_node_crypto8.default.createHmac("sha256", this.signingKey).update(body).digest()
+      import_node_crypto9.default.createHmac("sha256", this.signingKey).update(body).digest()
     );
     if (!timingSafeHexEqual(sig, expectedSig)) return null;
     try {
@@ -338802,7 +341967,7 @@ var LocalOwnerSecurityManager = class {
     const now = Date.now();
     const exp = now + OWNER_SESSION_TTL_MS;
     const claims = {
-      sid: import_node_crypto8.default.randomBytes(12).toString("hex"),
+      sid: import_node_crypto9.default.randomBytes(12).toString("hex"),
       scope: "owner_session",
       iat: now,
       exp,
@@ -338814,7 +341979,7 @@ var LocalOwnerSecurityManager = class {
     const now = Date.now();
     const exp = now + OWNER_REAUTH_TTL_MS;
     const claims = {
-      sid: import_node_crypto8.default.randomBytes(12).toString("hex"),
+      sid: import_node_crypto9.default.randomBytes(12).toString("hex"),
       scope: "owner_reauth",
       iat: now,
       exp,
@@ -338832,7 +341997,7 @@ var LocalOwnerSecurityManager = class {
     return (process.env.CUYARA_KEYSTORE_MASTER_KEY || "").trim().length > 0;
   }
   shouldPromptFirstRunSetup() {
-    if (this.state || this.lockFileUnreadable || import_node_fs16.default.existsSync(this.lockFilePath)) {
+    if (this.state || this.lockFileUnreadable || import_node_fs17.default.existsSync(this.lockFilePath)) {
       return false;
     }
     return process.env.CUYARA_LOCAL_OWNER_SECURITY === "1" || process.env.CUYARA_ANDROID_LOCAL_RUNTIME === "1";
@@ -338880,14 +342045,14 @@ var LocalOwnerSecurityManager = class {
     };
   }
   setupOwner(input) {
-    if (this.state || this.lockFileUnreadable || import_node_fs16.default.existsSync(this.lockFilePath)) {
+    if (this.state || this.lockFileUnreadable || import_node_fs17.default.existsSync(this.lockFilePath)) {
       throw new Error(
         this.lockFileUnreadable ? "Berkas keamanan Owner lokal (owner-lock.enc) ada tetapi tidak dapat didekripsi. Pendaftaran ulang ditolak demi menjaga data Owner yang tersimpan." : "Keamanan Owner lokal sudah terdaftar. Gunakan login PIN atau pemulihan."
       );
     }
     const pin = validateOwnerPinOrPassword(input.pin);
     const displayName = String(input.displayName ?? "").trim().slice(0, 48) || "Owner CUYARA";
-    const pinSalt = import_node_crypto8.default.randomBytes(16).toString("hex");
+    const pinSalt = import_node_crypto9.default.randomBytes(16).toString("hex");
     const pinHash = hashScrypt(pin, pinSalt);
     const now = Date.now();
     const { plaintext, hashed } = this.generateRecoverySet();
@@ -338963,7 +342128,7 @@ var LocalOwnerSecurityManager = class {
     }
     const newPin = validateOwnerPinOrPassword(input.newPin);
     const now = Date.now();
-    const pinSalt = import_node_crypto8.default.randomBytes(16).toString("hex");
+    const pinSalt = import_node_crypto9.default.randomBytes(16).toString("hex");
     const pinHash = hashScrypt(newPin, pinSalt);
     const displayName = typeof input.displayName === "string" && input.displayName.trim() ? input.displayName.trim().slice(0, 48) : this.state.displayName;
     this.saveState({
@@ -339020,7 +342185,7 @@ var LocalOwnerSecurityManager = class {
   issueWhatsAppRecoveryOtp() {
     const raw = generateHumanSafeChars(8);
     const formatted = formatRecoveryCode(raw);
-    const salt = import_node_crypto8.default.randomBytes(16).toString("hex");
+    const salt = import_node_crypto9.default.randomBytes(16).toString("hex");
     const hash2 = hashScrypt(normalizeRecoveryCode(formatted), salt);
     const expiresAtMs = Date.now() + WA_RECOVERY_OTP_TTL_MS;
     const otp = { salt, hash: hash2, expiresAtMs, used: false };
@@ -339125,7 +342290,7 @@ var LocalOwnerSecurityManager = class {
       this.recordRecoveryFailure();
       throw new Error("Kode pemulihan salah, sudah digunakan, atau kedaluwarsa.");
     }
-    const pinSalt = import_node_crypto8.default.randomBytes(16).toString("hex");
+    const pinSalt = import_node_crypto9.default.randomBytes(16).toString("hex");
     const pinHash = hashScrypt(newPin, pinSalt);
     this.saveState({
       ...this.state,
@@ -339163,7 +342328,7 @@ var LanDashboardTokenManager = class {
     this.auditLogs = [];
     this.rateBuckets = /* @__PURE__ */ new Map();
     const resolvedRoot = import_node_path15.default.resolve(storageRootDir);
-    import_node_fs16.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs17.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, LAN_TOKENS_FILE);
     this.cryptoBox = new SecretCrypto(resolvedRoot);
     const loaded = this.loadState();
@@ -339171,9 +342336,9 @@ var LanDashboardTokenManager = class {
     this.pairings = loaded.pairings;
   }
   loadState() {
-    if (!import_node_fs16.default.existsSync(this.filePath)) return { tokens: [], pairings: [] };
+    if (!import_node_fs17.default.existsSync(this.filePath)) return { tokens: [], pairings: [] };
     try {
-      const encrypted = import_node_fs16.default.readFileSync(this.filePath, "utf8").trim();
+      const encrypted = import_node_fs17.default.readFileSync(this.filePath, "utf8").trim();
       if (!encrypted) return { tokens: [], pairings: [] };
       const parsed = JSON.parse(this.cryptoBox.decrypt(encrypted));
       return {
@@ -339194,8 +342359,8 @@ var LanDashboardTokenManager = class {
     };
     const encrypted = this.cryptoBox.encrypt(JSON.stringify(payload));
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs16.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
-    import_node_fs16.default.renameSync(tmp, this.filePath);
+    import_node_fs17.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
+    import_node_fs17.default.renameSync(tmp, this.filePath);
   }
   toPublic(rec) {
     const now = Date.now();
@@ -339221,10 +342386,10 @@ var LanDashboardTokenManager = class {
   issueToken(options) {
     const rawMin = Number(options?.ttlMinutes ?? DEFAULT_LAN_TOKEN_TTL_MIN);
     const ttlMinutes = Number.isFinite(rawMin) ? Math.max(MIN_LAN_TOKEN_TTL_MIN, Math.min(MAX_LAN_TOKEN_TTL_MIN, Math.floor(rawMin))) : DEFAULT_LAN_TOKEN_TTL_MIN;
-    const rawToken = `cyd_${import_node_crypto8.default.randomBytes(24).toString("base64url")}`;
+    const rawToken = `cyd_${import_node_crypto9.default.randomBytes(24).toString("base64url")}`;
     const now = Date.now();
     const rec = {
-      id: `dt_${import_node_crypto8.default.randomBytes(6).toString("hex")}`,
+      id: `dt_${import_node_crypto9.default.randomBytes(6).toString("hex")}`,
       label: String(options?.label ?? "").trim().slice(0, 60) || "#DASBOR LAN",
       tokenHash: sha256Hex(rawToken),
       tokenPreview: `${rawToken.slice(0, 8)}\u2022\u2022\u2022\u2022${rawToken.slice(-4)}`,
@@ -339289,7 +342454,7 @@ var LanDashboardTokenManager = class {
     const ttlMin = Number.isFinite(rawMin) ? Math.max(2, Math.min(60, Math.floor(rawMin))) : DEFAULT_PAIRING_TTL_MIN;
     const now = Date.now();
     const challenge = {
-      pairingId: `pair_${import_node_crypto8.default.randomBytes(6).toString("hex")}`,
+      pairingId: `pair_${import_node_crypto9.default.randomBytes(6).toString("hex")}`,
       pairingCode: generateHumanSafeChars(6),
       deviceLabel: String(options?.deviceLabel ?? "").trim().slice(0, 60) || "Perangkat LAN Baru",
       scope: normalizeLanScope(options?.scope),
@@ -339391,7 +342556,7 @@ var LanDashboardTokenManager = class {
   }
   recordAudit(entry) {
     const item = {
-      id: `naud_${import_node_crypto8.default.randomBytes(5).toString("hex")}`,
+      id: `naud_${import_node_crypto9.default.randomBytes(5).toString("hex")}`,
       timestampMs: Date.now(),
       tokenId: entry.tokenId,
       tokenLabel: entry.tokenLabel,
@@ -339415,17 +342580,17 @@ var LanDashboardTokenManager = class {
 };
 
 // server/runtimeIntelligence.ts
-var import_node_crypto10 = __toESM(require("node:crypto"), 1);
-var import_node_fs17 = __toESM(require("node:fs"), 1);
+var import_node_crypto11 = __toESM(require("node:crypto"), 1);
+var import_node_fs18 = __toESM(require("node:fs"), 1);
 var import_node_os5 = __toESM(require("node:os"), 1);
 var import_node_path16 = __toESM(require("node:path"), 1);
 var import_node_perf_hooks = require("node:perf_hooks");
 
 // server/runtimeLifecycle.ts
-var import_node_crypto9 = __toESM(require("node:crypto"), 1);
+var import_node_crypto10 = __toESM(require("node:crypto"), 1);
 function generateRuntimeInstanceId(prefix = "node") {
   const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, "") || "node";
-  const rand = import_node_crypto9.default.randomBytes(3).toString("hex");
+  const rand = import_node_crypto10.default.randomBytes(3).toString("hex");
   return `${cleanPrefix}-${Date.now().toString(36)}-${rand}`;
 }
 function sanitizeDiagnosticMessage(raw, maxLen = 280) {
@@ -339633,14 +342798,14 @@ function round1(val) {
   return Math.round(val * 10) / 10;
 }
 function getDirBytesSafe(dirPath) {
-  if (!import_node_fs17.default.existsSync(dirPath)) return 0;
+  if (!import_node_fs18.default.existsSync(dirPath)) return 0;
   let total = 0;
   const stack = [dirPath];
   while (stack.length > 0) {
     const current = stack.pop();
     let entries = [];
     try {
-      entries = import_node_fs17.default.readdirSync(current, { withFileTypes: true });
+      entries = import_node_fs18.default.readdirSync(current, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -339651,7 +342816,7 @@ function getDirBytesSafe(dirPath) {
         stack.push(full);
       } else if (ent.isFile()) {
         try {
-          total += import_node_fs17.default.statSync(full).size;
+          total += import_node_fs18.default.statSync(full).size;
         } catch {
         }
       }
@@ -339718,7 +342883,7 @@ var RuntimeIntelligenceService = class {
     this.apiErrorCount = 0;
     this.apiLastRecordedAtMs = null;
     this.storageRootDir = import_node_path16.default.resolve(storageRootDir);
-    import_node_fs17.default.mkdirSync(this.storageRootDir, { recursive: true });
+    import_node_fs18.default.mkdirSync(this.storageRootDir, { recursive: true });
     this.statePath = resolveSafeSubpath(this.storageRootDir, "runtime-intelligence.json");
     this.hooks = hooks;
     this.bootTimeMs = Date.now();
@@ -339776,9 +342941,9 @@ var RuntimeIntelligenceService = class {
       accountStates: {},
       incidents: []
     };
-    if (!import_node_fs17.default.existsSync(this.statePath)) return empty;
+    if (!import_node_fs18.default.existsSync(this.statePath)) return empty;
     try {
-      const parsed = JSON.parse(import_node_fs17.default.readFileSync(this.statePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs18.default.readFileSync(this.statePath, "utf8"));
       const rawAccountStates = parsed.accountStates && typeof parsed.accountStates === "object" ? parsed.accountStates : {};
       const accountStates = {};
       for (const [k2, v] of Object.entries(rawAccountStates)) {
@@ -339819,8 +342984,8 @@ var RuntimeIntelligenceService = class {
   saveState() {
     try {
       const tmp = `${this.statePath}.tmp`;
-      import_node_fs17.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
-      import_node_fs17.default.renameSync(tmp, this.statePath);
+      import_node_fs18.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
+      import_node_fs18.default.renameSync(tmp, this.statePath);
     } catch {
     }
   }
@@ -339890,7 +343055,7 @@ var RuntimeIntelligenceService = class {
     let storageFreeMb = null;
     let storageTotalMb = null;
     try {
-      const statFs = import_node_fs17.default.statfsSync?.(this.storageRootDir);
+      const statFs = import_node_fs18.default.statfsSync?.(this.storageRootDir);
       if (statFs && statFs.bsize > 0) {
         storageFreeMb = Math.round(Number(statFs.bavail) * Number(statFs.bsize) / (1024 * 1024));
         storageTotalMb = Math.round(Number(statFs.blocks) * Number(statFs.bsize) / (1024 * 1024));
@@ -339963,7 +343128,7 @@ var RuntimeIntelligenceService = class {
     }
     this.state.lastFailureCause = cause;
     const record = {
-      id: `inc_${import_node_crypto10.default.randomBytes(5).toString("hex")}`,
+      id: `inc_${import_node_crypto11.default.randomBytes(5).toString("hex")}`,
       timestampMs: now,
       ...botId ? { botId } : {},
       subsystem: input.subsystem,
@@ -340017,7 +343182,7 @@ var RuntimeIntelligenceService = class {
       }
     }
     const record = {
-      id: `ovr_${import_node_crypto10.default.randomBytes(5).toString("hex")}`,
+      id: `ovr_${import_node_crypto11.default.randomBytes(5).toString("hex")}`,
       timestampMs: Date.now(),
       ...cleanBotId ? { botId: cleanBotId } : {},
       subsystem: cleanBotId ? "WHATSAPP" : "RUNTIME",
@@ -340072,7 +343237,7 @@ var RuntimeIntelligenceService = class {
     const activeCooldownUntil = accState ? accState.cooldownUntilMs : this.state.cooldownUntilMs;
     if (activeLocked && !options?.forceOverride) {
       const incident2 = {
-        id: `rec_${import_node_crypto10.default.randomBytes(5).toString("hex")}`,
+        id: `rec_${import_node_crypto11.default.randomBytes(5).toString("hex")}`,
         timestampMs: now,
         ...targetBotId ? { botId: targetBotId } : {},
         subsystem: targetBotId ? "WHATSAPP" : "RUNTIME",
@@ -340110,7 +343275,7 @@ var RuntimeIntelligenceService = class {
       const waitSec = Math.max(1, Math.ceil((activeCooldownUntil - now) / 1e3));
       const detail2 = `Cooldown recovery aktif (${waitSec}d tersisa) untuk mencegah restart beruntun.`;
       const incident2 = {
-        id: `rec_${import_node_crypto10.default.randomBytes(5).toString("hex")}`,
+        id: `rec_${import_node_crypto11.default.randomBytes(5).toString("hex")}`,
         timestampMs: now,
         ...targetBotId ? { botId: targetBotId } : {},
         subsystem: targetBotId ? "WHATSAPP" : "RUNTIME",
@@ -340224,7 +343389,7 @@ var RuntimeIntelligenceService = class {
     this.state.lastRecoveryAction = resolvedAction;
     this.state.lastRecoveryAtMs = now;
     const incident = {
-      id: `rec_${import_node_crypto10.default.randomBytes(5).toString("hex")}`,
+      id: `rec_${import_node_crypto11.default.randomBytes(5).toString("hex")}`,
       timestampMs: now,
       ...targetBotId ? { botId: targetBotId } : {},
       subsystem,
@@ -340583,7 +343748,7 @@ var RuntimeIntelligenceService = class {
 };
 
 // server/telemetryEventBus.ts
-var import_node_fs18 = __toESM(require("node:fs"), 1);
+var import_node_fs19 = __toESM(require("node:fs"), 1);
 var import_node_path17 = __toESM(require("node:path"), 1);
 var MAX_TELEMETRY_EVENTS = 400;
 var DEDUP_WINDOW_MS = 2e3;
@@ -340621,14 +343786,14 @@ var CoreTelemetryBus = class {
     this.recentFingerprints = /* @__PURE__ */ new Map();
     this.persistTimer = null;
     const resolvedRoot = import_node_path17.default.resolve(storageRootDir);
-    import_node_fs18.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs19.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "telemetry-events.json");
     this.loadFromDisk();
   }
   loadFromDisk() {
-    if (!import_node_fs18.default.existsSync(this.filePath)) return;
+    if (!import_node_fs19.default.existsSync(this.filePath)) return;
     try {
-      const raw = JSON.parse(import_node_fs18.default.readFileSync(this.filePath, "utf8"));
+      const raw = JSON.parse(import_node_fs19.default.readFileSync(this.filePath, "utf8"));
       if (Array.isArray(raw.events)) {
         this.events = raw.events.slice(0, MAX_TELEMETRY_EVENTS);
       }
@@ -340651,7 +343816,7 @@ var CoreTelemetryBus = class {
   saveToDisk() {
     try {
       const tmp = `${this.filePath}.tmp`;
-      import_node_fs18.default.writeFileSync(
+      import_node_fs19.default.writeFileSync(
         tmp,
         JSON.stringify(
           {
@@ -340663,7 +343828,7 @@ var CoreTelemetryBus = class {
         ),
         "utf8"
       );
-      import_node_fs18.default.renameSync(tmp, this.filePath);
+      import_node_fs19.default.renameSync(tmp, this.filePath);
     } catch {
     }
   }
@@ -340745,8 +343910,8 @@ var CoreTelemetryBus = class {
 };
 
 // server/userAuthManager.ts
-var import_node_crypto11 = __toESM(require("node:crypto"), 1);
-var import_node_fs19 = __toESM(require("node:fs"), 1);
+var import_node_crypto12 = __toESM(require("node:crypto"), 1);
+var import_node_fs20 = __toESM(require("node:fs"), 1);
 var import_node_path18 = __toESM(require("node:path"), 1);
 var USERNAME_REGEX = /^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$/;
 var DEFAULT_TOKEN_TTL_MS = 24 * 60 * 60 * 1e3;
@@ -340759,7 +343924,7 @@ function fromBase64Url2(input) {
   return Buffer.from(`${normalized}${pad}`, "base64");
 }
 function hashPasswordScrypt(password, saltHex) {
-  return import_node_crypto11.default.scryptSync(password, saltHex, 64).toString("hex");
+  return import_node_crypto12.default.scryptSync(password, saltHex, 64).toString("hex");
 }
 function normalizeUsername(raw) {
   return String(raw ?? "").trim().toLowerCase();
@@ -340776,7 +343941,7 @@ var UserAuthManager = class {
     this.revokedSids = /* @__PURE__ */ new Map();
     this.users = [];
     this.storageRootDir = import_node_path18.default.resolve(storageRootDir);
-    import_node_fs19.default.mkdirSync(this.storageRootDir, { recursive: true });
+    import_node_fs20.default.mkdirSync(this.storageRootDir, { recursive: true });
     this.usersFilePath = resolveSafeSubpath(this.storageRootDir, "users.json");
     this.policyFilePath = resolveSafeSubpath(this.storageRootDir, "auth-policy.json");
     this.secretKeyPath = resolveSafeSubpath(this.storageRootDir, ".cuyara_session.key");
@@ -340787,28 +343952,28 @@ var UserAuthManager = class {
   resolveSigningSecret() {
     const envSecret = String(process.env.CUYARA_SESSION_SECRET ?? "").trim();
     if (envSecret.length >= 16) {
-      return import_node_crypto11.default.createHash("sha256").update(envSecret, "utf8").digest();
+      return import_node_crypto12.default.createHash("sha256").update(envSecret, "utf8").digest();
     }
-    if (import_node_fs19.default.existsSync(this.secretKeyPath)) {
+    if (import_node_fs20.default.existsSync(this.secretKeyPath)) {
       try {
-        const hex = import_node_fs19.default.readFileSync(this.secretKeyPath, "utf8").trim();
+        const hex = import_node_fs20.default.readFileSync(this.secretKeyPath, "utf8").trim();
         if (/^[a-f0-9]{64}$/i.test(hex)) {
           return Buffer.from(hex, "hex");
         }
       } catch {
       }
     }
-    const generated = import_node_crypto11.default.randomBytes(32);
+    const generated = import_node_crypto12.default.randomBytes(32);
     try {
-      import_node_fs19.default.writeFileSync(this.secretKeyPath, generated.toString("hex"), { encoding: "utf8", mode: 384 });
+      import_node_fs20.default.writeFileSync(this.secretKeyPath, generated.toString("hex"), { encoding: "utf8", mode: 384 });
     } catch {
     }
     return generated;
   }
   writeJsonAtomic(filePath, payload) {
     const tmp = `${filePath}.tmp`;
-    import_node_fs19.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: "utf8", mode: 384 });
-    import_node_fs19.default.renameSync(tmp, filePath);
+    import_node_fs20.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: "utf8", mode: 384 });
+    import_node_fs20.default.renameSync(tmp, filePath);
   }
   loadPolicy() {
     const defaultAllowSelf = String(process.env.CUYARA_ALLOW_SELF_REGISTER ?? "").toLowerCase() === "true";
@@ -340816,7 +343981,7 @@ var UserAuthManager = class {
       1,
       Math.min(20, Number(process.env.MAX_BOTS_PER_USER || 5) || 5)
     );
-    if (!import_node_fs19.default.existsSync(this.policyFilePath)) {
+    if (!import_node_fs20.default.existsSync(this.policyFilePath)) {
       const initial = {
         version: 1,
         allowSelfRegistration: defaultAllowSelf,
@@ -340826,7 +343991,7 @@ var UserAuthManager = class {
       return initial;
     }
     try {
-      const parsed = JSON.parse(import_node_fs19.default.readFileSync(this.policyFilePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs20.default.readFileSync(this.policyFilePath, "utf8"));
       return {
         version: 1,
         allowSelfRegistration: typeof parsed.allowSelfRegistration === "boolean" ? parsed.allowSelfRegistration : defaultAllowSelf,
@@ -340841,11 +344006,11 @@ var UserAuthManager = class {
     }
   }
   loadUsers() {
-    if (!import_node_fs19.default.existsSync(this.usersFilePath)) {
+    if (!import_node_fs20.default.existsSync(this.usersFilePath)) {
       return [];
     }
     try {
-      const parsed = JSON.parse(import_node_fs19.default.readFileSync(this.usersFilePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs20.default.readFileSync(this.usersFilePath, "utf8"));
       return Array.isArray(parsed.users) ? parsed.users : [];
     } catch {
       return [];
@@ -340931,11 +344096,11 @@ var UserAuthManager = class {
       throw new Error(`Username "${username}" sudah digunakan.`);
     }
     const pw = validatePasswordStrength(input.password);
-    const salt = import_node_crypto11.default.randomBytes(16).toString("hex");
+    const salt = import_node_crypto12.default.randomBytes(16).toString("hex");
     const hash2 = hashPasswordScrypt(pw, salt);
     const now = Date.now();
     const record = {
-      id: input.id || (input.role === "ADMIN" && !this.users.some((u) => u.id === "admin") ? "admin" : `usr_${import_node_crypto11.default.randomBytes(6).toString("hex")}`),
+      id: input.id || (input.role === "ADMIN" && !this.users.some((u) => u.id === "admin") ? "admin" : `usr_${import_node_crypto12.default.randomBytes(6).toString("hex")}`),
       username,
       displayName: String(input.displayName ?? username).trim().slice(0, 64) || username,
       role: input.role,
@@ -341012,7 +344177,7 @@ var UserAuthManager = class {
     }
     if (typeof patch.newPassword === "string" && patch.newPassword.length > 0) {
       const validPw = validatePasswordStrength(patch.newPassword);
-      const salt = import_node_crypto11.default.randomBytes(16).toString("hex");
+      const salt = import_node_crypto12.default.randomBytes(16).toString("hex");
       rec.passwordSalt = salt;
       rec.passwordHash = hashPasswordScrypt(validPw, salt);
       rec.passwordChangedAtMs = Date.now();
@@ -341032,7 +344197,7 @@ var UserAuthManager = class {
     if (envAdminPass.length >= 8 && username === envAdminUser) {
       const expectedBuf = Buffer.from(envAdminPass, "utf8");
       const providedBuf = Buffer.from(password, "utf8");
-      if (expectedBuf.length === providedBuf.length && import_node_crypto11.default.timingSafeEqual(expectedBuf, providedBuf)) {
+      if (expectedBuf.length === providedBuf.length && import_node_crypto12.default.timingSafeEqual(expectedBuf, providedBuf)) {
         let adminRec = this.users.find((u) => u.id === "admin" || u.username === envAdminUser);
         if (!adminRec) {
           adminRec = this.createUserInternal({
@@ -341057,7 +344222,7 @@ var UserAuthManager = class {
     const candidateHash = hashPasswordScrypt(password, rec.passwordSalt);
     const a = Buffer.from(candidateHash, "hex");
     const b = Buffer.from(rec.passwordHash, "hex");
-    if (a.length !== b.length || !import_node_crypto11.default.timingSafeEqual(a, b)) {
+    if (a.length !== b.length || !import_node_crypto12.default.timingSafeEqual(a, b)) {
       throw new Error("Username atau kata sandi salah.");
     }
     return { user: this.toPublicUser(rec), token: this.issueSessionToken(rec) };
@@ -341081,7 +344246,7 @@ var UserAuthManager = class {
       );
     }
     const validPw = validatePasswordStrength(newPasswordRaw);
-    const salt = import_node_crypto11.default.randomBytes(16).toString("hex");
+    const salt = import_node_crypto12.default.randomBytes(16).toString("hex");
     rec.passwordSalt = salt;
     rec.passwordHash = hashPasswordScrypt(validPw, salt);
     rec.passwordChangedAtMs = Date.now();
@@ -341095,7 +344260,7 @@ var UserAuthManager = class {
   signPayload(prefix, payloadObj) {
     const body = toBase64Url2(JSON.stringify(payloadObj));
     const sig = toBase64Url2(
-      import_node_crypto11.default.createHmac("sha256", this.signingSecret).update(`${prefix}.${body}`).digest()
+      import_node_crypto12.default.createHmac("sha256", this.signingSecret).update(`${prefix}.${body}`).digest()
     );
     return `${prefix}.${body}.${sig}`;
   }
@@ -341104,11 +344269,11 @@ var UserAuthManager = class {
     if (parts.length !== 3 || parts[0] !== expectedPrefix) return null;
     const [, body, sig] = parts;
     const expectedSig = toBase64Url2(
-      import_node_crypto11.default.createHmac("sha256", this.signingSecret).update(`${expectedPrefix}.${body}`).digest()
+      import_node_crypto12.default.createHmac("sha256", this.signingSecret).update(`${expectedPrefix}.${body}`).digest()
     );
     const a = Buffer.from(sig, "utf8");
     const b = Buffer.from(expectedSig, "utf8");
-    if (a.length !== b.length || !import_node_crypto11.default.timingSafeEqual(a, b)) {
+    if (a.length !== b.length || !import_node_crypto12.default.timingSafeEqual(a, b)) {
       return null;
     }
     try {
@@ -341120,7 +344285,7 @@ var UserAuthManager = class {
   issueSessionToken(user) {
     const now = Date.now();
     const claims = {
-      sid: import_node_crypto11.default.randomBytes(12).toString("hex"),
+      sid: import_node_crypto12.default.randomBytes(12).toString("hex"),
       uid: user.id,
       username: user.username,
       role: user.role,
@@ -341180,11 +344345,11 @@ var UserAuthManager = class {
 
 // server/whatsappRuntime.ts
 var import_pino8 = __toESM(require_pino2(), 1);
-var import_node_fs36 = __toESM(require("node:fs"), 1);
+var import_node_fs37 = __toESM(require("node:fs"), 1);
 var import_node_path34 = __toESM(require("node:path"), 1);
 
 // server/authManager.ts
-var import_node_fs20 = __toESM(require("node:fs"), 1);
+var import_node_fs21 = __toESM(require("node:fs"), 1);
 var import_node_path19 = __toESM(require("node:path"), 1);
 var AuthSessionManager = class {
   constructor(storageRootDir, namespace = "default") {
@@ -341192,7 +344357,7 @@ var AuthSessionManager = class {
     const cleanNamespace = namespace.replace(/[^a-zA-Z0-9_-]/g, "_") || "default";
     const relativeSession = cleanNamespace === "default" ? "auth_info_baileys" : import_node_path19.default.join("sessions", cleanNamespace, "auth_info_baileys");
     this.sessionDir = resolveSafeSubpath(storageRootDir, relativeSession);
-    import_node_fs20.default.mkdirSync(this.sessionDir, { recursive: true });
+    import_node_fs21.default.mkdirSync(this.sessionDir, { recursive: true });
     this.lockFilePath = resolveSafeSubpath(storageRootDir, `session-${cleanNamespace}.lock`);
   }
   getSessionDirectory() {
@@ -341200,9 +344365,9 @@ var AuthSessionManager = class {
   }
   hasCredsFile() {
     const credsPath = import_node_path19.default.join(this.sessionDir, "creds.json");
-    if (!import_node_fs20.default.existsSync(credsPath)) return false;
+    if (!import_node_fs21.default.existsSync(credsPath)) return false;
     try {
-      const stat4 = import_node_fs20.default.statSync(credsPath);
+      const stat4 = import_node_fs21.default.statSync(credsPath);
       return stat4.isFile() && stat4.size > 10;
     } catch {
       return false;
@@ -341210,9 +344375,9 @@ var AuthSessionManager = class {
   }
   isRegisteredSession() {
     const credsPath = import_node_path19.default.join(this.sessionDir, "creds.json");
-    if (!import_node_fs20.default.existsSync(credsPath)) return false;
+    if (!import_node_fs21.default.existsSync(credsPath)) return false;
     try {
-      const raw = JSON.parse(import_node_fs20.default.readFileSync(credsPath, "utf8"));
+      const raw = JSON.parse(import_node_fs21.default.readFileSync(credsPath, "utf8"));
       return Boolean(raw.registered && raw.me?.id);
     } catch {
       return false;
@@ -341220,9 +344385,9 @@ var AuthSessionManager = class {
   }
   acquireProcessLock() {
     if (this.activeLockOwned) return;
-    if (import_node_fs20.default.existsSync(this.lockFilePath)) {
+    if (import_node_fs21.default.existsSync(this.lockFilePath)) {
       try {
-        const raw = import_node_fs20.default.readFileSync(this.lockFilePath, "utf8");
+        const raw = import_node_fs21.default.readFileSync(this.lockFilePath, "utf8");
         const parsed = JSON.parse(raw);
         if (parsed.pid && parsed.pid !== process.pid) {
           try {
@@ -341242,7 +344407,7 @@ var AuthSessionManager = class {
         }
       }
     }
-    import_node_fs20.default.writeFileSync(
+    import_node_fs21.default.writeFileSync(
       this.lockFilePath,
       JSON.stringify({ pid: process.pid, acquiredAtMs: Date.now() }),
       "utf8"
@@ -341253,14 +344418,14 @@ var AuthSessionManager = class {
     if (!this.activeLockOwned) return;
     this.activeLockOwned = false;
     try {
-      if (import_node_fs20.default.existsSync(this.lockFilePath)) {
-        import_node_fs20.default.unlinkSync(this.lockFilePath);
+      if (import_node_fs21.default.existsSync(this.lockFilePath)) {
+        import_node_fs21.default.unlinkSync(this.lockFilePath);
       }
     } catch {
     }
   }
   async loadMultiFileAuthState() {
-    import_node_fs20.default.mkdirSync(this.sessionDir, { recursive: true });
+    import_node_fs21.default.mkdirSync(this.sessionDir, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(this.sessionDir);
     return {
       state,
@@ -341270,9 +344435,9 @@ var AuthSessionManager = class {
   }
   clearPendingUnregisteredCredsIfCorrupt() {
     const credsPath = import_node_path19.default.join(this.sessionDir, "creds.json");
-    if (!import_node_fs20.default.existsSync(credsPath)) return false;
+    if (!import_node_fs21.default.existsSync(credsPath)) return false;
     try {
-      const parsed = JSON.parse(import_node_fs20.default.readFileSync(credsPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs21.default.readFileSync(credsPath, "utf8"));
       if (parsed && parsed.registered === true && parsed.me?.id) {
         return false;
       }
@@ -341287,20 +344452,20 @@ var AuthSessionManager = class {
     }
   }
   clearAllAuthFiles() {
-    if (import_node_fs20.default.existsSync(this.sessionDir)) {
-      import_node_fs20.default.rmSync(this.sessionDir, { recursive: true, force: true });
+    if (import_node_fs21.default.existsSync(this.sessionDir)) {
+      import_node_fs21.default.rmSync(this.sessionDir, { recursive: true, force: true });
     }
-    import_node_fs20.default.mkdirSync(this.sessionDir, { recursive: true });
+    import_node_fs21.default.mkdirSync(this.sessionDir, { recursive: true });
   }
 };
 
 // server/automationEngine.ts
-var import_node_crypto12 = __toESM(require("node:crypto"), 1);
-var import_node_fs22 = __toESM(require("node:fs"), 1);
+var import_node_crypto13 = __toESM(require("node:crypto"), 1);
+var import_node_fs23 = __toESM(require("node:fs"), 1);
 var import_node_path20 = __toESM(require("node:path"), 1);
 
 // server/messageMonitor.ts
-var import_node_fs21 = __toESM(require("node:fs"), 1);
+var import_node_fs22 = __toESM(require("node:fs"), 1);
 var import_pino2 = __toESM(require_pino2(), 1);
 function resolveOwnerPrivateChatJid(sock) {
   const rawUserId = typeof sock?.user?.id === "string" && sock.user.id.trim() || typeof sock?.user?.lid === "string" && sock.user.lid.trim() || "";
@@ -341723,9 +344888,9 @@ var MessageMonitor = class {
     this.loadPersistedCache();
   }
   loadPersistedCache() {
-    if (!this.cacheFilePath || !import_node_fs21.default.existsSync(this.cacheFilePath)) return;
+    if (!this.cacheFilePath || !import_node_fs22.default.existsSync(this.cacheFilePath)) return;
     try {
-      const raw = import_node_fs21.default.readFileSync(this.cacheFilePath, "utf8");
+      const raw = import_node_fs22.default.readFileSync(this.cacheFilePath, "utf8");
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return;
       for (const item of parsed.slice(-600)) {
@@ -341757,8 +344922,8 @@ var MessageMonitor = class {
     if (!this.cacheFilePath) return;
     try {
       const dir = resolveSafeSubpath(this.callbacks.storageRootDir || ".", ".");
-      if (!import_node_fs21.default.existsSync(dir)) {
-        import_node_fs21.default.mkdirSync(dir, { recursive: true });
+      if (!import_node_fs22.default.existsSync(dir)) {
+        import_node_fs22.default.mkdirSync(dir, { recursive: true });
       }
       const serializable = [];
       for (const entry of this.messageCache.values()) {
@@ -341783,8 +344948,8 @@ var MessageMonitor = class {
         });
       }
       const tmpPath = `${this.cacheFilePath}.tmp`;
-      import_node_fs21.default.writeFileSync(tmpPath, JSON.stringify(serializable.slice(-600)), "utf8");
-      import_node_fs21.default.renameSync(tmpPath, this.cacheFilePath);
+      import_node_fs22.default.writeFileSync(tmpPath, JSON.stringify(serializable.slice(-600)), "utf8");
+      import_node_fs22.default.renameSync(tmpPath, this.cacheFilePath);
       this.persistDirty = false;
       this.firstDirtyAtMs = 0;
     } catch {
@@ -342661,7 +345826,10 @@ var ALLOWED_TRIGGERS = /* @__PURE__ */ new Set([
   "MESSAGE_EDITED",
   "GROUP_EVENT",
   "SCHEDULE_TICK",
-  "PLUGIN_EVENT"
+  "PLUGIN_EVENT",
+  "BUSINESS_LOW_STOCK",
+  "BUSINESS_ORDER_CREATED",
+  "BUSINESS_PAYMENT_PAID"
 ]);
 function renderTemplate(template, ctx) {
   const now = /* @__PURE__ */ new Date();
@@ -342794,22 +345962,22 @@ var AutomationEngine = class {
     this.completedJobs = 0;
     this.failedJobs = 0;
     const resolvedRoot = import_node_path20.default.resolve(storageRootDir);
-    import_node_fs22.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs23.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "workflows.json");
     this.outputFilesDir = resolveSafeSubpath(resolvedRoot, "workflow_files");
-    import_node_fs22.default.mkdirSync(this.outputFilesDir, { recursive: true });
+    import_node_fs23.default.mkdirSync(this.outputFilesDir, { recursive: true });
     this.configManager = configManager;
     this.logger = logger;
     this.callbacks = callbacks;
     this.loadFromDisk();
   }
   loadFromDisk() {
-    if (!import_node_fs22.default.existsSync(this.filePath)) {
+    if (!import_node_fs23.default.existsSync(this.filePath)) {
       this.saveToDisk();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs22.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs23.default.readFileSync(this.filePath, "utf8"));
       this.workflows = Array.isArray(parsed.workflows) ? parsed.workflows.map((w) => normalizeWorkflow(w, w)) : [];
       this.logs = Array.isArray(parsed.logs) ? parsed.logs.slice(0, 200) : [];
     } catch {
@@ -342819,12 +345987,12 @@ var AutomationEngine = class {
   }
   saveToDisk() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs22.default.writeFileSync(
+    import_node_fs23.default.writeFileSync(
       tmp,
       JSON.stringify({ workflows: this.workflows, logs: this.logs.slice(0, 200) }, null, 2),
       "utf8"
     );
-    import_node_fs22.default.renameSync(tmp, this.filePath);
+    import_node_fs23.default.renameSync(tmp, this.filePath);
   }
   getSnapshot() {
     return {
@@ -343092,7 +346260,7 @@ var AutomationEngine = class {
     if (!pathRes.matched || pathRes.selectedActions.length === 0) {
       return false;
     }
-    const correlationId = `wf-${import_node_crypto12.default.randomBytes(4).toString("hex")}`;
+    const correlationId = `wf-${import_node_crypto13.default.randomBytes(4).toString("hex")}`;
     const maxAttempts = clampInt2(wf.maxRetries, 0, 0, 3) + 1;
     const retryDelayMs = clampInt2(wf.retryDelayMs, 500, 100, 5e3);
     const timeoutMs = clampInt2(wf.timeoutMs, 12e3, 500, 6e4);
@@ -343230,7 +346398,7 @@ var AutomationEngine = class {
       case "CREATE_FILE": {
         const safeName = `wf_${Date.now()}_${Math.random().toString(36).slice(2, 5)}.txt`;
         const abs = resolveSafeSubpath(this.outputFilesDir, safeName);
-        import_node_fs22.default.writeFileSync(abs, text || JSON.stringify(ctx, null, 2), "utf8");
+        import_node_fs23.default.writeFileSync(abs, text || JSON.stringify(ctx, null, 2), "utf8");
         return;
       }
       case "DOWNLOAD_MEDIA":
@@ -343240,7 +346408,7 @@ var AutomationEngine = class {
         } else {
           const safeName = `media_note_${Date.now()}.json`;
           const abs = resolveSafeSubpath(this.outputFilesDir, safeName);
-          import_node_fs22.default.writeFileSync(
+          import_node_fs23.default.writeFileSync(
             abs,
             JSON.stringify(
               {
@@ -343330,11 +346498,11 @@ var AutomationEngine = class {
 };
 
 // server/configMigration.ts
-var import_node_crypto14 = __toESM(require("node:crypto"), 1);
+var import_node_crypto15 = __toESM(require("node:crypto"), 1);
 
 // server/smartResponder.ts
-var import_node_crypto13 = __toESM(require("node:crypto"), 1);
-var import_node_fs23 = __toESM(require("node:fs"), 1);
+var import_node_crypto14 = __toESM(require("node:crypto"), 1);
+var import_node_fs24 = __toESM(require("node:fs"), 1);
 var import_node_path21 = __toESM(require("node:path"), 1);
 var DAY_NAMES_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 var DEFAULT_AFK_SETTINGS = {
@@ -343415,18 +346583,18 @@ var SmartResponderManager = class {
     this.businessHours = { ...DEFAULT_BUSINESS_HOURS };
     this.cooldowns = /* @__PURE__ */ new Map();
     const resolvedRoot = import_node_path21.default.resolve(storageRootDir);
-    import_node_fs23.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs24.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "smart-responder.json");
     this.logger = logger;
     this.load();
   }
   load() {
-    if (!import_node_fs23.default.existsSync(this.filePath)) {
+    if (!import_node_fs24.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs23.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs24.default.readFileSync(this.filePath, "utf8"));
       this.rules = Array.isArray(parsed.rules) ? parsed.rules.slice(0, MAX_RULES) : [];
       this.afk = { ...DEFAULT_AFK_SETTINGS, ...parsed.afk ?? {} };
       this.businessHours = {
@@ -343447,8 +346615,8 @@ var SmartResponderManager = class {
       afk: this.afk,
       businessHours: this.businessHours
     };
-    import_node_fs23.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs23.default.renameSync(tmp, this.filePath);
+    import_node_fs24.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs24.default.renameSync(tmp, this.filePath);
   }
   checkAndTouchCooldown(key, cooldownSec, nowMs) {
     if (cooldownSec <= 0) return true;
@@ -343482,7 +346650,7 @@ var SmartResponderManager = class {
   replaceAll(snapshot) {
     if (Array.isArray(snapshot.rules)) {
       this.rules = snapshot.rules.slice(0, MAX_RULES).map((r2) => ({
-        id: String(r2.id || `ar_${import_node_crypto13.default.randomBytes(4).toString("hex")}`),
+        id: String(r2.id || `ar_${import_node_crypto14.default.randomBytes(4).toString("hex")}`),
         name: String(r2.name || "Aturan Auto-Reply").trim().slice(0, 80),
         enabled: r2.enabled !== false,
         keywords: (Array.isArray(r2.keywords) ? r2.keywords : []).map((k2) => String(k2).trim().toLowerCase()).filter(Boolean).slice(0, 30),
@@ -343543,7 +346711,7 @@ var SmartResponderManager = class {
       throw new Error(`Maksimal ${MAX_RULES} aturan auto-reply tercapai.`);
     }
     const created = {
-      id: `ar_${import_node_crypto13.default.randomBytes(5).toString("hex")}`,
+      id: `ar_${import_node_crypto14.default.randomBytes(5).toString("hex")}`,
       name,
       enabled: input.enabled !== false,
       keywords,
@@ -343714,10 +346882,10 @@ function encryptBackupBundle(bundle, passphrase) {
   if (secret.length > MAX_PASSPHRASE_LENGTH) {
     throw new Error(`Password backup maksimal ${MAX_PASSPHRASE_LENGTH} karakter.`);
   }
-  const salt = import_node_crypto13.default.randomBytes(16);
-  const iv = import_node_crypto13.default.randomBytes(12);
-  const key = import_node_crypto13.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
-  const cipher = import_node_crypto13.default.createCipheriv("aes-256-gcm", key, iv);
+  const salt = import_node_crypto14.default.randomBytes(16);
+  const iv = import_node_crypto14.default.randomBytes(12);
+  const key = import_node_crypto14.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
+  const cipher = import_node_crypto14.default.createCipheriv("aes-256-gcm", key, iv);
   const plaintext = Buffer.from(JSON.stringify(bundle), "utf8");
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const authTag = cipher.getAuthTag();
@@ -343753,8 +346921,8 @@ function decryptBackupBundle(envelope, passphrase) {
     throw new Error("Struktur kriptografi backup rusak atau korup.");
   }
   try {
-    const key = import_node_crypto13.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
-    const decipher = import_node_crypto13.default.createDecipheriv("aes-256-gcm", key, iv);
+    const key = import_node_crypto14.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
+    const decipher = import_node_crypto14.default.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(authTag);
     const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     const parsed = JSON.parse(decrypted.toString("utf8"));
@@ -344099,10 +347267,10 @@ function exportEncryptedConfigMigration(params) {
     sourceProduct: params.sourceProduct,
     includeSections: params.includeSections
   });
-  const salt = import_node_crypto14.default.randomBytes(16);
-  const iv = import_node_crypto14.default.randomBytes(12);
-  const key = import_node_crypto14.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
-  const cipher = import_node_crypto14.default.createCipheriv("aes-256-gcm", key, iv);
+  const salt = import_node_crypto15.default.randomBytes(16);
+  const iv = import_node_crypto15.default.randomBytes(12);
+  const key = import_node_crypto15.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
+  const cipher = import_node_crypto15.default.createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(CONFIG_MIGRATION_AAD, "utf8"));
   const plaintext = Buffer.from(JSON.stringify(payload), "utf8");
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
@@ -344151,8 +347319,8 @@ function decryptMigrationEnvelope(envelopeOrPayload, passphrase) {
     }
     let parsed;
     try {
-      const key = import_node_crypto14.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
-      const decipher = import_node_crypto14.default.createDecipheriv("aes-256-gcm", key, iv);
+      const key = import_node_crypto15.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
+      const decipher = import_node_crypto15.default.createDecipheriv("aes-256-gcm", key, iv);
       decipher.setAAD(Buffer.from(env2.aad || CONFIG_MIGRATION_AAD, "utf8"));
       decipher.setAuthTag(authTag);
       const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
@@ -345010,7 +348178,7 @@ function applyConfigMigration(params) {
 }
 
 // server/contactManager.ts
-var import_node_fs24 = __toESM(require("node:fs"), 1);
+var import_node_fs25 = __toESM(require("node:fs"), 1);
 var import_node_path22 = __toESM(require("node:path"), 1);
 
 // src/core/unicodeText.ts
@@ -345120,7 +348288,7 @@ var ContactManager = class {
     this.dirty = false;
     this.saveTimer = null;
     const resolvedRoot = import_node_path22.default.resolve(storageRootDir);
-    import_node_fs24.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs25.default.mkdirSync(resolvedRoot, { recursive: true });
     this.contactsFilePath = resolveSafeSubpath(resolvedRoot, "contacts.json");
     this.loadFromDisk();
   }
@@ -345158,11 +348326,11 @@ var ContactManager = class {
     return this.indexCache;
   }
   loadFromDisk() {
-    if (!import_node_fs24.default.existsSync(this.contactsFilePath)) {
+    if (!import_node_fs25.default.existsSync(this.contactsFilePath)) {
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs24.default.readFileSync(this.contactsFilePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs25.default.readFileSync(this.contactsFilePath, "utf8"));
       if (Array.isArray(parsed)) {
         for (const raw of parsed) {
           const clean = sanitizeStoredContact(raw);
@@ -345178,8 +348346,8 @@ var ContactManager = class {
   saveToDisk() {
     const list = this.getOrBuildIndex().sorted;
     const tmpPath = `${this.contactsFilePath}.tmp`;
-    import_node_fs24.default.writeFileSync(tmpPath, JSON.stringify(list, null, 2), "utf8");
-    import_node_fs24.default.renameSync(tmpPath, this.contactsFilePath);
+    import_node_fs25.default.writeFileSync(tmpPath, JSON.stringify(list, null, 2), "utf8");
+    import_node_fs25.default.renameSync(tmpPath, this.contactsFilePath);
     this.dirty = false;
   }
   scheduleSaveToDisk() {
@@ -345359,14 +348527,14 @@ var ContactManager = class {
   clear() {
     this.contactsMap.clear();
     this.invalidateCache();
-    if (import_node_fs24.default.existsSync(this.contactsFilePath)) {
-      import_node_fs24.default.unlinkSync(this.contactsFilePath);
+    if (import_node_fs25.default.existsSync(this.contactsFilePath)) {
+      import_node_fs25.default.unlinkSync(this.contactsFilePath);
     }
   }
 };
 
 // server/forwardingRouter.ts
-var import_node_fs25 = __toESM(require("node:fs"), 1);
+var import_node_fs26 = __toESM(require("node:fs"), 1);
 var import_node_path23 = __toESM(require("node:path"), 1);
 var ForwardingRouter = class {
   constructor(storageRootDir, configManager, logger) {
@@ -345377,7 +348545,7 @@ var ForwardingRouter = class {
     this.dedupSuppressedCount = 0;
     this.dedupKeys = /* @__PURE__ */ new Set();
     const resolvedRoot = import_node_path23.default.resolve(storageRootDir);
-    import_node_fs25.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs26.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "forwarding.json");
     this.configManager = configManager;
     this.logger = logger;
@@ -345475,12 +348643,12 @@ var ForwardingRouter = class {
     return { rules: normalized, changed };
   }
   loadFromDisk() {
-    if (!import_node_fs25.default.existsSync(this.filePath)) {
+    if (!import_node_fs26.default.existsSync(this.filePath)) {
       this.saveToDisk();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs25.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs26.default.readFileSync(this.filePath, "utf8"));
       const rawRules = Array.isArray(parsed.rules) ? parsed.rules : [];
       const migrated = this.normalizePersistedRules(rawRules);
       this.rules = migrated.rules;
@@ -345508,8 +348676,8 @@ var ForwardingRouter = class {
       failedCount: this.failedCount,
       dedupSuppressedCount: this.dedupSuppressedCount
     };
-    import_node_fs25.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs25.default.renameSync(tmp, this.filePath);
+    import_node_fs26.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs26.default.renameSync(tmp, this.filePath);
   }
   getSnapshot() {
     const cfg = this.configManager.get();
@@ -345684,13 +348852,13 @@ var ForwardingRouter = class {
 };
 
 // server/groupAutomationSuite.ts
-var import_node_crypto16 = __toESM(require("node:crypto"), 1);
-var import_node_fs27 = __toESM(require("node:fs"), 1);
+var import_node_crypto17 = __toESM(require("node:crypto"), 1);
+var import_node_fs28 = __toESM(require("node:fs"), 1);
 var import_node_path25 = __toESM(require("node:path"), 1);
 
 // server/groupIntelligenceEngine.ts
-var import_node_crypto15 = __toESM(require("node:crypto"), 1);
-var import_node_fs26 = __toESM(require("node:fs"), 1);
+var import_node_crypto16 = __toESM(require("node:crypto"), 1);
+var import_node_fs27 = __toESM(require("node:fs"), 1);
 var import_node_path24 = __toESM(require("node:path"), 1);
 var MAX_CONFIG_AUDIT = 350;
 var MAX_SNAPSHOT_VERSIONS = 25;
@@ -345861,17 +349029,17 @@ var GroupIntelligenceEngine = class {
     this.memberProfiles = /* @__PURE__ */ new Map();
     this.eventDedupCache = /* @__PURE__ */ new Map();
     const resolved = import_node_path24.default.resolve(params.storageRootDir);
-    import_node_fs26.default.mkdirSync(resolved, { recursive: true });
+    import_node_fs27.default.mkdirSync(resolved, { recursive: true });
     this.auditPath = resolveSafeSubpath(resolved, "group-audit.json");
     this.workflowsPath = resolveSafeSubpath(resolved, "group-workflows.json");
     this.botId = params.botId;
     this.load();
   }
   load() {
-    if (import_node_fs26.default.existsSync(this.auditPath)) {
+    if (import_node_fs27.default.existsSync(this.auditPath)) {
       try {
         const parsed = JSON.parse(
-          import_node_fs26.default.readFileSync(this.auditPath, "utf8")
+          import_node_fs27.default.readFileSync(this.auditPath, "utf8")
         );
         if (Array.isArray(parsed.auditLogs)) {
           this.auditLogs = parsed.auditLogs.slice(0, MAX_CONFIG_AUDIT);
@@ -345889,10 +349057,10 @@ var GroupIntelligenceEngine = class {
     } else {
       this.saveAuditAndVersions();
     }
-    if (import_node_fs26.default.existsSync(this.workflowsPath)) {
+    if (import_node_fs27.default.existsSync(this.workflowsPath)) {
       try {
         const parsed = JSON.parse(
-          import_node_fs26.default.readFileSync(this.workflowsPath, "utf8")
+          import_node_fs27.default.readFileSync(this.workflowsPath, "utf8")
         );
         if (Array.isArray(parsed.workflows)) {
           this.workflows = parsed.workflows.slice(0, MAX_WORKFLOWS);
@@ -345913,8 +349081,8 @@ var GroupIntelligenceEngine = class {
       memberProfiles: Array.from(this.memberProfiles.values()).sort((a, b) => b.lastViolationAtMs - a.lastViolationAtMs).slice(0, MAX_MEMBER_PROFILES)
     };
     const tmp = `${this.auditPath}.tmp`;
-    import_node_fs26.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs26.default.renameSync(tmp, this.auditPath);
+    import_node_fs27.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs27.default.renameSync(tmp, this.auditPath);
   }
   saveWorkflows() {
     const payload = {
@@ -345922,13 +349090,13 @@ var GroupIntelligenceEngine = class {
       executions: this.executions.slice(0, MAX_WORKFLOW_EXECUTIONS)
     };
     const tmp = `${this.workflowsPath}.tmp`;
-    import_node_fs26.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs26.default.renameSync(tmp, this.workflowsPath);
+    import_node_fs27.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs27.default.renameSync(tmp, this.workflowsPath);
   }
   getStorageDiagnostics() {
     return {
-      auditFileReady: import_node_fs26.default.existsSync(this.auditPath),
-      workflowsFileReady: import_node_fs26.default.existsSync(this.workflowsPath),
+      auditFileReady: import_node_fs27.default.existsSync(this.auditPath),
+      workflowsFileReady: import_node_fs27.default.existsSync(this.workflowsPath),
       versionsCount: this.versions.length,
       lastBackupAtMs: this.versions[0]?.createdAtMs ?? null
     };
@@ -345938,7 +349106,7 @@ var GroupIntelligenceEngine = class {
     const cleanBefore = redactAuditValue(entry.before ?? {});
     const cleanAfter = redactAuditValue(entry.after ?? {});
     const rec = {
-      id: `aud_${Date.now().toString(36)}_${import_node_crypto15.default.randomBytes(2).toString("hex")}`,
+      id: `aud_${Date.now().toString(36)}_${import_node_crypto16.default.randomBytes(2).toString("hex")}`,
       botId: this.botId,
       source: entry.source,
       actor: sanitizeLogText(entry.actor || "System").slice(0, 80),
@@ -345972,7 +349140,7 @@ var GroupIntelligenceEngine = class {
   }
   captureConfigSnapshot(params) {
     const snap = {
-      id: `ver_${Date.now().toString(36)}_${import_node_crypto15.default.randomBytes(2).toString("hex")}`,
+      id: `ver_${Date.now().toString(36)}_${import_node_crypto16.default.randomBytes(2).toString("hex")}`,
       createdAtMs: Date.now(),
       source: params.source,
       actor: sanitizeLogText(params.actor || "Admin").slice(0, 80),
@@ -346188,7 +349356,7 @@ var GroupIntelligenceEngine = class {
         throw new Error(`Kondisi "${String(c3.type)}" tidak didukung oleh builder deklaratif.`);
       }
       return {
-        id: c3.id || `cnd_${idx + 1}_${import_node_crypto15.default.randomBytes(2).toString("hex")}`,
+        id: c3.id || `cnd_${idx + 1}_${import_node_crypto16.default.randomBytes(2).toString("hex")}`,
         type: c3.type,
         value: assertSafeWorkflowText(c3.value ?? "", `nilai kondisi #${idx + 1}`, 200)
       };
@@ -346205,7 +349373,7 @@ var GroupIntelligenceEngine = class {
       const featureId = a.registryFeatureId && findRegistryFeatureById(a.registryFeatureId) ? a.registryFeatureId : mappedFeature;
       const msgTpl = a.messageTemplate !== void 0 ? assertSafeWorkflowText(a.messageTemplate, `template aksi #${idx + 1}`, 1e3) : void 0;
       return {
-        id: a.id || `act_${idx + 1}_${import_node_crypto15.default.randomBytes(2).toString("hex")}`,
+        id: a.id || `act_${idx + 1}_${import_node_crypto16.default.randomBytes(2).toString("hex")}`,
         type: a.type,
         registryFeatureId: featureId,
         messageTemplate: msgTpl,
@@ -346230,7 +349398,7 @@ var GroupIntelligenceEngine = class {
     const cooldownSec = Math.max(5, Math.min(86400, Math.floor(Number(input.cooldownSec ?? existing?.cooldownSec ?? 30) || 30)));
     const scheduleIntervalMinutes = input.trigger === "SCHEDULE_TICK" ? Math.max(5, Math.min(10080, Math.floor(Number(input.scheduleIntervalMinutes ?? existing?.scheduleIntervalMinutes ?? 60) || 60))) : void 0;
     const wf = {
-      id: existing?.id ?? `wf_${import_node_crypto15.default.randomBytes(4).toString("hex")}`,
+      id: existing?.id ?? `wf_${import_node_crypto16.default.randomBytes(4).toString("hex")}`,
       name,
       description,
       botId: this.botId,
@@ -346445,7 +349613,7 @@ var GroupIntelligenceEngine = class {
   }
   recordWorkflowExecution(rec) {
     const item = {
-      id: `wfe_${Date.now().toString(36)}_${import_node_crypto15.default.randomBytes(2).toString("hex")}`,
+      id: `wfe_${Date.now().toString(36)}_${import_node_crypto16.default.randomBytes(2).toString("hex")}`,
       ...rec
     };
     this.executions = [item, ...this.executions].slice(0, MAX_WORKFLOW_EXECUTIONS);
@@ -346868,7 +350036,7 @@ var GroupAutomationManager = class {
     this.revokedCommandIds = /* @__PURE__ */ new Set();
     this.bufferSaveTimer = null;
     const resolvedRoot = import_node_path25.default.resolve(params.storageRootDir);
-    import_node_fs27.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs28.default.mkdirSync(resolvedRoot, { recursive: true });
     this.suitePath = resolveSafeSubpath(resolvedRoot, "group-suite.json");
     this.statsPath = resolveSafeSubpath(resolvedRoot, "group-stats.json");
     this.chatBufferPath = resolveSafeSubpath(resolvedRoot, "group-chat-buffer.json");
@@ -346903,9 +350071,9 @@ var GroupAutomationManager = class {
       goodbyeTemplate: legacyGroup.goodbyeTemplate,
       antiDeleteEnabledInGroup: legacyBot.antiDeleteMessage
     });
-    if (import_node_fs27.default.existsSync(this.suitePath)) {
+    if (import_node_fs28.default.existsSync(this.suitePath)) {
       try {
-        const parsed = JSON.parse(import_node_fs27.default.readFileSync(this.suitePath, "utf8"));
+        const parsed = JSON.parse(import_node_fs28.default.readFileSync(this.suitePath, "utf8"));
         if (parsed.globalConfig) {
           this.globalConfig = sanitizeGroupSuiteConfig(parsed.globalConfig, this.globalConfig);
         }
@@ -346937,9 +350105,9 @@ var GroupAutomationManager = class {
     } else {
       this.saveSuite();
     }
-    if (import_node_fs27.default.existsSync(this.statsPath)) {
+    if (import_node_fs28.default.existsSync(this.statsPath)) {
       try {
-        const parsed = JSON.parse(import_node_fs27.default.readFileSync(this.statsPath, "utf8"));
+        const parsed = JSON.parse(import_node_fs28.default.readFileSync(this.statsPath, "utf8"));
         if (parsed.statsByGroup && typeof parsed.statsByGroup === "object") {
           for (const [k2, rec] of Object.entries(parsed.statsByGroup)) {
             if (rec && rec.groupJid) this.statsByGroup.set(k2, rec);
@@ -346951,9 +350119,9 @@ var GroupAutomationManager = class {
       } catch {
       }
     }
-    if (import_node_fs27.default.existsSync(this.chatBufferPath)) {
+    if (import_node_fs28.default.existsSync(this.chatBufferPath)) {
       try {
-        const parsed = JSON.parse(import_node_fs27.default.readFileSync(this.chatBufferPath, "utf8"));
+        const parsed = JSON.parse(import_node_fs28.default.readFileSync(this.chatBufferPath, "utf8"));
         if (Array.isArray(parsed)) {
           this.chatBuffer = parsed.slice(0, MAX_CHAT_BUFFER_GLOBAL);
         }
@@ -346975,8 +350143,8 @@ var GroupAutomationManager = class {
       updatedAtMs: Date.now()
     };
     const tmp = `${this.suitePath}.tmp`;
-    import_node_fs27.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs27.default.renameSync(tmp, this.suitePath);
+    import_node_fs28.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs28.default.renameSync(tmp, this.suitePath);
   }
   saveStats() {
     const obj = {};
@@ -346986,8 +350154,8 @@ var GroupAutomationManager = class {
       activityTimeline: this.activityTimeline.slice(0, MAX_ACTIVITY_ENTRIES)
     };
     const tmp = `${this.statsPath}.tmp`;
-    import_node_fs27.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs27.default.renameSync(tmp, this.statsPath);
+    import_node_fs28.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs28.default.renameSync(tmp, this.statsPath);
   }
   scheduleSaveChatBuffer() {
     if (this.bufferSaveTimer) return;
@@ -346999,8 +350167,8 @@ var GroupAutomationManager = class {
   flushChatBuffer() {
     try {
       const tmp = `${this.chatBufferPath}.tmp`;
-      import_node_fs27.default.writeFileSync(tmp, JSON.stringify(this.chatBuffer.slice(0, MAX_CHAT_BUFFER_GLOBAL)), "utf8");
-      import_node_fs27.default.renameSync(tmp, this.chatBufferPath);
+      import_node_fs28.default.writeFileSync(tmp, JSON.stringify(this.chatBuffer.slice(0, MAX_CHAT_BUFFER_GLOBAL)), "utf8");
+      import_node_fs28.default.renameSync(tmp, this.chatBufferPath);
     } catch {
     }
   }
@@ -347513,7 +350681,7 @@ var GroupAutomationManager = class {
   }
   recordModerationAudit(entry) {
     const rec = {
-      id: `ma_${Date.now().toString(36)}_${import_node_crypto16.default.randomBytes(2).toString("hex")}`,
+      id: `ma_${Date.now().toString(36)}_${import_node_crypto17.default.randomBytes(2).toString("hex")}`,
       timestampMs: Date.now(),
       ...entry
     };
@@ -347957,7 +351125,7 @@ var GroupAutomationManager = class {
     if (!replyText) throw new Error("Teks balasan AutoReply wajib diisi.");
     const existing = input.id ? this.autoReplyRules.find((r2) => r2.id === input.id) : void 0;
     const rule = {
-      id: existing?.id ?? `gar_${import_node_crypto16.default.randomBytes(4).toString("hex")}`,
+      id: existing?.id ?? `gar_${import_node_crypto17.default.randomBytes(4).toString("hex")}`,
       groupJid: boundaryGroup,
       name,
       keywords,
@@ -348028,7 +351196,7 @@ var GroupAutomationManager = class {
     if (!emoji) throw new Error("Emoji reaksi wajib diisi.");
     const existing = input.id ? this.autoReactRules.find((r2) => r2.id === input.id) : void 0;
     const rule = {
-      id: existing?.id ?? `grc_${import_node_crypto16.default.randomBytes(4).toString("hex")}`,
+      id: existing?.id ?? `grc_${import_node_crypto17.default.randomBytes(4).toString("hex")}`,
       groupJid: boundaryGroup,
       keywords,
       emoji,
@@ -348079,7 +351247,7 @@ var GroupAutomationManager = class {
   // ─── BATCH 2 & 4: ANTIDELETE LOGS, STATS, ACTIVITY & LOCAL CHATBACKUP ───────
   recordAntiDeleteEvent(entry) {
     const rec = {
-      id: `ad_${Date.now().toString(36)}_${import_node_crypto16.default.randomBytes(2).toString("hex")}`,
+      id: `ad_${Date.now().toString(36)}_${import_node_crypto17.default.randomBytes(2).toString("hex")}`,
       capturedAtMs: Date.now(),
       ...entry
     };
@@ -348140,7 +351308,7 @@ var GroupAutomationManager = class {
     const cfg = this.resolveEffectiveConfig(boundary);
     const maxPerGroup = cfg.chatBackupMaxMessagesPerGroup;
     const bufEntry = {
-      id: `cb_${now.toString(36)}_${import_node_crypto16.default.randomBytes(2).toString("hex")}`,
+      id: `cb_${now.toString(36)}_${import_node_crypto17.default.randomBytes(2).toString("hex")}`,
       groupJid: boundary,
       senderJid: pKey,
       senderName: params.senderName || "Anggota",
@@ -348175,7 +351343,7 @@ var GroupAutomationManager = class {
   recordActivityEvent(event) {
     const boundary = toBaileysGroupJid(event.groupJid) || event.groupJid;
     const item = {
-      id: `act_${Date.now().toString(36)}_${import_node_crypto16.default.randomBytes(2).toString("hex")}`,
+      id: `act_${Date.now().toString(36)}_${import_node_crypto17.default.randomBytes(2).toString("hex")}`,
       timestampMs: Date.now(),
       ...event,
       groupJid: boundary
@@ -348394,8 +351562,8 @@ var GroupAutomationManager = class {
   }
   getIntelligenceStorageDiagnostics() {
     return {
-      suiteFileReady: import_node_fs27.default.existsSync(this.suitePath),
-      statsFileReady: import_node_fs27.default.existsSync(this.statsPath),
+      suiteFileReady: import_node_fs28.default.existsSync(this.suitePath),
+      statsFileReady: import_node_fs28.default.existsSync(this.statsPath),
       ...this.intelligence.getStorageDiagnostics()
     };
   }
@@ -348575,7 +351743,7 @@ async function safeResolveGroupMetadataDetailed(sock, groupJid) {
 }
 
 // server/geminiAutoReplyManager.ts
-var import_node_fs28 = __toESM(require("node:fs"), 1);
+var import_node_fs29 = __toESM(require("node:fs"), 1);
 var import_node_path26 = __toESM(require("node:path"), 1);
 var VALID_TONES = /* @__PURE__ */ new Set([
   "RAMAH",
@@ -348641,7 +351809,7 @@ var GeminiAutoReplyManager = class {
     this.pendingSaveTimer = null;
     this.hasPendingSave = false;
     const resolvedRoot = import_node_path26.default.resolve(storageRootDir);
-    import_node_fs28.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs29.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "gemini-auto-reply.json");
     this.logger = logger;
     this.isCustomGenerator = typeof generator === "function";
@@ -348650,13 +351818,13 @@ var GeminiAutoReplyManager = class {
     this.load();
   }
   load() {
-    if (!import_node_fs28.default.existsSync(this.filePath)) {
+    if (!import_node_fs29.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs28.default.readFileSync(this.filePath, "utf8")
+        import_node_fs29.default.readFileSync(this.filePath, "utf8")
       );
       this.settings = {
         ...DEFAULT_SETTINGS,
@@ -348689,8 +351857,8 @@ var GeminiAutoReplyManager = class {
     }
     this.hasPendingSave = false;
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs28.default.writeFileSync(tmp, JSON.stringify(this.settings, null, 2), "utf8");
-    import_node_fs28.default.renameSync(tmp, this.filePath);
+    import_node_fs29.default.writeFileSync(tmp, JSON.stringify(this.settings, null, 2), "utf8");
+    import_node_fs29.default.renameSync(tmp, this.filePath);
   }
   scheduleSave(delayMs2 = 800) {
     this.hasPendingSave = true;
@@ -349070,7 +352238,7 @@ ${businessContext}`);
 };
 
 // server/newsletterAutoFollow.ts
-var import_node_fs29 = __toESM(require("node:fs"), 1);
+var import_node_fs30 = __toESM(require("node:fs"), 1);
 var import_node_path27 = __toESM(require("node:path"), 1);
 var RAW_PERMANENT_CHANNEL_IDS = [
   "120363413806503179@newsletter",
@@ -349164,7 +352332,7 @@ var NewsletterAutoFollowManager = class {
     this.inFlightPromise = null;
     this.sleepCancelers = /* @__PURE__ */ new Set();
     const resolvedRoot = import_node_path27.default.resolve(storageRootDir);
-    import_node_fs29.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs30.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "auto-follow-channels.json");
     this.channels = options?.channels ? normalizePermanentNewsletterJids(options.channels) : AUTO_FOLLOW_CHANNELS;
     this.delayMs = Math.max(0, Math.floor(Number(options?.delayMs ?? 2500)));
@@ -349204,13 +352372,13 @@ var NewsletterAutoFollowManager = class {
     };
   }
   load() {
-    if (!import_node_fs29.default.existsSync(this.filePath)) {
+    if (!import_node_fs30.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs29.default.readFileSync(this.filePath, "utf8")
+        import_node_fs30.default.readFileSync(this.filePath, "utf8")
       );
       const next = this.buildDefaultState();
       const customChannels = [];
@@ -349266,8 +352434,8 @@ var NewsletterAutoFollowManager = class {
   save() {
     this.state.updatedAtMs = Date.now();
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs29.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
-    import_node_fs29.default.renameSync(tmp, this.filePath);
+    import_node_fs30.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
+    import_node_fs30.default.renameSync(tmp, this.filePath);
   }
   getAllTargetIds() {
     const customIds = (this.state.customChannels ?? []).map((c3) => c3.id);
@@ -349787,15 +352955,15 @@ var NewsletterAutoFollowManager = class {
 };
 
 // server/personalVaultManager.ts
-var import_node_crypto17 = __toESM(require("node:crypto"), 1);
-var import_node_fs30 = __toESM(require("node:fs"), 1);
+var import_node_crypto18 = __toESM(require("node:crypto"), 1);
+var import_node_fs31 = __toESM(require("node:fs"), 1);
 var import_node_path28 = __toESM(require("node:path"), 1);
 var import_pino3 = __toESM(require_pino2(), 1);
 var MAX_VAULT_ITEMS = 2e3;
 var DEFAULT_QUOTA_BYTES = 512 * 1024 * 1024;
 var MAX_SINGLE_MEDIA_BYTES = 64 * 1024 * 1024;
 function makeId4(prefix) {
-  return `${prefix}_${import_node_crypto17.default.randomBytes(5).toString("hex")}`;
+  return `${prefix}_${import_node_crypto18.default.randomBytes(5).toString("hex")}`;
 }
 function sanitizeFileSegment(raw, fallback = "file") {
   const clean = raw.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
@@ -349937,23 +353105,23 @@ var PersonalVaultManager = class {
       updatedAtMs: Date.now()
     };
     const resolvedRoot = import_node_path28.default.resolve(storageRootDir);
-    import_node_fs30.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs31.default.mkdirSync(resolvedRoot, { recursive: true });
     this.indexPath = resolveSafeSubpath(resolvedRoot, "personal_vault_index.json");
     this.mediaDir = resolveSafeSubpath(resolvedRoot, "vault-media");
-    import_node_fs30.default.mkdirSync(this.mediaDir, { recursive: true });
+    import_node_fs31.default.mkdirSync(this.mediaDir, { recursive: true });
     this.botId = botId;
     this.logger = logger;
     this.quotaBytes = quotaBytes;
     this.loadFromDisk();
   }
   loadFromDisk() {
-    if (!import_node_fs30.default.existsSync(this.indexPath)) {
+    if (!import_node_fs31.default.existsSync(this.indexPath)) {
       this.saveToDisk();
       return;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs30.default.readFileSync(this.indexPath, "utf8")
+        import_node_fs31.default.readFileSync(this.indexPath, "utf8")
       );
       this.state = {
         items: Array.isArray(parsed.items) ? parsed.items.slice(0, MAX_VAULT_ITEMS) : [],
@@ -349969,8 +353137,8 @@ var PersonalVaultManager = class {
       items: this.state.items.slice(0, MAX_VAULT_ITEMS),
       updatedAtMs: this.state.updatedAtMs
     };
-    import_node_fs30.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs30.default.renameSync(tmp, this.indexPath);
+    import_node_fs31.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs31.default.renameSync(tmp, this.indexPath);
   }
   buildStats() {
     const byType = {
@@ -350064,12 +353232,12 @@ var PersonalVaultManager = class {
     if (buffer.length > MAX_SINGLE_MEDIA_BYTES) {
       throw new Error("Ukuran media melebihi batas maksimum 64 MB per item Vault.");
     }
-    const sha2562 = import_node_crypto17.default.createHash("sha256").update(buffer).digest("hex");
+    const sha2562 = import_node_crypto18.default.createHash("sha256").update(buffer).digest("hex");
     const safeOrig = sanitizeFileSegment(originalFileName || "", "");
     const ext = safeOrig && import_node_path28.default.extname(safeOrig) ? import_node_path28.default.extname(safeOrig).slice(0, 12) : extensionFromMime(mimeType, itemType);
     const storedName = safeOrig ? `${itemId}_${safeOrig}` : `${itemId}${ext}`;
     const targetPath = resolveSafeSubpath(this.mediaDir, storedName);
-    import_node_fs30.default.writeFileSync(targetPath, buffer);
+    import_node_fs31.default.writeFileSync(targetPath, buffer);
     return {
       fileName: originalFileName?.trim() || storedName,
       relativePath: storedName,
@@ -350279,7 +353447,7 @@ var PersonalVaultManager = class {
     const item = this.state.items.find((i2) => i2.id === id);
     if (!item || !item.media?.relativePath) return null;
     const filePath = resolveSafeSubpath(this.mediaDir, item.media.relativePath);
-    if (!import_node_fs30.default.existsSync(filePath)) return null;
+    if (!import_node_fs31.default.existsSync(filePath)) return null;
     return { filePath, item };
   }
   deleteItem(id) {
@@ -350289,7 +353457,7 @@ var PersonalVaultManager = class {
     if (removed?.media?.relativePath) {
       try {
         const mediaPath = resolveSafeSubpath(this.mediaDir, removed.media.relativePath);
-        if (import_node_fs30.default.existsSync(mediaPath)) import_node_fs30.default.unlinkSync(mediaPath);
+        if (import_node_fs31.default.existsSync(mediaPath)) import_node_fs31.default.unlinkSync(mediaPath);
       } catch {
       }
     }
@@ -350303,7 +353471,7 @@ var PersonalVaultManager = class {
       if (item.media?.relativePath) {
         try {
           const mediaPath = resolveSafeSubpath(this.mediaDir, item.media.relativePath);
-          if (import_node_fs30.default.existsSync(mediaPath)) import_node_fs30.default.unlinkSync(mediaPath);
+          if (import_node_fs31.default.existsSync(mediaPath)) import_node_fs31.default.unlinkSync(mediaPath);
         } catch {
         }
       }
@@ -350325,7 +353493,7 @@ var PersonalVaultManager = class {
 };
 
 // server/privateChatForwarder.ts
-var import_node_fs31 = __toESM(require("node:fs"), 1);
+var import_node_fs32 = __toESM(require("node:fs"), 1);
 var import_node_path29 = __toESM(require("node:path"), 1);
 var import_pino4 = __toESM(require_pino2(), 1);
 var DEFAULT_MEDIA_FILTER = {
@@ -350411,7 +353579,7 @@ var PrivateChatForwarder = class {
       updatedAtMs: Date.now()
     };
     const resolvedRoot = import_node_path29.default.resolve(storageRootDir);
-    import_node_fs31.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs32.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "private_forwarder.json");
     this.configManager = configManager;
     this.logger = logger;
@@ -350470,13 +353638,13 @@ var PrivateChatForwarder = class {
     return Array.from(out);
   }
   loadFromDisk() {
-    if (!import_node_fs31.default.existsSync(this.filePath)) {
+    if (!import_node_fs32.default.existsSync(this.filePath)) {
       this.saveToDisk();
       return;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs31.default.readFileSync(this.filePath, "utf8")
+        import_node_fs32.default.readFileSync(this.filePath, "utf8")
       );
       const recentDedup = Array.isArray(parsed.recentDedupIds) ? parsed.recentDedupIds.filter((s2) => typeof s2 === "string").slice(-MAX_DEDUP_IDS) : [];
       for (const k2 of recentDedup) {
@@ -350510,8 +353678,8 @@ var PrivateChatForwarder = class {
       logs: this.state.logs.slice(0, MAX_LOG_ENTRIES),
       recentDedupIds: Array.from(this.dedupSet).slice(-MAX_DEDUP_IDS)
     };
-    import_node_fs31.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs31.default.renameSync(tmp, this.filePath);
+    import_node_fs32.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs32.default.renameSync(tmp, this.filePath);
   }
   isEnabled() {
     return this.state.enabled;
@@ -351040,7 +354208,7 @@ var PrivateChatForwarder = class {
 };
 
 // server/qrPdfPlugin.ts
-var import_node_fs33 = __toESM(require("node:fs"), 1);
+var import_node_fs34 = __toESM(require("node:fs"), 1);
 var import_node_os7 = __toESM(require("node:os"), 1);
 var import_node_path31 = __toESM(require("node:path"), 1);
 var XLSX = __toESM(require_xlsx(), 1);
@@ -351049,7 +354217,7 @@ var import_pdf_lib2 = __toESM(require_cjs(), 1);
 var import_pino5 = __toESM(require_pino2(), 1);
 
 // server/docxPdfRenderer.ts
-var import_node_fs32 = __toESM(require("node:fs"), 1);
+var import_node_fs33 = __toESM(require("node:fs"), 1);
 var import_node_os6 = __toESM(require("node:os"), 1);
 var import_node_path30 = __toESM(require("node:path"), 1);
 var import_jszip = __toESM(require_lib10(), 1);
@@ -351276,8 +354444,8 @@ function readCachedFontBytes(candidatePaths) {
     let cached = fontFileBytesCache.get(p);
     if (cached === void 0) {
       try {
-        if (import_node_fs32.default.existsSync(p) && import_node_fs32.default.statSync(p).isFile()) {
-          cached = new Uint8Array(import_node_fs32.default.readFileSync(p));
+        if (import_node_fs33.default.existsSync(p) && import_node_fs33.default.statSync(p).isFile()) {
+          cached = new Uint8Array(import_node_fs33.default.readFileSync(p));
         } else {
           cached = null;
         }
@@ -354212,12 +357380,12 @@ async function renderDocxToPdfBuffer(docxBuffer, options = {}) {
           } else if (isJpg) {
             embeddedImages.set(mediaPath, await pdfDoc.embedJpg(buf));
           } else {
-            const tmpDir = import_node_fs32.default.mkdtempSync(import_node_path30.default.join(import_node_os6.default.tmpdir(), "cuyara-docx-img-"));
+            const tmpDir = import_node_fs33.default.mkdtempSync(import_node_path30.default.join(import_node_os6.default.tmpdir(), "cuyara-docx-img-"));
             try {
               const ext = import_node_path30.default.extname(mediaPath) || ".img";
               const inPath = import_node_path30.default.join(tmpDir, `in${ext}`);
               const outPath = import_node_path30.default.join(tmpDir, "out.png");
-              import_node_fs32.default.writeFileSync(inPath, buf);
+              import_node_fs33.default.writeFileSync(inPath, buf);
               let ok = await convertImageViaHost({
                 inputPath: inPath,
                 outputPath: outPath,
@@ -354227,10 +357395,10 @@ async function renderDocxToPdfBuffer(docxBuffer, options = {}) {
                 await runMediaCommand("ffmpeg", ["-y", "-i", inPath, "-frames:v", "1", outPath], {
                   timeoutMs: 1e4
                 });
-                ok = import_node_fs32.default.existsSync(outPath);
+                ok = import_node_fs33.default.existsSync(outPath);
               }
-              if (ok && import_node_fs32.default.existsSync(outPath)) {
-                const converted = import_node_fs32.default.readFileSync(outPath);
+              if (ok && import_node_fs33.default.existsSync(outPath)) {
+                const converted = import_node_fs33.default.readFileSync(outPath);
                 if (converted.length > 8) {
                   embeddedImages.set(mediaPath, await pdfDoc.embedPng(converted));
                 } else {
@@ -354248,7 +357416,7 @@ async function renderDocxToPdfBuffer(docxBuffer, options = {}) {
                 );
               }
             } finally {
-              import_node_fs32.default.rmSync(tmpDir, { recursive: true, force: true });
+              import_node_fs33.default.rmSync(tmpDir, { recursive: true, force: true });
             }
           }
         } catch (err) {
@@ -355405,11 +358573,11 @@ async function normalizeImageToPngOrJpg(buf, forcePng = false) {
     if (isPngBytes(buf)) return { buf, kind: "png" };
     if (isJpegBytes(buf)) return { buf, kind: "jpg" };
   }
-  const workDir = import_node_fs33.default.mkdtempSync(import_node_path31.default.join(import_node_os7.default.tmpdir(), "cuyara-pdf-img-"));
+  const workDir = import_node_fs34.default.mkdtempSync(import_node_path31.default.join(import_node_os7.default.tmpdir(), "cuyara-pdf-img-"));
   try {
     const inPath = import_node_path31.default.join(workDir, "input.img");
     const outPath = import_node_path31.default.join(workDir, "converted.png");
-    import_node_fs33.default.writeFileSync(inPath, buf);
+    import_node_fs34.default.writeFileSync(inPath, buf);
     let converted = await convertImageViaHost({
       inputPath: inPath,
       outputPath: outPath,
@@ -355420,7 +358588,7 @@ async function normalizeImageToPngOrJpg(buf, forcePng = false) {
         await runMediaCommand("convert", [`${inPath}[0]`, "-colorspace", "sRGB", outPath], {
           timeoutMs: 15e3
         });
-        converted = import_node_fs33.default.existsSync(outPath) && import_node_fs33.default.statSync(outPath).size > 0;
+        converted = import_node_fs34.default.existsSync(outPath) && import_node_fs34.default.statSync(outPath).size > 0;
       } catch {
         converted = false;
       }
@@ -355430,17 +358598,17 @@ async function normalizeImageToPngOrJpg(buf, forcePng = false) {
         await runMediaCommand("ffmpeg", ["-y", "-i", inPath, "-frames:v", "1", outPath], {
           timeoutMs: 15e3
         });
-        converted = import_node_fs33.default.existsSync(outPath) && import_node_fs33.default.statSync(outPath).size > 0;
+        converted = import_node_fs34.default.existsSync(outPath) && import_node_fs34.default.statSync(outPath).size > 0;
       } catch {
         converted = false;
       }
     }
-    if (!converted || !import_node_fs33.default.existsSync(outPath) || import_node_fs33.default.statSync(outPath).size === 0) {
+    if (!converted || !import_node_fs34.default.existsSync(outPath) || import_node_fs34.default.statSync(outPath).size === 0) {
       throw new Error("Gambar rusak atau format gambar tidak dapat dikonversi ke PNG.");
     }
-    return { buf: import_node_fs33.default.readFileSync(outPath), kind: "png" };
+    return { buf: import_node_fs34.default.readFileSync(outPath), kind: "png" };
   } finally {
-    import_node_fs33.default.rmSync(workDir, { recursive: true, force: true });
+    import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
   }
 }
 var QrPdfPlugin = class {
@@ -355450,25 +358618,25 @@ var QrPdfPlugin = class {
     this.pdfRecords = [];
     this.qrMediaFiles = {};
     const resolvedRoot = import_node_path31.default.resolve(storageRootDir);
-    import_node_fs33.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs34.default.mkdirSync(resolvedRoot, { recursive: true });
     this.indexPath = resolveSafeSubpath(resolvedRoot, "qr_pdf_index.json");
     this.qrOutputDir = resolveSafeSubpath(resolvedRoot, "qr_output");
     this.qrMediaDir = resolveSafeSubpath(resolvedRoot, "qr_media");
     this.pdfOutputDir = resolveSafeSubpath(resolvedRoot, "pdf_output");
-    import_node_fs33.default.mkdirSync(this.qrOutputDir, { recursive: true });
-    import_node_fs33.default.mkdirSync(this.qrMediaDir, { recursive: true });
-    import_node_fs33.default.mkdirSync(this.pdfOutputDir, { recursive: true });
+    import_node_fs34.default.mkdirSync(this.qrOutputDir, { recursive: true });
+    import_node_fs34.default.mkdirSync(this.qrMediaDir, { recursive: true });
+    import_node_fs34.default.mkdirSync(this.pdfOutputDir, { recursive: true });
     this.logger = logger;
     this.callbacks = callbacks;
     this.loadIndex();
   }
   loadIndex() {
-    if (!import_node_fs33.default.existsSync(this.indexPath)) {
+    if (!import_node_fs34.default.existsSync(this.indexPath)) {
       this.saveIndex();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs33.default.readFileSync(this.indexPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs34.default.readFileSync(this.indexPath, "utf8"));
       this.qrRecords = Array.isArray(parsed.qrRecords) ? parsed.qrRecords.slice(0, 100) : [];
       this.pdfRecords = Array.isArray(parsed.pdfRecords) ? parsed.pdfRecords.slice(0, 100) : [];
       this.qrMediaFiles = parsed.qrMediaFiles && typeof parsed.qrMediaFiles === "object" ? parsed.qrMediaFiles : {};
@@ -355480,7 +358648,7 @@ var QrPdfPlugin = class {
   }
   saveIndex() {
     const tmp = `${this.indexPath}.tmp`;
-    import_node_fs33.default.writeFileSync(
+    import_node_fs34.default.writeFileSync(
       tmp,
       JSON.stringify(
         {
@@ -355493,7 +358661,7 @@ var QrPdfPlugin = class {
       ),
       "utf8"
     );
-    import_node_fs33.default.renameSync(tmp, this.indexPath);
+    import_node_fs34.default.renameSync(tmp, this.indexPath);
   }
   getSnapshot() {
     return {
@@ -355521,13 +358689,13 @@ var QrPdfPlugin = class {
       color: { dark: fgColor, light: bgColor }
     });
     if (input.logoBase64) {
-      const workDir = import_node_fs33.default.mkdtempSync(import_node_path31.default.join(import_node_os7.default.tmpdir(), "cuyara-qr-logo-"));
+      const workDir = import_node_fs34.default.mkdtempSync(import_node_path31.default.join(import_node_os7.default.tmpdir(), "cuyara-qr-logo-"));
       try {
         const qrPath = import_node_path31.default.join(workDir, "qr.png");
         const logoPath = import_node_path31.default.join(workDir, "logo.png");
         const outPath = import_node_path31.default.join(workDir, format === "jpeg" ? "out.jpg" : "out.png");
-        import_node_fs33.default.writeFileSync(qrPath, buffer);
-        import_node_fs33.default.writeFileSync(logoPath, Buffer.from(input.logoBase64, "base64"));
+        import_node_fs34.default.writeFileSync(qrPath, buffer);
+        import_node_fs34.default.writeFileSync(logoPath, Buffer.from(input.logoBase64, "base64"));
         const logoSize = Math.max(48, Math.round(widthPx * 0.2));
         const compositedByHost = await compositeQrLogoViaHost({
           qrPath,
@@ -355554,17 +358722,17 @@ var QrPdfPlugin = class {
             { timeoutMs: 15e3 }
           );
         }
-        buffer = import_node_fs33.default.readFileSync(outPath);
+        buffer = import_node_fs34.default.readFileSync(outPath);
       } catch {
       } finally {
-        import_node_fs33.default.rmSync(workDir, { recursive: true, force: true });
+        import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
       }
     } else if (format === "jpeg") {
-      const workDir = import_node_fs33.default.mkdtempSync(import_node_path31.default.join(import_node_os7.default.tmpdir(), "cuyara-qr-jpg-"));
+      const workDir = import_node_fs34.default.mkdtempSync(import_node_path31.default.join(import_node_os7.default.tmpdir(), "cuyara-qr-jpg-"));
       try {
         const pngPath = import_node_path31.default.join(workDir, "qr.png");
         const jpgPath = import_node_path31.default.join(workDir, "qr.jpg");
-        import_node_fs33.default.writeFileSync(pngPath, buffer);
+        import_node_fs34.default.writeFileSync(pngPath, buffer);
         const convertedByHost = await convertImageViaHost({
           inputPath: pngPath,
           outputPath: jpgPath,
@@ -355576,17 +358744,17 @@ var QrPdfPlugin = class {
             timeoutMs: 1e4
           });
         }
-        buffer = import_node_fs33.default.readFileSync(jpgPath);
+        buffer = import_node_fs34.default.readFileSync(jpgPath);
       } catch {
       } finally {
-        import_node_fs33.default.rmSync(workDir, { recursive: true, force: true });
+        import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
       }
     }
     const id = `qr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const fileName = `${id}.${format === "jpeg" && isJpegBytes(buffer) ? "jpg" : "png"}`;
     const mimeType = fileName.endsWith(".jpg") ? "image/jpeg" : "image/png";
     const absPath = resolveSafeSubpath(this.qrOutputDir, fileName);
-    import_node_fs33.default.writeFileSync(absPath, buffer);
+    import_node_fs34.default.writeFileSync(absPath, buffer);
     const record = {
       id,
       kind: input.kind ?? "TEXT",
@@ -355621,7 +358789,7 @@ var QrPdfPlugin = class {
     const safeName = sanitizeFileSlug(input.fileName || `${mediaId}.${ext}`, `${mediaId}.${ext}`);
     const relPath = `${mediaId}.${ext}`;
     const absPath = resolveSafeSubpath(this.qrMediaDir, relPath);
-    import_node_fs33.default.writeFileSync(absPath, rawBuf);
+    import_node_fs34.default.writeFileSync(absPath, rawBuf);
     this.qrMediaFiles[mediaId] = {
       fileName: safeName,
       mimeType: input.mimeType || "application/octet-stream",
@@ -355643,14 +358811,14 @@ var QrPdfPlugin = class {
     const record = this.qrRecords.find((r2) => r2.id === id);
     if (!record) return null;
     const absPath = resolveSafeSubpath(this.qrOutputDir, record.fileName);
-    if (!import_node_fs33.default.existsSync(absPath)) return null;
+    if (!import_node_fs34.default.existsSync(absPath)) return null;
     return { absPath, record };
   }
   getQrMediaFile(id) {
     const meta = this.qrMediaFiles[id];
     if (!meta) return null;
     const absPath = resolveSafeSubpath(this.qrMediaDir, meta.relPath);
-    if (!import_node_fs33.default.existsSync(absPath)) return null;
+    if (!import_node_fs34.default.existsSync(absPath)) return null;
     return { absPath, fileName: meta.fileName, mimeType: meta.mimeType };
   }
   async generatePdfFromImages(input) {
@@ -355715,7 +358883,7 @@ var QrPdfPlugin = class {
     const id = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const fileName = `${slug}_${id}.pdf`;
     const absPath = resolveSafeSubpath(this.pdfOutputDir, fileName);
-    import_node_fs33.default.writeFileSync(absPath, outBuf);
+    import_node_fs34.default.writeFileSync(absPath, outBuf);
     const record = {
       id,
       title: rawTitle,
@@ -355765,19 +358933,19 @@ var QrPdfPlugin = class {
     let finalPageCount = 1;
     let docxWarnings = [];
     if ((format === "DOCX" || format === "XLSX" || format === "XLS" || format === "DOC") && checkBinaryAvailable("soffice")) {
-      const workDir = import_node_fs33.default.mkdtempSync(import_node_path31.default.join(import_node_os7.default.tmpdir(), "cuyara-office-pdf-"));
+      const workDir = import_node_fs34.default.mkdtempSync(import_node_path31.default.join(import_node_os7.default.tmpdir(), "cuyara-office-pdf-"));
       try {
         const extLower = `.${format.toLowerCase()}`;
         const inPath = import_node_path31.default.join(workDir, `input${extLower}`);
-        import_node_fs33.default.writeFileSync(inPath, rawBuf);
+        import_node_fs34.default.writeFileSync(inPath, rawBuf);
         await runMediaCommand(
           "soffice",
           ["--headless", "--convert-to", "pdf", "--outdir", workDir, inPath],
           { timeoutMs: 3e4 }
         );
         const outPdfPath = import_node_path31.default.join(workDir, "input.pdf");
-        if (import_node_fs33.default.existsSync(outPdfPath) && import_node_fs33.default.statSync(outPdfPath).size > 0) {
-          finalPdfBuf = import_node_fs33.default.readFileSync(outPdfPath);
+        if (import_node_fs34.default.existsSync(outPdfPath) && import_node_fs34.default.statSync(outPdfPath).size > 0) {
+          finalPdfBuf = import_node_fs34.default.readFileSync(outPdfPath);
           const loaded = await import_pdf_lib2.PDFDocument.load(finalPdfBuf);
           finalPageCount = Math.max(1, loaded.getPageCount());
         }
@@ -355788,7 +358956,7 @@ var QrPdfPlugin = class {
           `Konversi LibreOffice soffice gagal (${err instanceof Error ? err.message : "error"}), menggunakan pure-Node fallback.`
         );
       } finally {
-        import_node_fs33.default.rmSync(workDir, { recursive: true, force: true });
+        import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
       }
     }
     if (!finalPdfBuf) {
@@ -356095,7 +359263,7 @@ var QrPdfPlugin = class {
     const id = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const fileName = `${slug}_${id}.pdf`;
     const absPath = resolveSafeSubpath(this.pdfOutputDir, fileName);
-    import_node_fs33.default.writeFileSync(absPath, finalPdfBuf);
+    import_node_fs34.default.writeFileSync(absPath, finalPdfBuf);
     const record = {
       id,
       title: rawTitle,
@@ -356126,7 +359294,7 @@ var QrPdfPlugin = class {
     const record = this.pdfRecords.find((r2) => r2.id === id);
     if (!record) return null;
     const absPath = resolveSafeSubpath(this.pdfOutputDir, record.fileName);
-    if (!import_node_fs33.default.existsSync(absPath)) return null;
+    if (!import_node_fs34.default.existsSync(absPath)) return null;
     return { absPath, record };
   }
   async handleWhatsAppQrPdfCommand(sock, msg, commandName, argsText, publicBaseUrl) {
@@ -356721,7 +359889,7 @@ var PublicCommandRateLimiter = class {
 };
 
 // server/stickerPlugin.ts
-var import_node_fs34 = __toESM(require("node:fs"), 1);
+var import_node_fs35 = __toESM(require("node:fs"), 1);
 var import_node_os8 = __toESM(require("node:os"), 1);
 var import_node_path32 = __toESM(require("node:path"), 1);
 var import_pino6 = __toESM(require_pino2(), 1);
@@ -356848,7 +360016,7 @@ function injectWhatsAppStickerExif(webpBuffer, meta) {
   return Buffer.concat([riffHeader, ...encodedChunks]);
 }
 function makeTempWorkDir() {
-  return import_node_fs34.default.mkdtempSync(import_node_path32.default.join(import_node_os8.default.tmpdir(), "cuyara-stk-"));
+  return import_node_fs35.default.mkdtempSync(import_node_path32.default.join(import_node_os8.default.tmpdir(), "cuyara-stk-"));
 }
 function assertBinary(cmd, purpose) {
   if (cmd === "convert" && hasAndroidBitmapBridge()) {
@@ -357045,10 +360213,10 @@ function resolveStickerSourceMedia(msg, selfUserId, selfUserLid) {
 }
 var STICKER_SCALE_PAD_VF = "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000";
 function readAndValidateWebpOutput(outPath, contextLabel) {
-  if (!import_node_fs34.default.existsSync(outPath)) {
+  if (!import_node_fs35.default.existsSync(outPath)) {
     throw new Error(`Output stiker WebP (${contextLabel}) tidak ditemukan.`);
   }
-  const raw = import_node_fs34.default.readFileSync(outPath);
+  const raw = import_node_fs35.default.readFileSync(outPath);
   if (raw.length < 16 || !parseWebpChunks(raw)) {
     throw new Error(`Output stiker WebP (${contextLabel}) kosong atau bukan RIFF/WEBP yang valid.`);
   }
@@ -357138,7 +360306,7 @@ async function mediaToWebpSticker(inputBuffer, isVideo2) {
   try {
     const inPath = import_node_path32.default.join(workDir, isVideo2 ? "input.mp4" : "input.bin");
     const outPath = import_node_path32.default.join(workDir, "sticker.webp");
-    import_node_fs34.default.writeFileSync(inPath, inputBuffer);
+    import_node_fs35.default.writeFileSync(inPath, inputBuffer);
     if (!isVideo2) {
       return await encodeStaticWebpSticker(inPath, outPath, {
         quality: 80,
@@ -357191,7 +360359,7 @@ async function mediaToWebpSticker(inputBuffer, isVideo2) {
       return readAndValidateWebpOutput(outPath, "animated-libwebp");
     }
   } finally {
-    import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
+    import_node_fs35.default.rmSync(workDir, { recursive: true, force: true });
   }
 }
 async function webpStickerToPng(stickerBuffer) {
@@ -357199,7 +360367,7 @@ async function webpStickerToPng(stickerBuffer) {
   try {
     const inPath = import_node_path32.default.join(workDir, "input.webp");
     const outPath = import_node_path32.default.join(workDir, "output.png");
-    import_node_fs34.default.writeFileSync(inPath, stickerBuffer);
+    import_node_fs35.default.writeFileSync(inPath, stickerBuffer);
     const decodedByHost = await convertImageViaHost({
       inputPath: inPath,
       outputPath: outPath,
@@ -357214,9 +360382,9 @@ async function webpStickerToPng(stickerBuffer) {
         });
       }
     }
-    return import_node_fs34.default.readFileSync(outPath);
+    return import_node_fs35.default.readFileSync(outPath);
   } finally {
-    import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
+    import_node_fs35.default.rmSync(workDir, { recursive: true, force: true });
   }
 }
 async function audioToOggOpus(inputBuffer) {
@@ -357228,7 +360396,7 @@ async function audioToOggOpus(inputBuffer) {
   try {
     const inPath = import_node_path32.default.join(workDir, "input.media");
     const outPath = import_node_path32.default.join(workDir, "voice.ogg");
-    import_node_fs34.default.writeFileSync(inPath, inputBuffer);
+    import_node_fs35.default.writeFileSync(inPath, inputBuffer);
     try {
       await runMediaCommand(
         "ffmpeg",
@@ -357238,16 +360406,16 @@ async function audioToOggOpus(inputBuffer) {
     } catch {
       throw new Error("Gagal mengekstrak audio (OGG/Opus): file kosong, rusak, atau format audio tidak didukung.");
     }
-    if (!import_node_fs34.default.existsSync(outPath)) {
+    if (!import_node_fs35.default.existsSync(outPath)) {
       throw new Error("Gagal membuat file voice note OGG/Opus.");
     }
-    const outBuf = import_node_fs34.default.readFileSync(outPath);
+    const outBuf = import_node_fs35.default.readFileSync(outPath);
     if (outBuf.length < 16) {
       throw new Error("Output voice note OGG/Opus kosong.");
     }
     return outBuf;
   } finally {
-    import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
+    import_node_fs35.default.rmSync(workDir, { recursive: true, force: true });
   }
 }
 async function audioToMp3Buffer(inputBuffer) {
@@ -357259,7 +360427,7 @@ async function audioToMp3Buffer(inputBuffer) {
   try {
     const inPath = import_node_path32.default.join(workDir, "input.media");
     const outPath = import_node_path32.default.join(workDir, "audio.mp3");
-    import_node_fs34.default.writeFileSync(inPath, inputBuffer);
+    import_node_fs35.default.writeFileSync(inPath, inputBuffer);
     try {
       await runMediaCommand(
         "ffmpeg",
@@ -357269,16 +360437,16 @@ async function audioToMp3Buffer(inputBuffer) {
     } catch {
       throw new Error("Gagal mengekstrak audio (MP3): file kosong, rusak, atau format audio tidak didukung.");
     }
-    if (!import_node_fs34.default.existsSync(outPath)) {
+    if (!import_node_fs35.default.existsSync(outPath)) {
       throw new Error("Gagal membuat file audio MP3.");
     }
-    const outBuf = import_node_fs34.default.readFileSync(outPath);
+    const outBuf = import_node_fs35.default.readFileSync(outPath);
     if (outBuf.length < 16) {
       throw new Error("Output audio MP3 kosong.");
     }
     return outBuf;
   } finally {
-    import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
+    import_node_fs35.default.rmSync(workDir, { recursive: true, force: true });
   }
 }
 async function renderBratFramePng(text, outPngPath, variant = "white") {
@@ -357331,7 +360499,7 @@ async function generateBratSticker(rawText, variant = "white") {
       contextLabel: "brat-sticker"
     });
   } finally {
-    import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
+    import_node_fs35.default.rmSync(workDir, { recursive: true, force: true });
   }
 }
 async function generateBratVideoSticker(rawText, variant = "white") {
@@ -357351,7 +360519,7 @@ async function generateBratVideoSticker(rawText, variant = "white") {
     }
     const lastFrame = import_node_path32.default.join(workDir, `frame_${String(frameIndex - 1).padStart(3, "0")}.png`);
     const holdFrame = import_node_path32.default.join(workDir, `frame_${String(frameIndex).padStart(3, "0")}.png`);
-    import_node_fs34.default.copyFileSync(lastFrame, holdFrame);
+    import_node_fs35.default.copyFileSync(lastFrame, holdFrame);
     const outPath = import_node_path32.default.join(workDir, "bratvideo.webp");
     try {
       await runMediaCommand(
@@ -357401,7 +360569,7 @@ async function generateBratVideoSticker(rawText, variant = "white") {
       return readAndValidateWebpOutput(outPath, "bratvideo-libwebp");
     }
   } finally {
-    import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
+    import_node_fs35.default.rmSync(workDir, { recursive: true, force: true });
   }
 }
 async function generateStickerAudioCard(rawTitle, durationSeconds) {
@@ -357493,13 +360661,13 @@ async function generateStickerAudioCard(rawTitle, durationSeconds) {
             ],
             { timeoutMs: 15e3 }
           );
-          generatedViaConvert = import_node_fs34.default.existsSync(pngPath) && import_node_fs34.default.statSync(pngPath).size > 0;
+          generatedViaConvert = import_node_fs35.default.existsSync(pngPath) && import_node_fs35.default.statSync(pngPath).size > 0;
         } catch {
           generatedViaConvert = false;
         }
       }
       if (!generatedViaConvert) {
-        import_node_fs34.default.writeFileSync(pngPath, createAudioCardFallbackPngBuffer(512, true));
+        import_node_fs35.default.writeFileSync(pngPath, createAudioCardFallbackPngBuffer(512, true));
       }
     }
     return await encodeStaticWebpSticker(pngPath, webpPath, {
@@ -357508,7 +360676,7 @@ async function generateStickerAudioCard(rawTitle, durationSeconds) {
       contextLabel: "audio-card-sticker"
     });
   } finally {
-    import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
+    import_node_fs35.default.rmSync(workDir, { recursive: true, force: true });
   }
 }
 function extractFirstHttpUrl(raw) {
@@ -357669,10 +360837,10 @@ var StickerPlugin = class {
           let probe = null;
           try {
             const tempPath = import_node_path32.default.join(probeDir, `inspect.${sig.ext}`);
-            import_node_fs34.default.writeFileSync(tempPath, rawBuf);
+            import_node_fs35.default.writeFileSync(tempPath, rawBuf);
             probe = await probeMediaFile(tempPath).catch(() => null);
           } finally {
-            import_node_fs34.default.rmSync(probeDir, { recursive: true, force: true });
+            import_node_fs35.default.rmSync(probeDir, { recursive: true, force: true });
           }
           const imageCodecs = /* @__PURE__ */ new Set(["webp", "png", "mjpeg", "bmp", "gif", "tiff"]);
           const vCodec = probe?.videoCodec?.toLowerCase() ?? null;
@@ -357804,7 +360972,7 @@ var StickerPlugin = class {
               const bgPngPath = import_node_path32.default.join(workDir, "backdrop.png");
               await renderAudioVisualBackdropPng(bgPngPath, titleLabel);
               result = await this.mediaEngine.composeStickerAudioVideo({
-                visualBuffer: import_node_fs34.default.readFileSync(bgPngPath),
+                visualBuffer: import_node_fs35.default.readFileSync(bgPngPath),
                 visualMimeType: "image/png",
                 visualFileName: "backdrop.png",
                 audioUrl: urlFromArgs,
@@ -357814,7 +360982,7 @@ var StickerPlugin = class {
                 title: titleLabel
               });
             } finally {
-              import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
+              import_node_fs35.default.rmSync(workDir, { recursive: true, force: true });
             }
           } else if (source) {
             const rawMediaBuf = await this.downloadMedia(sock, source.syntheticMsg);
@@ -357831,7 +360999,7 @@ var StickerPlugin = class {
                   audioMeta?.seconds || (inspected.durationSec > 0 ? Math.round(inspected.durationSec) : void 0)
                 );
                 result = await this.mediaEngine.composeStickerAudioVideo({
-                  visualBuffer: import_node_fs34.default.readFileSync(bgPngPath),
+                  visualBuffer: import_node_fs35.default.readFileSync(bgPngPath),
                   visualMimeType: "image/png",
                   visualFileName: "backdrop.png",
                   audioBuffer: rawMediaBuf,
@@ -357843,7 +361011,7 @@ var StickerPlugin = class {
                   title: titleLabel
                 });
               } finally {
-                import_node_fs34.default.rmSync(workDir, { recursive: true, force: true });
+                import_node_fs35.default.rmSync(workDir, { recursive: true, force: true });
               }
             } else {
               if ((inspected.kind === "IMAGE" || inspected.kind === "STICKER" || inspected.kind === "UNKNOWN" && !inspected.hasVideo && !inspected.hasAudio) && !externalAudioUrl) {
@@ -358014,7 +361182,7 @@ var StickerPlugin = class {
 };
 
 // server/storyHandler.ts
-var import_node_fs35 = __toESM(require("node:fs"), 1);
+var import_node_fs36 = __toESM(require("node:fs"), 1);
 var import_node_path33 = __toESM(require("node:path"), 1);
 var import_pino7 = __toESM(require_pino2(), 1);
 var MAX_MEDIA_INDEX_ITEMS = 5e3;
@@ -358209,7 +361377,7 @@ var StoryAndMediaHandler = class {
     this.inFlightStatusIds = /* @__PURE__ */ new Set();
     this.seenCallIds = /* @__PURE__ */ new Set();
     const resolvedRoot = import_node_path33.default.resolve(storageRootDir);
-    import_node_fs35.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs36.default.mkdirSync(resolvedRoot, { recursive: true });
     this.mediaIndexPath = resolveSafeSubpath(resolvedRoot, "media_index.json");
     this.configManager = configManager;
     this.contactManager = contactManager;
@@ -358258,10 +361426,10 @@ var StoryAndMediaHandler = class {
     return this.mediaIndexCache;
   }
   loadMediaIndex() {
-    if (!import_node_fs35.default.existsSync(this.mediaIndexPath)) return;
+    if (!import_node_fs36.default.existsSync(this.mediaIndexPath)) return;
     try {
       const parsed = JSON.parse(
-        import_node_fs35.default.readFileSync(this.mediaIndexPath, "utf8")
+        import_node_fs36.default.readFileSync(this.mediaIndexPath, "utf8")
       );
       if (Array.isArray(parsed)) {
         const cleaned = [];
@@ -358285,12 +361453,12 @@ var StoryAndMediaHandler = class {
   }
   saveMediaIndex() {
     const tmpPath = `${this.mediaIndexPath}.tmp`;
-    import_node_fs35.default.writeFileSync(
+    import_node_fs36.default.writeFileSync(
       tmpPath,
       JSON.stringify(this.capturedMedia.slice(0, MAX_MEDIA_INDEX_ITEMS), null, 2),
       "utf8"
     );
-    import_node_fs35.default.renameSync(tmpPath, this.mediaIndexPath);
+    import_node_fs36.default.renameSync(tmpPath, this.mediaIndexPath);
   }
   getCapturedMediaCount() {
     return this.capturedMedia.length;
@@ -358342,8 +361510,8 @@ var StoryAndMediaHandler = class {
     this.capturedMedia = [];
     this.rebuildMediaLookup();
     this.seenStatusIds.clear();
-    if (import_node_fs35.default.existsSync(this.mediaIndexPath)) {
-      import_node_fs35.default.unlinkSync(this.mediaIndexPath);
+    if (import_node_fs36.default.existsSync(this.mediaIndexPath)) {
+      import_node_fs36.default.unlinkSync(this.mediaIndexPath);
     }
   }
   isAllowedByFilter(candidateDigits) {
@@ -359003,8 +362171,8 @@ ${cleanCaption}` : header;
         this.configManager.getDownloadsBaseDir(),
         existing.localRelativePath
       );
-      if (import_node_fs35.default.existsSync(existingAbs)) {
-        const buf = import_node_fs35.default.readFileSync(existingAbs);
+      if (import_node_fs36.default.existsSync(existingAbs)) {
+        const buf = import_node_fs36.default.readFileSync(existingAbs);
         if (buf.length > 0) {
           return { item: existing, buffer: buf, ptt, gifPlayback };
         }
@@ -359046,8 +362214,8 @@ ${cleanCaption}` : header;
         const ext = getExtensionFromMime(mimeType, kind);
         const fileName = `${source.toLowerCase()}_${msgId}.${ext}`;
         const absFilePath = resolveSafeSubpath(targetDir, fileName);
-        if (!import_node_fs35.default.existsSync(absFilePath)) {
-          import_node_fs35.default.writeFileSync(absFilePath, buffer);
+        if (!import_node_fs36.default.existsSync(absFilePath)) {
+          import_node_fs36.default.writeFileSync(absFilePath, buffer);
         }
         const sizeLabel = formatBytes4(buffer.length);
         const relPath = import_node_path33.default.relative(this.configManager.getDownloadsBaseDir(), absFilePath);
@@ -359642,7 +362810,7 @@ var WhatsAppBotRuntime = class {
     this.systemMonitor = new SystemMonitorService(this.storageRootDir);
     this.mediaEngine = new MediaEngine(this.storageRootDir);
     this.pluginStoreManager = options?.sharedPluginStore ?? new PluginStoreManager();
-    this.storeManager = options?.sharedStoreManager ?? new StoreManager(this.storageRootDir, this.logger);
+    this.storeManager = options?.sharedStoreManager ?? new StoreManager(this.storageRootDir, this.logger, { telemetryBus: this.telemetryBus });
     this.paymentManager = options?.sharedPaymentManager ?? new PaymentManager(
       this.storageRootDir,
       this.secretCrypto,
@@ -359860,6 +363028,26 @@ var WhatsAppBotRuntime = class {
         patchStats((prev) => ({ ...prev, messagesOut: (prev.messagesOut ?? 0) + 1 }));
       }
     });
+    this.storeManager.getEngine().setAutomationHook((ev) => {
+      void this.automationEngine.handleTrigger(this.activeSocket, {
+        trigger: ev.trigger,
+        senderName: `Business(${ev.storeId})`,
+        messageText: ev.summary,
+        loopDepth: 0
+      });
+    });
+    this.storeManager.getEngine().setNotificationHook(async (params) => {
+      if (!this.activeSocket || this.connectionState !== "CONNECTED") return;
+      if (params.kind.startsWith("OWNER_")) {
+        await this.notifyStoreTransaction(params.message);
+      }
+      for (const phone of params.targetPhones) {
+        const clean = String(phone ?? "").replace(/\D/g, "");
+        if (clean.length >= 8) {
+          await this.sendBusinessDirectMessage(clean, params.message).catch(() => false);
+        }
+      }
+    });
     this.recomputePowerThermalPolicy("init");
     this.scheduleNextSchedulerTick();
     const hasSession = this.authManager.isRegisteredSession();
@@ -360055,7 +363243,7 @@ var WhatsAppBotRuntime = class {
     return this.connectionNotifier;
   }
   loadDeviceContextState() {
-    if (!import_node_fs36.default.existsSync(this.deviceContextPath)) {
+    if (!import_node_fs37.default.existsSync(this.deviceContextPath)) {
       return {
         locationLabel: "Lokasi tidak tersedia",
         locationPermissionGranted: false,
@@ -360065,7 +363253,7 @@ var WhatsAppBotRuntime = class {
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs36.default.readFileSync(this.deviceContextPath, "utf8")
+        import_node_fs37.default.readFileSync(this.deviceContextPath, "utf8")
       );
       return {
         locationLabel: sanitizeLocationLabel(parsed.locationLabel),
@@ -360099,8 +363287,8 @@ var WhatsAppBotRuntime = class {
     };
     this.deviceContextState = next;
     const tmp = `${this.deviceContextPath}.tmp`;
-    import_node_fs36.default.writeFileSync(tmp, JSON.stringify(next, null, 2), "utf8");
-    import_node_fs36.default.renameSync(tmp, this.deviceContextPath);
+    import_node_fs37.default.writeFileSync(tmp, JSON.stringify(next, null, 2), "utf8");
+    import_node_fs37.default.renameSync(tmp, this.deviceContextPath);
     return { ...next };
   }
   getDeviceLocationLabel() {
@@ -360124,14 +363312,14 @@ var WhatsAppBotRuntime = class {
   }
   loadPersistedLifecycle() {
     const defaultStopped = !this.authManager.isRegisteredSession();
-    if (!import_node_fs36.default.existsSync(this.lifecyclePath)) {
+    if (!import_node_fs37.default.existsSync(this.lifecyclePath)) {
       return {
         stoppedByUser: defaultStopped,
         desiredState: defaultStopped ? "STOPPED" : "STARTED"
       };
     }
     try {
-      const parsed = JSON.parse(import_node_fs36.default.readFileSync(this.lifecyclePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs37.default.readFileSync(this.lifecyclePath, "utf8"));
       const stopped = typeof parsed.stoppedByUser === "boolean" ? parsed.stoppedByUser : defaultStopped;
       const desired = parsed.desiredState === "STARTED" || parsed.desiredState === "STOPPED" ? parsed.desiredState : stopped ? "STOPPED" : "STARTED";
       return { stoppedByUser: stopped, desiredState: desired };
@@ -360147,7 +363335,7 @@ var WhatsAppBotRuntime = class {
     this.desiredState = desiredState;
     try {
       const tmp = `${this.lifecyclePath}.tmp`;
-      import_node_fs36.default.writeFileSync(
+      import_node_fs37.default.writeFileSync(
         tmp,
         JSON.stringify(
           { stoppedByUser, desiredState, updatedAtMs: Date.now() },
@@ -360156,7 +363344,7 @@ var WhatsAppBotRuntime = class {
         ),
         "utf8"
       );
-      import_node_fs36.default.renameSync(tmp, this.lifecyclePath);
+      import_node_fs37.default.renameSync(tmp, this.lifecyclePath);
     } catch {
     }
   }
@@ -360275,6 +363463,24 @@ CUYARA Business Store`;
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Unknown error";
       this.logger.push("ERROR", "STORE", `Gagal mengirim notifikasi transaksi Store ke WhatsApp: ${reason}`);
+      return false;
+    }
+  }
+  async sendBusinessDirectMessage(phoneOrJid, text) {
+    if (!this.activeSocket || this.connectionState !== "CONNECTED") {
+      return false;
+    }
+    const raw = String(phoneOrJid ?? "").trim();
+    if (!raw || !text.trim()) return false;
+    const targetJid = raw.includes("@") ? raw : `${raw.replace(/\D/g, "").replace(/^0/, "62")}@s.whatsapp.net`;
+    if (targetJid.startsWith("@")) return false;
+    try {
+      const sent = await this.activeSocket.sendMessage(targetJid, { text: text.trim() });
+      this.commandHandler.rememberBotSentId(sent?.key?.id);
+      this.stats = { ...this.stats, messagesOut: (this.stats.messagesOut ?? 0) + 1 };
+      this.emitStatusUpdate();
+      return true;
+    } catch {
       return false;
     }
   }
@@ -360902,7 +364108,7 @@ ${draft.messageText}`;
     if (!targetJid || targetJid.startsWith("@")) {
       throw new Error("Target JID/nomor WhatsApp tidak valid.");
     }
-    const videoBuf = import_node_fs36.default.readFileSync(file.absPath);
+    const videoBuf = import_node_fs37.default.readFileSync(file.absPath);
     const sent = await this.activeSocket.sendMessage(targetJid, {
       video: videoBuf,
       mimetype: "video/mp4",
@@ -361103,9 +364309,9 @@ ${draft.messageText}`;
     let sessionDirPresent = false;
     let sessionFilesCount = 0;
     try {
-      sessionDirPresent = import_node_fs36.default.existsSync(sessDir);
+      sessionDirPresent = import_node_fs37.default.existsSync(sessDir);
       if (sessionDirPresent) {
-        sessionFilesCount = import_node_fs36.default.readdirSync(sessDir).length;
+        sessionFilesCount = import_node_fs37.default.readdirSync(sessDir).length;
       }
     } catch {
       sessionDirPresent = false;
@@ -361173,7 +364379,7 @@ ${draft.messageText}`;
         }
       },
       storage: {
-        dataDirExists: import_node_fs36.default.existsSync(this.storageRootDir),
+        dataDirExists: import_node_fs37.default.existsSync(this.storageRootDir),
         sessionDirPresent,
         sessionFilesCount,
         suiteFileReady: storageDiag.suiteFileReady,
@@ -364134,7 +367340,7 @@ Total: *${latest.confirmations.length}* orang`
         );
         return;
       }
-      if (parsed.name === "produk" || parsed.name === "harga" || parsed.name === "stok" || parsed.name === "pesanan" || parsed.name === "bantuanstore") {
+      if (parsed.name === "produk" || parsed.name === "katalog" || parsed.name === "kategori" || parsed.name === "harga" || parsed.name === "stok" || parsed.name === "keranjang" || parsed.name === "cart" || parsed.name === "checkout" || parsed.name === "pesanan" || parsed.name === "stoppromo" || parsed.name === "mulaipromo" || parsed.name === "bisnis" || parsed.name === "omzet" || parsed.name === "laporanstok" || parsed.name === "orderstatus" || parsed.name === "bantuanstore") {
         await this.storeManager.handleWhatsAppStoreCommand(
           sock,
           msg,
@@ -365308,7 +368514,7 @@ var MultiBotManager = class {
     this.botQrListeners = /* @__PURE__ */ new Set();
     this.botLogListeners = /* @__PURE__ */ new Set();
     this.storageRootDir = import_node_path35.default.resolve(storageRootDir);
-    import_node_fs37.default.mkdirSync(this.storageRootDir, { recursive: true });
+    import_node_fs38.default.mkdirSync(this.storageRootDir, { recursive: true });
     this.registryPath = resolveSafeSubpath(this.storageRootDir, "bots.json");
     this.globalConfigPath = resolveSafeSubpath(this.storageRootDir, "global-config.json");
     this.deviceContextPath = resolveSafeSubpath(this.storageRootDir, "device-context.json");
@@ -365324,7 +368530,9 @@ var MultiBotManager = class {
     );
     registerGlobalGeminiConfigResolver(() => this.sharedAiSettings.resolveGeminiConfig());
     this.sharedPluginStore = new PluginStoreManager();
-    this.sharedStoreManager = new StoreManager(this.storageRootDir, this.sharedLogger);
+    this.sharedStoreManager = new StoreManager(this.storageRootDir, this.sharedLogger, {
+      telemetryBus: this.telemetryBus
+    });
     this.sharedPaymentManager = new PaymentManager(
       this.storageRootDir,
       this.sharedSecretCrypto,
@@ -365431,13 +368639,13 @@ var MultiBotManager = class {
     };
   }
   loadGlobalConfig() {
-    if (!import_node_fs37.default.existsSync(this.globalConfigPath)) {
+    if (!import_node_fs38.default.existsSync(this.globalConfigPath)) {
       const initial = this.cloneConfig(DEFAULT_SERVER_CONFIG);
       this.writeJsonAtomic(this.globalConfigPath, initial);
       return initial;
     }
     try {
-      const parsed = JSON.parse(import_node_fs37.default.readFileSync(this.globalConfigPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs38.default.readFileSync(this.globalConfigPath, "utf8"));
       return {
         ...this.cloneConfig(DEFAULT_SERVER_CONFIG),
         ...parsed,
@@ -365469,11 +368677,11 @@ var MultiBotManager = class {
   }
   writeJsonAtomic(filePath, data) {
     const tmp = `${filePath}.tmp`;
-    import_node_fs37.default.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
-    import_node_fs37.default.renameSync(tmp, filePath);
+    import_node_fs38.default.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
+    import_node_fs38.default.renameSync(tmp, filePath);
   }
   loadRegistry() {
-    if (!import_node_fs37.default.existsSync(this.registryPath)) {
+    if (!import_node_fs38.default.existsSync(this.registryPath)) {
       this.activeBotId = "default";
       this.registryRecords = [
         {
@@ -365489,7 +368697,7 @@ var MultiBotManager = class {
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs37.default.readFileSync(this.registryPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs38.default.readFileSync(this.registryPath, "utf8"));
       const list = Array.isArray(parsed.bots) ? parsed.bots : [];
       if (!list.some((b) => b.id === "default")) {
         list.unshift({
@@ -365537,11 +368745,13 @@ var MultiBotManager = class {
     if (existing) return existing;
     const usersRoot = resolveSafeSubpath(this.storageRootDir, "users");
     const tenantRoot = resolveSafeSubpath(usersRoot, cleanUid);
-    import_node_fs37.default.mkdirSync(tenantRoot, { recursive: true });
+    import_node_fs38.default.mkdirSync(tenantRoot, { recursive: true });
     const tenantLogger = new StructuredBotLogger(120, { botId: `tenant_${cleanUid}`, botLabel: cleanUid });
     const secretCrypto = new SecretCrypto(tenantRoot);
     const aiSettings = new AiSettingsManager(tenantRoot, secretCrypto, tenantLogger);
-    const storeManager = new StoreManager(tenantRoot, tenantLogger);
+    const storeManager = new StoreManager(tenantRoot, tenantLogger, {
+      telemetryBus: this.telemetryBus
+    });
     const paymentManager = new PaymentManager(
       tenantRoot,
       secretCrypto,
@@ -365566,12 +368776,12 @@ var MultiBotManager = class {
     if (cleanUid !== "admin") {
       const tenant = this.getTenantScope(cleanUid);
       const userBotsRoot = resolveSafeSubpath(tenant.rootDir, "bots");
-      import_node_fs37.default.mkdirSync(userBotsRoot, { recursive: true });
+      import_node_fs38.default.mkdirSync(userBotsRoot, { recursive: true });
       return resolveSafeSubpath(userBotsRoot, botId);
     }
     if (botId === "default") return this.storageRootDir;
     const botsRoot = resolveSafeSubpath(this.storageRootDir, "bots");
-    import_node_fs37.default.mkdirSync(botsRoot, { recursive: true });
+    import_node_fs38.default.mkdirSync(botsRoot, { recursive: true });
     return resolveSafeSubpath(botsRoot, botId);
   }
   createRuntimeForRecord(rec) {
@@ -365632,7 +368842,7 @@ var MultiBotManager = class {
     return this.storageRootDir;
   }
   loadDeviceContext() {
-    if (!import_node_fs37.default.existsSync(this.deviceContextPath)) {
+    if (!import_node_fs38.default.existsSync(this.deviceContextPath)) {
       return {
         locationLabel: "Lokasi tidak tersedia",
         locationPermissionGranted: false,
@@ -365642,7 +368852,7 @@ var MultiBotManager = class {
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs37.default.readFileSync(this.deviceContextPath, "utf8")
+        import_node_fs38.default.readFileSync(this.deviceContextPath, "utf8")
       );
       return {
         locationLabel: sanitizeLocationLabel(parsed.locationLabel),
@@ -365828,7 +369038,7 @@ var MultiBotManager = class {
     };
     const tenant = this.getTenantScope(ownerUserId);
     const workspaceDir = this.getWorkspaceDirForBot(rec.id, ownerUserId);
-    import_node_fs37.default.mkdirSync(workspaceDir, { recursive: true });
+    import_node_fs38.default.mkdirSync(workspaceDir, { recursive: true });
     const runtime = new WhatsAppBotRuntime(workspaceDir, {
       botId: rec.id,
       botLabel: rec.label,
@@ -365975,8 +369185,8 @@ var MultiBotManager = class {
     }
     this.saveRegistry();
     const workspaceDir = this.getWorkspaceDirForBot(botId, ownerUid);
-    if (import_node_fs37.default.existsSync(workspaceDir)) {
-      import_node_fs37.default.rmSync(workspaceDir, { recursive: true, force: true });
+    if (import_node_fs38.default.existsSync(workspaceDir)) {
+      import_node_fs38.default.rmSync(workspaceDir, { recursive: true, force: true });
     }
     const snap = this.getSnapshot();
     this.runtimes.get(this.activeBotId)?.logExternal("WARN", "SYSTEM", `Bot "${botId}" dihapus permanen dari Multi-Bot.`);
@@ -366324,8 +369534,26 @@ function sendRouteError(res, err, fallbackStatus = 400, fallbackMsg = "Permintaa
   }
   const rawMsg = err instanceof Error ? err.message : fallbackMsg;
   const msg = sanitizeLogText(rawMsg);
-  const status = msg.includes("tidak ditemukan") ? 404 : fallbackStatus;
+  const status = msg.startsWith("Akses ditolak") ? 403 : msg.includes("tidak ditemukan") ? 404 : fallbackStatus;
   res.status(status).json({ error: msg });
+}
+var VALID_BUSINESS_ROLES = /* @__PURE__ */ new Set([
+  "OWNER",
+  "ADMIN",
+  "MANAGER",
+  "CASHIER",
+  "INVENTORY",
+  "MARKETING",
+  "AUDITOR"
+]);
+function resolveBusinessContext(req) {
+  const headerRole = String(req.headers["x-business-role"] ?? "").trim().toUpperCase();
+  let role = VALID_BUSINESS_ROLES.has(headerRole) ? headerRole : "OWNER";
+  if (req.authUser && req.authUser.role !== "ADMIN" && (role === "OWNER" || role === "ADMIN")) {
+    role = "MANAGER";
+  }
+  const actor = req.authUser?.username || typeof req.body?.actor === "string" && req.body.actor.trim() || role.toLowerCase();
+  return { actor, role };
 }
 function extractBearerToken(req) {
   const header = typeof req.headers.authorization === "string" ? req.headers.authorization.trim() : "";
@@ -366339,7 +369567,7 @@ function timingSafeStringEqual(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return import_node_crypto18.default.timingSafeEqual(bufA, bufB);
+  return import_node_crypto19.default.timingSafeEqual(bufA, bufB);
 }
 function isMediaTicketPath(pathName) {
   return /^\/bot\/media\/[^/]+\/file$/.test(pathName) || /^\/bot\/media\/[^/]+\/thumb$/.test(pathName) || /^\/bot\/qr\/[^/]+\/file$/.test(pathName) || /^\/bot\/qr-media\/[^/]+$/.test(pathName) || /^\/bot\/pdf\/[^/]+\/file$/.test(pathName) || /^\/bot\/backups\/[^/]+\/download$/.test(pathName) || /^\/bot\/store\/media\/[^/]+$/.test(pathName) || pathName === "/bot/payments/static-qris/file" || /^\/bot\/media\/sticker-audio\/[^/]+\/file$/.test(pathName) || /^\/bot\/vault\/items\/[^/]+\/file$/.test(pathName);
@@ -366366,12 +369594,12 @@ function parseOptionalInt(value) {
 }
 function pruneThumbCacheDir(cacheDir) {
   try {
-    const names = import_node_fs38.default.readdirSync(cacheDir);
+    const names = import_node_fs39.default.readdirSync(cacheDir);
     if (names.length <= MAX_THUMB_CACHE_FILES) return;
     const stats = names.map((name) => {
       const filePath = import_node_path36.default.join(cacheDir, name);
       try {
-        const st = import_node_fs38.default.statSync(filePath);
+        const st = import_node_fs39.default.statSync(filePath);
         return { filePath, mtimeMs: st.mtimeMs };
       } catch {
         return null;
@@ -366380,7 +369608,7 @@ function pruneThumbCacheDir(cacheDir) {
     const excess = stats.length - Math.floor(MAX_THUMB_CACHE_FILES * 0.8);
     for (let i2 = 0; i2 < excess; i2 += 1) {
       try {
-        import_node_fs38.default.unlinkSync(stats[i2].filePath);
+        import_node_fs39.default.unlinkSync(stats[i2].filePath);
       } catch {
       }
     }
@@ -366394,9 +369622,9 @@ async function getOrCreateFfmpegThumbnail(params) {
   const cacheDir = resolveSafeSubpath(downloadsBaseDir, ".thumb_cache");
   const fileName = `${cacheKey}.jpg`;
   const thumbPath = resolveSafeSubpath(cacheDir, fileName);
-  if (import_node_fs38.default.existsSync(thumbPath)) {
+  if (import_node_fs39.default.existsSync(thumbPath)) {
     try {
-      const st = import_node_fs38.default.statSync(thumbPath);
+      const st = import_node_fs39.default.statSync(thumbPath);
       if (st.size > 0) return thumbPath;
     } catch {
     }
@@ -366407,7 +369635,7 @@ async function getOrCreateFfmpegThumbnail(params) {
   }
   const job = (async () => {
     try {
-      import_node_fs38.default.mkdirSync(cacheDir, { recursive: true });
+      import_node_fs39.default.mkdirSync(cacheDir, { recursive: true });
       const tmpPath = `${thumbPath}.${process.pid}.${Date.now()}.tmp.jpg`;
       const scaleFilter = `scale='min(${width},iw)':-2:force_original_aspect_ratio=decrease`;
       const args = kind === "VIDEO" ? [
@@ -366436,15 +369664,15 @@ async function getOrCreateFfmpegThumbnail(params) {
         tmpPath
       ];
       await runMediaCommand("ffmpeg", args, { timeoutMs: 8e3 });
-      if (import_node_fs38.default.existsSync(tmpPath)) {
-        const st = import_node_fs38.default.statSync(tmpPath);
+      if (import_node_fs39.default.existsSync(tmpPath)) {
+        const st = import_node_fs39.default.statSync(tmpPath);
         if (st.size > 0) {
-          import_node_fs38.default.renameSync(tmpPath, thumbPath);
+          import_node_fs39.default.renameSync(tmpPath, thumbPath);
           pruneThumbCacheDir(cacheDir);
           return thumbPath;
         }
         try {
-          import_node_fs38.default.unlinkSync(tmpPath);
+          import_node_fs39.default.unlinkSync(tmpPath);
         } catch {
         }
       }
@@ -366462,7 +369690,7 @@ function createBotApiRouter(runtimeOrManager, options) {
   const router = import_express.default.Router();
   router.use((req, res, next) => {
     const rawId = typeof req.headers["x-cuyara-request-id"] === "string" ? req.headers["x-cuyara-request-id"].trim() : "";
-    const safeId = /^[A-Za-z0-9_-]{4,64}$/.test(rawId) ? rawId : `srv-${import_node_crypto18.default.randomBytes(4).toString("hex")}`;
+    const safeId = /^[A-Za-z0-9_-]{4,64}$/.test(rawId) ? rawId : `srv-${import_node_crypto19.default.randomBytes(4).toString("hex")}`;
     res.setHeader("x-cuyara-request-id", safeId);
     next();
   });
@@ -367844,13 +371072,13 @@ function createBotApiRouter(runtimeOrManager, options) {
       res.status(403).json({ error: "Invalid media path." });
       return;
     }
-    if (!import_node_fs38.default.existsSync(absPath)) {
+    if (!import_node_fs39.default.existsSync(absPath)) {
       res.status(404).json({ error: "Media file no longer exists on disk." });
       return;
     }
     let stat4;
     try {
-      stat4 = import_node_fs38.default.statSync(absPath);
+      stat4 = import_node_fs39.default.statSync(absPath);
     } catch {
       res.status(404).json({ error: "Unable to read media metadata." });
       return;
@@ -367858,7 +371086,7 @@ function createBotApiRouter(runtimeOrManager, options) {
     const rawWidth = parseOptionalInt(req.query.w);
     const width = rawWidth !== void 0 ? Math.min(640, Math.max(120, rawWidth)) : 320;
     const itemKind = String(item.kind || "").toUpperCase();
-    const cacheHash = import_node_crypto18.default.createHash("sha1").update(`${item.id}:${stat4.size}:${Math.floor(stat4.mtimeMs)}:${width}:${itemKind}`).digest("hex");
+    const cacheHash = import_node_crypto19.default.createHash("sha1").update(`${item.id}:${stat4.size}:${Math.floor(stat4.mtimeMs)}:${width}:${itemKind}`).digest("hex");
     const etag = `"thumb-${cacheHash}"`;
     if (req.headers["if-none-match"] === etag) {
       res.status(304).end();
@@ -367908,7 +371136,7 @@ function createBotApiRouter(runtimeOrManager, options) {
       res.status(403).json({ error: "Invalid media path." });
       return;
     }
-    if (!import_node_fs38.default.existsSync(absPath)) {
+    if (!import_node_fs39.default.existsSync(absPath)) {
       res.status(404).json({ error: "Media file no longer exists on disk." });
       return;
     }
@@ -367916,8 +371144,8 @@ function createBotApiRouter(runtimeOrManager, options) {
     const safeName = getSafeDownloadFilename(item.fileName, "media.bin");
     const asDownload = req.query.download === "1";
     try {
-      const stat4 = import_node_fs38.default.statSync(absPath);
-      const etag = `"media-${import_node_crypto18.default.createHash("sha1").update(`${item.id}:${stat4.size}:${Math.floor(stat4.mtimeMs)}:${asDownload ? "dl" : "in"}`).digest("hex")}"`;
+      const stat4 = import_node_fs39.default.statSync(absPath);
+      const etag = `"media-${import_node_crypto19.default.createHash("sha1").update(`${item.id}:${stat4.size}:${Math.floor(stat4.mtimeMs)}:${asDownload ? "dl" : "in"}`).digest("hex")}"`;
       res.setHeader("ETag", etag);
       if (!req.headers.range && req.headers["if-none-match"] === etag) {
         res.status(304).end();
@@ -369956,6 +373184,543 @@ Status: ${created.order.orderStatus}`
     res.setHeader("Content-Type", file.mimeType);
     res.sendFile(file.absPath);
   });
+  const resolveBusinessManager = (req) => {
+    const tenant = resolveTenant(req);
+    return tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+  };
+  router.get("/business/snapshot", (req, res) => {
+    try {
+      const storeId = typeof req.query.storeId === "string" ? req.query.storeId.trim() : void 0;
+      const engine = resolveBusinessManager(req).getEngine();
+      res.json(engine.getCenterSnapshot(storeId || void 0));
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal memuat snapshot Business Center.");
+    }
+  });
+  router.post("/business/stores", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const store = engine.createStore(req.body ?? {}, actor, role);
+      res.json({ store, snapshot: engine.getCenterSnapshot(store.id) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal membuat toko baru.");
+    }
+  });
+  router.put("/business/stores/:id", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const store = engine.updateStore(
+        String(req.params.id ?? "").trim(),
+        req.body ?? {},
+        actor,
+        role
+      );
+      res.json({ store, snapshot: engine.getCenterSnapshot(store.id) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal memperbarui toko.");
+    }
+  });
+  router.post("/business/stores/:id/activate", (req, res) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      res.json(engine.setActiveStore(String(req.params.id ?? "").trim()));
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mengaktifkan toko.");
+    }
+  });
+  router.post("/business/stores/:id/archive", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const archive = req.body?.archive !== false;
+      const store = engine.archiveStore(String(req.params.id ?? "").trim(), archive, actor, role);
+      res.json({ store, snapshot: engine.getCenterSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mengubah status arsip toko.");
+    }
+  });
+  router.post("/business/stores/:id/logo", (req, res) => {
+    try {
+      const { role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      engine.requirePermission(role, "store:manage");
+      const store = engine.uploadProfileLogo(
+        String(req.body?.imageBase64 ?? ""),
+        String(req.params.id ?? "").trim()
+      );
+      res.json({ store, snapshot: engine.getCenterSnapshot(store.id) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mengunggah logo toko.");
+    }
+  });
+  router.post("/business/categories", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const category = engine.upsertCategory(req.body ?? {}, actor, role);
+      res.json({ category, snapshot: engine.getCenterSnapshot(category.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menyimpan kategori.");
+    }
+  });
+  router.delete("/business/categories/:id", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? req.body?.storeId ?? engine.getActiveStore().id);
+      engine.deleteCategory(storeId, String(req.params.id ?? "").trim(), actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menghapus kategori.");
+    }
+  });
+  router.post("/business/products", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const product = engine.upsertProduct(req.body ?? {}, actor, role);
+      res.json({ product, snapshot: engine.getCenterSnapshot(product.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menyimpan produk.");
+    }
+  });
+  router.delete("/business/products/:id", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? engine.getActiveStore().id);
+      engine.deleteProduct(String(req.params.id ?? "").trim(), storeId, actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menghapus produk.");
+    }
+  });
+  router.get("/business/products/export-csv", (req, res) => {
+    try {
+      const { role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      engine.requirePermission(role, "product:read");
+      const storeId = typeof req.query.storeId === "string" ? req.query.storeId.trim() : void 0;
+      const csv = engine.exportProductsCsv(storeId || void 0);
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="cuyara-products.csv"');
+      res.send(csv);
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mengekspor CSV produk.");
+    }
+  });
+  router.post("/business/products/import-csv", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === "string" ? req.body.storeId.trim() : void 0;
+      const result = engine.importProductsCsv(String(req.body?.csvText ?? ""), storeId, actor, role);
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mengimpor CSV produk.");
+    }
+  });
+  router.post("/business/inventory/movement", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const result = engine.recordStockMovement(req.body ?? {}, actor, role);
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(result.product.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mencatat pergerakan stok.");
+    }
+  });
+  router.post("/business/inventory/transfer", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const result = engine.transferStockBetweenStores(req.body ?? {}, actor, role);
+      res.json({ ...result, snapshot: engine.getCenterSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mentransfer stok antar toko.");
+    }
+  });
+  router.get("/business/inventory/valuation", (req, res) => {
+    try {
+      const { role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      engine.requirePermission(role, "inventory:read");
+      const storeId = typeof req.query.storeId === "string" ? req.query.storeId.trim() : void 0;
+      res.json(engine.getInventoryValuation(storeId || void 0));
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menghitung valuasi stok.");
+    }
+  });
+  router.post("/business/suppliers", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const supplier = engine.upsertSupplier(req.body ?? {}, actor, role);
+      res.json({ supplier, snapshot: engine.getCenterSnapshot(supplier.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menyimpan supplier.");
+    }
+  });
+  router.post("/business/purchases", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const purchase = engine.recordPurchase(req.body ?? {}, actor, role);
+      res.json({ purchase, snapshot: engine.getCenterSnapshot(purchase.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mencatat pembelian stok.");
+    }
+  });
+  router.post("/business/customers", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const customer = engine.upsertCustomer(req.body ?? {}, actor, role);
+      res.json({ customer, snapshot: engine.getCenterSnapshot(customer.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menyimpan data pelanggan.");
+    }
+  });
+  router.post("/business/customers/opt-in", (req, res) => {
+    try {
+      const { role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      engine.requirePermission(role, "customer:write");
+      const storeId = String(req.body?.storeId ?? engine.getActiveStore().id);
+      const customer = engine.setCustomerMarketingOptIn(
+        storeId,
+        String(req.body?.phone ?? ""),
+        Boolean(req.body?.optIn)
+      );
+      if (!customer) {
+        res.status(404).json({ error: "Pelanggan tidak ditemukan." });
+        return;
+      }
+      res.json({ customer, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mengubah preferensi opt-in pelanggan.");
+    }
+  });
+  router.post("/business/cart/calculate", (req, res) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.body?.storeId ?? engine.getActiveStore().id);
+      const result = engine.calculateCart({ ...req.body ?? {}, storeId });
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menghitung keranjang belanja.");
+    }
+  });
+  router.post("/business/orders", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const result = engine.createOrder(req.body ?? {}, actor, role);
+      if (!result.duplicateSkipped) {
+        try {
+          const rt = resolveRuntime(req);
+          void rt.notifyStoreTransaction(
+            `\u{1F6D2} *TRANSAKSI BARU ${result.order.orderCode}*
+Kanal: ${result.order.channel}
+Pelanggan: ${result.order.customerName}
+Total: Rp ${result.order.totalAmount.toLocaleString("id-ID")}
+Status: ${result.order.orderStatus} \xB7 Bayar: ${result.order.paymentStatus}`
+          );
+        } catch {
+        }
+      }
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(result.order.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal membuat pesanan.");
+    }
+  });
+  router.put("/business/orders/:id/status", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const order = engine.updateOrderStatus(
+        String(req.params.id ?? "").trim(),
+        req.body ?? {},
+        actor,
+        role
+      );
+      res.json({ order, snapshot: engine.getCenterSnapshot(order.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal memperbarui status pesanan.");
+    }
+  });
+  router.get("/business/orders/:id/receipt", (req, res) => {
+    try {
+      const { role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      engine.requirePermission(role, "order:read");
+      const receiptText = engine.buildReceiptText(String(req.params.id ?? "").trim());
+      res.json({ receiptText });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal memuat struk pesanan.");
+    }
+  });
+  router.delete("/business/orders/:id", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.query.storeId === "string" ? req.query.storeId.trim() : void 0;
+      engine.deleteOrder(String(req.params.id ?? "").trim(), storeId || void 0, actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId || void 0) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menghapus pesanan.");
+    }
+  });
+  router.post("/business/transactions", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const result = engine.recordTransaction(req.body ?? {}, actor, role);
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(result.order.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mencatat transaksi pembayaran.");
+    }
+  });
+  router.post("/business/transactions/refund", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const result = engine.processRefund(req.body ?? {}, actor, role);
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(result.order.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal memproses refund.");
+    }
+  });
+  router.post("/business/pos/shifts/open", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const shift = engine.openCashierShift(req.body ?? {}, actor, role);
+      res.json({ shift, snapshot: engine.getCenterSnapshot(shift.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal membuka shift kasir.");
+    }
+  });
+  router.post("/business/pos/shifts/:id/close", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const shift = engine.closeCashierShift(
+        String(req.params.id ?? "").trim(),
+        req.body ?? {},
+        actor,
+        role
+      );
+      res.json({ shift, snapshot: engine.getCenterSnapshot(shift.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menutup shift kasir.");
+    }
+  });
+  router.post("/business/pos/sync", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const items = Array.isArray(req.body?.items) ? req.body.items : [];
+      const result = engine.syncOfflinePosBatch(items, actor, role);
+      res.json({ ...result, snapshot: engine.getCenterSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menyinkronkan antrean POS offline.");
+    }
+  });
+  router.post("/business/expenses", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const expense = engine.recordExpense(req.body ?? {}, actor, role);
+      res.json({ expense, snapshot: engine.getCenterSnapshot(expense.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mencatat biaya operasional.");
+    }
+  });
+  router.delete("/business/expenses/:id", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? engine.getActiveStore().id);
+      engine.deleteExpense(storeId, String(req.params.id ?? "").trim(), actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menghapus biaya operasional.");
+    }
+  });
+  router.get("/business/reports/financial", (req, res) => {
+    try {
+      const { role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const periodRaw = String(req.query.period ?? "MONTHLY").toUpperCase();
+      const period = periodRaw === "DAILY" || periodRaw === "WEEKLY" || periodRaw === "CUSTOM" ? periodRaw : "MONTHLY";
+      const storeId = typeof req.query.storeId === "string" ? req.query.storeId.trim() : void 0;
+      const fromMs = req.query.fromMs !== void 0 ? Number(req.query.fromMs) : void 0;
+      const toMs = req.query.toMs !== void 0 ? Number(req.query.toMs) : void 0;
+      const report = engine.generateFinancialReport(
+        { storeId: storeId || void 0, period, fromMs, toMs },
+        role
+      );
+      res.json(report);
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menyusun laporan keuangan bisnis.");
+    }
+  });
+  router.get("/business/reports/financial/export-csv", (req, res) => {
+    try {
+      const { role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const periodRaw = String(req.query.period ?? "MONTHLY").toUpperCase();
+      const period = periodRaw === "DAILY" || periodRaw === "WEEKLY" || periodRaw === "CUSTOM" ? periodRaw : "MONTHLY";
+      const storeId = typeof req.query.storeId === "string" ? req.query.storeId.trim() : void 0;
+      const report = engine.generateFinancialReport({ storeId: storeId || void 0, period }, role);
+      const csv = engine.exportFinancialReportCsv(report);
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="cuyara-business-report.csv"');
+      res.send(csv);
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mengekspor CSV laporan keuangan.");
+    }
+  });
+  router.post("/business/promotions", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const promotion = engine.upsertPromotion(req.body ?? {}, actor, role);
+      res.json({ promotion, snapshot: engine.getCenterSnapshot(promotion.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menyimpan promosi.");
+    }
+  });
+  router.delete("/business/promotions/:id", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? engine.getActiveStore().id);
+      engine.deletePromotion(storeId, String(req.params.id ?? "").trim(), actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menghapus promosi.");
+    }
+  });
+  router.post("/business/campaigns", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const campaign = engine.createCampaign(req.body ?? {}, actor, role);
+      res.json({ campaign, snapshot: engine.getCenterSnapshot(campaign.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal membuat draft campaign.");
+    }
+  });
+  router.post("/business/campaigns/:id/send", async (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      engine.requirePermission(role, "marketing:manage");
+      if (req.body?.confirm !== true) {
+        res.status(400).json({ error: "Konfirmasi eksplisit (confirm: true) diperlukan sebelum mengirim campaign WhatsApp." });
+        return;
+      }
+      const { campaign, recipients } = engine.getEligibleCampaignRecipients(String(req.params.id ?? "").trim());
+      const rt = resolveRuntime(req);
+      if (rt.getInfo().connectionState !== "CONNECTED") {
+        res.status(400).json({ error: "WhatsApp belum terhubung untuk mengirim campaign." });
+        return;
+      }
+      let sentCount = 0;
+      let failedCount = 0;
+      for (const customer of recipients) {
+        const text = `${campaign.messageTemplate.replace(/\{nama\}/gi, customer.name).replace(/\{promo\}/gi, campaign.promotionCode || "-")}
+
+_(Balas #stoppromo jika tidak ingin menerima promo)_`;
+        const ok = await rt.sendBusinessDirectMessage(customer.phone, text);
+        if (ok) sentCount += 1;
+        else failedCount += 1;
+        if (recipients.length > 1) {
+          await new Promise((r2) => setTimeout(r2, 350));
+        }
+      }
+      const updated = engine.markCampaignDispatched(campaign.id, { sentCount, failedCount }, actor, role);
+      res.json({ campaign: updated, snapshot: engine.getCenterSnapshot(campaign.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mengirim campaign WhatsApp.");
+    }
+  });
+  router.post("/business/resellers", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const reseller = engine.upsertReseller(req.body ?? {}, actor, role);
+      res.json({ reseller, snapshot: engine.getCenterSnapshot(reseller.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menyimpan data reseller.");
+    }
+  });
+  router.put("/business/wholesale-tiers", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const tiers = engine.updateWholesaleTiers(
+        Array.isArray(req.body?.tiers) ? req.body.tiers : [],
+        actor,
+        role
+      );
+      res.json({ tiers, snapshot: engine.getCenterSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal memperbarui tier grosir.");
+    }
+  });
+  router.post("/business/ai/query", async (req, res) => {
+    try {
+      const { role } = resolveBusinessContext(req);
+      const mgr = resolveBusinessManager(req);
+      const out = await mgr.getAiAssistant().queryBusinessAssistant({
+        storeId: typeof req.body?.storeId === "string" ? req.body.storeId.trim() : void 0,
+        question: String(req.body?.question ?? ""),
+        role,
+        useGemini: typeof req.body?.useGemini === "boolean" ? req.body.useGemini : true
+      });
+      res.json(out);
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal memproses AI Business Assistant.");
+    }
+  });
+  router.post("/business/staff", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const member = engine.upsertStaffMember(req.body ?? {}, actor, role);
+      res.json({ member, snapshot: engine.getCenterSnapshot(member.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menyimpan staf bisnis.");
+    }
+  });
+  router.delete("/business/staff/:id", (req, res) => {
+    try {
+      const { actor, role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? engine.getActiveStore().id);
+      engine.deleteStaffMember(storeId, String(req.params.id ?? "").trim(), actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal menghapus staf bisnis.");
+    }
+  });
+  router.get("/business/backup/export", (req, res) => {
+    try {
+      const { role } = resolveBusinessContext(req);
+      const engine = resolveBusinessManager(req).getEngine();
+      engine.requirePermission(role, "settings:manage");
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="cuyara-business-center-backup.json"');
+      res.send(engine.exportBackupJson());
+    } catch (err) {
+      sendRouteError(res, err, 400, "Gagal mengekspor backup Business Center.");
+    }
+  });
   router.get("/bot/payments", (req, res) => {
     const tenant = resolveTenant(req);
     const mgr = tenant ? tenant.paymentManager : resolveRuntime(req).getPaymentManager();
@@ -370083,7 +373848,7 @@ ${result.amount ? `Nominal: Rp ${result.amount.toLocaleString("id-ID")}
   router.get("/bot/docs/user-guide", (_req, res) => {
     try {
       const guidePath = resolveSafeSubpath(import_node_path36.default.resolve(process.cwd(), "docs"), "USER_GUIDE.md");
-      const content = import_node_fs38.default.existsSync(guidePath) ? import_node_fs38.default.readFileSync(guidePath, "utf8") : "# CUYARA Core User Guide\nDokumentasi belum tersedia.";
+      const content = import_node_fs39.default.existsSync(guidePath) ? import_node_fs39.default.readFileSync(guidePath, "utf8") : "# CUYARA Core User Guide\nDokumentasi belum tersedia.";
       res.json({ content });
     } catch {
       res.status(500).json({ error: "Failed to read user guide." });
@@ -370092,7 +373857,7 @@ ${result.amount ? `Nominal: Rp ${result.amount.toLocaleString("id-ID")}
   router.get("/bot/docs/plugin-guide", (_req, res) => {
     try {
       const guidePath = resolveSafeSubpath(import_node_path36.default.resolve(process.cwd(), "docs"), "PLUGIN_DEVELOPER_GUIDE.md");
-      const content = import_node_fs38.default.existsSync(guidePath) ? import_node_fs38.default.readFileSync(guidePath, "utf8") : "# CUYARA Plugin Developer Guide\nDokumentasi belum tersedia.";
+      const content = import_node_fs39.default.existsSync(guidePath) ? import_node_fs39.default.readFileSync(guidePath, "utf8") : "# CUYARA Plugin Developer Guide\nDokumentasi belum tersedia.";
       res.json({ content });
     } catch {
       res.status(500).json({ error: "Failed to read plugin developer guide." });
@@ -371140,7 +374905,7 @@ async function startCuyaraServer(options) {
       const candidate = headerToken || queryToken;
       const bufA = Buffer.from(candidate, "utf8");
       const bufB = Buffer.from(expectedLocalToken, "utf8");
-      if (!candidate || bufA.length !== bufB.length || !import_node_crypto19.default.timingSafeEqual(bufA, bufB)) {
+      if (!candidate || bufA.length !== bufB.length || !import_node_crypto20.default.timingSafeEqual(bufA, bufB)) {
         socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
         socket.destroy();
         return;
@@ -371218,11 +374983,11 @@ async function startCuyaraServer(options) {
       const staticDir = import_node_path37.default.resolve(
         process.env.CUYARA_STATIC_DIST_DIR || import_node_path37.default.join(resolvedDirname, "dist")
       );
-      if (import_node_fs39.default.existsSync(staticDir)) {
+      if (import_node_fs40.default.existsSync(staticDir)) {
         app.use(import_express2.default.static(staticDir));
         app.use((_req, res) => {
           const indexHtml = import_node_path37.default.join(staticDir, "index.html");
-          if (import_node_fs39.default.existsSync(indexHtml)) {
+          if (import_node_fs40.default.existsSync(indexHtml)) {
             res.sendFile(indexHtml);
           } else {
             res.status(404).json({ error: "Frontend asset index.html tidak ditemukan." });

@@ -856,7 +856,8 @@ export class WhatsAppBotRuntime {
     this.mediaEngine = new MediaEngine(this.storageRootDir);
     this.pluginStoreManager = options?.sharedPluginStore ?? new PluginStoreManager();
     this.storeManager =
-      options?.sharedStoreManager ?? new StoreManager(this.storageRootDir, this.logger);
+      options?.sharedStoreManager ??
+      new StoreManager(this.storageRootDir, this.logger, { telemetryBus: this.telemetryBus });
     this.paymentManager =
       options?.sharedPaymentManager ??
       new PaymentManager(
@@ -1088,6 +1089,28 @@ export class WhatsAppBotRuntime {
       onMessageSent: () => {
         patchStats((prev) => ({ ...prev, messagesOut: (prev.messagesOut ?? 0) + 1 }));
       },
+    });
+
+    this.storeManager.getEngine().setAutomationHook((ev) => {
+      void this.automationEngine.handleTrigger(this.activeSocket, {
+        trigger: ev.trigger,
+        senderName: `Business(${ev.storeId})`,
+        messageText: ev.summary,
+        loopDepth: 0,
+      });
+    });
+
+    this.storeManager.getEngine().setNotificationHook(async (params) => {
+      if (!this.activeSocket || this.connectionState !== 'CONNECTED') return;
+      if (params.kind.startsWith('OWNER_')) {
+        await this.notifyStoreTransaction(params.message);
+      }
+      for (const phone of params.targetPhones) {
+        const clean = String(phone ?? '').replace(/\D/g, '');
+        if (clean.length >= 8) {
+          await this.sendBusinessDirectMessage(clean, params.message).catch(() => false);
+        }
+      }
     });
 
     this.recomputePowerThermalPolicy('init');
@@ -1607,6 +1630,27 @@ export class WhatsAppBotRuntime {
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'Unknown error';
       this.logger.push('ERROR', 'STORE', `Gagal mengirim notifikasi transaksi Store ke WhatsApp: ${reason}`);
+      return false;
+    }
+  }
+
+  async sendBusinessDirectMessage(phoneOrJid: string, text: string): Promise<boolean> {
+    if (!this.activeSocket || this.connectionState !== 'CONNECTED') {
+      return false;
+    }
+    const raw = String(phoneOrJid ?? '').trim();
+    if (!raw || !text.trim()) return false;
+    const targetJid = raw.includes('@')
+      ? raw
+      : `${raw.replace(/\D/g, '').replace(/^0/, '62')}@s.whatsapp.net`;
+    if (targetJid.startsWith('@')) return false;
+    try {
+      const sent = await this.activeSocket.sendMessage(targetJid, { text: text.trim() });
+      this.commandHandler.rememberBotSentId(sent?.key?.id);
+      this.stats = { ...this.stats, messagesOut: (this.stats.messagesOut ?? 0) + 1 };
+      this.emitStatusUpdate();
+      return true;
+    } catch {
       return false;
     }
   }
@@ -6395,9 +6439,20 @@ export class WhatsAppBotRuntime {
 
       if (
         parsed.name === 'produk' ||
+        parsed.name === 'katalog' ||
+        parsed.name === 'kategori' ||
         parsed.name === 'harga' ||
         parsed.name === 'stok' ||
+        parsed.name === 'keranjang' ||
+        parsed.name === 'cart' ||
+        parsed.name === 'checkout' ||
         parsed.name === 'pesanan' ||
+        parsed.name === 'stoppromo' ||
+        parsed.name === 'mulaipromo' ||
+        parsed.name === 'bisnis' ||
+        parsed.name === 'omzet' ||
+        parsed.name === 'laporanstok' ||
+        parsed.name === 'orderstatus' ||
         parsed.name === 'bantuanstore'
       ) {
         await this.storeManager.handleWhatsAppStoreCommand(

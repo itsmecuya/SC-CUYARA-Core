@@ -166,9 +166,61 @@ import type {
   GpaCourseEntry,
   GpaGradeScaleEntry,
 } from './studentTools';
+import type {
+  BackupRestoreReport,
+  BusinessAiQueryResponse,
+  BusinessCampaign,
+  BusinessCenterSnapshot,
+  BusinessCustomer,
+  BusinessExpense,
+  BusinessOrder,
+  BusinessOrderChannel,
+  BusinessOrderWorkflowStatus,
+  BusinessPaymentMethod,
+  BusinessPaymentStatus,
+  BusinessProduct,
+  BusinessPromotion,
+  BusinessReseller,
+  BusinessRole,
+  BusinessStaffMember,
+  BusinessStore,
+  BusinessStoreSettings,
+  BusinessSupplier,
+  BusinessTransaction,
+  CartLineInput,
+  CartCalculationResult,
+  CashierShift,
+  CustomerSegment,
+  ExpenseCategory,
+  FinancialReportSnapshot,
+  InvoiceRenderPayload,
+  OfflinePosSyncItem,
+  OfflinePosSyncOutcome,
+  PrintJobKind,
+  PrintJobRecord,
+  PrinterConnectionType,
+  PrinterPaperSize,
+  PrinterProfile,
+  PrinterTemplateConfig,
+  ProductCategory,
+  PromotionType,
+  ResellerTier,
+  SplitPaymentLine,
+  StockMovementRecord,
+  WholesaleTierRule,
+} from './businessTypes';
 
 let currentActiveBotId = 'default';
 let currentBotContextEpoch = 1;
+let activeBusinessRole: BusinessRole = 'OWNER';
+
+export function setActiveBusinessRole(role: BusinessRole): void {
+  activeBusinessRole = role;
+}
+
+export function getActiveBusinessRole(): BusinessRole {
+  return activeBusinessRole;
+}
 
 function resolveRequestTimeoutMs(url: string): number {
   const pathOnly = url.split('?')[0] ?? url;
@@ -180,6 +232,8 @@ function resolveRequestTimeoutMs(url: string): number {
   }
   if (
     isGeminiOrAiEndpoint(url) ||
+    url.startsWith('/api/business/ai/') ||
+    url.startsWith('/api/business/campaigns/') ||
     url.startsWith('/api/bot/pdf/') ||
     url.startsWith('/api/bot/media/sticker-audio') ||
     url.startsWith('/api/bot/backups/') ||
@@ -256,6 +310,7 @@ async function apiJson<T>(url: string, init?: RequestInit, allowAuth401 = false)
         headers: {
           'Content-Type': 'application/json',
           'x-bot-id': requestBotId,
+          'x-business-role': activeBusinessRole,
           'x-cuyara-request-id': correlationId,
           ...getAuthHeaders(),
           ...(init?.headers ?? {}),
@@ -2389,5 +2444,582 @@ export const controlApiClient = {
     }>('/api/multi-account/automation/config', {
       method: 'PUT',
       body: JSON.stringify({ botId, patch }),
+    }),
+
+  // CUYARA All-in-One Business Center (/api/business/*)
+  getBusinessSnapshot: (storeId?: string) =>
+    apiJson<BusinessCenterSnapshot>(
+      `/api/business/snapshot${storeId ? `?storeId=${encodeURIComponent(storeId)}` : ''}`
+    ),
+  createBusinessStore: (input: {
+    name: string;
+    code?: string;
+    tagline?: string;
+    description?: string;
+    phoneNumber?: string;
+    address?: string;
+    openHours?: string;
+    assignedBotMode?: 'GLOBAL' | 'SPECIFIC';
+    assignedBotId?: string;
+    adminPhones?: string[];
+  }) =>
+    apiJson<{ store: BusinessStore; snapshot: BusinessCenterSnapshot }>('/api/business/stores', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateBusinessStore: (
+    storeId: string,
+    patch: Partial<Omit<BusinessStore, 'id' | 'createdAtMs' | 'settings'>> & {
+      settings?: Partial<Omit<BusinessStoreSettings, 'whatsappNotifications'>> & {
+        whatsappNotifications?: Partial<BusinessStoreSettings['whatsappNotifications']>;
+      };
+    }
+  ) =>
+    apiJson<{ store: BusinessStore; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/stores/${encodeURIComponent(storeId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      }
+    ),
+  activateBusinessStore: (storeId: string) =>
+    apiJson<BusinessCenterSnapshot>(
+      `/api/business/stores/${encodeURIComponent(storeId)}/activate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }
+    ),
+  archiveBusinessStore: (storeId: string, archive = true) =>
+    apiJson<{ store: BusinessStore; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/stores/${encodeURIComponent(storeId)}/archive`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ archive }),
+      }
+    ),
+  uploadBusinessStoreLogo: (storeId: string, imageBase64: string) =>
+    apiJson<{ store: BusinessStore; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/stores/${encodeURIComponent(storeId)}/logo`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ imageBase64 }),
+      }
+    ),
+  upsertBusinessCategory: (input: {
+    id?: string;
+    storeId?: string;
+    name: string;
+    description?: string;
+    sortOrder?: number;
+  }) =>
+    apiJson<{ category: ProductCategory; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/categories',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  deleteBusinessCategory: (id: string, storeId: string) =>
+    apiJson<{ ok: boolean; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/categories/${encodeURIComponent(id)}?storeId=${encodeURIComponent(storeId)}`,
+      { method: 'DELETE' }
+    ),
+  upsertBusinessProduct: (input: Partial<BusinessProduct> & {
+    name: string;
+    price: number;
+    stock: number;
+    imageBase64?: string;
+    removeImage?: boolean;
+  }) =>
+    apiJson<{ product: BusinessProduct; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/products',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  deleteBusinessProduct: (id: string, storeId: string) =>
+    apiJson<{ ok: boolean; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/products/${encodeURIComponent(id)}?storeId=${encodeURIComponent(storeId)}`,
+      { method: 'DELETE' }
+    ),
+  importBusinessProductsCsv: (storeId: string, csvText: string) =>
+    apiJson<{ imported: number; errors: string[]; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/products/import-csv',
+      {
+        method: 'POST',
+        body: JSON.stringify({ storeId, csvText }),
+      }
+    ),
+  recordBusinessStockMovement: (input: {
+    storeId: string;
+    productIdOrSku: string;
+    type: 'STOCK_IN' | 'STOCK_OUT' | 'ADJUSTMENT';
+    qty: number;
+    unitCost?: number;
+    reason: string;
+  }) =>
+    apiJson<{
+      product: BusinessProduct;
+      movement: StockMovementRecord;
+      snapshot: BusinessCenterSnapshot;
+    }>('/api/business/inventory/movement', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  transferBusinessStock: (input: {
+    fromStoreId: string;
+    toStoreId: string;
+    productIdOrSku: string;
+    qty: number;
+    reason?: string;
+  }) =>
+    apiJson<{
+      fromProduct: BusinessProduct;
+      toProduct: BusinessProduct;
+      transferId: string;
+      snapshot: BusinessCenterSnapshot;
+    }>('/api/business/inventory/transfer', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  upsertBusinessSupplier: (input: {
+    id?: string;
+    storeId: string;
+    name: string;
+    phone: string;
+    email?: string;
+    address?: string;
+    notes?: string;
+  }) =>
+    apiJson<{ supplier: BusinessSupplier; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/suppliers',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  recordBusinessPurchase: (input: {
+    storeId: string;
+    supplierId?: string;
+    supplierName?: string;
+    items: Array<{ productIdOrSku: string; qty: number; unitCost: number }>;
+    note?: string;
+  }) =>
+    apiJson<{ purchase: unknown; snapshot: BusinessCenterSnapshot }>('/api/business/purchases', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  upsertBusinessCustomer: (input: {
+    id?: string;
+    storeId: string;
+    name: string;
+    phone: string;
+    address?: string;
+    notes?: string;
+    tags?: string[];
+    segment?: CustomerSegment;
+    marketingOptIn?: boolean;
+  }) =>
+    apiJson<{ customer: BusinessCustomer; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/customers',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  setCustomerOptIn: (storeId: string, phone: string, optIn: boolean) =>
+    apiJson<{ customer: BusinessCustomer; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/customers/opt-in',
+      {
+        method: 'POST',
+        body: JSON.stringify({ storeId, phone, optIn }),
+      }
+    ),
+  calculateBusinessCart: (input: {
+    storeId: string;
+    items: CartLineInput[];
+    promoCode?: string;
+    resellerId?: string;
+    manualDiscountAmount?: number;
+    shippingCost?: number;
+    applyTax?: boolean;
+  }) =>
+    apiJson<CartCalculationResult>('/api/business/cart/calculate', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  createBusinessOrder: (input: {
+    storeId?: string;
+    idempotencyKey?: string;
+    channel?: BusinessOrderChannel;
+    customerName: string;
+    customerPhone?: string;
+    resellerId?: string;
+    botId?: string;
+    shiftId?: string;
+    items: CartLineInput[];
+    promoCode?: string;
+    manualDiscountAmount?: number;
+    shippingCost?: number;
+    paymentMethod?: BusinessPaymentMethod;
+    paidAmount?: number;
+    cashTendered?: number;
+    splitLines?: SplitPaymentLine[];
+    paymentRef?: string;
+    note?: string;
+  }) =>
+    apiJson<{
+      order: BusinessOrder;
+      duplicateSkipped: boolean;
+      transaction?: BusinessTransaction;
+      snapshot: BusinessCenterSnapshot;
+    }>('/api/business/orders', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateBusinessOrderStatus: (
+    orderIdOrCode: string,
+    patch: {
+      storeId?: string;
+      orderStatus?: BusinessOrderWorkflowStatus;
+      paymentStatus?: BusinessPaymentStatus;
+      paymentRef?: string;
+      note?: string;
+    }
+  ) =>
+    apiJson<{ order: BusinessOrder; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/orders/${encodeURIComponent(orderIdOrCode)}/status`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      }
+    ),
+  getBusinessOrderReceipt: (orderIdOrCode: string) =>
+    apiJson<{ receiptText: string }>(
+      `/api/business/orders/${encodeURIComponent(orderIdOrCode)}/receipt`
+    ),
+  deleteBusinessOrder: (id: string, storeId: string) =>
+    apiJson<{ ok: boolean; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/orders/${encodeURIComponent(id)}?storeId=${encodeURIComponent(storeId)}`,
+      { method: 'DELETE' }
+    ),
+  recordBusinessTransaction: (input: {
+    storeId?: string;
+    orderIdOrCode: string;
+    idempotencyKey?: string;
+    method: BusinessPaymentMethod;
+    amount: number;
+    cashTendered?: number;
+    splitLines?: SplitPaymentLine[];
+    reference?: string;
+    shiftId?: string;
+    note?: string;
+  }) =>
+    apiJson<{
+      transaction: BusinessTransaction;
+      order: BusinessOrder;
+      duplicateSkipped: boolean;
+      snapshot: BusinessCenterSnapshot;
+    }>('/api/business/transactions', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  refundBusinessOrder: (input: {
+    storeId?: string;
+    orderIdOrCode: string;
+    amount?: number;
+    method?: BusinessPaymentMethod;
+    restockItems?: boolean;
+    reason: string;
+  }) =>
+    apiJson<{
+      transaction: BusinessTransaction;
+      order: BusinessOrder;
+      snapshot: BusinessCenterSnapshot;
+    }>('/api/business/transactions/refund', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  openCashierShift: (input: { storeId: string; cashierName: string; openingCash: number }) =>
+    apiJson<{ shift: CashierShift; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/pos/shifts/open',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  closeCashierShift: (
+    shiftId: string,
+    input: { actualClosingCash: number; closingNote?: string }
+  ) =>
+    apiJson<{ shift: CashierShift; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/pos/shifts/${encodeURIComponent(shiftId)}/close`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  syncOfflinePosBatch: (items: OfflinePosSyncItem[]) =>
+    apiJson<{
+      outcomes: OfflinePosSyncOutcome[];
+      syncedCount: number;
+      conflictCount: number;
+      duplicateCount: number;
+      snapshot: BusinessCenterSnapshot;
+    }>('/api/business/pos/sync', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+  recordBusinessExpense: (input: {
+    storeId: string;
+    category: ExpenseCategory;
+    title: string;
+    amount: number;
+    note?: string;
+    incurredAtMs?: number;
+  }) =>
+    apiJson<{ expense: BusinessExpense; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/expenses',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  deleteBusinessExpense: (id: string, storeId: string) =>
+    apiJson<{ ok: boolean; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/expenses/${encodeURIComponent(id)}?storeId=${encodeURIComponent(storeId)}`,
+      { method: 'DELETE' }
+    ),
+  getFinancialReport: (params?: {
+    storeId?: string | 'ALL';
+    period?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
+    fromMs?: number;
+    toMs?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.storeId) q.set('storeId', params.storeId);
+    if (params?.period) q.set('period', params.period);
+    if (params?.fromMs !== undefined) q.set('fromMs', String(params.fromMs));
+    if (params?.toMs !== undefined) q.set('toMs', String(params.toMs));
+    const qs = q.toString();
+    return apiJson<FinancialReportSnapshot>(`/api/business/reports/financial${qs ? `?${qs}` : ''}`);
+  },
+  upsertBusinessPromotion: (input: {
+    id?: string;
+    storeId: string;
+    code: string;
+    name: string;
+    type: PromotionType;
+    value: number;
+    minPurchase?: number;
+    maxDiscount?: number;
+    targetSegment?: CustomerSegment | 'ALL';
+    usageLimit?: number;
+    active?: boolean;
+  }) =>
+    apiJson<{ promotion: BusinessPromotion; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/promotions',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  deleteBusinessPromotion: (id: string, storeId: string) =>
+    apiJson<{ ok: boolean; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/promotions/${encodeURIComponent(id)}?storeId=${encodeURIComponent(storeId)}`,
+      { method: 'DELETE' }
+    ),
+  createBusinessCampaign: (input: {
+    storeId: string;
+    title: string;
+    messageTemplate: string;
+    targetSegment?: CustomerSegment | 'ALL';
+    promotionCode?: string;
+  }) =>
+    apiJson<{ campaign: BusinessCampaign; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/campaigns',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  sendBusinessCampaign: (campaignId: string, confirm: boolean) =>
+    apiJson<{ campaign: BusinessCampaign; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/campaigns/${encodeURIComponent(campaignId)}/send`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ confirm }),
+      }
+    ),
+  upsertBusinessReseller: (input: {
+    id?: string;
+    storeId: string;
+    name: string;
+    businessName?: string;
+    phone: string;
+    tier?: ResellerTier;
+    discountPercentOverride?: number;
+    creditLimit?: number;
+    active?: boolean;
+    notes?: string;
+  }) =>
+    apiJson<{ reseller: BusinessReseller; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/resellers',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  updateWholesaleTiers: (tiers: WholesaleTierRule[]) =>
+    apiJson<{ tiers: WholesaleTierRule[]; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/wholesale-tiers',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ tiers }),
+      }
+    ),
+  queryBusinessAiAssistant: (input: {
+    storeId?: string;
+    question: string;
+    useGemini?: boolean;
+  }) =>
+    apiJson<BusinessAiQueryResponse>('/api/business/ai/query', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  upsertBusinessStaff: (input: {
+    id?: string;
+    storeId: string;
+    name: string;
+    phone?: string;
+    username?: string;
+    role: BusinessRole;
+    active?: boolean;
+  }) =>
+    apiJson<{ member: BusinessStaffMember; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/staff',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  deleteBusinessStaff: (id: string, storeId: string) =>
+    apiJson<{ ok: boolean; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/staff/${encodeURIComponent(id)}?storeId=${encodeURIComponent(storeId)}`,
+      { method: 'DELETE' }
+    ),
+  restoreBusinessBackup: (rawJson: string, mode: 'REPLACE' | 'MERGE' = 'REPLACE') =>
+    apiJson<{ report: BackupRestoreReport; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/backup/restore',
+      {
+        method: 'POST',
+        body: JSON.stringify({ rawJson, mode }),
+      }
+    ),
+  getBusinessPrinters: (storeId?: string) =>
+    apiJson<{
+      printers: PrinterProfile[];
+      jobs: PrintJobRecord[];
+      recoveryWarnings: string[];
+    }>(
+      `/api/business/printers${storeId ? `?storeId=${encodeURIComponent(storeId)}` : ''}`
+    ),
+  upsertBusinessPrinter: (input: {
+    id?: string;
+    storeId?: string;
+    name: string;
+    connectionType: PrinterConnectionType;
+    bluetoothAddress?: string;
+    bluetoothName?: string;
+    tcpHost?: string;
+    tcpPort?: number;
+    isDefault?: boolean;
+    enabled?: boolean;
+    template?: Partial<PrinterTemplateConfig>;
+  }) =>
+    apiJson<{ printer: PrinterProfile; snapshot: BusinessCenterSnapshot }>(
+      '/api/business/printers',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }
+    ),
+  deleteBusinessPrinter: (id: string, storeId: string) =>
+    apiJson<{ ok: boolean; snapshot: BusinessCenterSnapshot }>(
+      `/api/business/printers/${encodeURIComponent(id)}?storeId=${encodeURIComponent(storeId)}`,
+      { method: 'DELETE' }
+    ),
+  testBusinessPrinterConnection: (id: string, storeId?: string) =>
+    apiJson<{
+      ok: boolean;
+      printer: PrinterProfile;
+      latencyMs?: number;
+      message: string;
+      requiresNativeBridge?: boolean;
+      snapshot: BusinessCenterSnapshot;
+    }>(`/api/business/printers/${encodeURIComponent(id)}/test-connection`, {
+      method: 'POST',
+      body: JSON.stringify({ storeId }),
+    }),
+  testPrintBusinessPrinter: (id: string, storeId?: string) =>
+    apiJson<{
+      job: PrintJobRecord;
+      printer: PrinterProfile;
+      snapshot: BusinessCenterSnapshot;
+    }>(`/api/business/printers/${encodeURIComponent(id)}/test-print`, {
+      method: 'POST',
+      body: JSON.stringify({ storeId }),
+    }),
+  previewBusinessInvoice: (input: {
+    storeId?: string;
+    orderIdOrCode: string;
+    printerId?: string;
+    paperSize?: PrinterPaperSize;
+    isReprint?: boolean;
+    templateOverride?: Partial<PrinterTemplateConfig>;
+  }) =>
+    apiJson<InvoiceRenderPayload>('/api/business/printers/preview', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  printBusinessReceipt: (input: {
+    storeId?: string;
+    printerId?: string;
+    orderIdOrCode?: string;
+    kind?: PrintJobKind;
+    isReprint?: boolean;
+    copies?: number;
+  }) =>
+    apiJson<{
+      job: PrintJobRecord;
+      printer: PrinterProfile;
+      invoice?: InvoiceRenderPayload;
+      snapshot: BusinessCenterSnapshot;
+    }>('/api/business/printers/print', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  retryBusinessPrintJob: (jobId: string, storeId?: string) =>
+    apiJson<{
+      job: PrintJobRecord;
+      printer: PrinterProfile;
+      snapshot: BusinessCenterSnapshot;
+    }>(`/api/business/printers/jobs/${encodeURIComponent(jobId)}/retry`, {
+      method: 'POST',
+      body: JSON.stringify({ storeId }),
+    }),
+  ackBusinessPrintJob: (
+    jobId: string,
+    input: { storeId?: string; success: boolean; error?: string }
+  ) =>
+    apiJson<{
+      job: PrintJobRecord;
+      printer: PrinterProfile | null;
+      snapshot: BusinessCenterSnapshot;
+    }>(`/api/business/printers/jobs/${encodeURIComponent(jobId)}/ack`, {
+      method: 'POST',
+      body: JSON.stringify(input),
     }),
 };

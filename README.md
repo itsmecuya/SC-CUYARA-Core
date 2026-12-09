@@ -1,36 +1,58 @@
-# CUYARA Core
+# CUYARA Core — Developer Repository (`itsmecuya/SC-CUYARA-Core`)
 
-On-device Android WhatsApp automation platform (`com.cuyara.core`, `arm64-v8a`) combining a native Kotlin Android host (`BotForegroundService`, Javet `6.0.4` embedded Node.js runtime, FFmpegKit `8.1.9`) with a React + TypeScript control console, Express REST/WS API, `@whiskeysockets/baileys` 7.0.2, and encrypted config migration.
+On-device Android WhatsApp automation platform &amp; All-in-One Business Center (`com.cuyara.core`, `arm64-v8a`) built with React 19 + TypeScript + Tailwind CSS, Node.js/Express + WebSocket + `@whiskeysockets/baileys` 7.0.2, and a native Kotlin Android host (`BotForegroundService`, Javet `6.0.4`, FFmpegKit `8.1.9`, Bluetooth Classic SPP &amp; TCP 9100 ESC/POS bridge).
 
-> **Foundation Stage Notice (`CORE-FOUNDATION-01`):** CUYARA Core is initialized from the stable CUYARA Lite v1.1.0 baseline (`commit dc2dea38d3794d0c80e25a57ab4812da7afc32b4`) with completely isolated application identity, storage, session directories, signing variables, and encrypted config migration. Pre-compiled Android bundle assets (`android/app/src/main/assets/`), APK compilation, and physical device testing await authorization in subsequent stages.
+> **Strict Separation Policy:** `CUYARA Core` (`com.cuyara.core`, repos `itsmecuya/SC-CUYARA-Core` / `itsmecuya/CUYARA-Core`) is completely isolated from `CUYARA Lite` (`com.cuyara.lite`). Never share signing keystores, WhatsApp `auth_info_baileys` sessions, or user credentials between Core and Lite.
 
-- **Application Name**: `CUYARA Core`
-- **Target Application ID**: `com.cuyara.core` (Debug: `com.cuyara.core.debug`)
-- **Kotlin Namespace**: `com.cuyara.core`
-- **Foundation Version**: `1.0.0` (`versionCode = 1`)
-- **Target Release Artifact**: `CUYARA.Core.v1.0.0.1.apk` (`arm64-v8a`, 16 KB ELF page-size aligned, APK Signature v2 & v3, keystore alias `cuyara-core`)
-- **Source Repository**: `https://github.com/itsmecuya/SC-CUYARA-Core` (`main`)
-- **Public Releases Repository**: `https://github.com/itsmecuya/CUYARA-Core`
-- **Developer**: **SURYA ALFARIZKY** (`@ITSME.CUYA`)
+---
 
-## Key Foundation Architecture
+## Technical Architecture
 
-1. **Full Co-Install Isolation from CUYARA Lite (`com.cuyara.lite`)**:
-   - Separate Android application ID, Kotlin package `com.cuyara.core.*`, notification channel (`cuyara_core_runtime`), FileProvider authority (`${applicationId}.fileprovider`), Android intent actions (`com.cuyara.core.action.*`), WebView bridge (`__CuyaraCoreSystemBridge`), and native RPC (`__CuyaraCoreNativeRpc`).
-   - Independent storage paths (`filesDir/core_bot/`, `filesDir/core_data/`, `filesDir/core_downloads/`, host `data/core/`) and isolated cryptographic wrappers (`.keystore_core_master.enc`, `cuyara-core-secret-salt-v1`). Never reads or copies Lite WhatsApp sessions.
-2. **Encrypted Configuration & Workflow Migration (`CUYARA_CORE_CONFIG_MIGRATION_V1`)**:
-   - Implemented in `server/configMigration.ts` and exposed at `/api/bot/migration/{export,preview,import}` using AES-256-GCM + scrypt key derivation.
-   - Allows exporting/importing Core settings, priority/alert lists, templates, profiles, forwarding rules, declarative workflows, and plugin settings while strictly rejecting WhatsApp sessions (`auth_info_baileys`, `creds`), PINs, tokens, or API keys.
-   - Supports one-way import from CUYARA Lite encrypted config backups (`CUYARA_ENC_BACKUP_V1`) with conflict preview and resolution strategies (`SKIP_EXISTING`, `OVERWRITE`, `RENAME_DUPLICATES`, `REPLACE_ALL`).
-3. **Core Release Signing Separation**:
-   - Configured in `android/app/build.gradle.kts` and `.github/workflows/ci-build.yml` using dedicated `CUYARA_CORE_*` environment variables and GitHub Secrets with alias `cuyara-core`, fail-closed Release signing guards, and zero hardcoded secrets or fallback to Lite keys.
-4. **Control Center & Core Capabilities**:
-   - Preserves the modular Core runtime engine (`RuntimeLifecycleSupervisor`, `RuntimeRecoveryCoordinator`), Multi-Bot isolation, Group Automation Suite (34 features), Group Intelligence, Personal Tools (`#jadwal`, `#ingat`, `#todo`, `#save`, `#vault`), Media/Sticker/PDF/QR engines, Business Store, and Diagnostics.
-   - See `docs/UI_UX_PROPOSAL.md` for the 5-category feature migration matrix, Android runtime/recovery map, and 3 UI/UX design proposals awaiting owner approval.
+| Layer | Key Modules | Purpose |
+| :--- | :--- | :--- |
+| **Android Native Host** | `android/app/src/main/java/com/cuyara/core/` | `MainActivity` (scoped runtime permissions incl. Android 12+ Bluetooth Nearby Devices), `BotForegroundService` (`dataSync`), `LocalNodeRuntimeEngine` (Javet), `AndroidBotBridgeHost` (`__CuyaraCoreNativeRpc` for RFCOMM SPP &amp; TCP ESC/POS printing). |
+| **Core Backend &amp; WhatsApp** | `server/whatsappRuntime.ts`, `server/runtimeIntelligence.ts`, `server/telemetryEventBus.ts`, `server/automationEngine.ts`, `server/openPluginHost.ts`, `server/localSecurityManager.ts`, `server/geminiClient.ts` | Baileys 7.0.2 connection lifecycle (QR + Pairing Code), self-healing watchdog, `CoreTelemetryBus`, `IF`/`ELSE-IF`/`ELSE` automation engine, sandboxed plugin host, scoped LAN auth (`READ_ONLY`/`OPERATOR`/`ADMIN_LAN`), AES-256-GCM config migration. |
+| **Business Center Engine** | `server/businessTypes.ts`, `server/businessStoreEngine.ts`, `server/storeManager.ts`, `server/businessWhatsappHandler.ts`, `server/businessAiAssistant.ts` | Multi-store management, POS checkout + idempotency deduplication, WAL (`business-center.wal.jsonl`) + `.bak` recovery + exclusive transaction mutex, server-enforced RBAC (`OWNER`..`AUDITOR`), WhatsApp storefront, P&amp;L financial analytics, validated JSON Backup/Restore (`MERGE`/`REPLACE`). |
+| **Thermal Printer &amp; Invoice** | `server/businessPrinterEngine.ts` | ESC/POS binary generator (`58MM`/`80MM`/`CUSTOM` columns, CP437 sanitization, `GS ( k` QR Code, auto-cut, cash drawer kick), HTML-escaped A4 invoice renderer, SSRF-protected LAN TCP `9100` dispatch, and print queue retry/ack. |
+| **Frontend Console** | `src/components/`, `src/core/controlApiClient.ts`, `src/core/nativePrinterBridge.ts`, `src/core/posOfflineQueue.ts` | Obsidian Emerald Core UI (`#070B12` / `#0E1523` / `#10B981` / `#06B6D4`), POS with offline sync queue, Inventory, Orders &amp; Refunds, Printer &amp; Invoice Manager, RBAC &amp; Backup Restore. |
 
-## Workspace Checks (No-Build Foundation Stage)
+---
+
+## Development &amp; Verification Commands
 
 ```bash
+# 1. Install dependencies
+npm install
+
+# 2. TypeScript type-check & ESLint check
 npm run lint
-npx --yes tsx --test --test-concurrency=1 src/core/*.test.ts server/*.test.ts
+
+# 3. Run unit & integration test suites (sequential file concurrency)
+npx tsx --test --test-concurrency=1 src/core/*.test.ts server/*.test.ts
+
+# 4. Production frontend build & Android asset bundling (server-bundle.cjs, web/, project.zip)
+npm run build
+npm run bundle:android-assets
 ```
+
+---
+
+## Android Signing &amp; CI Workflow (`.github/workflows/ci-build.yml`)
+
+- **Signing Scheme:** APK Signature Scheme v2 &amp; v3, `arm64-v8a` only, 16 KB ELF page-size aligned (`minSdk 26`, `targetSdk 36`, `versionCode = 1`, `versionName = "1.0.0"`).
+- **Expected Release Certificate SHA-256 (enforced fail-closed by default in CI):**  
+  `5C:60:50:9C:4D:B3:A5:2F:54:55:2B:06:E0:97:96:18:03:3A:05:DE:04:7D:6E:D2:E3:F4:16:37:7F:8C:52:DE`
+- **Required GitHub Secrets (`itsmecuya/SC-CUYARA-Core`):**
+  - `CUYARA_CORE_KEYSTORE_BASE64`: Base64-encoded PKCS12/JKS keystore (must NEVER be committed to Git)
+  - `CUYARA_CORE_STORE_PASSWORD`: Keystore password
+  - `CUYARA_CORE_KEY_ALIAS`: `cuyara-core`
+  - `CUYARA_CORE_KEY_PASSWORD`: Key password
+  - `CUYARA_CORE_RELEASE_TOKEN`: GitHub PAT (`contents: write` on `itsmecuya/CUYARA-Core`) for stable tag `vX.Y.Z` publishing &amp; public README/SVG asset sync (`docs/distribution/` -> `README.md` + `assets/`)
+- **Optional GitHub Secrets (Debug CI APK updates):** `CUYARA_CORE_DEBUG_KEYSTORE_BASE64`, `CUYARA_CORE_DEBUG_STORE_PASSWORD`, `CUYARA_CORE_DEBUG_KEY_ALIAS`, `CUYARA_CORE_DEBUG_KEY_PASSWORD`.
+
+---
+
+## Honest Current Verification Boundary
+
+- **Verified in Node/Web Sandbox:** TypeScript compilation, Vite production bundle, Android asset bundling, full backend/core unit &amp; integration tests (including RBAC 403 enforcement, WAL recovery, ESC/POS + loopback TCP printer server, and Business Center workflows), plus live HTTP server endpoint checks.
+- **Pending External CI / Physical Hardware:** Android Gradle APK compilation (`assembleDebug` / `assembleRelease` — no JDK/Android SDK in Linux sandbox), `apksigner` / 16 KB ELF verification in GitHub Actions, and physical Android pairing tests with real Bluetooth SPP &amp; TCP thermal printers.

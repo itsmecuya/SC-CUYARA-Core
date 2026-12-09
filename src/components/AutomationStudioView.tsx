@@ -48,6 +48,9 @@ const TRIGGER_TYPES: AutomationTriggerType[] = [
   'SCHEDULE_TICK',
   'OUTGOING_MESSAGE',
   'PLUGIN_EVENT',
+  'BUSINESS_LOW_STOCK',
+  'BUSINESS_ORDER_CREATED',
+  'BUSINESS_PAYMENT_PAID',
 ];
 
 const CONDITION_FIELDS: AutomationCondition['field'][] = [

@@ -124,6 +124,13 @@ class MainActivity : AppCompatActivity() {
             refreshLocationAsyncAndDispatch()
         }
 
+    private val bluetoothPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+            if (::systemBridge.isInitialized) {
+                systemBridge.dispatchStatusToWeb()
+            }
+        }
+
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val callback = filePathCallback ?: return@registerForActivityResult
@@ -188,7 +195,8 @@ class MainActivity : AppCompatActivity() {
         bridgeHost = AndroidBotBridgeHost(
             context = applicationContext,
             webView = webView,
-            storage = storageLayout
+            storage = storageLayout,
+            onRequestBluetoothPermission = { requestBluetoothPermissionsOrSettings() }
         )
         webView.addJavascriptInterface(bridgeHost, AndroidBotBridgeHost.JS_INTERFACE_NAME)
 
@@ -402,6 +410,30 @@ class MainActivity : AppCompatActivity() {
             return
         }
         reliabilityManager.openAppDetailsSettings(this)
+    }
+
+    private fun requestBluetoothPermissionsOrSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val missing = listOf(
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN
+            ).filter {
+                ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+            }
+            if (missing.isEmpty()) return
+            val shouldAsk = missing.any { perm ->
+                ActivityCompat.shouldShowRequestPermissionRationale(this, perm)
+            } || !reliabilityManager.hasAskedLocationPermission()
+            if (shouldAsk || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    bluetoothPermissionLauncher.launch(missing.toTypedArray())
+                    return
+                } catch (_: Throwable) {
+                    // Fallback to app settings below
+                }
+            }
+            reliabilityManager.openAppDetailsSettings(this)
+        }
     }
 
     fun ensureForegroundServiceStarted(): Boolean {

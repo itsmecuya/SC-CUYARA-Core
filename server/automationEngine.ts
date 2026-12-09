@@ -71,6 +71,9 @@ const ALLOWED_TRIGGERS = new Set<AutomationTriggerType>([
   'GROUP_EVENT',
   'SCHEDULE_TICK',
   'PLUGIN_EVENT',
+  'BUSINESS_LOW_STOCK',
+  'BUSINESS_ORDER_CREATED',
+  'BUSINESS_PAYMENT_PAID',
 ]);
 
 function renderTemplate(template: string, ctx: AutomationRuntimeContext): string {

@@ -116,7 +116,9 @@ export class MultiBotManager {
     );
     registerGlobalGeminiConfigResolver(() => this.sharedAiSettings.resolveGeminiConfig());
     this.sharedPluginStore = new PluginStoreManager();
-    this.sharedStoreManager = new StoreManager(this.storageRootDir, this.sharedLogger);
+    this.sharedStoreManager = new StoreManager(this.storageRootDir, this.sharedLogger, {
+      telemetryBus: this.telemetryBus,
+    });
     this.sharedPaymentManager = new PaymentManager(
       this.storageRootDir,
       this.sharedSecretCrypto,
@@ -382,7 +384,9 @@ export class MultiBotManager {
     const tenantLogger = new StructuredBotLogger(120, { botId: `tenant_${cleanUid}`, botLabel: cleanUid });
     const secretCrypto = new SecretCrypto(tenantRoot);
     const aiSettings = new AiSettingsManager(tenantRoot, secretCrypto, tenantLogger);
-    const storeManager = new StoreManager(tenantRoot, tenantLogger);
+    const storeManager = new StoreManager(tenantRoot, tenantLogger, {
+      telemetryBus: this.telemetryBus,
+    });
     const paymentManager = new PaymentManager(tenantRoot, secretCrypto, tenantLogger, (orderCodeOrId, paymentRef) =>
       storeManager.markOrderPaidByRef(orderCodeOrId, paymentRef)
     );

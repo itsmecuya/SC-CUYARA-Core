@@ -17,6 +17,18 @@ import {
 import type { PublicUserAccount, UserRole } from './userAuthManager.ts';
 import { VISUAL_WORKFLOW_TEMPLATES } from './groupIntelligenceEngine.ts';
 import { CUYARA_FEATURE_REGISTRY } from '../src/core/groupFeatureRegistry.ts';
+import {
+  BUSINESS_ROLE_RANK,
+  type BusinessRole,
+  type BusinessStoreSettings,
+  type OfflinePosSyncItem,
+  type PrintJobKind,
+  type PrinterConnectionType,
+  type PrinterPaperSize,
+  type PrinterTemplateConfig,
+  type WholesaleTierRule,
+} from './businessTypes.ts';
+import type { BusinessStoreEngine } from './businessStoreEngine.ts';
 import type {
   AiAssistMode,
   AiProviderId,
@@ -199,8 +211,111 @@ function sendRouteError(
   }
   const rawMsg = err instanceof Error ? err.message : fallbackMsg;
   const msg = sanitizeLogText(rawMsg);
-  const status = msg.includes('tidak ditemukan') ? 404 : fallbackStatus;
+  const status = msg.startsWith('Akses ditolak')
+    ? 403
+    : msg.includes('tidak ditemukan')
+      ? 404
+      : fallbackStatus;
   res.status(status).json({ error: msg });
+}
+
+const VALID_BUSINESS_ROLES = new Set<BusinessRole>([
+  'OWNER',
+  'ADMIN',
+  'MANAGER',
+  'CASHIER',
+  'INVENTORY',
+  'MARKETING',
+  'AUDITOR',
+]);
+
+function resolveBusinessContext(
+  req: AuthenticatedRequest,
+  engine?: BusinessStoreEngine,
+  storeIdHint?: string,
+  ownerSecurityConfigured?: boolean
+): { actor: string; role: BusinessRole; serverMaxRole: BusinessRole } {
+  let serverMaxRole: BusinessRole = 'AUDITOR';
+
+  if (req.authUser) {
+    if (req.authUser.role === 'ADMIN') {
+      serverMaxRole = 'OWNER';
+    } else if (engine) {
+      const staff = engine.getStaffMemberByUsername(req.authUser.username, storeIdHint);
+      if (staff) {
+        if (!staff.active) {
+          throw new BotAccessDeniedError(
+            `Akses ditolak: akun staf "${req.authUser.username}" sedang dinonaktifkan.`
+          );
+        }
+        serverMaxRole = staff.role;
+      } else {
+        serverMaxRole = 'MANAGER';
+      }
+    } else {
+      serverMaxRole = 'MANAGER';
+    }
+  } else if (req.lanDashboardToken) {
+    const scope = normalizeLanScope(req.lanDashboardToken.scope);
+    if (scope === 'READ_ONLY') {
+      serverMaxRole = 'AUDITOR';
+    } else if (scope === 'OPERATOR') {
+      serverMaxRole = 'MANAGER';
+    } else {
+      serverMaxRole =
+        req.ownerSessionValid || req.ownerReauthValid || !ownerSecurityConfigured
+          ? 'OWNER'
+          : 'ADMIN';
+    }
+  } else if (req.verifiedLocalLoopback || isLoopbackIp(req.socket?.remoteAddress)) {
+    serverMaxRole = 'OWNER';
+  } else {
+    serverMaxRole = 'AUDITOR';
+  }
+
+  const actor =
+    req.authUser?.username ||
+    (req.lanDashboardToken ? `lan:${req.lanDashboardToken.label}` : '') ||
+    (req.verifiedLocalLoopback || isLoopbackIp(req.socket?.remoteAddress) ? 'local-owner' : 'remote-client');
+
+  const rawHeader = String(req.headers['x-business-role'] ?? '')
+    .trim()
+    .toUpperCase();
+
+  if (rawHeader) {
+    if (!VALID_BUSINESS_ROLES.has(rawHeader as BusinessRole)) {
+      engine?.recordSecurityAudit({
+        storeId: storeIdHint,
+        actor,
+        role: serverMaxRole,
+        action: 'RBAC_INVALID_ROLE_HEADER',
+        entityType: 'SECURITY',
+        entityId: req.path,
+        detail: `Header x-business-role tidak valid (${rawHeader}) pada ${req.method} ${req.path}`,
+        outcome: 'BLOCKED',
+      });
+      throw new BotAccessDeniedError('Akses ditolak: nilai peran bisnis tidak valid.');
+    }
+    const requestedRole = rawHeader as BusinessRole;
+    if (BUSINESS_ROLE_RANK[requestedRole] > BUSINESS_ROLE_RANK[serverMaxRole]) {
+      engine?.recordSecurityAudit({
+        storeId: storeIdHint,
+        actor,
+        role: serverMaxRole,
+        action: 'RBAC_ESCALATION_BLOCKED',
+        entityType: 'SECURITY',
+        entityId: req.path,
+        detail: `Percobaan eskalasi peran ditolak (${requestedRole} > ${serverMaxRole}) pada ${req.method} ${req.path}`,
+        outcome: 'BLOCKED',
+      });
+      throw new BotAccessDeniedError(
+        `Akses ditolak: peran yang diminta (${requestedRole}) melebihi otoritas terverifikasi (${serverMaxRole}).`
+      );
+    }
+    return { actor, role: requestedRole, serverMaxRole };
+  }
+
+  return { actor, role: serverMaxRole, serverMaxRole };
 }
 
 function extractBearerToken(req: Request): string {
@@ -4758,6 +4873,838 @@ export function createBotApiRouter(
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Type', file.mimeType);
     res.sendFile(file.absPath);
+  });
+
+  // --- CUYARA All-in-One Business Center (/api/business/*) ---
+  const resolveBusinessManager = (req: AuthenticatedRequest) => {
+    const tenant = resolveTenant(req);
+    return tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+  };
+  const getBusinessCtx = (
+    req: AuthenticatedRequest,
+    engine: BusinessStoreEngine,
+    storeIdHint?: string
+  ) => resolveBusinessContext(req, engine, storeIdHint, Boolean(ownerSecurity?.isConfigured()));
+
+  router.get('/business/snapshot', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const storeId = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : undefined;
+      const engine = resolveBusinessManager(req).getEngine();
+      const { role } = getBusinessCtx(req, engine, storeId);
+      engine.requirePermission(role, 'product:read');
+      res.json(engine.getCenterSnapshot(storeId || undefined));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat snapshot Business Center.');
+    }
+  });
+
+  router.post('/business/stores', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const { actor, role } = getBusinessCtx(req, engine);
+      const store = engine.createStore(req.body ?? {}, actor, role);
+      res.json({ store, snapshot: engine.getCenterSnapshot(store.id) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat toko baru.');
+    }
+  });
+
+  router.put('/business/stores/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetId = String(req.params.id ?? '').trim();
+      const engine = resolveBusinessManager(req).getEngine();
+      const { actor, role } = getBusinessCtx(req, engine, targetId);
+      const store = engine.updateStore(
+        targetId,
+        (req.body ?? {}) as Parameters<typeof engine.updateStore>[1],
+        actor,
+        role
+      );
+      res.json({ store, snapshot: engine.getCenterSnapshot(store.id) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui toko.');
+    }
+  });
+
+  router.post('/business/stores/:id/activate', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetId = String(req.params.id ?? '').trim();
+      const engine = resolveBusinessManager(req).getEngine();
+      const { role } = getBusinessCtx(req, engine, targetId);
+      engine.requirePermission(role, 'store:manage');
+      res.json(engine.setActiveStore(targetId));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengaktifkan toko.');
+    }
+  });
+
+  router.post('/business/stores/:id/archive', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetId = String(req.params.id ?? '').trim();
+      const engine = resolveBusinessManager(req).getEngine();
+      const { actor, role } = getBusinessCtx(req, engine, targetId);
+      const archive = req.body?.archive !== false;
+      const store = engine.archiveStore(targetId, archive, actor, role);
+      res.json({ store, snapshot: engine.getCenterSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengubah status arsip toko.');
+    }
+  });
+
+  router.post('/business/stores/:id/logo', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetId = String(req.params.id ?? '').trim();
+      const engine = resolveBusinessManager(req).getEngine();
+      const { role } = getBusinessCtx(req, engine, targetId);
+      engine.requirePermission(role, 'store:manage');
+      const store = engine.uploadProfileLogo(String(req.body?.imageBase64 ?? ''), targetId);
+      res.json({ store, snapshot: engine.getCenterSnapshot(store.id) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengunggah logo toko.');
+    }
+  });
+
+  router.post('/business/categories', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const category = engine.upsertCategory(req.body ?? {}, actor, role);
+      res.json({ category, snapshot: engine.getCenterSnapshot(category.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan kategori.');
+    }
+  });
+
+  router.delete('/business/categories/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? req.body?.storeId ?? engine.getActiveStore().id);
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      engine.deleteCategory(storeId, String(req.params.id ?? '').trim(), actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus kategori.');
+    }
+  });
+
+  router.post('/business/products', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const product = engine.upsertProduct(req.body ?? {}, actor, role);
+      res.json({ product, snapshot: engine.getCenterSnapshot(product.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan produk.');
+    }
+  });
+
+  router.delete('/business/products/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? engine.getActiveStore().id);
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      engine.deleteProduct(String(req.params.id ?? '').trim(), storeId, actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus produk.');
+    }
+  });
+
+  router.get('/business/products/export-csv', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : undefined;
+      const { role } = getBusinessCtx(req, engine, storeId);
+      engine.requirePermission(role, 'product:read');
+      const csv = engine.exportProductsCsv(storeId || undefined);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="cuyara-products.csv"');
+      res.send(csv);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengekspor CSV produk.');
+    }
+  });
+
+  router.post('/business/products/import-csv', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const result = engine.importProductsCsv(String(req.body?.csvText ?? ''), storeId, actor, role);
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengimpor CSV produk.');
+    }
+  });
+
+  router.post('/business/inventory/movement', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const result = await engine.runExclusiveTransaction(() =>
+        engine.recordStockMovement(req.body ?? {}, actor, role)
+      );
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(result.product.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mencatat pergerakan stok.');
+    }
+  });
+
+  router.post('/business/inventory/transfer', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.fromStoreId === 'string' ? req.body.fromStoreId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const result = await engine.runExclusiveTransaction(() =>
+        engine.transferStockBetweenStores(req.body ?? {}, actor, role)
+      );
+      res.json({ ...result, snapshot: engine.getCenterSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mentransfer stok antar toko.');
+    }
+  });
+
+  router.get('/business/inventory/valuation', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : undefined;
+      const { role } = getBusinessCtx(req, engine, storeId);
+      engine.requirePermission(role, 'inventory:read');
+      res.json(engine.getInventoryValuation(storeId || undefined));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghitung valuasi stok.');
+    }
+  });
+
+  router.post('/business/suppliers', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const supplier = engine.upsertSupplier(req.body ?? {}, actor, role);
+      res.json({ supplier, snapshot: engine.getCenterSnapshot(supplier.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan supplier.');
+    }
+  });
+
+  router.post('/business/purchases', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const purchase = await engine.runExclusiveTransaction(() =>
+        engine.recordPurchase(req.body ?? {}, actor, role)
+      );
+      res.json({ purchase, snapshot: engine.getCenterSnapshot(purchase.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mencatat pembelian stok.');
+    }
+  });
+
+  router.post('/business/customers', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const customer = engine.upsertCustomer(req.body ?? {}, actor, role);
+      res.json({ customer, snapshot: engine.getCenterSnapshot(customer.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan data pelanggan.');
+    }
+  });
+
+  router.post('/business/customers/opt-in', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.body?.storeId ?? engine.getActiveStore().id);
+      const { role } = getBusinessCtx(req, engine, storeId);
+      engine.requirePermission(role, 'customer:write');
+      const customer = engine.setCustomerMarketingOptIn(
+        storeId,
+        String(req.body?.phone ?? ''),
+        Boolean(req.body?.optIn)
+      );
+      if (!customer) {
+        res.status(404).json({ error: 'Pelanggan tidak ditemukan.' });
+        return;
+      }
+      res.json({ customer, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengubah preferensi opt-in pelanggan.');
+    }
+  });
+
+  router.post('/business/cart/calculate', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.body?.storeId ?? engine.getActiveStore().id);
+      const { role } = getBusinessCtx(req, engine, storeId);
+      engine.requirePermission(role, 'product:read');
+      const result = engine.calculateCart({ ...(req.body ?? {}), storeId });
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghitung keranjang belanja.');
+    }
+  });
+
+  router.post('/business/orders', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const result = await engine.runExclusiveTransaction(() =>
+        engine.createOrder(req.body ?? {}, actor, role)
+      );
+      if (!result.duplicateSkipped) {
+        try {
+          const rt = resolveRuntime(req);
+          void rt.notifyStoreTransaction(
+            `🛒 *TRANSAKSI BARU ${result.order.orderCode}*\nKanal: ${result.order.channel}\nPelanggan: ${result.order.customerName}\nTotal: Rp ${result.order.totalAmount.toLocaleString('id-ID')}\nStatus: ${result.order.orderStatus} · Bayar: ${result.order.paymentStatus}`
+          );
+        } catch {
+          // Optional runtime notification when WA bot isn't initialized yet
+        }
+      }
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(result.order.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat pesanan.');
+    }
+  });
+
+  router.put('/business/orders/:id/status', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const order = await engine.runExclusiveTransaction(() =>
+        engine.updateOrderStatus(String(req.params.id ?? '').trim(), req.body ?? {}, actor, role)
+      );
+      res.json({ order, snapshot: engine.getCenterSnapshot(order.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui status pesanan.');
+    }
+  });
+
+  router.get('/business/orders/:id/receipt', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : undefined;
+      const { role } = getBusinessCtx(req, engine, storeId);
+      engine.requirePermission(role, 'order:read');
+      const order = engine.getOrderByIdOrCode(String(req.params.id ?? '').trim(), storeId || undefined);
+      const receiptText = engine.buildReceiptText(order.id);
+      res.json({ receiptText });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat struk pesanan.');
+    }
+  });
+
+  router.delete('/business/orders/:id', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      await engine.runExclusiveTransaction(() =>
+        engine.deleteOrder(String(req.params.id ?? '').trim(), storeId || undefined, actor, role)
+      );
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId || undefined) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus pesanan.');
+    }
+  });
+
+  router.post('/business/transactions', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const result = await engine.runExclusiveTransaction(() =>
+        engine.recordTransaction(req.body ?? {}, actor, role)
+      );
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(result.order.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mencatat transaksi pembayaran.');
+    }
+  });
+
+  router.post('/business/transactions/refund', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const result = await engine.runExclusiveTransaction(() =>
+        engine.processRefund(req.body ?? {}, actor, role)
+      );
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(result.order.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memproses refund.');
+    }
+  });
+
+  router.post('/business/pos/shifts/open', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const shift = engine.openCashierShift(req.body ?? {}, actor, role);
+      res.json({ shift, snapshot: engine.getCenterSnapshot(shift.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuka shift kasir.');
+    }
+  });
+
+  router.post('/business/pos/shifts/:id/close', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const { actor, role } = getBusinessCtx(req, engine);
+      const shift = engine.closeCashierShift(
+        String(req.params.id ?? '').trim(),
+        req.body ?? {},
+        actor,
+        role
+      );
+      res.json({ shift, snapshot: engine.getCenterSnapshot(shift.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menutup shift kasir.');
+    }
+  });
+
+  router.post('/business/pos/sync', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const items = Array.isArray(req.body?.items) ? (req.body.items as OfflinePosSyncItem[]) : [];
+      const storeId = items[0]?.storeId;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const result = await engine.runExclusiveTransaction(() =>
+        engine.syncOfflinePosBatch(items, actor, role)
+      );
+      res.json({ ...result, snapshot: engine.getCenterSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyinkronkan antrean POS offline.');
+    }
+  });
+
+  router.post('/business/expenses', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const expense = engine.recordExpense(req.body ?? {}, actor, role);
+      res.json({ expense, snapshot: engine.getCenterSnapshot(expense.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mencatat biaya operasional.');
+    }
+  });
+
+  router.delete('/business/expenses/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? engine.getActiveStore().id);
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      engine.deleteExpense(storeId, String(req.params.id ?? '').trim(), actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus biaya operasional.');
+    }
+  });
+
+  router.get('/business/reports/financial', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const periodRaw = String(req.query.period ?? 'MONTHLY').toUpperCase();
+      const period =
+        periodRaw === 'DAILY' || periodRaw === 'WEEKLY' || periodRaw === 'CUSTOM'
+          ? periodRaw
+          : 'MONTHLY';
+      const storeId = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : undefined;
+      const { role } = getBusinessCtx(req, engine, storeId);
+      const fromMs = req.query.fromMs !== undefined ? Number(req.query.fromMs) : undefined;
+      const toMs = req.query.toMs !== undefined ? Number(req.query.toMs) : undefined;
+      const report = engine.generateFinancialReport(
+        { storeId: storeId || undefined, period, fromMs, toMs },
+        role
+      );
+      res.json(report);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyusun laporan keuangan bisnis.');
+    }
+  });
+
+  router.get('/business/reports/financial/export-csv', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const periodRaw = String(req.query.period ?? 'MONTHLY').toUpperCase();
+      const period =
+        periodRaw === 'DAILY' || periodRaw === 'WEEKLY' || periodRaw === 'CUSTOM'
+          ? periodRaw
+          : 'MONTHLY';
+      const storeId = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : undefined;
+      const { role } = getBusinessCtx(req, engine, storeId);
+      const report = engine.generateFinancialReport({ storeId: storeId || undefined, period }, role);
+      const csv = engine.exportFinancialReportCsv(report);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="cuyara-business-report.csv"');
+      res.send(csv);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengekspor CSV laporan keuangan.');
+    }
+  });
+
+  router.post('/business/promotions', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const promotion = engine.upsertPromotion(req.body ?? {}, actor, role);
+      res.json({ promotion, snapshot: engine.getCenterSnapshot(promotion.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan promosi.');
+    }
+  });
+
+  router.delete('/business/promotions/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? engine.getActiveStore().id);
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      engine.deletePromotion(storeId, String(req.params.id ?? '').trim(), actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus promosi.');
+    }
+  });
+
+  router.post('/business/campaigns', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const campaign = engine.createCampaign(req.body ?? {}, actor, role);
+      res.json({ campaign, snapshot: engine.getCenterSnapshot(campaign.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat draft campaign.');
+    }
+  });
+
+  router.post('/business/campaigns/:id/send', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const { actor, role } = getBusinessCtx(req, engine);
+      engine.requirePermission(role, 'marketing:manage');
+      if (req.body?.confirm !== true) {
+        res.status(400).json({ error: 'Konfirmasi eksplisit (confirm: true) diperlukan sebelum mengirim campaign WhatsApp.' });
+        return;
+      }
+      const { campaign, recipients } = engine.getEligibleCampaignRecipients(String(req.params.id ?? '').trim());
+      const rt = resolveRuntime(req);
+      if (rt.getInfo().connectionState !== 'CONNECTED') {
+        res.status(400).json({ error: 'WhatsApp belum terhubung untuk mengirim campaign.' });
+        return;
+      }
+      let sentCount = 0;
+      let failedCount = 0;
+      for (const customer of recipients) {
+        const text = `${campaign.messageTemplate
+          .replace(/\{nama\}/gi, customer.name)
+          .replace(/\{promo\}/gi, campaign.promotionCode || '-')}\n\n_(Balas #stoppromo jika tidak ingin menerima promo)_`;
+        const ok = await rt.sendBusinessDirectMessage(customer.phone, text);
+        if (ok) sentCount += 1;
+        else failedCount += 1;
+        if (recipients.length > 1) {
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      }
+      const updated = engine.markCampaignDispatched(campaign.id, { sentCount, failedCount }, actor, role);
+      res.json({ campaign: updated, snapshot: engine.getCenterSnapshot(campaign.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengirim campaign WhatsApp.');
+    }
+  });
+
+  router.post('/business/resellers', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const reseller = engine.upsertReseller(req.body ?? {}, actor, role);
+      res.json({ reseller, snapshot: engine.getCenterSnapshot(reseller.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan data reseller.');
+    }
+  });
+
+  router.put('/business/wholesale-tiers', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const { actor, role } = getBusinessCtx(req, engine);
+      const tiers = engine.updateWholesaleTiers(
+        Array.isArray(req.body?.tiers) ? (req.body.tiers as WholesaleTierRule[]) : [],
+        actor,
+        role
+      );
+      res.json({ tiers, snapshot: engine.getCenterSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui tier grosir.');
+    }
+  });
+
+  router.post('/business/ai/query', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { role } = getBusinessCtx(req, mgr.getEngine(), storeId);
+      const out = await mgr.getAiAssistant().queryBusinessAssistant({
+        storeId,
+        question: String(req.body?.question ?? ''),
+        role,
+        useGemini: typeof req.body?.useGemini === 'boolean' ? req.body.useGemini : true,
+      });
+      res.json(out);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memproses AI Business Assistant.');
+    }
+  });
+
+  router.post('/business/staff', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const member = engine.upsertStaffMember(req.body ?? {}, actor, role);
+      res.json({ member, snapshot: engine.getCenterSnapshot(member.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan staf bisnis.');
+    }
+  });
+
+  router.delete('/business/staff/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const storeId = String(req.query.storeId ?? engine.getActiveStore().id);
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      engine.deleteStaffMember(storeId, String(req.params.id ?? '').trim(), actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus staf bisnis.');
+    }
+  });
+
+  router.get('/business/backup/export', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const { role } = getBusinessCtx(req, engine);
+      engine.requirePermission(role, 'settings:manage');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="cuyara-business-center-backup.json"');
+      res.send(engine.exportBackupJson());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengekspor backup Business Center.');
+    }
+  });
+
+  router.post('/business/backup/restore', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const engine = resolveBusinessManager(req).getEngine();
+      const { actor, role } = getBusinessCtx(req, engine);
+      const rawJson =
+        typeof req.body?.rawJson === 'string'
+          ? req.body.rawJson
+          : req.body?.backup && typeof req.body.backup === 'object'
+            ? JSON.stringify(req.body.backup)
+            : '';
+      if (!rawJson.trim()) {
+        res.status(400).json({ error: 'Payload JSON backup wajib disertakan.' });
+        return;
+      }
+      const mode = req.body?.mode === 'MERGE' ? 'MERGE' : 'REPLACE';
+      const report = await engine.runExclusiveTransaction(() =>
+        engine.importBackupJson(rawJson, { mode, actor, role })
+      );
+      res.json({ report, snapshot: engine.getCenterSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal merestore backup Business Center.');
+    }
+  });
+
+  // --- Thermal Printer & Invoice Engine (/api/business/printers/*) ---
+  router.get('/business/printers', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const engine = mgr.getEngine();
+      const storeId = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : undefined;
+      const { role } = getBusinessCtx(req, engine, storeId);
+      const printerEngine = mgr.getPrinterEngine();
+      res.json({
+        printers: printerEngine.listPrinters(storeId || undefined, role),
+        jobs: printerEngine.listPrintJobs(storeId || undefined, role),
+        recoveryWarnings: engine.getRecoveryWarnings(),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat daftar printer & antrean cetak.');
+    }
+  });
+
+  router.post('/business/printers', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const engine = mgr.getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const body = (req.body ?? {}) as {
+        id?: string;
+        storeId?: string;
+        name: string;
+        connectionType: PrinterConnectionType;
+        bluetoothAddress?: string;
+        bluetoothName?: string;
+        tcpHost?: string;
+        tcpPort?: number;
+        isDefault?: boolean;
+        enabled?: boolean;
+        template?: Partial<PrinterTemplateConfig>;
+      };
+      const printer = mgr.getPrinterEngine().upsertPrinter(body, actor, role);
+      res.json({ printer, snapshot: engine.getCenterSnapshot(printer.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan profil printer.');
+    }
+  });
+
+  router.delete('/business/printers/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const engine = mgr.getEngine();
+      const storeId = String(req.query.storeId ?? engine.getActiveStore().id);
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      mgr.getPrinterEngine().deletePrinter(String(req.params.id ?? '').trim(), storeId, actor, role);
+      res.json({ ok: true, snapshot: engine.getCenterSnapshot(storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus profil printer.');
+    }
+  });
+
+  router.post('/business/printers/:id/test-connection', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const engine = mgr.getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { role } = getBusinessCtx(req, engine, storeId);
+      const result = await mgr
+        .getPrinterEngine()
+        .testConnection(String(req.params.id ?? '').trim(), storeId || undefined, role);
+      res.json({ ...result, snapshot: engine.getCenterSnapshot(result.printer.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menguji koneksi printer.');
+    }
+  });
+
+  router.post('/business/printers/:id/test-print', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const engine = mgr.getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const out = await mgr.getPrinterEngine().dispatchPrintJob(
+        {
+          storeId: storeId || undefined,
+          printerId: String(req.params.id ?? '').trim(),
+          kind: 'TEST_PRINT',
+        },
+        actor,
+        role
+      );
+      res.json({ ...out, snapshot: engine.getCenterSnapshot(out.printer.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menjalankan test print.');
+    }
+  });
+
+  router.post('/business/printers/preview', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const engine = mgr.getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { role } = getBusinessCtx(req, engine, storeId);
+      const payload = mgr.getPrinterEngine().previewInvoice(
+        {
+          storeId: storeId || undefined,
+          orderIdOrCode: String(req.body?.orderIdOrCode ?? '').trim(),
+          printerId: typeof req.body?.printerId === 'string' ? req.body.printerId.trim() : undefined,
+          paperSize: req.body?.paperSize as PrinterPaperSize | undefined,
+          isReprint: Boolean(req.body?.isReprint),
+          templateOverride: req.body?.templateOverride as Partial<PrinterTemplateConfig> | undefined,
+        },
+        role
+      );
+      res.json(payload);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat pratinjau struk/invoice.');
+    }
+  });
+
+  router.post('/business/printers/print', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const engine = mgr.getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const out = await mgr.getPrinterEngine().dispatchPrintJob(
+        {
+          storeId: storeId || undefined,
+          printerId: typeof req.body?.printerId === 'string' ? req.body.printerId.trim() : undefined,
+          orderIdOrCode: typeof req.body?.orderIdOrCode === 'string' ? req.body.orderIdOrCode.trim() : undefined,
+          kind: req.body?.kind as PrintJobKind | undefined,
+          isReprint: Boolean(req.body?.isReprint),
+          copies: typeof req.body?.copies === 'number' ? req.body.copies : 1,
+        },
+        actor,
+        role
+      );
+      res.json({ ...out, snapshot: engine.getCenterSnapshot(out.printer.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mencetak struk/invoice.');
+    }
+  });
+
+  router.post('/business/printers/jobs/:id/retry', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const engine = mgr.getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const out = await mgr
+        .getPrinterEngine()
+        .retryPrintJob(String(req.params.id ?? '').trim(), storeId || undefined, actor, role);
+      res.json({ ...out, snapshot: engine.getCenterSnapshot(out.printer.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengulang antrean cetak.');
+    }
+  });
+
+  router.post('/business/printers/jobs/:id/ack', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveBusinessManager(req);
+      const engine = mgr.getEngine();
+      const storeId = typeof req.body?.storeId === 'string' ? req.body.storeId.trim() : undefined;
+      const { actor, role } = getBusinessCtx(req, engine, storeId);
+      const out = mgr.getPrinterEngine().ackNativePrintJob(
+        String(req.params.id ?? '').trim(),
+        {
+          storeId: storeId || undefined,
+          success: req.body?.success !== false,
+          error: typeof req.body?.error === 'string' ? req.body.error : undefined,
+        },
+        actor,
+        role
+      );
+      res.json({ ...out, snapshot: engine.getCenterSnapshot(out.job.storeId) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui status hasil cetak.');
+    }
   });
 
   // --- Payment Settings & Static / Dynamic QRIS (Per-User Tenant Isolated) ---

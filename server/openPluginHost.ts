@@ -63,10 +63,21 @@ const PROTECTED_CORE_COMMANDS = new Set([
   'sa',
   'qris',
   'produk',
+  'katalog',
+  'kategori',
   'harga',
   'stok',
+  'keranjang',
+  'cart',
+  'checkout',
   'pesanan',
   'bantuanstore',
+  'stoppromo',
+  'mulaipromo',
+  'bisnis',
+  'omzet',
+  'laporanstok',
+  'orderstatus',
   'ai',
   'self',
   'public',
@@ -78,7 +89,7 @@ const DISALLOWED_PLUGIN_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
     reason: 'Akses langsung ke folder/file kredensial auth WhatsApp dilarang demi keamanan sesi.',
   },
   {
-    pattern: /\.cuyara_master\.key|ai-settings\.json|payments\.json|bots\.json|business-store\.json/i,
+    pattern: /\.cuyara_master\.key|ai-settings\.json|payments\.json|bots\.json|business-store\.json|business-center\.json/i,
     reason: 'Akses langsung ke file kunci enkripsi, AI API key, pembayaran, atau registry internal dilarang.',
   },
   {
@@ -1196,6 +1207,8 @@ export class OpenPluginHost {
       'storage:plugin': ['storage:plugin', 'storage:write'],
       'storage:write': ['storage:plugin', 'storage:write'],
       'status:read': ['status:read'],
+      'business:read': ['business:read'],
+      'business:write': ['business:write'],
     };
 
     const hasPermission = (perm: string) => {
