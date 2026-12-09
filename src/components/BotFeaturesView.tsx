@@ -1,0 +1,1974 @@
+import React, { useEffect, useState } from 'react';
+import type {
+  AutoReadStoryConfig,
+  BotLanguage,
+  CommandExecutionResult,
+  CommandTriggerMode,
+  ForwardTargetMode,
+  ServerAutoResponderMatchMode,
+  ServerAutoResponderRule,
+  ServerPluginSnapshot,
+  ServerScheduledTask,
+  NewsletterAutoFollowSnapshot,
+  WhatsAppOnlinePrivacyAudience,
+  WhatsAppPrivacyAudience,
+  WhatsAppPrivacySettings,
+  WhatsAppPrivacyStatusSnapshot,
+} from '../core/autoReadStoryTypes';
+import { DEFAULT_EMOJI_PRESETS } from '../core/botBridge';
+import { controlApiClient } from '../core/controlApiClient';
+import { parseGroupIdentity, toBaileysGroupJid } from '../core/groupIdentity';
+import { formatIndonesianDateTime } from '../core/timeFormat';
+import { PulseStatusDot } from './StatusPrimitives';
+import { GeminiSmartAutoReplyPanel } from './GeminiSmartAutoReplyPanel';
+import { OpsToolkitPanel } from './OpsToolkitPanel';
+import { GroupManagementCenterPanel } from './GroupManagementCenterPanel';
+import { ConfirmActionModal } from './ConfirmActionModal';
+import {
+  Eye,
+  Heart,
+  Download,
+  EyeOff,
+  PhoneOff,
+  UserX,
+  ScanEye,
+  Languages,
+  Terminal,
+  Plus,
+  Trash2,
+  Send,
+  Sparkles,
+  FilePenLine,
+  MessageSquareOff,
+  Forward,
+  Bot,
+  Clock,
+  Radio,
+  RefreshCw,
+  ShieldCheck,
+  AlertTriangle,
+} from 'lucide-react';
+
+interface BotFeaturesViewProps {
+  config: AutoReadStoryConfig;
+  onUpdateConfig: (patch: Partial<AutoReadStoryConfig>) => Promise<void>;
+  onExecuteCommand: (commandText: string) => Promise<CommandExecutionResult>;
+  plugins?: ServerPluginSnapshot | null;
+  onUpsertAutoResponder?: (
+    rule: Omit<ServerAutoResponderRule, 'id' | 'hitCount' | 'lastTriggeredAtMs'> & { id?: string }
+  ) => Promise<void>;
+  onDeleteAutoResponder?: (id: string) => Promise<void>;
+  onUpsertScheduledTask?: (
+    task: Omit<ServerScheduledTask, 'id' | 'lastExecutedAtMs' | 'lastResultNote'> & { id?: string }
+  ) => Promise<void>;
+  onDeleteScheduledTask?: (id: string) => Promise<void>;
+  onOpenAiSettings?: () => void;
+}
+
+export const BotFeaturesView: React.FC<BotFeaturesViewProps> = ({
+  config,
+  onUpdateConfig,
+  onExecuteCommand,
+  plugins = null,
+  onUpsertAutoResponder,
+  onDeleteAutoResponder,
+  onUpsertScheduledTask,
+  onDeleteScheduledTask,
+  onOpenAiSettings,
+}) => {
+  const lang = config.language;
+  const [activeGroup, setActiveGroup] = useState<
+    'all' | 'ai' | 'status_media' | 'privacy' | 'group' | 'automation' | 'ops' | 'commands'
+  >('all');
+  const [customEmoji, setCustomEmoji] = useState('');
+  const [commandInput, setCommandInput] = useState('#menu');
+  const [commandResult, setCommandResult] = useState<CommandExecutionResult | null>(null);
+
+  const [targetMode, setTargetMode] = useState<ForwardTargetMode>(
+    config.forwardTargetMode ?? 'OWNER'
+  );
+  const [targetJidInput, setTargetJidInput] = useState(config.forwardTargetJid ?? '');
+  const [forwardError, setForwardError] = useState<string | null>(null);
+  const [forwardSavedNote, setForwardSavedNote] = useState<string | null>(null);
+
+  // Auto-responder create state
+  const [ruleName, setRuleName] = useState('');
+  const [rulePattern, setRulePattern] = useState('');
+  const [ruleMatchMode, setRuleMatchMode] = useState<ServerAutoResponderMatchMode>('CONTAINS');
+  const [ruleReplyText, setRuleReplyText] = useState('');
+
+  // Scheduler create state
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskTargetJid, setTaskTargetJid] = useState('status@broadcast');
+  const [taskMessagePayload, setTaskMessagePayload] = useState('');
+  const [taskIntervalMinutes, setTaskIntervalMinutes] = useState(60);
+
+  // Phase 9: Custom prefix input state
+  const [customPrefixInput, setCustomPrefixInput] = useState(config.customCommandPrefix ?? '');
+  const [customPrefixNote, setCustomPrefixNote] = useState<string | null>(null);
+
+  // Phase 11: WhatsApp Privacy Compatibility state
+  const [privacySnapshot, setPrivacySnapshot] = useState<WhatsAppPrivacyStatusSnapshot | null>(null);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
+  const [privacyFeedback, setPrivacyFeedback] = useState<string | null>(null);
+
+  // Newsletter Auto-Follow state
+  const [newsletterSnapshot, setNewsletterSnapshot] =
+    useState<NewsletterAutoFollowSnapshot | null>(null);
+  const [newsletterTargetInput, setNewsletterTargetInput] = useState('');
+  const [newsletterBusy, setNewsletterBusy] = useState(false);
+  const [newsletterFeedback, setNewsletterFeedback] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<
+    | { kind: 'newsletter'; id: string; label: string }
+    | { kind: 'responder'; id: string; label: string }
+    | { kind: 'task'; id: string; label: string }
+    | null
+  >(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const loadNewsletterSnapshot = async () => {
+    try {
+      const snap = await controlApiClient.getNewsletterStatus();
+      setNewsletterSnapshot(snap);
+    } catch {
+      // Runtime might still be booting
+    }
+  };
+
+  const loadPrivacySnapshot = async () => {
+    try {
+      const snap = await controlApiClient.getWhatsAppPrivacyStatus();
+      setPrivacySnapshot(snap);
+    } catch {
+      // Mock preview or booting runtime
+    }
+  };
+
+  useEffect(() => {
+    setTargetMode(config.forwardTargetMode ?? 'OWNER');
+    setTargetJidInput(config.forwardTargetJid ?? '');
+  }, [config.forwardTargetMode, config.forwardTargetJid]);
+
+  useEffect(() => {
+    setCustomPrefixInput(config.customCommandPrefix ?? '');
+  }, [config.customCommandPrefix]);
+
+  useEffect(() => {
+    void loadNewsletterSnapshot();
+    void loadPrivacySnapshot();
+  }, [config.autoFollowChannel]);
+
+  const featureRows: Array<{
+    key:
+      | 'autoReadStatus'
+      | 'autoLikeStatus'
+      | 'downloadMediaStatus'
+      | 'sensorNomor'
+      | 'antiTelpon'
+      | 'autoKickStory'
+      | 'viewOnce'
+      | 'antiDeleteMessage'
+      | 'antiEditMessage'
+      | 'autoFollowChannel';
+    group: 'status_media' | 'privacy' | 'group';
+    configKey: string;
+    defaultVal: boolean;
+    titleId: string;
+    titleEn: string;
+    descId: string;
+    descEn: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    {
+      key: 'autoReadStatus',
+      group: 'status_media',
+      configKey: 'autoReadStatus',
+      defaultVal: false,
+      titleId: 'Auto Read Status',
+      titleEn: 'Auto Read Status',
+      descId: 'Membaca/melihat status WhatsApp kontak secara otomatis segera setelah diposting.',
+      descEn: 'Automatically views contacts’ WhatsApp statuses as soon as they are posted.',
+      icon: Eye,
+    },
+    {
+      key: 'autoLikeStatus',
+      group: 'status_media',
+      configKey: 'autoLikeStatus',
+      defaultVal: false,
+      titleId: 'Auto Like Status',
+      titleEn: 'Auto Like Status',
+      descId: 'Mengirim reaksi emoji otomatis ke status yang dilihat menggunakan daftar emoji aktif.',
+      descEn: 'Automatically sends an emoji reaction to viewed statuses from your emoji list.',
+      icon: Heart,
+    },
+    {
+      key: 'downloadMediaStatus',
+      group: 'status_media',
+      configKey: 'downloadMediaStatus',
+      defaultVal: true,
+      titleId: 'Download Media Status',
+      titleEn: 'Download Media Status',
+      descId: 'Mengunduh media foto, video, dan audio dari status WhatsApp kontak ke penyimpanan lokal.',
+      descEn: 'Automatically downloads photo, video, and audio media from viewed statuses.',
+      icon: Download,
+    },
+    {
+      key: 'sensorNomor',
+      group: 'privacy',
+      configKey: 'sensorNomor',
+      defaultVal: false,
+      titleId: 'Sensor Nomor',
+      titleEn: 'Number Masking (Sensor Nomor)',
+      descId: 'Menyensor bagian tengah nomor telepon di log aktivitas dan daftar kontak demi privasi.',
+      descEn: 'Masks middle digits of phone numbers in activity logs and contact listings.',
+      icon: EyeOff,
+    },
+    {
+      key: 'antiTelpon',
+      group: 'privacy',
+      configKey: 'antiTelpon',
+      defaultVal: false,
+      titleId: 'Anti-Telpon',
+      titleEn: 'Anti-Call (Anti-Telpon)',
+      descId: 'Menolak panggilan suara/video WhatsApp yang masuk secara otomatis.',
+      descEn: 'Automatically rejects incoming WhatsApp voice and video calls.',
+      icon: PhoneOff,
+    },
+    {
+      key: 'autoKickStory',
+      group: 'group',
+      configKey: 'autoKickStory',
+      defaultVal: false,
+      titleId: 'Auto Kick Story Grup',
+      titleEn: 'Auto Kick Group Story',
+      descId: 'Mengeluarkan anggota grup yang terdeteksi menandai/mention grup di story WhatsApp.',
+      descEn: 'Automatically kicks group members detected tagging a group in their WhatsApp story.',
+      icon: UserX,
+    },
+    {
+      key: 'viewOnce',
+      group: 'status_media',
+      configKey: 'viewOnce',
+      defaultVal: true,
+      titleId: 'View Once Downloader',
+      titleEn: 'View Once Downloader',
+      descId: 'Mengekstrak dan meneruskan media pesan sekali lihat (foto, video, audio) ke tujuan aktif.',
+      descEn: 'Automatically extracts and forwards View Once photo, video, and audio messages.',
+      icon: ScanEye,
+    },
+    {
+      key: 'antiDeleteMessage',
+      group: 'privacy',
+      configKey: 'antiDeleteMessage',
+      defaultVal: true,
+      titleId: 'Anti-Delete Pesan',
+      titleEn: 'Anti-Delete Message',
+      descId: 'Menangkap pesan teks/media yang ditarik/dihapus pengirim lalu meneruskannya ke tujuan aktif.',
+      descEn: 'Recovers revoked/deleted text and media messages and forwards them to the active target.',
+      icon: MessageSquareOff,
+    },
+    {
+      key: 'antiEditMessage',
+      group: 'privacy',
+      configKey: 'antiEditMessage',
+      defaultVal: true,
+      titleId: 'Anti-Edit Pesan',
+      titleEn: 'Anti-Edit Message',
+      descId: 'Mendeteksi pesan yang diedit dan melaporkan isi sebelum & sesudah edit ke tujuan aktif.',
+      descEn: 'Detects edited messages and forwards original vs. edited diff reports to the active target.',
+      icon: FilePenLine,
+    },
+    {
+      key: 'autoFollowChannel',
+      group: 'status_media',
+      configKey: 'autoFollowChannel',
+      defaultVal: true,
+      titleId: 'Auto Follow WhatsApp Channel',
+      titleEn: 'Auto Follow WhatsApp Channel',
+      descId: 'Otomatis mengikuti WhatsApp Channel resmi & daftar channel kustom saat bot terhubung.',
+      descEn: 'Automatically follows configured official & custom WhatsApp Channels when connected.',
+      icon: Radio,
+    },
+  ];
+
+  const handleAddEmoji = (emoji: string) => {
+    const clean = emoji.trim();
+    if (!clean) return;
+    if (config.emojis.includes(clean)) return;
+    void onUpdateConfig({ emojis: [...config.emojis, clean] });
+    setCustomEmoji('');
+  };
+
+  const handleRemoveEmoji = (emoji: string) => {
+    void onUpdateConfig({ emojis: config.emojis.filter((e) => e !== emoji) });
+  };
+
+  const handleLanguageSwitch = (nextLang: BotLanguage) => {
+    void onUpdateConfig({ language: nextLang });
+  };
+
+  const handleRunCommand = async (cmd: string) => {
+    const res = await onExecuteCommand(cmd);
+    setCommandResult(res);
+  };
+
+  const handleSaveForwardTarget = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForwardError(null);
+    setForwardSavedNote(null);
+    const cleanedJid = targetJidInput.trim();
+    if (targetMode === 'OWNER') {
+      try {
+        await onUpdateConfig({ forwardTargetMode: 'OWNER', forwardTargetJid: '' });
+        setForwardSavedNote(lang === 'id' ? 'Tujuan diatur ke Chat Pribadi Owner.' : 'Target set to Owner Self.');
+      } catch (err) {
+        setForwardError(err instanceof Error ? err.message : 'Gagal menyimpan tujuan penerusan.');
+      }
+      return;
+    }
+    if (!cleanedJid) {
+      setForwardError(
+        lang === 'id'
+          ? 'Masukkan nomor WhatsApp atau JID grup (@g.us).'
+          : 'Enter a WhatsApp number or group JID (@g.us).'
+      );
+      return;
+    }
+    let resolvedJid = '';
+    if (targetMode === 'GROUP') {
+      const parsedGroup =
+        parseGroupIdentity(cleanedJid) ||
+        parseGroupIdentity(`group:${cleanedJid.replace(/[^0-9-]/g, '')}`);
+      resolvedJid = toBaileysGroupJid(parsedGroup) ?? '';
+      if (!resolvedJid) {
+        setForwardError(
+          'ID grup tidak valid. Pilih dari #tujuan listgrup atau masukkan ID grup / JID @g.us yang valid.'
+        );
+        return;
+      }
+    } else {
+      resolvedJid = cleanedJid.replace(/[^0-9]/g, '');
+      if (resolvedJid.length < 8 || resolvedJid.length > 15) {
+        setForwardError(
+          'Nomor WhatsApp tidak valid. Gunakan digit internasional, contoh: 6281234567890'
+        );
+        return;
+      }
+    }
+    try {
+      await onUpdateConfig({
+        forwardTargetMode: targetMode,
+        forwardTargetJid: resolvedJid,
+      });
+      setForwardSavedNote(
+        lang === 'id' ? 'Tujuan penerusan (#tujuan) berhasil disimpan.' : 'Forwarding target saved.'
+      );
+    } catch (err) {
+      setForwardError(err instanceof Error ? err.message : 'Gagal menyimpan tujuan penerusan.');
+    }
+  };
+
+  const handleCreateAutoResponder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpsertAutoResponder || !rulePattern.trim() || !ruleReplyText.trim()) return;
+    await onUpsertAutoResponder({
+      name: ruleName.trim() || `Balas "${rulePattern.trim()}"`,
+      matchMode: ruleMatchMode,
+      pattern: rulePattern.trim(),
+      caseSensitive: false,
+      replyText: ruleReplyText.trim(),
+      cooldownSeconds: 15,
+      ignoreGroups: true,
+      enabled: true,
+    });
+    setRuleName('');
+    setRulePattern('');
+    setRuleReplyText('');
+  };
+
+  const handleCreateScheduledTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpsertScheduledTask || !taskMessagePayload.trim()) return;
+    await onUpsertScheduledTask({
+      title: taskTitle.trim() || 'Pesan Terjadwal',
+      targetJid: taskTargetJid.trim() || 'status@broadcast',
+      messagePayload: taskMessagePayload.trim(),
+      intervalMinutes: Math.max(1, Number(taskIntervalMinutes) || 60),
+      quietHoursEnabled: true,
+      quietStart: '23:00',
+      quietEnd: '06:00',
+      enabled: true,
+    });
+    setTaskTitle('');
+    setTaskMessagePayload('');
+  };
+
+  const handleRunNewsletterNow = async () => {
+    setNewsletterBusy(true);
+    setNewsletterFeedback(null);
+    try {
+      const snap = await controlApiClient.runNewsletterAutoFollow();
+      setNewsletterSnapshot(snap);
+      setNewsletterFeedback(
+        lang === 'id'
+          ? `Verifikasi selesai (${snap.summary.completed}/${snap.summary.total} diikuti).`
+          : `Verification done (${snap.summary.completed}/${snap.summary.total} followed).`
+      );
+    } catch (err) {
+      setNewsletterFeedback(
+        err instanceof Error ? err.message : 'Gagal menjalankan Auto Follow Channel.'
+      );
+    } finally {
+      setNewsletterBusy(false);
+    }
+  };
+
+  const handleAddNewsletterTarget = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newsletterTargetInput.trim()) return;
+    setNewsletterBusy(true);
+    setNewsletterFeedback(null);
+    try {
+      const snap = await controlApiClient.addNewsletterChannel(newsletterTargetInput.trim());
+      setNewsletterSnapshot(snap);
+      setNewsletterTargetInput('');
+      setNewsletterFeedback(
+        lang === 'id' ? 'Target channel ditambahkan.' : 'Channel target added.'
+      );
+    } catch (err) {
+      setNewsletterFeedback(
+        err instanceof Error ? err.message : 'Format channel tidak valid.'
+      );
+    } finally {
+      setNewsletterBusy(false);
+    }
+  };
+
+  const handleRemoveNewsletterTarget = async (id: string) => {
+    setNewsletterBusy(true);
+    setNewsletterFeedback(null);
+    try {
+      const snap = await controlApiClient.removeNewsletterChannel(id);
+      setNewsletterSnapshot(snap);
+    } catch (err) {
+      setNewsletterFeedback(
+        err instanceof Error ? err.message : 'Gagal menghapus target channel.'
+      );
+    } finally {
+      setNewsletterBusy(false);
+    }
+  };
+
+  const visibleFeatureRows =
+    activeGroup === 'status_media' || activeGroup === 'privacy' || activeGroup === 'group'
+      ? featureRows.filter((f) => f.group === activeGroup)
+      : featureRows;
+
+  const showCoreGrid =
+    activeGroup === 'all' ||
+    activeGroup === 'status_media' ||
+    activeGroup === 'privacy' ||
+    activeGroup === 'group';
+  const showPrivacyPanel = activeGroup === 'all' || activeGroup === 'privacy';
+  const showAiPanel = activeGroup === 'all' || activeGroup === 'ai';
+  const showAutomation = activeGroup === 'all' || activeGroup === 'automation';
+  const showOpsPanel = activeGroup === 'all' || activeGroup === 'ops';
+  const showCommands = activeGroup === 'all' || activeGroup === 'commands';
+
+  const effectivePrivacy: WhatsAppPrivacySettings = privacySnapshot?.settings ??
+    config.privacySettings ?? {
+      markOnlineOnConnect: false,
+      lastSeenPrivacy: 'contacts',
+      onlinePrivacy: 'match_last_seen',
+      readReceiptsPrivacy: 'none',
+      profilePicturePrivacy: 'all',
+      statusPrivacy: 'contacts',
+    };
+
+  const handleUpdatePrivacy = async (patch: Partial<WhatsAppPrivacySettings>) => {
+    const nextSettings: WhatsAppPrivacySettings = {
+      ...effectivePrivacy,
+      ...patch,
+    };
+    setPrivacyBusy(true);
+    setPrivacyFeedback(null);
+    try {
+      const snap = await controlApiClient.updateWhatsAppPrivacySettings(patch);
+      setPrivacySnapshot(snap);
+      await onUpdateConfig({ privacySettings: snap.settings });
+      setPrivacyFeedback(
+        snap.connected
+          ? snap.lastSyncError
+            ? lang === 'id'
+              ? `Tersimpan lokal; sebagian sinkronisasi WA gagal: ${snap.lastSyncError}`
+              : `Saved locally; partial WA sync failure: ${snap.lastSyncError}`
+            : lang === 'id'
+            ? 'Pengaturan privasi disimpan & disinkronkan ke WhatsApp.'
+            : 'Privacy settings saved & synced to WhatsApp.'
+          : lang === 'id'
+          ? 'Tersimpan lokal (pending sync saat WhatsApp terhubung).'
+          : 'Saved locally (pending sync when WhatsApp connects).'
+      );
+    } catch {
+      await onUpdateConfig({ privacySettings: nextSettings });
+      setPrivacyFeedback(
+        lang === 'id'
+          ? 'Disimpan di konfigurasi lokal (preview/offline).'
+          : 'Saved to local configuration (preview/offline).'
+      );
+    } finally {
+      setPrivacyBusy(false);
+    }
+  };
+
+  const handleSyncPrivacy = async () => {
+    setPrivacyBusy(true);
+    setPrivacyFeedback(null);
+    try {
+      const snap = await controlApiClient.syncWhatsAppPrivacy();
+      setPrivacySnapshot(snap);
+      await onUpdateConfig({ privacySettings: snap.settings });
+      setPrivacyFeedback(
+        snap.connected
+          ? lang === 'id'
+            ? 'Status privasi berhasil disinkronkan dari server WhatsApp.'
+            : 'Privacy settings synced from WhatsApp servers.'
+          : lang === 'id'
+          ? 'WhatsApp belum terhubung; menampilkan konfigurasi lokal.'
+          : 'WhatsApp not connected; showing local configuration.'
+      );
+    } catch (err) {
+      setPrivacyFeedback(
+        err instanceof Error
+          ? err.message
+          : lang === 'id'
+          ? 'Sinkronisasi privasi gagal.'
+          : 'Failed to sync WhatsApp privacy.'
+      );
+    } finally {
+      setPrivacyBusy(false);
+    }
+  };
+
+  const groupTabs: Array<{
+    id: typeof activeGroup;
+    labelId: string;
+    labelEn: string;
+  }> = [
+    { id: 'all', labelId: 'Semua', labelEn: 'All' },
+    { id: 'ai', labelId: 'Smart AI (Gemini)', labelEn: 'Smart AI (Gemini)' },
+    { id: 'status_media', labelId: 'Status & Media', labelEn: 'Status & Media' },
+    { id: 'privacy', labelId: 'Privasi & Keamanan', labelEn: 'Privacy & Safety' },
+    { id: 'group', labelId: 'Grup & Moderasi', labelEn: 'Groups' },
+    { id: 'automation', labelId: 'Otomasi & Jadwal', labelEn: 'Automation' },
+    { id: 'ops', labelId: 'Kas, Reminder & HP', labelEn: 'Cash & Health' },
+    { id: 'commands', labelId: 'Perintah (#)', labelEn: 'Commands' },
+  ];
+
+  return (
+    <div className="space-y-5 sm:space-y-6">
+      {/* Category Group Filter Tabs */}
+      <div className="rounded-xl border border-[#302833] bg-[#141217] p-2.5 sm:p-3">
+        <div className="flex flex-wrap gap-1.5">
+          {groupTabs.map((tab) => {
+            const isActive = activeGroup === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveGroup(tab.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-[#E92E9A] text-white'
+                    : 'bg-[#09090B] text-[#AAA1AC] border border-[#302833] hover:text-white hover:border-[#E92E9A]/50'
+                }`}
+              >
+                {lang === 'id' ? tab.labelId : tab.labelEn}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Gemini Smart Auto-Reply AI Panel */}
+      {showAiPanel && (
+        <GeminiSmartAutoReplyPanel lang={lang} onOpenAiSettings={onOpenAiSettings} />
+      )}
+
+      {/* Core Feature Toggles + Language */}
+      {showCoreGrid && (
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <section className="rounded-xl border border-[#302833] bg-[#141217] p-4 sm:p-6 lg:col-span-7 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#302833] pb-4">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+                {lang === 'id'
+                  ? 'Pengaturan Fitur CUYARA Core'
+                  : 'CUYARA Core Feature Controls'}
+              </h2>
+              <p className="text-xs text-[#AAA1AC]">
+                {lang === 'id'
+                  ? 'Seluruh flag konfigurasi config.json dikirim ke runtime melalui updateBotConfig().'
+                  : 'All config.json flags dispatched to the bot runtime via updateBotConfig().'}
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1 rounded-lg border border-[#302833] bg-[#09090B] p-1 text-xs">
+              <Languages className="ml-1.5 h-3.5 w-3.5 text-[#E92E9A]" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => handleLanguageSwitch('id')}
+                className={`rounded-md px-2.5 py-1 font-semibold ${
+                  lang === 'id'
+                    ? 'bg-[#E92E9A] text-[#F6F2F6]'
+                    : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                }`}
+              >
+                Indonesia (id)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLanguageSwitch('en')}
+                className={`rounded-md px-2.5 py-1 font-semibold ${
+                  lang === 'en'
+                    ? 'bg-[#E92E9A] text-[#F6F2F6]'
+                    : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                }`}
+              >
+                English (en)
+              </button>
+            </div>
+          </div>
+
+          {/* Mode Akses Bot (SELF / PUBLIC) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#302833] bg-[#09090B] p-3.5">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-[#F6F2F6]">
+                  {lang === 'id' ? 'Mode Akses Perintah Bot' : 'Bot Command Access Mode'}
+                </p>
+                <span
+                  className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    (config.accessMode ?? 'SELF') === 'SELF'
+                      ? 'border-[#F0B44D]/50 bg-[#F0B44D]/10 text-[#F0B44D]'
+                      : 'border-[#35C98A]/50 bg-[#35C98A]/10 text-[#35C98A]'
+                  }`}
+                >
+                  {config.accessMode ?? 'SELF'}
+                </span>
+              </div>
+              <p className="text-xs text-[#AAA1AC]">
+                {lang === 'id'
+                  ? 'SELF = hanya bot & owner (08172300004). PUBLIC = semua chat dapat menjalankan command non-owner. Bisa diubah via #self / #public.'
+                  : 'SELF = bot & owner (08172300004) only. PUBLIC = anyone can invoke public commands. Also toggleable via #self / #public.'}
+              </p>
+            </div>
+            <div className="inline-flex rounded-lg border border-[#302833] bg-[#141217] p-1 text-xs shrink-0">
+              {(['SELF', 'PUBLIC'] as const).map((mode) => {
+                const active = (config.accessMode ?? 'SELF') === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => void onUpdateConfig({ accessMode: mode })}
+                    className={`rounded-md px-3 py-1.5 font-mono font-semibold transition-colors ${
+                      active
+                        ? mode === 'SELF'
+                          ? 'bg-[#F0B44D] text-[#09090B]'
+                          : 'bg-[#35C98A] text-[#09090B]'
+                        : 'text-[#AAA1AC] hover:text-[#F6F2F6]'
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="divide-y divide-[#302833]">
+            {visibleFeatureRows.map((item) => {
+              const Icon = item.icon;
+              const enabled = Boolean(config[item.key] ?? item.defaultVal);
+              return (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-4 py-3.5"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#302833] bg-[#09090B] text-[#E92E9A]">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-[#F6F2F6]">
+                          {lang === 'id' ? item.titleId : item.titleEn}
+                        </p>
+                        <span className="font-mono text-[11px] text-[#AAA1AC]">
+                          {item.configKey}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#AAA1AC]">
+                        {lang === 'id' ? item.descId : item.descEn}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    aria-label={lang === 'id' ? item.titleId : item.titleEn}
+                    onClick={() => void onUpdateConfig({ [item.key]: !enabled })}
+                    className={`inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      enabled
+                        ? 'border-[#35C98A]/45 bg-[#35C98A]/15 text-[#35C98A]'
+                        : 'border-[#302833] bg-[#1C1720] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                    }`}
+                  >
+                    <PulseStatusDot active={enabled} tone={enabled ? 'success' : 'muted'} />
+                    <span>{enabled ? 'ON' : 'OFF'}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Right Column: Tujuan Penerusan + Emoji Auto-Like + Prefix */}
+        <div className="lg:col-span-5 space-y-6">
+          {/* Global Forwarding Target (#tujuan) */}
+          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-[#302833] pb-3.5">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+                  {lang === 'id' ? 'Tujuan Penerusan (#tujuan)' : 'Forwarding Target (#tujuan)'}
+                </h2>
+                <p className="text-xs text-[#AAA1AC]">
+                  {lang === 'id'
+                    ? 'Mengatur tujuan untuk Story, View Once, Anti-Delete, Anti-Edit & Prioritas.'
+                    : 'Routes Story, View Once, Anti-Delete, Anti-Edit & Priority forwards.'}
+                </p>
+              </div>
+              <Forward className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+            </div>
+
+            <form onSubmit={(e) => void handleSaveForwardTarget(e)} className="space-y-3">
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                {(
+                  [
+                    { mode: 'OWNER', labelId: 'Chat Pribadi', labelEn: 'Owner Self' },
+                    { mode: 'NUMBER', labelId: 'Nomor WA', labelEn: 'Phone Number' },
+                    { mode: 'GROUP', labelId: 'Grup WA', labelEn: 'WA Group' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.mode}
+                    type="button"
+                    onClick={() => {
+                      setForwardError(null);
+                      setForwardSavedNote(null);
+                      setTargetMode(item.mode);
+                      if (item.mode === 'OWNER') {
+                        setTargetJidInput('');
+                        void onUpdateConfig({ forwardTargetMode: 'OWNER', forwardTargetJid: '' }).catch((err) => {
+                          setForwardError(
+                            err instanceof Error ? err.message : 'Gagal mengatur tujuan OWNER.'
+                          );
+                        });
+                      }
+                    }}
+                    className={`rounded-lg border px-2.5 py-2 font-semibold transition-colors ${
+                      targetMode === item.mode
+                        ? 'border-[#E92E9A] bg-[#E92E9A]/15 text-[#F6F2F6]'
+                        : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                    }`}
+                  >
+                    {lang === 'id' ? item.labelId : item.labelEn}
+                  </button>
+                ))}
+              </div>
+
+              {targetMode !== 'OWNER' && (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={targetJidInput}
+                    onChange={(e) => setTargetJidInput(e.target.value)}
+                    placeholder={
+                      targetMode === 'GROUP' ? '120363xxxxxx@g.us' : '6281234567890'
+                    }
+                    aria-label="Forward target number or group JID"
+                    className="min-w-0 flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#E92E9A] px-3.5 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                  >
+                    {lang === 'id' ? 'Simpan' : 'Save'}
+                  </button>
+                </div>
+              )}
+
+              {(forwardError || forwardSavedNote) && (
+                <p
+                  className={`text-[11px] font-medium ${
+                    forwardError ? 'text-[#F06476]' : 'text-[#35C98A]'
+                  }`}
+                >
+                  {forwardError || forwardSavedNote}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#AAA1AC]">
+                <span className="font-mono break-all">
+                  {lang === 'id' ? 'Aktif:' : 'Active:'}{' '}
+                  <strong className="text-[#35C98A]">
+                    {config.forwardTargetMode ?? 'OWNER'}
+                    {config.forwardTargetMode &&
+                    config.forwardTargetMode !== 'OWNER' &&
+                    config.forwardTargetJid
+                      ? ` (${config.forwardTargetJid})`
+                      : ''}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommandInput('#tujuan listgrup');
+                    void handleRunCommand('#tujuan listgrup');
+                  }}
+                  className="font-mono text-[#F44BAA] hover:underline"
+                >
+                  #tujuan listgrup
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {/* Emoji Auto-Like Settings */}
+          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-5">
+            <div className="flex items-center justify-between gap-2 border-b border-[#302833] pb-4">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+                  {lang === 'id' ? 'Pengaturan Emoji Auto-Like' : 'Auto-Like Emoji Settings'}
+                </h2>
+                <p className="text-xs text-[#AAA1AC]">
+                  {lang === 'id'
+                    ? 'Array emojis[] di config.json yang dipakai acak/berurutan saat Auto Like Status aktif.'
+                    : 'Array emojis[] in config.json used when Auto Like Status reacts to stories.'}
+                </p>
+              </div>
+              <Sparkles className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-[#AAA1AC]">
+                {lang === 'id'
+                  ? `Emoji Aktif (${config.emojis.length})`
+                  : `Active Emojis (${config.emojis.length})`}
+              </p>
+              {config.emojis.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-[#302833] bg-[#09090B] px-3 py-4 text-center text-xs text-[#F0B44D]">
+                  {lang === 'id'
+                    ? 'Daftar emoji kosong. Tambahkan minimal 1 emoji agar Auto Like Status bekerja.'
+                    : 'Emoji list is empty. Add at least 1 emoji for Auto Like Status.'}
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {config.emojis.map((emoji) => (
+                    <span
+                      key={emoji}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E92E9A]/40 bg-[#09090B] px-2.5 py-1.5 text-sm"
+                    >
+                      <span>{emoji}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveEmoji(emoji)}
+                        aria-label={`Remove emoji ${emoji}`}
+                        className="rounded p-0.5 text-[#AAA1AC] hover:text-[#F06476]"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-[#AAA1AC]">
+                {lang === 'id' ? 'Tambah Cepat dari Preset' : 'Quick-Add Presets'}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {DEFAULT_EMOJI_PRESETS.map((preset) => {
+                  const already = config.emojis.includes(preset);
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={already}
+                      onClick={() => handleAddEmoji(preset)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#302833] bg-[#09090B] text-base hover:border-[#E92E9A] disabled:opacity-35"
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleAddEmoji(customEmoji);
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                value={customEmoji}
+                onChange={(e) => setCustomEmoji(e.target.value)}
+                placeholder={lang === 'id' ? 'Emoji kustom (mis. 🥳)' : 'Custom emoji (e.g. 🥳)'}
+                aria-label="Custom emoji"
+                className="flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#E92E9A] px-3.5 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{lang === 'id' ? 'Tambah' : 'Add'}</span>
+              </button>
+            </form>
+
+            {/* Command Prefixes, Trigger Mode & Download Folder Settings */}
+            <div className="border-t border-[#302833] pt-4 space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-[#AAA1AC]">
+                  {lang === 'id' ? 'Mode Pemicu Perintah (Phase 9)' : 'Command Trigger Mode (Phase 9)'}
+                </p>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  {(
+                    [
+                      {
+                        mode: 'PREFIX_OPTIONAL' as CommandTriggerMode,
+                        labelId: 'Tanpa / Dengan Prefix',
+                        labelEn: 'Prefix Optional (Default)',
+                      },
+                      {
+                        mode: 'PREFIX_REQUIRED' as CommandTriggerMode,
+                        labelId: 'Wajib Pakai Prefix',
+                        labelEn: 'Prefix Required',
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const active = (config.commandTriggerMode ?? 'PREFIX_OPTIONAL') === item.mode;
+                    return (
+                      <button
+                        key={item.mode}
+                        type="button"
+                        onClick={() => void onUpdateConfig({ commandTriggerMode: item.mode })}
+                        className={`rounded-lg border px-2.5 py-2 font-semibold transition-colors ${
+                          active
+                            ? 'border-[#E92E9A] bg-[#E92E9A]/15 text-[#F6F2F6]'
+                            : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                        }`}
+                      >
+                        {lang === 'id' ? item.labelId : item.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-[#AAA1AC]">
+                  {lang === 'id'
+                    ? 'Saat Prefix Opsional aktif, "menu", "Menu", "help", "bantuan", "stiker", "jadwal" di awal pesan dikenali tanpa memicu obrolan biasa.'
+                    : 'With Prefix Optional, leading tokens like "menu", "help", "bantuan", "sticker", "schedule" trigger without false-triggering chat sentences.'}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#F6F2F6]">
+                    {lang === 'id' ? 'Case-Insensitive Command' : 'Case-Insensitive Command'}
+                  </p>
+                  <p className="text-[11px] text-[#AAA1AC]">
+                    {lang === 'id'
+                      ? 'Aktif = Menu, MENU, MeNu, #MENU tetap berjalan.'
+                      : 'Enabled = Menu, MENU, MeNu, #MENU all match cleanly.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={config.commandCaseInsensitive !== false}
+                  onClick={() =>
+                    void onUpdateConfig({
+                      commandCaseInsensitive: !(config.commandCaseInsensitive !== false),
+                    })
+                  }
+                  className={`inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                    config.commandCaseInsensitive !== false
+                      ? 'border-[#35C98A]/45 bg-[#35C98A]/15 text-[#35C98A]'
+                      : 'border-[#302833] bg-[#141217] text-[#AAA1AC]'
+                  }`}
+                >
+                  <span>{config.commandCaseInsensitive !== false ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-[#AAA1AC]">
+                  {lang === 'id' ? 'Prefix Command Bot Aktif' : 'Active Bot Command Prefixes'}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(['.', '#', '!', '/'] as const).map((prefix) => {
+                    const activePrefixes = config.commandPrefixes ?? ['.', '#', '!', '/'];
+                    const enabled = activePrefixes.includes(prefix);
+                    return (
+                      <button
+                        key={prefix}
+                        type="button"
+                        onClick={() => {
+                          const next = enabled
+                            ? activePrefixes.filter((p) => p !== prefix)
+                            : [...activePrefixes, prefix];
+                          if (next.length > 0 || (config.customCommandPrefix ?? '').trim()) {
+                            void onUpdateConfig({ commandPrefixes: next });
+                          }
+                        }}
+                        className={`inline-flex h-9 min-w-[44px] items-center justify-center rounded-lg border font-mono text-xs font-bold ${
+                          enabled
+                            ? 'border-[#35C98A]/50 bg-[#35C98A]/15 text-[#35C98A]'
+                            : 'border-[#302833] bg-[#09090B] text-[#AAA1AC] hover:text-[#F6F2F6]'
+                        }`}
+                      >
+                        {prefix}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="custom-prefix-input"
+                  className="block text-xs font-medium text-[#AAA1AC]"
+                >
+                  {lang === 'id' ? 'Custom Prefix Tambahan (Opsional)' : 'Additional Custom Prefix (Optional)'}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="custom-prefix-input"
+                    type="text"
+                    maxLength={8}
+                    value={customPrefixInput}
+                    onChange={(e) => setCustomPrefixInput(e.target.value)}
+                    placeholder={lang === 'id' ? 'Mis. @ atau bot!' : 'e.g. @ or bot!'}
+                    className="min-w-0 flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = customPrefixInput.replace(/\s+/g, '').slice(0, 8);
+                      void onUpdateConfig({ customCommandPrefix: clean }).then(() => {
+                        setCustomPrefixNote(
+                          clean
+                            ? lang === 'id'
+                              ? `Custom prefix "${clean}" disimpan.`
+                              : `Custom prefix "${clean}" saved.`
+                            : lang === 'id'
+                            ? 'Custom prefix dikosongkan.'
+                            : 'Custom prefix cleared.'
+                        );
+                      });
+                    }}
+                    className="rounded-lg bg-[#E92E9A] px-3 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                  >
+                    {lang === 'id' ? 'Simpan' : 'Save'}
+                  </button>
+                </div>
+                {customPrefixNote && (
+                  <p className="text-[11px] text-[#35C98A]">{customPrefixNote}</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="download-folder-input"
+                  className="block text-xs font-medium text-[#AAA1AC]"
+                >
+                  {lang === 'id' ? 'Subfolder Penyimpanan Media' : 'Media Download Subfolder'}
+                </label>
+                <input
+                  id="download-folder-input"
+                  type="text"
+                  value={config.downloadFolder ?? 'status_media'}
+                  onChange={(e) => void onUpdateConfig({ downloadFolder: e.target.value })}
+                  className="w-full rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Auto Follow WhatsApp Channel Status & Custom Links */}
+          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#302833] pb-3.5">
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#F6F2F6] flex items-center gap-2">
+                  <Radio className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+                  <span>
+                    {lang === 'id' ? 'Status Auto Follow Channel' : 'Channel Auto-Follow Status'}
+                  </span>
+                </h2>
+                <p className="text-xs text-[#AAA1AC]">
+                  {newsletterSnapshot
+                    ? `${newsletterSnapshot.summary.completed}/${newsletterSnapshot.summary.total} COMPLETED · ${newsletterSnapshot.summary.failed} FAILED · ${newsletterSnapshot.summary.pending} PENDING`
+                    : lang === 'id'
+                      ? 'Memuat status channel...'
+                      : 'Loading channel status...'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={newsletterBusy}
+                onClick={() => void handleRunNewsletterNow()}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#35C98A]/50 bg-[#35C98A]/15 px-3 py-1.5 text-xs font-semibold text-[#35C98A] hover:bg-[#35C98A]/25 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${newsletterBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{lang === 'id' ? 'Follow Sekarang' : 'Run Now'}</span>
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleAddNewsletterTarget(e)} className="flex gap-2">
+              <input
+                type="text"
+                value={newsletterTargetInput}
+                onChange={(e) => setNewsletterTargetInput(e.target.value)}
+                placeholder="https://whatsapp.com/channel/... atau ID channel"
+                aria-label="WhatsApp Channel invite URL or JID"
+                className="min-w-0 flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={newsletterBusy || !newsletterTargetInput.trim()}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#E92E9A] px-3 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA] disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{lang === 'id' ? 'Tambah' : 'Add'}</span>
+              </button>
+            </form>
+
+            {newsletterFeedback && (
+              <p className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]">
+                {newsletterFeedback}
+              </p>
+            )}
+
+            {newsletterSnapshot && newsletterSnapshot.channels.length > 0 && (
+              <ul className="max-h-56 overflow-y-auto divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+                {newsletterSnapshot.channels.map((ch) => (
+                  <li key={ch.id} className="flex items-start justify-between gap-2 px-3 py-2 text-xs">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-mono text-[11px] font-semibold text-[#F6F2F6] truncate">
+                        {ch.name ? `${ch.name} · ` : ''}
+                        {ch.jid || ch.inviteUrl || ch.id}
+                      </p>
+                      <p className="text-[11px] text-[#AAA1AC] truncate">
+                        {ch.role ? `Role: ${ch.role}` : ch.isPermanent ? 'Channel Permanen' : 'Channel Kustom'}
+                        {ch.lastCheckedAtMs
+                          ? ` · ${formatIndonesianDateTime(ch.lastCheckedAtMs)}`
+                          : ''}
+                        {ch.error ? ` · Error: ${ch.error}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                          ch.status === 'COMPLETED'
+                            ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
+                            : ch.status === 'FAILED'
+                              ? 'border-[#F06476]/45 bg-[#F06476]/10 text-[#F06476]'
+                              : 'border-[#F0B44D]/45 bg-[#F0B44D]/10 text-[#F0B44D]'
+                        }`}
+                      >
+                        {ch.status}
+                      </span>
+                      {!ch.isPermanent && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingDelete({
+                              kind: 'newsletter',
+                              id: ch.id,
+                              label: ch.name || ch.inviteUrl || ch.jid || ch.id,
+                            })
+                          }
+                          aria-label={`Remove channel ${ch.id}`}
+                          className="rounded p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+      )}
+
+      {/* Phase 11: WhatsApp Privacy Compatibility Panel */}
+      {showPrivacyPanel && (
+        <section className="rounded-xl border border-[#302833] bg-[#141217] p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#302833] pb-3.5">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="mt-0.5 h-4 w-4 text-[#35C98A]" aria-hidden="true" />
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+                  {lang === 'id'
+                    ? 'Kompatibilitas Privasi WhatsApp (Phase 11)'
+                    : 'WhatsApp Privacy Compatibility (Phase 11)'}
+                </h2>
+                <p className="text-xs text-[#AAA1AC]">
+                  {lang === 'id'
+                    ? 'Kontrol resmi Baileys/WhatsApp untuk presence online, last seen, centang biru (read receipts), foto profil, dan status.'
+                    : 'Native Baileys/WhatsApp privacy controls for online presence, last seen, read receipts (blue ticks), profile photo, and status.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {privacySnapshot && (
+                <span
+                  className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    privacySnapshot.pendingSyncToServer
+                      ? 'border-[#F0B44D]/45 bg-[#F0B44D]/10 text-[#F0B44D]'
+                      : privacySnapshot.connected
+                      ? 'border-[#35C98A]/45 bg-[#35C98A]/10 text-[#35C98A]'
+                      : 'border-[#302833] bg-[#09090B] text-[#AAA1AC]'
+                  }`}
+                >
+                  {privacySnapshot.pendingSyncToServer
+                    ? 'PENDING SYNC'
+                    : privacySnapshot.connected
+                    ? 'SYNCED TO WA'
+                    : 'LOCAL CONFIG'}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={privacyBusy}
+                onClick={() => void handleSyncPrivacy()}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#35C98A]/45 bg-[#35C98A]/15 px-3 py-1.5 text-xs font-semibold text-[#35C98A] hover:bg-[#35C98A]/25 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${privacyBusy ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{lang === 'id' ? 'Sinkronkan dari WA' : 'Sync from WA'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {/* Mark Online on Connect */}
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#302833] bg-[#09090B] p-3.5">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#F6F2F6]">
+                  {lang === 'id' ? 'Tampil Online Saat Terhubung' : 'Mark Online On Connect'}
+                </p>
+                <p className="mt-0.5 text-xs text-[#AAA1AC]">
+                  {lang === 'id'
+                    ? 'OFF (disarankan) = socket menjaga presence "unavailable" dan tidak memunculkan status Online terus-menerus.'
+                    : 'OFF (recommended) = keeps socket presence unavailable so bot does not advertise Online constantly.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                disabled={privacyBusy}
+                aria-checked={effectivePrivacy.markOnlineOnConnect}
+                onClick={() =>
+                  void handleUpdatePrivacy({
+                    markOnlineOnConnect: !effectivePrivacy.markOnlineOnConnect,
+                  })
+                }
+                className={`inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                  effectivePrivacy.markOnlineOnConnect
+                    ? 'border-[#F0B44D]/45 bg-[#F0B44D]/15 text-[#F0B44D]'
+                    : 'border-[#35C98A]/45 bg-[#35C98A]/15 text-[#35C98A]'
+                }`}
+              >
+                <span>{effectivePrivacy.markOnlineOnConnect ? 'ONLINE' : 'OFF (STEALTH)'}</span>
+              </button>
+            </div>
+
+            {/* Read Receipts (Blue Ticks) */}
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#302833] bg-[#09090B] p-3.5">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#F6F2F6]">
+                  {lang === 'id' ? 'Centang Biru (Read Receipts)' : 'Blue Ticks (Read Receipts)'}
+                </p>
+                <p className="mt-0.5 text-xs text-[#AAA1AC]">
+                  {lang === 'id'
+                    ? 'Matikan ("none") untuk menonaktifkan laporan dibaca (centang biru).'
+                    : 'Set to "none" to disable blue read receipts via WhatsApp privacy settings.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                disabled={privacyBusy}
+                aria-checked={effectivePrivacy.readReceiptsPrivacy === 'all'}
+                onClick={() =>
+                  void handleUpdatePrivacy({
+                    readReceiptsPrivacy:
+                      effectivePrivacy.readReceiptsPrivacy === 'all' ? 'none' : 'all',
+                  })
+                }
+                className={`inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                  effectivePrivacy.readReceiptsPrivacy === 'none'
+                    ? 'border-[#35C98A]/45 bg-[#35C98A]/15 text-[#35C98A]'
+                    : 'border-[#302833] bg-[#141217] text-[#F6F2F6]'
+                }`}
+              >
+                <span>
+                  {effectivePrivacy.readReceiptsPrivacy === 'none'
+                    ? 'NONE (GREY)'
+                    : 'ALL (BLUE)'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+            <label className="space-y-1.5 rounded-lg border border-[#302833] bg-[#09090B] p-3">
+              <span className="block font-medium text-[#AAA1AC]">Last Seen Privacy</span>
+              <select
+                disabled={privacyBusy}
+                value={effectivePrivacy.lastSeenPrivacy}
+                onChange={(e) =>
+                  void handleUpdatePrivacy({
+                    lastSeenPrivacy: e.target.value as WhatsAppPrivacyAudience,
+                  })
+                }
+                className="w-full rounded-lg border border-[#302833] bg-[#141217] px-2.5 py-2 font-mono text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              >
+                <option value="none">none (Tidak Ada)</option>
+                <option value="contacts">contacts (Kontak)</option>
+                <option value="contact_blacklist">contact_blacklist</option>
+                <option value="all">all (Semua)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1.5 rounded-lg border border-[#302833] bg-[#09090B] p-3">
+              <span className="block font-medium text-[#AAA1AC]">Online Visibility</span>
+              <select
+                disabled={privacyBusy}
+                value={effectivePrivacy.onlinePrivacy}
+                onChange={(e) =>
+                  void handleUpdatePrivacy({
+                    onlinePrivacy: e.target.value as WhatsAppOnlinePrivacyAudience,
+                  })
+                }
+                className="w-full rounded-lg border border-[#302833] bg-[#141217] px-2.5 py-2 font-mono text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              >
+                <option value="match_last_seen">match_last_seen</option>
+                <option value="all">all (Semua)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1.5 rounded-lg border border-[#302833] bg-[#09090B] p-3">
+              <span className="block font-medium text-[#AAA1AC]">Profile Photo Privacy</span>
+              <select
+                disabled={privacyBusy}
+                value={effectivePrivacy.profilePicturePrivacy}
+                onChange={(e) =>
+                  void handleUpdatePrivacy({
+                    profilePicturePrivacy: e.target.value as WhatsAppPrivacyAudience,
+                  })
+                }
+                className="w-full rounded-lg border border-[#302833] bg-[#141217] px-2.5 py-2 font-mono text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              >
+                <option value="all">all (Semua)</option>
+                <option value="contacts">contacts (Kontak)</option>
+                <option value="contact_blacklist">contact_blacklist</option>
+                <option value="none">none (Tidak Ada)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1.5 rounded-lg border border-[#302833] bg-[#09090B] p-3">
+              <span className="block font-medium text-[#AAA1AC]">Status / Story Privacy</span>
+              <select
+                disabled={privacyBusy}
+                value={effectivePrivacy.statusPrivacy}
+                onChange={(e) =>
+                  void handleUpdatePrivacy({
+                    statusPrivacy: e.target.value as WhatsAppPrivacyAudience,
+                  })
+                }
+                className="w-full rounded-lg border border-[#302833] bg-[#141217] px-2.5 py-2 font-mono text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+              >
+                <option value="contacts">contacts (Kontak)</option>
+                <option value="contact_blacklist">contact_blacklist</option>
+                <option value="all">all (Semua)</option>
+                <option value="none">none (Tidak Ada)</option>
+              </select>
+            </label>
+          </div>
+
+          {privacyFeedback && (
+            <p className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-xs text-[#F6F2F6]">
+              {privacyFeedback}
+            </p>
+          )}
+
+          <div className="flex items-start gap-2.5 rounded-lg border border-[#F0B44D]/35 bg-[#F0B44D]/10 px-3.5 py-2.5 text-xs text-[#F6F2F6]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F0B44D]" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-semibold text-[#F0B44D]">
+                {lang === 'id'
+                  ? 'Batasan Protokol WhatsApp (Delivery Receipt / Centang Dua Abu-Abu)'
+                  : 'WhatsApp Protocol Boundary (Delivery Receipts / Double Grey Tick)'}
+              </p>
+              <p className="text-[11px] leading-relaxed text-[#AAA1AC]">
+                {privacySnapshot?.deliveryReceiptLimitationNote ??
+                  'Centang biru (Read Receipts) dapat dimatikan via privasi resmi WhatsApp, namun Delivery Receipt (centang dua abu-abu) tetap dikirim protokol WhatsApp saat socket aktif menerima pesan dan tidak dapat dipaksa menjadi centang satu tanpa memutus koneksi.'}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Group Management Center (30 Features: Batch 1-4) */}
+      {activeGroup === 'group' && <GroupManagementCenterPanel lang={lang} />}
+      {activeGroup === 'all' && (
+        <GroupManagementCenterPanel
+          lang={lang}
+          compactSummaryOnly
+          onOpenFullTab={() => setActiveGroup('group')}
+        />
+      )}
+
+      {/* OpsToolkit: Kas & Order, Reminder Interaktif & Kesehatan HP */}
+      {showOpsPanel && <OpsToolkitPanel lang={lang} />}
+
+      {/* Backend Auto-Responder & Scheduled Tasks Manager */}
+      {showAutomation && plugins && onUpsertAutoResponder && onDeleteAutoResponder && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Auto-Responder */}
+          <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-[#302833] pb-3.5">
+              <div className="flex items-center gap-2">
+                <Bot className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+                <div>
+                  <h2 className="font-display text-base font-semibold text-[#F6F2F6]">
+                    {lang === 'id'
+                      ? `Auto-Responder Backend (${plugins.autoResponders.length})`
+                      : `Backend Auto-Responders (${plugins.autoResponders.length})`}
+                  </h2>
+                  <p className="text-xs text-[#AAA1AC]">
+                    {lang === 'id'
+                      ? 'Mendukung variabel {pengirim}, {jam}, {hari}, {tanggal} & perintah #responder.'
+                      : 'Supports {pengirim}, {jam}, {hari}, {tanggal} variables & #responder command.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={(e) => void handleCreateAutoResponder(e)} className="space-y-2.5 text-xs">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={ruleName}
+                  onChange={(e) => setRuleName(e.target.value)}
+                  placeholder={lang === 'id' ? 'Nama rule (opsional)' : 'Rule name'}
+                  className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                />
+                <select
+                  value={ruleMatchMode}
+                  onChange={(e) => setRuleMatchMode(e.target.value as ServerAutoResponderMatchMode)}
+                  className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                >
+                  <option value="CONTAINS">CONTAINS</option>
+                  <option value="EXACT">EXACT</option>
+                  <option value="STARTS_WITH">STARTS_WITH</option>
+                  <option value="REGEX">REGEX</option>
+                </select>
+                <input
+                  type="text"
+                  required
+                  value={rulePattern}
+                  onChange={(e) => setRulePattern(e.target.value)}
+                  placeholder={lang === 'id' ? 'Kata kunci (mis. halo)' : 'Keyword (e.g. hello)'}
+                  className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  required
+                  value={ruleReplyText}
+                  onChange={(e) => setRuleReplyText(e.target.value)}
+                  placeholder={
+                    lang === 'id'
+                      ? 'Balasan otomatis (mis. Halo {pengirim}, pesan diterima jam {jam})'
+                      : 'Auto reply (e.g. Hi {pengirim}, received at {jam})'
+                  }
+                  className="min-w-0 flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#E92E9A] px-3.5 py-2 font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{lang === 'id' ? 'Tambah' : 'Add'}</span>
+                </button>
+              </div>
+            </form>
+
+            {plugins.autoResponders.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-[#302833] bg-[#09090B] py-5 text-center text-xs text-[#AAA1AC]">
+                {lang === 'id'
+                  ? 'Belum ada aturan Auto-Responder aktif.'
+                  : 'No Auto-Responder rules yet.'}
+              </p>
+            ) : (
+              <ul className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+                {plugins.autoResponders.map((rule) => (
+                  <li key={rule.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#F6F2F6] truncate">
+                        {rule.name}{' '}
+                        <span className="font-mono text-[11px] text-[#F44BAA]">
+                          [{rule.matchMode}] &ldquo;{rule.pattern}&rdquo;
+                        </span>
+                      </p>
+                      <p className="text-[#AAA1AC] truncate">
+                        → {rule.replyText} ({rule.hitCount}x)
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void onUpsertAutoResponder({
+                            id: rule.id,
+                            name: rule.name,
+                            matchMode: rule.matchMode,
+                            pattern: rule.pattern,
+                            caseSensitive: rule.caseSensitive,
+                            replyText: rule.replyText,
+                            cooldownSeconds: rule.cooldownSeconds,
+                            ignoreGroups: rule.ignoreGroups,
+                            enabled: !rule.enabled,
+                          })
+                        }
+                        className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
+                          rule.enabled
+                            ? 'border-[#35C98A]/50 bg-[#35C98A]/10 text-[#35C98A]'
+                            : 'border-[#302833] text-[#AAA1AC]'
+                        }`}
+                      >
+                        {rule.enabled ? 'ON' : 'OFF'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingDelete({
+                            kind: 'responder',
+                            id: rule.id,
+                            label: rule.name || rule.pattern,
+                          })
+                        }
+                        aria-label={`Delete rule ${rule.name}`}
+                        className="rounded p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Scheduled Tasks */}
+          {onUpsertScheduledTask && onDeleteScheduledTask && (
+            <section className="rounded-xl border border-[#302833] bg-[#141217] p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-[#302833] pb-3.5">
+                <div className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-[#35C98A]" aria-hidden="true" />
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-[#F6F2F6]">
+                      {lang === 'id'
+                        ? `Jadwal Otomatis (${plugins.scheduledTasks.length})`
+                        : `Scheduled Broadcasts (${plugins.scheduledTasks.length})`}
+                    </h2>
+                    <p className="text-xs text-[#AAA1AC]">
+                      {lang === 'id'
+                        ? 'Kirim story (status@broadcast) atau pesan chat berkala dengan jam tenang.'
+                        : 'Periodic story (status@broadcast) or chat message tasks with quiet hours.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <form onSubmit={(e) => void handleCreateScheduledTask(e)} className="space-y-2.5 text-xs">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    value={taskTitle}
+                    onChange={(e) => setTaskTitle(e.target.value)}
+                    placeholder={lang === 'id' ? 'Judul jadwal' : 'Task title'}
+                    className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={taskTargetJid}
+                    onChange={(e) => setTaskTargetJid(e.target.value)}
+                    placeholder="status@broadcast"
+                    className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    value={taskIntervalMinutes}
+                    onChange={(e) => setTaskIntervalMinutes(Number(e.target.value))}
+                    placeholder="Menit"
+                    className="rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={taskMessagePayload}
+                    onChange={(e) => setTaskMessagePayload(e.target.value)}
+                    placeholder={lang === 'id' ? 'Isi pesan terjadwal…' : 'Scheduled message text…'}
+                    className="min-w-0 flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#E92E9A] px-3.5 py-2 font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{lang === 'id' ? 'Tambah' : 'Add'}</span>
+                  </button>
+                </div>
+              </form>
+
+              {plugins.scheduledTasks.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-[#302833] bg-[#09090B] py-5 text-center text-xs text-[#AAA1AC]">
+                  {lang === 'id' ? 'Belum ada jadwal aktif.' : 'No scheduled tasks yet.'}
+                </p>
+              ) : (
+                <ul className="divide-y divide-[#302833] rounded-lg border border-[#302833] bg-[#09090B]">
+                  {plugins.scheduledTasks.map((task) => (
+                    <li key={task.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#F6F2F6] truncate">
+                          {task.title}{' '}
+                          <span className="font-mono text-[11px] text-[#35C98A]">
+                            /{task.intervalMinutes}m → {task.targetJid}
+                          </span>
+                        </p>
+                        <p className="text-[#AAA1AC] truncate">{task.messagePayload}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onUpsertScheduledTask({
+                              id: task.id,
+                              title: task.title,
+                              targetJid: task.targetJid,
+                              messagePayload: task.messagePayload,
+                              intervalMinutes: task.intervalMinutes,
+                              quietHoursEnabled: task.quietHoursEnabled,
+                              quietStart: task.quietStart,
+                              quietEnd: task.quietEnd,
+                              enabled: !task.enabled,
+                            })
+                          }
+                          className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
+                            task.enabled
+                              ? 'border-[#35C98A]/50 bg-[#35C98A]/10 text-[#35C98A]'
+                              : 'border-[#302833] text-[#AAA1AC]'
+                          }`}
+                        >
+                          {task.enabled ? 'ON' : 'OFF'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingDelete({
+                              kind: 'task',
+                              id: task.id,
+                              label: task.title || task.targetJid,
+                            })
+                          }
+                          aria-label={`Delete task ${task.title}`}
+                          className="rounded p-1 text-[#AAA1AC] hover:text-[#F06476]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Bot Command Console */}
+      {showCommands && (
+      <section className="rounded-xl border border-[#302833] bg-[#141217] p-4 sm:p-6 space-y-4">
+        <div className="flex flex-col gap-3 border-b border-[#302833] pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <Terminal className="h-4 w-4 text-[#E92E9A]" aria-hidden="true" />
+            <div>
+              <h2 className="font-display text-lg font-semibold text-[#F6F2F6]">
+                {lang === 'id'
+                  ? 'Command Manager CUYARA Core'
+                  : 'CUYARA Core Command Manager'}
+              </h2>
+              <p className="text-xs text-[#AAA1AC]">
+                {lang === 'id'
+                  ? 'Uji perintah bot dengan atau tanpa prefix (#menu, menu, help, bantuan, stiker, jadwal, #status, #afk).'
+                  : 'Test bot commands with or without prefixes (#menu, menu, help, bantuan, sticker, schedule, #status, #afk).'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              '#menu',
+              '#fitur',
+              '#status',
+              '#afk',
+              '#rekap hari',
+              '#absen Harian',
+              '#cekabsen',
+              '#bukagrup',
+              '#tutupgrup',
+              '#resetwarn',
+              '#prioritas list',
+              '#tujuan status',
+              '#responder list',
+            ].map((cmd) => (
+              <button
+                key={cmd}
+                type="button"
+                onClick={() => {
+                  setCommandInput(cmd);
+                  void handleRunCommand(cmd);
+                }}
+                className="rounded-md border border-[#302833] bg-[#09090B] px-2.5 py-1 font-mono text-xs text-[#F44BAA] hover:border-[#E92E9A] cursor-pointer"
+              >
+                {cmd}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleRunCommand(commandInput);
+          }}
+          className="flex flex-col gap-2 sm:flex-row"
+        >
+          <input
+            type="text"
+            value={commandInput}
+            onChange={(e) => setCommandInput(e.target.value)}
+            placeholder="#menu"
+            aria-label="Bot command input"
+            className="flex-1 rounded-lg border border-[#302833] bg-[#09090B] px-3 py-2 font-mono text-xs text-[#F6F2F6] focus:border-[#E92E9A] focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-[#E92E9A] px-4 py-2 text-xs font-semibold text-[#F6F2F6] hover:bg-[#F44BAA]"
+          >
+            <Send className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{lang === 'id' ? 'Jalankan Perintah' : 'Run Command'}</span>
+          </button>
+        </form>
+
+        {commandResult && (
+          <pre className="overflow-x-auto rounded-lg border border-[#302833] bg-[#09090B] p-4 font-mono text-xs leading-relaxed text-[#F6F2F6]">
+            <code>{commandResult.output}</code>
+          </pre>
+        )}
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 text-xs">
+          {[
+            {
+              cmd: '#status & #set [fitur] [on|off]',
+              desc:
+                lang === 'id'
+                  ? 'Cek status lengkap & toggle fitur langsung dari chat owner (antidelete, antiedit, autoread, viewonce, dll.)'
+                  : 'Inspect runtime stats and toggle bot features from owner chat',
+            },
+            {
+              cmd: '#prioritas [add|del|list] [nomor]',
+              desc:
+                lang === 'id'
+                  ? 'Kelola nomor prioritas; chat personal, story, anti-delete & anti-edit otomatis diteruskan'
+                  : 'Manage priority contacts for automatic personal chat, story, anti-delete & anti-edit forwarding',
+            },
+            {
+              cmd: '#tujuan [self|listgrup|nomor|jid]',
+              desc:
+                lang === 'id'
+                  ? 'Ubah tujuan penerusan semua fitur ke chat pribadi, grup tertentu, atau nomor lain'
+                  : 'Redirect all plugin forwards to owner self chat, specific group, or target phone number',
+            },
+            {
+              cmd: '#s / #sticker & #toimg',
+              desc:
+                lang === 'id'
+                  ? 'Ubah gambar/video/GIF menjadi stiker WhatsApp WebP 512×512 atau konversi stiker ke PNG'
+                  : 'Convert image/video/GIF into 512×512 WebP WhatsApp stickers or convert sticker to PNG',
+            },
+            {
+              cmd: '#brat & #bratvideo [teks]',
+              desc:
+                lang === 'id'
+                  ? 'Buat stiker teks Brat statis (tambah --green untuk hijau) atau Brat Video animasi kata-per-kata'
+                  : 'Generate static Brat text stickers (--green supported) or animated word-by-word Brat Video stickers',
+            },
+            {
+              cmd: '#self & #public',
+              desc:
+                lang === 'id'
+                  ? 'Batasi bot khusus owner 08172300004 / akun sendiri (SELF) atau buka perintah publik (PUBLIC) dari chat owner'
+                  : 'Switch between owner-only SELF mode and PUBLIC command access directly from owner chat',
+            },
+            {
+              cmd: '#sa / #stickeraudio [judul]',
+              desc:
+                lang === 'id'
+                  ? 'Sticker Audio Maker: ubah audio, voice note, atau video menjadi kartu Audio Sticker OGG/MP3 atau stiker WebP (--webp / --audio / --mp3)'
+                  : 'Sticker Audio Maker: convert audio, voice note, or video into Audio Sticker card OGG/MP3 or WebP sticker (--webp / --audio / --mp3)',
+            },
+            {
+              cmd: '#pdf / #topdf [judul]',
+              desc:
+                lang === 'id'
+                  ? 'Konversi gambar atau dokumen (.docx, .xlsx, .xls, .txt, .csv, .md) menjadi PDF siap unduh & kirim balik via WhatsApp'
+                  : 'Convert replied image or document (.docx, .xlsx, .xls, .txt, .csv, .md) into a downloadable PDF sent back via WhatsApp',
+            },
+            {
+              cmd: '#whitelist / #blacklist / #responder',
+              desc:
+                lang === 'id'
+                  ? 'Kelola filter whitelist/blacklist & rule auto-responder langsung dari chat owner'
+                  : 'Manage whitelist/blacklist filters and auto-responder rules remotely from owner chat',
+            },
+            {
+              cmd: '#poststory [teks] | [nomor]',
+              desc:
+                lang === 'id'
+                  ? 'Membuat story teks/foto/video/audio ke semua atau kontak target'
+                  : 'Posts text/photo/video/audio story to all or targeted contacts',
+            },
+            {
+              cmd: '#menu / !ping / #lang [id|en]',
+              desc:
+                lang === 'id'
+                  ? 'Menu perintah lengkap, cek koneksi/uptime, dan ganti bahasa bot'
+                  : 'Displays full command menu, runtime latency/uptime check, and language switch',
+            },
+            {
+              cmd: '#afk [alasan|off]',
+              desc:
+                lang === 'id'
+                  ? 'Aktifkan/matikan mode AFK auto-reply saat sedang sibuk'
+                  : 'Toggle AFK auto-reply mode with optional reason',
+            },
+            {
+              cmd: '#catat masuk|keluar [nominal] [note]',
+              desc:
+                lang === 'id'
+                  ? 'Catat pemasukan/pengeluaran kas & order (#rekap untuk laporan)'
+                  : 'Log cashbook income/expense (#rekap for summary)',
+            },
+            {
+              cmd: '#absen [judul] / #cekabsen',
+              desc:
+                lang === 'id'
+                  ? 'Buat absen interaktif di grup (anggota balas "Hadir" untuk tercatat)'
+                  : 'Start interactive group attendance (members reply "Hadir")',
+            },
+            {
+              cmd: '#bukagrup / #tutupgrup / #resetwarn',
+              desc:
+                lang === 'id'
+                  ? 'Kontrol cepat status grup & reset peringatan pelanggaran'
+                  : 'Quickly open/close group chat and reset group warnings',
+            },
+            {
+              cmd: '#tagall / #hidetag / #poll / #pin / #groupstats',
+              desc:
+                lang === 'id'
+                  ? 'Group Automation Suite 30 fitur: mention semua/admin, polling, pin pesan, moderasi grup, auto-reply/react & analitik'
+                  : '30-feature Group Automation Suite: mention all/admins, polls, pin, moderation, auto-reply/react & analytics',
+            },
+          ].map((item) => (
+            <div
+              key={item.cmd}
+              className="rounded-lg border border-[#302833] bg-[#09090B]/80 p-3 space-y-1"
+            >
+              <p className="font-mono font-semibold text-[#F44BAA]">{item.cmd}</p>
+              <p className="text-[11px] leading-relaxed text-[#AAA1AC]">{item.desc}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+      )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingDelete)}
+        title={
+          pendingDelete?.kind === 'newsletter'
+            ? 'Hapus Target Channel?'
+            : pendingDelete?.kind === 'responder'
+            ? 'Hapus Aturan Auto-Responder?'
+            : 'Hapus Jadwal Otomatis?'
+        }
+        description={
+          pendingDelete
+            ? `"${pendingDelete.label}" akan dihapus dari konfigurasi bot aktif.`
+            : ''
+        }
+        confirmLabel="Ya, Hapus"
+        busy={deleteBusy}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          void (async () => {
+            setDeleteBusy(true);
+            try {
+              if (pendingDelete.kind === 'newsletter') {
+                await handleRemoveNewsletterTarget(pendingDelete.id);
+              } else if (pendingDelete.kind === 'responder' && onDeleteAutoResponder) {
+                await onDeleteAutoResponder(pendingDelete.id);
+              } else if (pendingDelete.kind === 'task' && onDeleteScheduledTask) {
+                await onDeleteScheduledTask(pendingDelete.id);
+              }
+              setPendingDelete(null);
+            } finally {
+              setDeleteBusy(false);
+            }
+          })();
+        }}
+      />
+    </div>
+  );
+};

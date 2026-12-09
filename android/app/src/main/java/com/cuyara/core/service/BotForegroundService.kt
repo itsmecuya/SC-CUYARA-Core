@@ -1,0 +1,653 @@
+package com.cuyara.core.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.BatteryManager
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.cuyara.core.MainActivity
+import com.cuyara.core.R
+import com.cuyara.core.runtime.LocalNodeRuntimeEngine
+import com.cuyara.core.runtime.RuntimeAssetExtractor
+import com.cuyara.core.storage.AndroidKeystoreSecretStore
+import com.cuyara.core.storage.AppStorageLayout
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.SecureRandom
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+
+/**
+ * BotForegroundService menghosting Embedded Node.js (Javet), Express, WebSocket, Multi-Bot,
+ * dan @whiskeysockets/baileys untuk CUYARA Core langsung di perangkat pengguna.
+ */
+class BotForegroundService : Service() {
+
+    inner class LocalBinder : Binder() {
+        fun getService(): BotForegroundService = this@BotForegroundService
+    }
+
+    private val binder = LocalBinder()
+    private lateinit var storageLayout: AppStorageLayout
+    private lateinit var assetExtractor: RuntimeAssetExtractor
+    private lateinit var localAuthToken: String
+    private var runtimeEngine: LocalNodeRuntimeEngine? = null
+
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val telemetryScheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+    @Volatile
+    private var telemetryStarted = false
+    @Volatile
+    private var telemetryFuture: java.util.concurrent.ScheduledFuture<*>? = null
+    @Volatile
+    private var watchdogFuture: java.util.concurrent.ScheduledFuture<*>? = null
+    private val listeners = CopyOnWriteArraySet<(LocalNodeRuntimeEngine.State, Int, String?) -> Unit>()
+    private var networkCallbackRegistered = false
+    private var connectivityManager: ConnectivityManager? = null
+
+    @Volatile
+    var isForegroundActive: Boolean = false
+        private set
+
+    @Volatile
+    var lastTimeoutEpochMs: Long? = null
+        private set
+
+    private val validatedNetworks = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile
+    private var sawDisconnectOrSwitch = false
+    @Volatile
+    private var lastReportedTransportSignature: String? = null
+    @Volatile
+    private var pendingRecoveryFuture: java.util.concurrent.ScheduledFuture<*>? = null
+    @Volatile
+    private var recoveryEpoch = 0L
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val isValidated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            } else {
+                true
+            }
+            val key = network.toString()
+            if (!hasInternet || !isValidated) {
+                if (validatedNetworks.remove(key) != null) {
+                    sawDisconnectOrSwitch = true
+                }
+                return
+            }
+
+            val transportSig = buildTransportSignature(caps)
+            val prevSig = validatedNetworks.put(key, transportSig)
+            val isNewValidatedNetwork = prevSig == null || prevSig != transportSig
+            val switchedActiveSignature =
+                lastReportedTransportSignature != null && lastReportedTransportSignature != transportSig
+
+            if (isNewValidatedNetwork && (sawDisconnectOrSwitch || switchedActiveSignature)) {
+                sawDisconnectOrSwitch = false
+                lastReportedTransportSignature = transportSig
+                scheduleDebouncedNetworkRecovery()
+            } else if (lastReportedTransportSignature == null) {
+                lastReportedTransportSignature = transportSig
+            }
+        }
+
+        override fun onLost(network: Network) {
+            validatedNetworks.remove(network.toString())
+            sawDisconnectOrSwitch = true
+        }
+    }
+
+    private fun buildTransportSignature(caps: NetworkCapabilities): String {
+        val parts = ArrayList<String>(4)
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) parts.add("WIFI")
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) parts.add("CELL")
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) parts.add("ETH")
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) parts.add("VPN")
+        return if (parts.isEmpty()) "OTHER" else parts.joinToString("+")
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        storageLayout = AppStorageLayout(applicationContext)
+        storageLayout.ensureDirectories()
+        assetExtractor = RuntimeAssetExtractor(applicationContext, storageLayout)
+        localAuthToken = generatePerLaunchToken()
+        createNotificationChannel()
+        registerConnectivityWatcher()
+
+        val keystoreMasterKeyBase64 = try {
+            AndroidKeystoreSecretStore(storageLayout).getOrCreateMasterKeyBase64()
+        } catch (_: Throwable) {
+            ""
+        }
+
+        runtimeEngine = LocalNodeRuntimeEngine(
+            storage = storageLayout,
+            extractor = assetExtractor,
+            localAuthToken = localAuthToken,
+            keystoreMasterKeyBase64 = keystoreMasterKeyBase64,
+            onStateChanged = { state, port, errMsg ->
+                handleEngineStateChanged(state, port, errMsg)
+            }
+        )
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_SERVICE) {
+            setManualStopFlag(true)
+            stopServiceGracefully(startId)
+            return START_NOT_STICKY
+        }
+
+        if (intent == null && isManualStopFlagSet()) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        setManualStopFlag(false)
+
+        val notification = buildStatusNotification("Menyiapkan runtime lokal CUYARA Core...")
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else {
+            0
+        }
+
+        val foregroundStarted = try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            isForegroundActive = true
+            true
+        } catch (_: Throwable) {
+            isForegroundActive = false
+            stopSelf(startId)
+            false
+        }
+
+        if (foregroundStarted) {
+            runtimeEngine?.start()
+            startBatteryTelemetryLoop()
+            startRuntimeHealthWatchdog()
+        }
+        return START_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        lastTimeoutEpochMs = System.currentTimeMillis()
+        isForegroundActive = false
+        stopBatteryTelemetryLoop()
+        runtimeEngine?.stop(1500L)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        postTimeoutInfoNotification()
+        stopSelf(startId)
+        super.onTimeout(startId, fgsType)
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onDestroy() {
+        stopRuntimeHealthWatchdog()
+        stopBatteryTelemetryLoop()
+        unregisterConnectivityWatcher()
+        telemetryScheduler.shutdownNow()
+        runtimeEngine?.stop(4500L)
+        ioExecutor.shutdownNow()
+        isForegroundActive = false
+        super.onDestroy()
+    }
+
+    fun getLocalAuthToken(): String = localAuthToken
+
+    fun getLocalRuntimeUrl(): String {
+        val port = runtimeEngine?.boundPort ?: 0
+        return if (port > 0) "http://127.0.0.1:$port" else ""
+    }
+
+    fun getLocalRuntimeStatusJson(): JSONObject {
+        return runtimeEngine?.buildStatusJson() ?: JSONObject().apply {
+            put("state", LocalNodeRuntimeEngine.State.STOPPED.name)
+            put("port", 0)
+            put("localUrl", "")
+            put("lastError", JSONObject.NULL)
+            put("runtimeEngine", "Javet 6.0.4 (Node.js arm64-v8a)")
+        }
+    }
+
+    fun restartLocalRuntime(reason: String = "manual_bridge_request") {
+        runtimeEngine?.restart(reason, isManual = true)
+    }
+
+    fun addStatusListener(listener: (LocalNodeRuntimeEngine.State, Int, String?) -> Unit) {
+        listeners.add(listener)
+        val engine = runtimeEngine
+        if (engine != null) {
+            listener(engine.currentState, engine.boundPort, engine.lastError)
+        }
+    }
+
+    fun removeStatusListener(listener: (LocalNodeRuntimeEngine.State, Int, String?) -> Unit) {
+        listeners.remove(listener)
+    }
+
+    private fun handleEngineStateChanged(
+        state: LocalNodeRuntimeEngine.State,
+        port: Int,
+        errMsg: String?
+    ) {
+        val text = when (state) {
+            LocalNodeRuntimeEngine.State.EXTRACTING -> "Mengekstrak aset runtime lokal CUYARA Core..."
+            LocalNodeRuntimeEngine.State.STARTING -> "Menjalankan Node.js & WhatsApp host CUYARA Core..."
+            LocalNodeRuntimeEngine.State.RESTARTING -> "Memulai ulang runtime Node.js CUYARA Core..."
+            LocalNodeRuntimeEngine.State.LISTENING -> "Core Host Lokal Aktif (127.0.0.1:$port)"
+            LocalNodeRuntimeEngine.State.ERROR -> "Runtime error: ${errMsg ?: "gagal memulai"}"
+            LocalNodeRuntimeEngine.State.STOPPED -> "CUYARA Core berhenti"
+        }
+        updateOngoingNotification(text)
+        for (listener in listeners) {
+            try {
+                listener(state, port, errMsg)
+            } catch (_: Throwable) {
+                // Ignore UI callback exceptions
+            }
+        }
+    }
+
+    private fun scheduleDebouncedNetworkRecovery() {
+        if (isManualStopFlagSet()) return
+        val epoch = ++recoveryEpoch
+        pendingRecoveryFuture?.cancel(false)
+        try {
+            pendingRecoveryFuture = telemetryScheduler.schedule(
+                { notifyNetworkRecoveredToLocalServer(epoch, 0) },
+                1200L,
+                TimeUnit.MILLISECONDS
+            )
+        } catch (_: Throwable) {
+            // Service shutting down
+        }
+    }
+
+    private fun notifyNetworkRecoveredToLocalServer(epoch: Long, attempt: Int) {
+        if (epoch != recoveryEpoch || isManualStopFlagSet()) return
+        if (validatedNetworks.isEmpty()) return
+
+        val port = runtimeEngine?.boundPort ?: 0
+        if (port <= 0) {
+            scheduleRecoveryRetry(epoch, attempt)
+            return
+        }
+        val token = localAuthToken
+        ioExecutor.execute {
+            if (epoch != recoveryEpoch || isManualStopFlagSet()) return@execute
+            var delivered = false
+            try {
+                val url = URL("http://127.0.0.1:$port/api/bots/network-recovered")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 2500
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-cuyara-local-token", token)
+                }
+                conn.outputStream.use { it.write("{}".toByteArray()) }
+                val code = conn.responseCode
+                conn.disconnect()
+                delivered = code in 200..299
+            } catch (_: Throwable) {
+                delivered = false
+            }
+            if (!delivered) {
+                scheduleRecoveryRetry(epoch, attempt)
+            }
+        }
+    }
+
+    private fun scheduleRecoveryRetry(epoch: Long, attempt: Int) {
+        if (epoch != recoveryEpoch || isManualStopFlagSet()) return
+        val backoffMs = longArrayOf(1500L, 3000L, 5000L, 8000L, 12000L)
+        if (attempt >= backoffMs.size) return
+        val delayMs = backoffMs[attempt]
+        try {
+            pendingRecoveryFuture = telemetryScheduler.schedule(
+                { notifyNetworkRecoveredToLocalServer(epoch, attempt + 1) },
+                delayMs,
+                TimeUnit.MILLISECONDS
+            )
+        } catch (_: Throwable) {
+            // Service shutting down
+        }
+    }
+
+    private fun setManualStopFlag(stopped: Boolean) {
+        try {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MANUAL_STOP, stopped)
+                .apply()
+        } catch (_: Throwable) {
+            // Non-fatal
+        }
+    }
+
+    private fun isManualStopFlagSet(): Boolean {
+        return try {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_MANUAL_STOP, false)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun startRuntimeHealthWatchdog() {
+        if (watchdogFuture != null && watchdogFuture?.isCancelled == false) return
+        try {
+            watchdogFuture = telemetryScheduler.scheduleWithFixedDelay(
+                {
+                    if (!isForegroundActive || isManualStopFlagSet()) return@scheduleWithFixedDelay
+                    runtimeEngine?.evaluateHealthWatchdogTick()
+                },
+                20L,
+                15L,
+                TimeUnit.SECONDS
+            )
+        } catch (_: Throwable) {
+            watchdogFuture = null
+        }
+    }
+
+    private fun stopRuntimeHealthWatchdog() {
+        watchdogFuture?.cancel(false)
+        watchdogFuture = null
+    }
+
+    private fun startBatteryTelemetryLoop() {
+        if (telemetryStarted) return
+        telemetryStarted = true
+        scheduleNextTelemetryTick(45L)
+    }
+
+    private fun stopBatteryTelemetryLoop() {
+        telemetryStarted = false
+        telemetryFuture?.cancel(false)
+        telemetryFuture = null
+    }
+
+    private fun scheduleNextTelemetryTick(delaySeconds: Long) {
+        if (!telemetryStarted || telemetryScheduler.isShutdown) return
+        telemetryFuture?.cancel(false)
+        try {
+            telemetryFuture = telemetryScheduler.schedule(
+                { reportBatteryTelemetryOnce() },
+                delaySeconds.coerceIn(30L, 600L),
+                TimeUnit.SECONDS
+            )
+        } catch (_: Throwable) {
+            telemetryStarted = false
+        }
+    }
+
+    private fun readAndroidThermalStatus(): Pair<String, Int> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "UNKNOWN" to -1
+        }
+        return try {
+            val pm = getSystemService(PowerManager::class.java)
+            val code = pm?.currentThermalStatus ?: -1
+            val label = when (code) {
+                PowerManager.THERMAL_STATUS_NONE -> "NONE"
+                PowerManager.THERMAL_STATUS_LIGHT -> "LIGHT"
+                PowerManager.THERMAL_STATUS_MODERATE -> "MODERATE"
+                PowerManager.THERMAL_STATUS_SEVERE -> "SEVERE"
+                PowerManager.THERMAL_STATUS_CRITICAL -> "CRITICAL"
+                PowerManager.THERMAL_STATUS_EMERGENCY -> "EMERGENCY"
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> "SHUTDOWN"
+                else -> "UNKNOWN"
+            }
+            label to code
+        } catch (_: Throwable) {
+            "UNKNOWN" to -1
+        }
+    }
+
+    private fun reportBatteryTelemetryOnce() {
+        if (!telemetryStarted || !isForegroundActive || isManualStopFlagSet()) return
+        var nextDelaySec = 300L
+        try {
+            val port = runtimeEngine?.boundPort ?: 0
+            if (port <= 0) {
+                nextDelaySec = 45L
+                return
+            }
+            val token = localAuthToken
+            val statusIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
+            val level = statusIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = statusIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            if (level < 0) return
+            val batteryPercent = ((level * 100f) / scale).toInt().coerceIn(0, 100)
+            val status = statusIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            val tempTenths = statusIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 300)
+            val temperatureC = tempTenths / 10.0
+            val (thermalStatus, thermalStatusCode) = readAndroidThermalStatus()
+
+            nextDelaySec = when {
+                temperatureC >= 41.0 || thermalStatus in setOf("MODERATE", "SEVERE", "CRITICAL", "EMERGENCY", "SHUTDOWN") -> 120L
+                isCharging -> 180L
+                else -> 300L
+            }
+
+            val body = JSONObject().apply {
+                put("batteryPercent", batteryPercent)
+                put("isCharging", isCharging)
+                put("temperatureC", temperatureC)
+                put("thermalStatus", thermalStatus)
+                if (thermalStatusCode >= 0) {
+                    put("thermalStatusCode", thermalStatusCode)
+                }
+                put("source", "ANDROID")
+            }.toString()
+
+            ioExecutor.execute {
+                if (!isForegroundActive || isManualStopFlagSet()) return@execute
+                var conn: HttpURLConnection? = null
+                try {
+                    val url = URL("http://127.0.0.1:$port/api/bot/ops/device-health/report")
+                    conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 2500
+                        readTimeout = 4000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("x-cuyara-local-token", token)
+                    }
+                    conn.outputStream.use { it.write(body.toByteArray()) }
+                    conn.responseCode
+                    try {
+                        conn.inputStream?.close()
+                    } catch (_: Throwable) {
+                        // Ignore stream close errors
+                    }
+                } catch (_: Throwable) {
+                    // Non-fatal
+                } finally {
+                    conn?.disconnect()
+                }
+            }
+        } catch (_: Throwable) {
+            // Non-fatal
+        } finally {
+            if (telemetryStarted && isForegroundActive && !isManualStopFlagSet()) {
+                scheduleNextTelemetryTick(nextDelaySec)
+            }
+        }
+    }
+
+    private fun registerConnectivityWatcher() {
+        if (networkCallbackRegistered) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        connectivityManager = cm
+        try {
+            val activeNet = cm.activeNetwork
+            val activeCaps = if (activeNet != null) cm.getNetworkCapabilities(activeNet) else null
+            if (activeNet != null && activeCaps != null && activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                val validated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                } else {
+                    true
+                }
+                if (validated) {
+                    val sig = buildTransportSignature(activeCaps)
+                    validatedNetworks[activeNet.toString()] = sig
+                    lastReportedTransportSignature = sig
+                }
+            }
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, networkCallback)
+            networkCallbackRegistered = true
+        } catch (_: Throwable) {
+            networkCallbackRegistered = false
+        }
+    }
+
+    private fun unregisterConnectivityWatcher() {
+        pendingRecoveryFuture?.cancel(false)
+        pendingRecoveryFuture = null
+        validatedNetworks.clear()
+        if (!networkCallbackRegistered) return
+        try {
+            connectivityManager?.unregisterNetworkCallback(networkCallback)
+        } catch (_: Throwable) {
+            // Ignore
+        }
+        networkCallbackRegistered = false
+    }
+
+    private fun stopServiceGracefully(startId: Int) {
+        isForegroundActive = false
+        stopRuntimeHealthWatchdog()
+        stopBatteryTelemetryLoop()
+        pendingRecoveryFuture?.cancel(false)
+        pendingRecoveryFuture = null
+        runtimeEngine?.stop(2500L)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
+    private fun updateOngoingNotification(contentText: String) {
+        if (!isForegroundActive) return
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        try {
+            nm.notify(NOTIFICATION_ID, buildStatusNotification(contentText))
+        } catch (_: SecurityException) {
+            // Ignore if POST_NOTIFICATIONS denied
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                getString(R.string.notification_channel_id),
+                getString(R.string.notification_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Status layanan host bot WhatsApp lokal CUYARA Core"
+            }
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun createLaunchAppPendingIntent(): PendingIntent {
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val immutableFlag = PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
+        )
+    }
+
+    private fun createStopServicePendingIntent(): PendingIntent {
+        val stopIntent = Intent(this, BotForegroundService::class.java).apply {
+            action = ACTION_STOP_SERVICE
+        }
+        return PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildStatusNotification(contentText: String): Notification {
+        return NotificationCompat.Builder(this, getString(R.string.notification_channel_id))
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(contentText)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentIntent(createLaunchAppPendingIntent())
+            .addAction(0, "Hentikan", createStopServicePendingIntent())
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
+
+    private fun postTimeoutInfoNotification() {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        val infoNotification = NotificationCompat.Builder(this, getString(R.string.notification_channel_id))
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText("Batas 6 jam sinkronisasi latar belakang Android tercapai. Sesi tetap tersimpan; buka aplikasi untuk melanjutkan.")
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentIntent(createLaunchAppPendingIntent())
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .build()
+        try {
+            nm.notify(TIMEOUT_NOTIFICATION_ID, infoNotification)
+        } catch (_: SecurityException) {
+            // Abaikan bila POST_NOTIFICATIONS ditolak pengguna pada Android 13+.
+        }
+    }
+
+    private fun generatePerLaunchToken(): String {
+        val bytes = ByteArray(24)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        const val PREFS_NAME = "cuyara_core_service_lifecycle"
+        const val KEY_MANUAL_STOP = "manual_stop"
+        const val ACTION_START_STANDBY = "com.cuyara.core.action.START_STANDBY"
+        const val ACTION_START_RUNTIME = "com.cuyara.core.action.START_RUNTIME"
+        const val ACTION_STOP_SERVICE = "com.cuyara.core.action.STOP_SERVICE"
+        private const val NOTIFICATION_ID = 5101
+        private const val TIMEOUT_NOTIFICATION_ID = 5102
+    }
+}

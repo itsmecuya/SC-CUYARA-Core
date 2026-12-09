@@ -1,0 +1,745 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import express from 'express';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { createBotApiRouter, type ApiServerLifecycleInfo } from './server/apiController.ts';
+import {
+  detectLanIpv4Addresses,
+  isPrivateLanIp,
+  LanDashboardTokenManager,
+  type LanDashboardController,
+  type LanDashboardStatusSnapshot,
+} from './server/localSecurityManager.ts';
+import { BotAccessDeniedError, MultiBotManager } from './server/multiBotManager.ts';
+import {
+  classifyRuntimeError,
+  generateRuntimeInstanceId,
+  logSafeLifecycleEvent,
+  RuntimeLifecycleSupervisor,
+  type AndroidRuntimeHostBridge,
+} from './server/runtimeLifecycle.ts';
+import type { WhatsAppBotRuntime } from './server/whatsappRuntime.ts';
+
+const resolvedFilename =
+  typeof __filename === 'string' && __filename
+    ? __filename
+    : typeof import.meta?.url === 'string' && import.meta.url
+    ? fileURLToPath(import.meta.url)
+    : path.resolve('server.ts');
+const resolvedDirname =
+  typeof __dirname === 'string' && __dirname ? __dirname : path.dirname(resolvedFilename);
+
+export interface CuyaraServerHandle {
+  app: express.Express;
+  server: http.Server;
+  port: number;
+  host: string;
+  runtime: WhatsAppBotRuntime;
+  multiBotManager: MultiBotManager;
+  lanDashboard: LanDashboardController;
+  close: () => Promise<void>;
+}
+
+function parseAllowedOrigins(): Set<string> {
+  const configured = String(process.env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const origins = new Set<string>(configured);
+  const appUrl = String(process.env.APP_URL ?? '').trim();
+  if (appUrl) {
+    try {
+      origins.add(new URL(appUrl).origin);
+    } catch {
+      // Ignore malformed optional APP_URL
+    }
+  }
+  // Android APK WebViewAssetLoader origin
+  origins.add('https://appassets.androidplatform.net');
+  return origins;
+}
+
+export async function startCuyaraServer(options?: {
+  port?: number;
+  host?: string;
+  storageDir?: string;
+  skipViteMiddleware?: boolean;
+}): Promise<CuyaraServerHandle> {
+  const isAndroidLocal = process.env.CUYARA_ANDROID_LOCAL_RUNTIME === '1';
+  const rawPort = options?.port ?? (process.env.PORT !== undefined ? Number(process.env.PORT) : 3000);
+  const port = Number.isFinite(rawPort) && rawPort >= 0 ? rawPort : 3000;
+  const host = options?.host ?? (isAndroidLocal ? '127.0.0.1' : process.env.HOST || '0.0.0.0');
+  const isProd = process.env.NODE_ENV === 'production';
+
+  const instanceId =
+    String(process.env.CUYARA_RUNTIME_INSTANCE_ID ?? '').trim() ||
+    generateRuntimeInstanceId(isAndroidLocal ? 'android-node' : 'srv');
+  const supervisor = new RuntimeLifecycleSupervisor({ instanceId });
+
+  const getAndroidHost = (): AndroidRuntimeHostBridge | undefined =>
+    (globalThis as unknown as { __cuyaraAndroidHost?: AndroidRuntimeHostBridge }).__cuyaraAndroidHost;
+
+  logSafeLifecycleEvent('SERVER_BOOT_START', {
+    instanceId: supervisor.instanceId,
+    state: 'STARTING',
+    extra: { host, requestedPort: port, isAndroidLocal },
+  });
+
+  const multiBotManager = new MultiBotManager(options?.storageDir);
+  const userAuth = multiBotManager.getUserAuthManager();
+  const ownerSecurity = multiBotManager.getLocalOwnerSecurity();
+  const lanTokens = new LanDashboardTokenManager(multiBotManager.getStorageRootDir());
+  const runtime = multiBotManager.getDefaultRuntime();
+  const app = express();
+  app.disable('x-powered-by');
+
+  const trustProxyRaw = String(process.env.TRUST_PROXY ?? (isProd ? '1' : '')).trim();
+  if (trustProxyRaw === '1' || trustProxyRaw === 'true') {
+    app.set('trust proxy', 1);
+  }
+
+  let primaryBoundPort = port;
+  let lanServer: http.Server | null = null;
+  let lanBoundPort = 0;
+
+  const allowedOrigins = parseAllowedOrigins();
+  app.use((req, res, next) => {
+    const isLanReq = Boolean((req as unknown as { __cuyaraIsLanServer?: boolean }).__cuyaraIsLanServer);
+    if (isLanReq && !isPrivateLanIp(req.socket?.remoteAddress)) {
+      res.status(403).json({
+        error: 'Akses Local Web Dashboard ditolak: hanya diizinkan dari jaringan Wi-Fi/LAN lokal.',
+      });
+      return;
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    const hostHeader = req.get('host');
+    const sameOriginHttp = hostHeader ? `http://${hostHeader}` : '';
+    const sameOriginHttps = hostHeader ? `https://${hostHeader}` : '';
+    const isLoopbackOrigin = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin);
+
+    const originAllowed =
+      Boolean(origin) &&
+      (origin === sameOriginHttp ||
+        origin === sameOriginHttps ||
+        allowedOrigins.has(origin) ||
+        ((!isProd || isAndroidLocal) && isLoopbackOrigin));
+
+    if (originAllowed) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, x-bot-id, x-cuyara-request-id, x-cuyara-local-token, x-cuyara-dashboard-token, x-cuyara-owner-token, x-cuyara-owner-reauth'
+      );
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.status(originAllowed ? 204 : 403).end();
+      return;
+    }
+    next();
+  });
+
+  const buildLanStatus = (): LanDashboardStatusSnapshot => {
+    const ifaces = detectLanIpv4Addresses();
+    const lanIps = ifaces.map((i) => i.address);
+    const primaryIp = lanIps[0] ?? null;
+    const running = Boolean(lanServer && lanBoundPort > 0);
+    const localUrl = `http://127.0.0.1:${running ? lanBoundPort : primaryBoundPort}/`;
+    const primaryUrl = running && primaryIp ? `http://${primaryIp}:${lanBoundPort}/` : null;
+    return {
+      running,
+      port: running ? lanBoundPort : 0,
+      primaryIp,
+      lanIps,
+      primaryUrl,
+      localUrl,
+      activeTokenCount: lanTokens.countActiveTokens(),
+      tokens: lanTokens.listTokens(),
+      publicExposureBlocked: true,
+      ownerLockConfigured: ownerSecurity.isConfigured(),
+    };
+  };
+
+  let handleWsUpgrade: (
+    request: http.IncomingMessage,
+    socket: import('node:stream').Duplex,
+    head: Buffer,
+    fromLanServer: boolean
+  ) => void = () => {};
+
+  const lanDashboard: LanDashboardController = {
+    getStatus: () => buildLanStatus(),
+    start: async (preferredPort?: number) => {
+      if (lanServer && lanBoundPort > 0) {
+        return buildLanStatus();
+      }
+      const envLanPort = process.env.CUYARA_LAN_DASHBOARD_PORT
+        ? Number(process.env.CUYARA_LAN_DASHBOARD_PORT)
+        : 0;
+      const desiredPort =
+        typeof preferredPort === 'number' && Number.isInteger(preferredPort) && preferredPort >= 0
+          ? preferredPort
+          : Number.isInteger(envLanPort) && envLanPort >= 0
+          ? envLanPort
+          : 0;
+
+      const srv = http.createServer((req, res) => {
+        (req as unknown as { __cuyaraIsLanServer?: boolean }).__cuyaraIsLanServer = true;
+        if (!isPrivateLanIp(req.socket?.remoteAddress)) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: 'Local Web Dashboard hanya dapat diakses dari jaringan Wi-Fi/LAN lokal.',
+            })
+          );
+          return;
+        }
+        app(req, res);
+      });
+
+      srv.on('upgrade', (request, socket, head) => {
+        handleWsUpgrade(request, socket, head, true);
+      });
+
+      const actualPort = await new Promise<number>((resolve, reject) => {
+        const tryListen = (p: number, fallbackToEphemeral: boolean) => {
+          const onError = (err: NodeJS.ErrnoException) => {
+            if (fallbackToEphemeral && p !== 0 && err.code === 'EADDRINUSE') {
+              srv.off('error', onError);
+              tryListen(0, false);
+              return;
+            }
+            reject(err);
+          };
+          srv.once('error', onError);
+          srv.listen(p, '0.0.0.0', () => {
+            srv.off('error', onError);
+            const addr = srv.address();
+            resolve(addr && typeof addr === 'object' ? addr.port : p);
+          });
+        };
+        tryListen(desiredPort, true);
+      });
+
+      lanServer = srv;
+      lanBoundPort = actualPort;
+      console.log(`[CUYARA] Local Web Dashboard (#DASBOR) listening on LAN port ${actualPort} (private LAN only)`);
+      return buildLanStatus();
+    },
+    stop: async () => {
+      const current = lanServer;
+      lanServer = null;
+      lanBoundPort = 0;
+      if (current) {
+        current.closeAllConnections?.();
+        await new Promise<void>((resolve) => {
+          current.close(() => resolve());
+        });
+      }
+      return buildLanStatus();
+    },
+    issueAccess: async (opts) => {
+      const shouldAutoStart = opts?.autoStart !== false;
+      if (shouldAutoStart && (!lanServer || lanBoundPort <= 0)) {
+        await lanDashboard.start();
+      }
+      const status = buildLanStatus();
+      const activePort = status.running ? status.port : primaryBoundPort;
+      const { token, record } = lanTokens.issueToken({
+        label: opts?.label,
+        ttlMinutes: opts?.ttlMinutes,
+        botId: opts?.botId,
+      });
+      const hostForUrl = status.primaryIp || '127.0.0.1';
+      const botParam = opts?.botId && opts.botId !== 'default' ? `&botId=${encodeURIComponent(opts.botId)}` : '';
+      return {
+        token,
+        record,
+        url: `http://${hostForUrl}:${activePort}/?dt=${encodeURIComponent(token)}${botParam}`,
+        localUrl: `http://127.0.0.1:${activePort}/?dt=${encodeURIComponent(token)}${botParam}`,
+        lanIps: status.lanIps,
+        port: activePort,
+        expiresAtMs: record.expiresAtMs,
+      };
+    },
+    revokeToken: (tokenId: string) => lanTokens.revokeToken(tokenId),
+    revokeAllTokens: () => lanTokens.revokeAllTokens(),
+    verifyToken: (rawToken: string, clientIp?: string | null) =>
+      lanTokens.verifyToken(rawToken, clientIp),
+  };
+
+  multiBotManager.setLanDashboardController(lanDashboard);
+  app.use(
+    '/api',
+    createBotApiRouter(multiBotManager, {
+      lanDashboard,
+      getLifecycleStatus: () => {
+        supervisor.beatHeartbeat();
+        return supervisor.getSnapshot();
+      },
+    })
+  );
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+  const wsClients = new Map<WebSocket, { botId: string; userId: string | null; isAlive: boolean }>();
+
+  const broadcast = (
+    event: { type: string; data: unknown; botId?: string },
+    targetBotId?: string
+  ) => {
+    const encoded = JSON.stringify(event);
+    const ownerUserId = targetBotId ? multiBotManager.getBotOwnerId(targetBotId) : null;
+    for (const [client, meta] of wsClients.entries()) {
+      if (client.readyState !== 1) continue;
+      if (ownerUserId && meta.userId && meta.userId !== ownerUserId) continue;
+      if (!targetBotId || meta.botId === targetBotId) {
+        client.send(encoded);
+      }
+    }
+  };
+
+  const unsubStatus = multiBotManager.subscribeAllBotStatus((info) => {
+    broadcast({ type: 'status', data: info, botId: info.botId }, info.botId);
+  });
+  const unsubQr = multiBotManager.subscribeAllBotQr(({ botId, qrData }) => {
+    broadcast({ type: 'qr', data: qrData, botId }, botId);
+  });
+  const unsubLogs = multiBotManager.subscribeAllBotLogs((entry) => {
+    const targetBot = entry.botId || 'default';
+    broadcast({ type: 'log', data: entry, botId: targetBot }, targetBot);
+  });
+  const unsubMulti = multiBotManager.subscribeSnapshots((snap) => {
+    for (const [client, meta] of wsClients.entries()) {
+      if (client.readyState !== 1) continue;
+      const scopedSnap = meta.userId ? multiBotManager.getSnapshotForUser(meta.userId) : snap;
+      client.send(JSON.stringify({ type: 'bots', data: scopedSnap }));
+    }
+  });
+
+  const heartbeatInterval = setInterval(() => {
+    for (const [client, meta] of wsClients.entries()) {
+      if (!meta.isAlive) {
+        client.terminate();
+        wsClients.delete(client);
+        continue;
+      }
+      meta.isAlive = false;
+      try {
+        client.ping();
+      } catch {
+        wsClients.delete(client);
+      }
+    }
+  }, 30_000);
+
+  wss.on(
+    'connection',
+    (ws: WebSocket, _req: http.IncomingMessage, authUserId: string | null, resolvedBotId: string) => {
+      const targetRt = multiBotManager.getRuntime(resolvedBotId);
+    const activeBotId = targetRt.getBotId();
+    wsClients.set(ws, { botId: activeBotId, userId: authUserId, isAlive: true });
+
+    ws.on('pong', () => {
+      const entry = wsClients.get(ws);
+      if (entry) entry.isAlive = true;
+    });
+
+    const botsSnapshot = authUserId
+      ? multiBotManager.getSnapshotForUser(authUserId, activeBotId)
+      : multiBotManager.getSnapshot();
+
+    const initialContactsPage = targetRt.queryContactsPaginated({ limit: 50, offset: 0 });
+    const initialMediaPage = targetRt.queryCapturedMediaPaginated({ limit: 50, offset: 0 });
+
+    ws.send(
+      JSON.stringify({
+        type: 'snapshot',
+        botId: activeBotId,
+        data: {
+          info: targetRt.getInfo(),
+          config: targetRt.getConfig(),
+          qrData: targetRt.getInfo().lastQrData,
+          logs: targetRt.getLogs().slice(0, 100),
+          contacts: initialContactsPage.items,
+          contactsTotal: initialContactsPage.total,
+          media: initialMediaPage.items,
+          mediaTotal: initialMediaPage.total,
+          botsSnapshot,
+        },
+      })
+    );
+    ws.on('close', () => {
+      wsClients.delete(ws);
+    });
+  });
+
+  handleWsUpgrade = (request, socket, head, fromLanServer) => {
+    if (fromLanServer && !isPrivateLanIp(request.socket?.remoteAddress)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const parsedUrl = new URL(request.url || '/ws/bot', 'http://127.0.0.1');
+    if (parsedUrl.pathname !== '/ws/bot') {
+      socket.destroy();
+      return;
+    }
+
+    const expectedLocalToken = String(process.env.CUYARA_LOCAL_RPC_TOKEN ?? '').trim();
+    const headerDashToken =
+      typeof request.headers['x-cuyara-dashboard-token'] === 'string'
+        ? request.headers['x-cuyara-dashboard-token'].trim()
+        : '';
+    const queryDashToken = parsedUrl.searchParams.get('dt')?.trim() || '';
+    const dashCandidate = headerDashToken || queryDashToken;
+    const verifiedDashToken = dashCandidate
+      ? lanTokens.verifyToken(dashCandidate, request.socket?.remoteAddress)
+      : null;
+
+    if (fromLanServer) {
+      if (!verifiedDashToken) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    } else if (expectedLocalToken && !verifiedDashToken) {
+      const headerToken =
+        typeof request.headers['x-cuyara-local-token'] === 'string'
+          ? request.headers['x-cuyara-local-token'].trim()
+          : '';
+      const queryToken = parsedUrl.searchParams.get('lt')?.trim() || '';
+      const candidate = headerToken || queryToken;
+      const bufA = Buffer.from(candidate, 'utf8');
+      const bufB = Buffer.from(expectedLocalToken, 'utf8');
+      if (!candidate || bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+
+    // If local Owner lock is configured on host loopback (without LAN dashboard token), require owner token
+    if (!fromLanServer && !verifiedDashToken && ownerSecurity.isConfigured()) {
+      const ownerHeader =
+        typeof request.headers['x-cuyara-owner-token'] === 'string'
+          ? request.headers['x-cuyara-owner-token'].trim()
+          : '';
+      const ownerQuery = parsedUrl.searchParams.get('ot')?.trim() || '';
+      if (!ownerSecurity.isOwnerSessionValid(ownerHeader || ownerQuery)) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+
+    const requestedBotId = parsedUrl.searchParams.get('botId')?.trim() || '';
+    const enforced = userAuth.isAuthEnforced();
+    let authedUserId: string | null = null;
+
+    if (enforced && !verifiedDashToken) {
+      const ticket = parsedUrl.searchParams.get('ticket');
+      const authHeader = typeof request.headers.authorization === 'string' ? request.headers.authorization : '';
+      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+      const ticketResult = ticket ? userAuth.verifyScopedTicket(ticket, 'ws') : null;
+      const bearerUser = !ticketResult && bearer ? userAuth.verifySessionToken(bearer) : null;
+      const authedUser = ticketResult?.user ?? bearerUser ?? null;
+
+      if (!authedUser) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (ticketResult?.botId && requestedBotId && ticketResult.botId !== requestedBotId) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      authedUserId = authedUser.id;
+    }
+
+    let resolvedBotId = requestedBotId || (authedUserId ? '' : multiBotManager.getActiveBotId() || 'default');
+    try {
+      if (authedUserId) {
+        const userRt = multiBotManager.getRuntimeForUser(requestedBotId || undefined, authedUserId);
+        resolvedBotId = userRt.getBotId();
+      } else {
+        resolvedBotId = multiBotManager.getRuntime(resolvedBotId).getBotId();
+      }
+    } catch (err) {
+      if (err instanceof BotAccessDeniedError) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (enforced && !verifiedDashToken) {
+        socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      resolvedBotId = runtime.getBotId();
+    }
+
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      wss.emit('connection', ws, request, authedUserId, resolvedBotId);
+    });
+  };
+
+  server.on('upgrade', (request, socket, head) => {
+    handleWsUpgrade(request, socket, head, false);
+  });
+
+  let viteServer: { close: () => Promise<void>; middlewares: express.RequestHandler } | null = null;
+
+  if (!options?.skipViteMiddleware) {
+    if (!isProd && !isAndroidLocal) {
+      const { createServer: createViteServer } = await import('vite');
+      viteServer = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(viteServer.middlewares);
+    } else {
+      const staticDir = path.resolve(
+        process.env.CUYARA_STATIC_DIST_DIR || path.join(resolvedDirname, 'dist')
+      );
+      if (fs.existsSync(staticDir)) {
+        app.use(express.static(staticDir));
+        app.use((_req, res) => {
+          const indexHtml = path.join(staticDir, 'index.html');
+          if (fs.existsSync(indexHtml)) {
+            res.sendFile(indexHtml);
+          } else {
+            res.status(404).json({ error: 'Frontend asset index.html tidak ditemukan.' });
+          }
+        });
+      }
+    }
+  }
+
+  // Guard process-level async errors so transient Baileys/socket/plugin errors are isolated cleanly
+  // without crashing or force-restarting a healthy Express/Node.js runtime.
+  const handleGuardedProcessError = (
+    source: 'uncaughtException' | 'unhandledRejection',
+    err: unknown
+  ) => {
+    const snap = supervisor.getSnapshot();
+    const classified = classifyRuntimeError(err, {
+      serverReady: snap.ready,
+      source,
+    });
+    if (!classified.fatal) {
+      supervisor.recordNonFatalWarning(source, err);
+      try {
+        getAndroidHost()?.notifyRuntimeWarning?.(
+          `[${source}] ${classified.sanitizedMessage}`
+        );
+      } catch {
+        // Non-fatal
+      }
+      return;
+    }
+
+    supervisor.markError(classified.sanitizedMessage);
+    console.error(`[CUYARA] Fatal ${source}:`, classified.sanitizedMessage);
+    try {
+      getAndroidHost()?.notifyServerError?.(classified.sanitizedMessage);
+    } catch {
+      // Ignore bridge notify error
+    }
+  };
+
+  (
+    globalThis as unknown as {
+      __cuyaraProcessErrorClassifier?: (
+        source: 'uncaughtException' | 'unhandledRejection',
+        err: unknown
+      ) => void;
+    }
+  ).__cuyaraProcessErrorClassifier = handleGuardedProcessError;
+
+  const onUncaughtException = (err: unknown) => handleGuardedProcessError('uncaughtException', err);
+  const onUnhandledRejection = (reason: unknown) =>
+    handleGuardedProcessError('unhandledRejection', reason);
+
+  // Only install top-level listeners directly when Android bootstrap hasn't already installed
+  // the delegating hooks (which forward directly to __cuyaraProcessErrorClassifier above).
+  const bootstrapHooksInstalled = Boolean(
+    (globalThis as unknown as { __cuyaraErrorHooksInstalled?: boolean }).__cuyaraErrorHooksInstalled
+  );
+  if (!bootstrapHooksInstalled) {
+    process.on('uncaughtException', onUncaughtException);
+    process.on('unhandledRejection', onUnhandledRejection);
+  }
+
+  let boundPort = 0;
+  try {
+    boundPort = await new Promise<number>((resolve, reject) => {
+      const onListenError = (err: Error) => {
+        reject(err);
+      };
+      server.once('error', onListenError);
+      server.listen(port, host, () => {
+        server.off('error', onListenError);
+        const addr = server.address();
+        const actualPort = addr && typeof addr === 'object' ? addr.port : port;
+        primaryBoundPort = actualPort;
+        supervisor.markReady(actualPort);
+        const snap = supervisor.getSnapshot();
+        console.log(
+          `[CUYARA] Server listening on http://${host}:${actualPort} (instance=${supervisor.instanceId}, startup=${snap.startupDurationMs ?? 0}ms)`
+        );
+        resolve(actualPort);
+      });
+    });
+  } catch (listenErr) {
+    supervisor.markError(listenErr instanceof Error ? listenErr.message : String(listenErr));
+    clearInterval(heartbeatInterval);
+    unsubStatus();
+    unsubQr();
+    unsubLogs();
+    unsubMulti();
+    if (!bootstrapHooksInstalled) {
+      process.off('uncaughtException', onUncaughtException);
+      process.off('unhandledRejection', onUnhandledRejection);
+    }
+    throw listenErr;
+  }
+
+  supervisor.startHeartbeatLoop((hbMs) => {
+    try {
+      getAndroidHost()?.notifyRuntimeHeartbeat?.(hbMs);
+    } catch {
+      // Non-fatal
+    }
+  }, 5000);
+
+  if (isAndroidLocal && process.env.CUYARA_ANDROID_AUTO_RESUME !== '0') {
+    void multiBotManager.autoResumeEnabledBots().catch((err) => {
+      supervisor.recordNonFatalWarning('autoResumeEnabledBots', err);
+    });
+  }
+
+  try {
+    getAndroidHost()?.notifyServerListening?.(boundPort);
+  } catch {
+    // Non-fatal
+  }
+
+  let closingPromise: Promise<void> | null = null;
+  const close = async () => {
+    if (closingPromise) {
+      return closingPromise;
+    }
+    (globalThis as unknown as { __cuyaraShutdownDone?: boolean }).__cuyaraShutdownDone = false;
+    closingPromise = (async () => {
+      try {
+        supervisor.markRestarting('graceful_shutdown');
+        supervisor.stopHeartbeatLoop();
+        clearInterval(heartbeatInterval);
+        unsubStatus();
+        unsubQr();
+        unsubLogs();
+        unsubMulti();
+        if (!bootstrapHooksInstalled) {
+          process.off('uncaughtException', onUncaughtException);
+          process.off('unhandledRejection', onUnhandledRejection);
+        }
+        if (
+          (
+            globalThis as unknown as {
+              __cuyaraProcessErrorClassifier?: unknown;
+            }
+          ).__cuyaraProcessErrorClassifier === handleGuardedProcessError
+        ) {
+          delete (globalThis as unknown as { __cuyaraProcessErrorClassifier?: unknown })
+            .__cuyaraProcessErrorClassifier;
+        }
+        for (const client of wsClients.keys()) {
+          try {
+            client.close();
+            client.terminate();
+          } catch {
+            // Ignore already-closed WS socket
+          }
+        }
+        wsClients.clear();
+        wss.close();
+        await lanDashboard.stop();
+        await multiBotManager.shutdownAll();
+        if (viteServer) {
+          await viteServer.close();
+        }
+        server.closeAllConnections?.();
+        await new Promise<void>((resolve) => {
+          server.close(() => resolve());
+        });
+        logSafeLifecycleEvent('SERVER_SHUTDOWN_COMPLETE', {
+          instanceId: supervisor.instanceId,
+          state: 'STOPPED',
+          port: boundPort,
+        });
+      } finally {
+        (globalThis as unknown as { __cuyaraShutdownDone?: boolean }).__cuyaraShutdownDone = true;
+      }
+    })();
+    return closingPromise;
+  };
+
+  (globalThis as unknown as { __cuyaraShutdownServer?: () => Promise<void> }).__cuyaraShutdownServer =
+    close;
+
+  return { app, server, port: boundPort, host, runtime, multiBotManager, lanDashboard, close };
+}
+
+const isEntrypoint =
+  Boolean(process.argv[1] && path.resolve(process.argv[1]) === path.resolve(resolvedFilename)) ||
+  process.env.CUYARA_ANDROID_AUTOSTART === '1';
+
+if (isEntrypoint) {
+  startCuyaraServer()
+    .then((handle) => {
+      const handleSignal = async () => {
+        await handle.close();
+        process.exit(0);
+      };
+      process.on('SIGINT', () => {
+        void handleSignal();
+      });
+      process.on('SIGTERM', () => {
+        void handleSignal();
+      });
+    })
+    .catch((err) => {
+      console.error('[CUYARA] Fatal server startup error:', err);
+      const androidHost = (
+        globalThis as unknown as {
+          __cuyaraAndroidHost?: AndroidRuntimeHostBridge;
+        }
+      ).__cuyaraAndroidHost;
+      try {
+        androidHost?.notifyServerError?.(
+          err instanceof Error ? err.message : String(err)
+        );
+      } catch {
+        // Ignore
+      }
+      const isEmbeddedAndroid =
+        Boolean(androidHost) || process.env.CUYARA_ANDROID_LOCAL_RUNTIME === '1';
+      if (!isEmbeddedAndroid) {
+        process.exit(1);
+      }
+    });
+}

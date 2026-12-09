@@ -1,0 +1,19 @@
+{
+  "id": "store-price-calc",
+  "name": "Kalkulator Diskon & Margin",
+  "version": "1.0.1",
+  "description": "Menghitung harga akhir setelah diskon cepat langsung dari chat melalui perintah #hitung.",
+  "developer": "Custom Developer",
+  "category": "CUSTOM",
+  "icon": "Puzzle",
+  "minCuyaraVersion": "1.0.0",
+  "dependencies": [],
+  "commands": [
+    "hitung"
+  ],
+  "permissions": [
+    "command:register"
+  ],
+  "entry": "index.js",
+  "requiresRestart": false
+}

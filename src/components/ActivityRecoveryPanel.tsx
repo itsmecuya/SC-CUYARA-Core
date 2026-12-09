@@ -1,0 +1,572 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  PlugZap,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  Wifi,
+} from 'lucide-react';
+import type {
+  AnalyticsSnapshot,
+  BotLanguage,
+  BotLogEntry,
+  BotRuntimeInfo,
+  PluginRegistrySnapshot,
+  SystemMonitorSnapshot,
+} from '../core/autoReadStoryTypes';
+import type { LocalRuntimeStatusPayload } from '../core/apiBase';
+import type { BackendReliabilitySnapshot } from '../core/backendReliability';
+import {
+  CoreActionButton,
+  CoreCard,
+  CoreEmptyState,
+  CoreSectionHeader,
+  CoreStatTile,
+  CoreStatusTag,
+} from './CorePrimitives';
+
+interface ActivityMonitorSectionProps {
+  language?: BotLanguage;
+  logs: BotLogEntry[];
+  analytics: AnalyticsSnapshot | null;
+  systemMonitor: SystemMonitorSnapshot | null;
+  onRefreshAnalytics?: () => Promise<void>;
+}
+
+export const ActivityMonitorSection: React.FC<ActivityMonitorSectionProps> = ({
+  language = 'id',
+  logs,
+  analytics,
+  systemMonitor,
+  onRefreshAnalytics,
+}) => {
+  const isId = language === 'id';
+  const [query, setQuery] = useState('');
+  const [levelFilter, setLevelFilter] = useState<'ALL' | 'INFO' | 'SUCCESS' | 'WARN' | 'ERROR'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [selectedEvent, setSelectedEvent] = useState<BotLogEntry | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const entry of logs) {
+      set.add(entry.category);
+    }
+    return Array.from(set).sort();
+  }, [logs]);
+
+  const filteredEvents = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return [...logs]
+      .reverse()
+      .filter((entry) => {
+        if (levelFilter !== 'ALL' && entry.level !== levelFilter) return false;
+        if (categoryFilter !== 'ALL' && entry.category !== categoryFilter) return false;
+        if (!needle) return true;
+        return (
+          entry.message.toLowerCase().includes(needle) ||
+          entry.category.toLowerCase().includes(needle)
+        );
+      })
+      .slice(0, 120);
+  }, [logs, query, levelFilter, categoryFilter]);
+
+  const handleRefresh = async () => {
+    if (!onRefreshAnalytics) return;
+    setRefreshing(true);
+    try {
+      await onRefreshAnalytics();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <CoreCard>
+        <CoreSectionHeader
+          title={isId ? 'Ringkasan Aktivitas Nyata Runtime' : 'Observed Runtime Activity Summary'}
+          subtitle={
+            isId
+              ? 'Statistik aktivitas teramati langsung oleh engine WhatsApp dan modul otomasi — tidak menggunakan angka simulasi.'
+              : 'Real observed activity metrics recorded by WhatsApp and automation engines.'
+          }
+          action={
+            onRefreshAnalytics ? (
+              <CoreActionButton
+                size="sm"
+                variant="telemetry"
+                loading={refreshing}
+                icon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => void handleRefresh()}
+              >
+                {isId ? 'Segarkan' : 'Refresh'}
+              </CoreActionButton>
+            ) : undefined
+          }
+        />
+
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <CoreStatTile
+            label={isId ? 'Pesan Masuk' : 'Incoming'}
+            value={analytics?.totalMessagesProcessed ?? 0}
+            tone="cyan"
+          />
+          <CoreStatTile
+            label={isId ? 'Story Terbaca' : 'Stories Read'}
+            value={analytics?.totalStoriesRead ?? 0}
+            tone="emerald"
+          />
+          <CoreStatTile
+            label={isId ? 'Auto Reply' : 'Auto Replies'}
+            value={analytics?.totalAutoReplies ?? 0}
+          />
+          <CoreStatTile
+            label={isId ? 'Perintah Bot' : 'Commands'}
+            value={analytics?.totalCommandsExecuted ?? 0}
+          />
+          <CoreStatTile
+            label={isId ? 'Pesan Dihapus' : 'Deleted Captured'}
+            value={analytics?.totalDeletedMessagesCaptured ?? 0}
+            tone="warning"
+          />
+          <CoreStatTile
+            label={isId ? 'Panggilan Ditolak' : 'Calls Rejected'}
+            value={analytics?.totalCallsRejected ?? 0}
+          />
+        </div>
+
+        {systemMonitor ? (
+          <p className="mt-3 text-xs text-[#94A3B8]">
+            {isId ? 'Status Worker:' : 'Worker Status:'}{' '}
+            <span className="font-mono text-[#22D3EE]">
+              {systemMonitor.runtimeSupervisor.lifecycleState}
+            </span>{' '}
+            ·{' '}
+            <span className="font-mono">
+              RSS {systemMonitor.memoryRssMb} MB · Queue {systemMonitor.queue.storyPending + systemMonitor.queue.mediaPending + systemMonitor.queue.backgroundPending}
+            </span>
+          </p>
+        ) : null}
+      </CoreCard>
+
+      <CoreCard>
+        <CoreSectionHeader
+          title={isId ? 'Aliran Aktivitas & Event Inspector' : 'Activity Stream & Event Inspector'}
+          subtitle={
+            isId
+              ? 'Cari berdasarkan kata kunci, kategori modul, atau tingkat keparahan.'
+              : 'Filter by keyword, module category, or severity.'
+          }
+        />
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={isId ? 'Cari aktivitas atau kategori...' : 'Search activity or category...'}
+              className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] py-2 pl-9 pr-3 text-xs text-[#F1F5F9] focus:border-[#06B6D4] focus:outline-none"
+            />
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label={isId ? 'Filter kategori aktivitas' : 'Filter activity category'}
+            className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#06B6D4] focus:outline-none"
+          >
+            <option value="ALL">{isId ? 'Semua Kategori' : 'All Categories'}</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+
+          <div className="inline-flex rounded-lg border border-[#1E293B] bg-[#070B12] p-0.5 text-xs">
+            {(['ALL', 'INFO', 'SUCCESS', 'WARN', 'ERROR'] as const).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => setLevelFilter(lvl)}
+                className={`rounded-md px-2.5 py-1.5 font-medium whitespace-nowrap ${
+                  levelFilter === lvl
+                    ? 'bg-[#06B6D4] text-[#042F2E]'
+                    : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                {lvl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-4">
+          {filteredEvents.length === 0 ? (
+            <CoreEmptyState
+              title={isId ? 'Belum Ada Aktivitas Cocok' : 'No Matching Events'}
+              description={
+                isId
+                  ? 'Belum ada event pada kategori atau filter yang dipilih.'
+                  : 'No events matched the selected filters.'
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+              <div className="lg:col-span-7 max-h-96 overflow-y-auto rounded-xl border border-[#1E293B] bg-[#070B12] divide-y divide-[#1E293B]">
+                {filteredEvents.map((ev) => {
+                  const active = selectedEvent?.id === ev.id;
+                  const levelCls =
+                    ev.level === 'ERROR'
+                      ? 'text-[#FB7185]'
+                      : ev.level === 'WARN'
+                        ? 'text-[#FBBF24]'
+                        : ev.level === 'SUCCESS'
+                          ? 'text-[#34D399]'
+                          : 'text-[#22D3EE]';
+                  return (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      onClick={() => setSelectedEvent(ev)}
+                      className={`w-full text-left px-3.5 py-2.5 transition-colors flex items-start justify-between gap-3 ${
+                        active ? 'bg-[#131D2E]' : 'hover:bg-[#0E1523]'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2 text-[11px] font-mono">
+                          <span className={`font-semibold ${levelCls}`}>{ev.level}</span>
+                          <span className="text-[#64748B]">·</span>
+                          <span className="text-[#94A3B8]">{ev.category}</span>
+                        </div>
+                        <p className="text-xs text-[#F1F5F9] line-clamp-2 break-words">
+                          {ev.message}
+                        </p>
+                      </div>
+                      <span className="font-mono text-[10px] text-[#64748B] shrink-0 tabular-nums">
+                        {new Date(ev.timestampMs).toLocaleTimeString()}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="lg:col-span-5 rounded-xl border border-[#1E293B] bg-[#070B12] p-4">
+                {selectedEvent ? (
+                  <div className="space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2 border-b border-[#1E293B] pb-2">
+                      <span className="font-semibold text-[#F1F5F9]">
+                        {isId ? 'Detail Event' : 'Event Detail'}
+                      </span>
+                      <span className="font-mono text-[11px] text-[#22D3EE]">
+                        {selectedEvent.category}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#CBD5E1] break-words">
+                      {selectedEvent.message}
+                    </p>
+                    <dl className="space-y-1 font-mono text-[11px] text-[#94A3B8]">
+                      <div className="flex justify-between gap-2">
+                        <dt>Level:</dt>
+                        <dd className="text-[#F1F5F9]">{selectedEvent.level}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt>Timestamp:</dt>
+                        <dd className="text-[#F1F5F9]">
+                          {new Date(selectedEvent.timestampMs).toLocaleString()}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt>Event ID:</dt>
+                        <dd className="text-[#64748B] truncate max-w-[180px]">{selectedEvent.id}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                ) : (
+                  <div className="flex h-full min-h-[140px] items-center justify-center text-center text-xs text-[#64748B]">
+                    {isId
+                      ? 'Ketuk salah satu baris aktivitas untuk melihat detail lengkap.'
+                      : 'Select an activity row to inspect full details.'}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </CoreCard>
+    </div>
+  );
+};
+
+interface ErrorRecoveryCenterSectionProps {
+  language?: BotLanguage;
+  botInfo: BotRuntimeInfo;
+  localRuntimeStatus: LocalRuntimeStatusPayload | null;
+  reliabilitySnap: BackendReliabilitySnapshot;
+  pluginSnapshot: PluginRegistrySnapshot | null;
+  onProbeBackend: () => Promise<void>;
+  onReconnectWhatsApp: () => Promise<void>;
+  onRestartLocalRuntime?: () => void;
+  onOpenMigration?: () => void;
+}
+
+export const ErrorRecoveryCenterSection: React.FC<ErrorRecoveryCenterSectionProps> = ({
+  language = 'id',
+  botInfo,
+  localRuntimeStatus,
+  reliabilitySnap,
+  pluginSnapshot,
+  onProbeBackend,
+  onReconnectWhatsApp,
+  onRestartLocalRuntime,
+  onOpenMigration,
+}) => {
+  const isId = language === 'id';
+  const [busyAction, setBusyAction] = useState<'probe' | 'reconnect' | null>(null);
+  const [actionResult, setActionResult] = useState<string | null>(null);
+
+  const failedPlugins = useMemo(
+    () => (pluginSnapshot?.plugins ?? []).filter((p) => Boolean(p.lastError)),
+    [pluginSnapshot]
+  );
+
+  const latestErrorMessage =
+    localRuntimeStatus?.lastError ||
+    reliabilitySnap.lastError?.message ||
+    botInfo.lastError ||
+    failedPlugins[0]?.lastError ||
+    null;
+
+  const affectedComponent = localRuntimeStatus?.lastError
+    ? 'Android Embedded Node.js Runtime'
+    : reliabilitySnap.lastError?.endpoint
+      ? `API Bridge (${reliabilitySnap.lastError.endpoint})`
+      : botInfo.lastError
+        ? 'WhatsApp Transport (Baileys)'
+        : failedPlugins[0]
+          ? `OpenPluginHost (${failedPlugins[0].name})`
+          : isId
+            ? 'Semua Komponen Normal'
+            : 'All Components Nominal';
+
+  const handleProbe = async () => {
+    setBusyAction('probe');
+    setActionResult(null);
+    try {
+      await onProbeBackend();
+      setActionResult(
+        isId ? 'Probe & sinkronisasi runtime selesai.' : 'Runtime probe & sync completed.'
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleReconnect = async () => {
+    setBusyAction('reconnect');
+    setActionResult(null);
+    try {
+      await onReconnectWhatsApp();
+      setActionResult(
+        isId ? 'Permintaan reconnect WhatsApp dikirim ke runtime.' : 'WhatsApp reconnect dispatched.'
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <CoreCard>
+        <CoreSectionHeader
+          title={isId ? 'Pusat Error & Pemulihan Sistem' : 'Error & System Recovery Center'}
+          subtitle={
+            isId
+              ? 'Pantau insiden terbaru, komponen terdampak, riwayat reconnect, dan jalankan pemulihan terpandu tanpa kehilangan sesi atau konfigurasi.'
+              : 'Monitor active errors, affected subsystems, reconnect attempts, and run safe recovery actions.'
+          }
+          action={
+            <CoreStatusTag
+              tone={latestErrorMessage ? 'warning' : 'emerald'}
+              label={latestErrorMessage ? (isId ? 'Perlu Perhatian' : 'Attention Needed') : 'Nominal'}
+            />
+          }
+        />
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <CoreStatTile
+            label={isId ? 'Komponen Terdampak' : 'Affected Subsystem'}
+            value={affectedComponent}
+            tone={latestErrorMessage ? 'warning' : 'emerald'}
+            mono={false}
+          />
+          <CoreStatTile
+            label={isId ? 'Status Reconnect WA' : 'WA Reconnect Status'}
+            value={`${botInfo.reconnectRecoveryStatus ?? 'IDLE'} (${botInfo.reconnectAttempts ?? 0}/${botInfo.maxReconnectAttempts ?? 5})`}
+            tone="cyan"
+          />
+          <CoreStatTile
+            label={isId ? 'Insiden API Tercatat' : 'Recorded API Failures'}
+            value={reliabilitySnap.diagnostics.filter((d) => d.outcome !== 'RECOVERED').length}
+            tone={reliabilitySnap.diagnostics.length > 0 ? 'warning' : 'neutral'}
+          />
+        </div>
+
+        {/* Latest Incident Box */}
+        <div className="mt-4 rounded-xl border border-[#1E293B] bg-[#070B12] p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#F1F5F9]">
+              {latestErrorMessage ? (
+                <AlertTriangle className="h-4 w-4 text-[#FBBF24]" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
+              )}
+              <span>{isId ? 'Diagnosa Insiden Terakhir' : 'Latest Incident Diagnosis'}</span>
+            </span>
+            {reliabilitySnap.lastError?.correlationId ? (
+              <span className="font-mono text-[11px] text-[#64748B]">
+                id:{reliabilitySnap.lastError.correlationId}
+              </span>
+            ) : null}
+          </div>
+
+          {latestErrorMessage ? (
+            <div className="space-y-1.5 text-xs">
+              <p className="text-[#FB7185] font-mono break-words">{latestErrorMessage}</p>
+              {reliabilitySnap.lastError?.recoveryAction ? (
+                <p className="text-[#94A3B8]">
+                  <strong className="text-[#F1F5F9]">Rekomendasi:</strong>{' '}
+                  {reliabilitySnap.lastError.recoveryAction}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-xs text-[#94A3B8]">
+              {isId
+                ? 'Tidak ada error aktif terdeteksi pada runtime lokal, bridge API, maupun socket WhatsApp.'
+                : 'No active errors detected across local runtime, API bridge, or WhatsApp socket.'}
+            </p>
+          )}
+        </div>
+
+        {/* Safe Recovery Controls */}
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <CoreActionButton
+            variant="primary"
+            loading={busyAction === 'probe'}
+            icon={<Activity className="h-4 w-4" />}
+            onClick={() => void handleProbe()}
+          >
+            {isId ? 'Probe & Pulihkan Bridge' : 'Probe & Recover Bridge'}
+          </CoreActionButton>
+          <CoreActionButton
+            variant="telemetry"
+            loading={busyAction === 'reconnect'}
+            icon={<Wifi className="h-4 w-4" />}
+            onClick={() => void handleReconnect()}
+          >
+            {isId ? 'Reconnect WhatsApp' : 'Reconnect WhatsApp'}
+          </CoreActionButton>
+          {onRestartLocalRuntime ? (
+            <CoreActionButton
+              variant="secondary"
+              icon={<RotateCcw className="h-4 w-4" />}
+              onClick={onRestartLocalRuntime}
+            >
+              {isId ? 'Restart Runtime Lokal' : 'Restart Local Runtime'}
+            </CoreActionButton>
+          ) : null}
+          {onOpenMigration ? (
+            <CoreActionButton variant="ghost" onClick={onOpenMigration}>
+              {isId ? 'Buka Migrasi & Cadangan →' : 'Open Migration & Backups →'}
+            </CoreActionButton>
+          ) : null}
+        </div>
+
+        {actionResult ? (
+          <p className="mt-3 text-xs text-[#34D399] font-medium">{actionResult}</p>
+        ) : null}
+      </CoreCard>
+
+      {/* Diagnostics Log & Failed Plugins */}
+      {failedPlugins.length > 0 ? (
+        <CoreCard>
+          <CoreSectionHeader
+            title={isId ? 'Plugin Dengan Error' : 'Errored Plugins'}
+            subtitle={
+              isId
+                ? 'OpenPluginHost mengisolasi error plugin agar runtime utama tetap berjalan.'
+                : 'OpenPluginHost isolates plugin errors from the core WhatsApp runtime.'
+            }
+          />
+          <ul className="mt-3 divide-y divide-[#1E293B]">
+            {failedPlugins.map((p) => (
+              <li key={p.id} className="py-2.5 flex items-start gap-2.5 text-xs">
+                <PlugZap className="h-4 w-4 text-[#FB7185] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-semibold text-[#F1F5F9]">
+                    {p.name} ({p.id})
+                  </p>
+                  <p className="font-mono text-[11px] text-[#FB7185] break-words">{p.lastError}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </CoreCard>
+      ) : null}
+
+      <CoreCard>
+        <CoreSectionHeader
+          title={isId ? 'Riwayat Trace Kegagalan & Auto-Retry API' : 'API Failure & Recovery Trace'}
+        />
+        {reliabilitySnap.diagnostics.length === 0 ? (
+          <div className="mt-4">
+            <CoreEmptyState
+              title={isId ? 'Belum Ada Insiden Tercatat' : 'No Recorded Incidents'}
+              description={
+                isId
+                  ? 'Semua permintaan ke backend lokal merespons dengan sehat pada sesi ini.'
+                  : 'All backend requests succeeded during this session.'
+              }
+            />
+          </div>
+        ) : (
+          <div className="mt-4 rounded-xl border border-[#1E293B] bg-[#070B12] divide-y divide-[#1E293B]">
+            {reliabilitySnap.diagnostics.slice(0, 15).map((item) => (
+              <div key={item.id} className="p-3 text-xs space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                    <ShieldAlert
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        item.outcome === 'RECOVERED' ? 'text-[#34D399]' : 'text-[#FB7185]'
+                      }`}
+                    />
+                    <span className="text-[#F1F5F9]">
+                      {item.method} {item.endpoint}
+                    </span>
+                  </span>
+                  <span className="font-mono text-[10px] text-[#64748B]">{item.localTime}</span>
+                </div>
+                <p className="text-[#94A3B8]">{item.message}</p>
+                <p className="font-mono text-[10px] text-[#64748B]">
+                  {item.category} · id:{item.correlationId}
+                  {item.recoveryAction ? ` · ${item.recoveryAction}` : ''}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </CoreCard>
+    </div>
+  );
+};

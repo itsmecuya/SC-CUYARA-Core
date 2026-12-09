@@ -1,0 +1,205 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Manrope", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --cuyara-bg: #070B12;
+  --cuyara-surface: #0E1523;
+  --cuyara-elevated: #131D2E;
+  --cuyara-accent: #10B981;
+  --cuyara-accent-hover: #34D399;
+  --cuyara-cyan: #06B6D4;
+  --cuyara-cyan-bright: #22D3EE;
+  --cuyara-text: #F1F5F9;
+  --cuyara-secondary: #94A3B8;
+  --cuyara-muted: #64748B;
+  --cuyara-border: #1E293B;
+  --cuyara-border-strong: #334155;
+  --cuyara-success: #10B981;
+  --cuyara-warning: #F59E0B;
+  --cuyara-error: #F43F5E;
+}
+
+html,
+body {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--cuyara-bg);
+  color: var(--cuyara-text);
+  letter-spacing: 0.008em;
+}
+
+@media (max-width: 639px) {
+  body {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle architectural coordinate grid for Core Control Center surfaces */
+.cuyara-control-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Unified hover & tactile press animation for all touchable buttons & action links */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+a[href]:not(.cuyara-markdown a) {
+  cursor: pointer;
+  transition-property: transform, filter, border-color, background-color, color, box-shadow, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (hover: hover) {
+  button:not(:disabled):hover,
+  [role="button"]:not([aria-disabled="true"]):hover,
+  a[href]:not(.cuyara-markdown a):hover {
+    transform: translateY(-1px);
+    filter: brightness(1.06) drop-shadow(0 6px 14px rgba(16, 185, 129, 0.16));
+  }
+
+  aside nav button:not(:disabled):hover {
+    transform: translateY(-1px);
+    filter: brightness(1.06) drop-shadow(0 4px 10px rgba(6, 182, 212, 0.14));
+  }
+}
+
+button:not(:disabled):active,
+[role="button"]:not([aria-disabled="true"]):active,
+a[href]:not(.cuyara-markdown a):active {
+  transform: translateY(0) scale(0.97);
+  filter: brightness(0.97);
+}
+
+button:disabled,
+[role="button"][aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+/* Tactile emerald radial aura sweep for primary & card action buttons */
+.cuyara-btn-interactive {
+  position: relative;
+  overflow: hidden;
+}
+
+.cuyara-btn-interactive::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at center, rgba(16, 185, 129, 0.22) 0%, transparent 70%);
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.cuyara-btn-interactive:hover::after {
+  opacity: 0.45;
+  transform: scale(1);
+}
+
+.cuyara-btn-interactive:active::after {
+  opacity: 0.85;
+  transform: scale(1.1);
+}
+
+/* Active status pulse ring for real live streaming connection telemetry */
+@keyframes cuyara-pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.78;
+  }
+  75% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+}
+
+.cuyara-pulse-ring {
+  animation: cuyara-pulse-ring 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+@keyframes cuyara-mark-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+.cuyara-mark-pulse {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: cuyara-mark-pulse 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href]:not(.cuyara-markdown a),
+  .cuyara-btn-interactive,
+  .cuyara-btn-interactive::after {
+    transition: none;
+  }
+  .cuyara-pulse-ring,
+  .cuyara-mark-pulse {
+    animation: none;
+  }
+  button:not(:disabled):hover,
+  [role="button"]:not([aria-disabled="true"]):hover,
+  a[href]:not(.cuyara-markdown a):hover,
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active,
+  a[href]:not(.cuyara-markdown a):active {
+    transform: none;
+    filter: none;
+  }
+}
+
+/* Custom subtle scrollbars matching Obsidian Emerald Core palette */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #070B12;
+}
+::-webkit-scrollbar-thumb {
+  background: #1E293B;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}

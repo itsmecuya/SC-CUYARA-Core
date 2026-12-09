@@ -1,0 +1,8 @@
+{
+  "name": "CUYARA Core",
+  "description": "CUYARA Core (com.cuyara.core) — On-device Android WhatsApp Bot Core platform referencing @ITSME.CUYA / itsmeecuya/CUYARA-Core.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

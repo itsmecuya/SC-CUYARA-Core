@@ -1,0 +1,455 @@
+package com.cuyara.core
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.ForegroundServiceStartNotAllowedException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.cuyara.core.bridge.AndroidBotBridgeHost
+import com.cuyara.core.bridge.SystemReliabilityBridge
+import com.cuyara.core.runtime.LocalNodeRuntimeEngine
+import com.cuyara.core.service.BotForegroundService
+import com.cuyara.core.storage.AppStorageLayout
+import com.cuyara.core.system.AppUpdateManager
+import com.cuyara.core.system.BackgroundReliabilityManager
+import com.cuyara.core.webview.BotWebViewClient
+import com.cuyara.core.webview.BridgeShimInjector
+import org.json.JSONObject
+
+/**
+ * MainActivity host WebView untuk CUYARA Core (com.cuyara.core) dalam mode Full Native Local Runtime.
+ * Memulai & melakukan bind ke BotForegroundService yang menjalankan Embedded Node.js + Baileys di HP pengguna,
+ * lalu mengarahkan WebView ke http://127.0.0.1:<port>/ (origin HTTP lokal terproteksi token per-sesi).
+ */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var rootContainer: FrameLayout
+    private lateinit var webView: WebView
+    private lateinit var storageLayout: AppStorageLayout
+    private lateinit var bridgeHost: AndroidBotBridgeHost
+    private lateinit var reliabilityManager: BackgroundReliabilityManager
+    private lateinit var appUpdateManager: AppUpdateManager
+    private lateinit var systemBridge: SystemReliabilityBridge
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private val locationExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var boundService: BotForegroundService? = null
+
+    @Volatile
+    private var serviceBound = false
+
+    @Volatile
+    private var loadedEntryUrl: String? = null
+
+    private val serviceListener: (LocalNodeRuntimeEngine.State, Int, String?) -> Unit =
+        { state, port, errMsg ->
+            runOnUiThread {
+                if (::systemBridge.isInitialized) {
+                    val status = boundService?.getLocalRuntimeStatusJson()
+                        ?: JSONObject().apply {
+                            put("state", state.name)
+                            put("port", port)
+                            put("lastError", errMsg ?: JSONObject.NULL)
+                        }
+                    systemBridge.dispatchLocalRuntimeToWeb(status.toString())
+                }
+                if (state == LocalNodeRuntimeEngine.State.LISTENING && port > 0) {
+                    val targetUrl = "http://127.0.0.1:$port/"
+                    val hasLiveSpaOnLoopback =
+                        loadedEntryUrl?.startsWith("http://127.0.0.1:") == true
+                    if (loadedEntryUrl == null || (!hasLiveSpaOnLoopback && loadedEntryUrl != targetUrl)) {
+                        loadedEntryUrl = targetUrl
+                        webView.loadUrl(targetUrl)
+                    } else {
+                        // SPA already loaded on loopback; keep in-memory session/PIN tokens intact and let JS hot-switch port
+                        loadedEntryUrl = targetUrl
+                    }
+                } else if (state == LocalNodeRuntimeEngine.State.ERROR && loadedEntryUrl == null) {
+                    loadedEntryUrl = BotWebViewClient.APP_ENTRY_URL
+                    webView.loadUrl(BotWebViewClient.APP_ENTRY_URL)
+                }
+            }
+        }
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val localBinder = service as? BotForegroundService.LocalBinder ?: return
+            val fgService = localBinder.getService()
+            boundService = fgService
+            serviceBound = true
+            fgService.addStatusListener(serviceListener)
+            if (::systemBridge.isInitialized) {
+                systemBridge.dispatchLocalRuntimeToWeb(fgService.getLocalRuntimeStatusJson().toString())
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            boundService?.removeStatusListener(serviceListener)
+            boundService = null
+            serviceBound = false
+        }
+    }
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+            if (::systemBridge.isInitialized) {
+                systemBridge.dispatchStatusToWeb()
+            }
+        }
+
+    private val locationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+            refreshLocationAsyncAndDispatch()
+        }
+
+    private val fileChooserLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callback = filePathCallback ?: return@registerForActivityResult
+            filePathCallback = null
+            val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            callback.onReceiveValue(uris)
+        }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        storageLayout = AppStorageLayout(applicationContext)
+        storageLayout.ensureDirectories()
+
+        reliabilityManager = BackgroundReliabilityManager(applicationContext, storageLayout)
+        reliabilityManager.ensureNotificationChannel()
+
+        appUpdateManager = AppUpdateManager(applicationContext) { progressJson ->
+            if (::systemBridge.isInitialized) {
+                systemBridge.dispatchAppUpdateProgressToWeb(progressJson.toString())
+            }
+        }
+
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#09090B"))
+        }
+
+        webView = WebView(this)
+        rootContainer.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootContainer)
+
+        WindowCompat.getInsetsController(window, rootContainer).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+
+        val settings: WebSettings = webView.settings
+        settings.javaScriptEnabled = true
+        // Keamanan: domStorage tetap nonaktif agar credential WhatsApp tidak pernah tersimpan di WebView.
+        settings.domStorageEnabled = false
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+
+        bridgeHost = AndroidBotBridgeHost(
+            context = applicationContext,
+            webView = webView,
+            storage = storageLayout
+        )
+        webView.addJavascriptInterface(bridgeHost, AndroidBotBridgeHost.JS_INTERFACE_NAME)
+
+        systemBridge = SystemReliabilityBridge(
+            webView = webView,
+            manager = reliabilityManager,
+            appUpdateManager = appUpdateManager,
+            onRequestNotifications = { requestNotificationPermissionOrSettings() },
+            onRequestBatteryExemption = { reliabilityManager.requestIgnoreBatteryOptimization(this) },
+            onOpenAutostart = { reliabilityManager.openAutostartSettings(this) },
+            onOpenOemBattery = { reliabilityManager.openOemBatterySettings(this) },
+            onOpenAppPermissions = { reliabilityManager.openAppPermissionsSettings(this) },
+            onRequestLocation = { requestLocationPermissionOrSettings() },
+            onRefreshLocation = { refreshLocationAsyncAndDispatch() },
+            onGetLocalRuntimeUrl = { boundService?.getLocalRuntimeUrl() ?: "" },
+            onGetLocalAuthToken = { boundService?.getLocalAuthToken() ?: "" },
+            onGetLocalRuntimeStatusJson = {
+                val service = boundService
+                service?.getLocalRuntimeStatusJson() ?: JSONObject().apply {
+                    put("state", LocalNodeRuntimeEngine.State.STOPPED.name)
+                    put("port", 0)
+                    put("localUrl", "")
+                }
+            },
+            onRestartLocalRuntime = { boundService?.restartLocalRuntime() }
+        )
+        webView.addJavascriptInterface(systemBridge, SystemReliabilityBridge.JS_INTERFACE_NAME)
+
+        val shimInjector = BridgeShimInjector(applicationContext)
+        shimInjector.registerDocumentStartIfEnabled(webView)
+        webView.webViewClient = BotWebViewClient(applicationContext, shimInjector)
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                return try {
+                    val intent = fileChooserParams.createIntent()
+                    fileChooserLauncher.launch(intent)
+                    true
+                } catch (_: Throwable) {
+                    this@MainActivity.filePathCallback = null
+                    false
+                }
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        )
+
+        showBootSplashHtml()
+        val fgsStarted = ensureForegroundServiceStarted()
+        bindToBotService()
+        if (!fgsStarted && loadedEntryUrl == null) {
+            loadedEntryUrl = BotWebViewClient.APP_ENTRY_URL
+            webView.loadUrl(BotWebViewClient.APP_ENTRY_URL)
+        }
+
+        if (reliabilityManager.isLocationPermissionGranted()) {
+            refreshLocationAsyncAndDispatch()
+        }
+    }
+
+    private fun showBootSplashHtml() {
+        val html = """
+            <!DOCTYPE html>
+            <html lang="id">
+            <head>
+              <meta charset="utf-8" />
+              <meta name="viewport" content="width=device-width,initial-scale=1" />
+              <style>
+                body {
+                  margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+                  align-items: center; justify-content: center; background: #09090B;
+                  color: #F6F2F6; font-family: system-ui, -apple-system, sans-serif; padding: 24px;
+                  text-align: center;
+                }
+                .badge {
+                  display: inline-block; padding: 6px 12px; border-radius: 999px;
+                  background: rgba(233, 46, 154, 0.16); color: #E92E9A; font-size: 12px;
+                  font-weight: 700; letter-spacing: 0.08em; margin-bottom: 14px;
+                }
+                h1 { font-size: 22px; margin: 0 0 8px; font-weight: 800; }
+                p { font-size: 13px; color: #A1A1AA; margin: 0; max-width: 300px; line-height: 1.5; }
+              </style>
+            </head>
+            <body>
+              <div class="badge">CUYARA CORE · NATIVE ANDROID</div>
+              <h1>Menyalakan Runtime Lokal</h1>
+              <p>Memulai Node.js (Javet arm64-v8a), FFmpegKit &amp; Baileys di perangkat Anda tanpa server eksternal...</p>
+            </body>
+            </html>
+        """.trimIndent()
+        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }
+
+    private fun bindToBotService() {
+        val intent = Intent(this, BotForegroundService::class.java)
+        try {
+            bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        } catch (_: Throwable) {
+            loadedEntryUrl = BotWebViewClient.APP_ENTRY_URL
+            webView.loadUrl(BotWebViewClient.APP_ENTRY_URL)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+        val currentService = boundService
+        if (currentService == null || !currentService.isForegroundActive) {
+            ensureForegroundServiceStarted()
+            if (!serviceBound) {
+                bindToBotService()
+            }
+        }
+        if (::systemBridge.isInitialized) {
+            val snapshot = boundService?.getLocalRuntimeStatusJson()
+            if (snapshot != null) {
+                systemBridge.dispatchLocalRuntimeToWeb(snapshot.toString())
+            }
+            if (::reliabilityManager.isInitialized && reliabilityManager.isLocationPermissionGranted()) {
+                refreshLocationAsyncAndDispatch()
+            } else {
+                systemBridge.dispatchStatusToWeb()
+            }
+        }
+    }
+
+    override fun onPause() {
+        // Pause WebView rendering/JS animations saat UI ke latar belakang; BotForegroundService tetap aktif.
+        webView.onPause()
+        super.onPause()
+    }
+
+    private fun requestNotificationPermissionOrSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                val shouldAskDialog =
+                    !reliabilityManager.hasAskedNotificationPermission() ||
+                        ActivityCompat.shouldShowRequestPermissionRationale(
+                            this,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        )
+                if (shouldAskDialog) {
+                    reliabilityManager.markNotificationPermissionAsked()
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    return
+                }
+                reliabilityManager.openAppNotificationSettings(this)
+                return
+            }
+        }
+
+        if (!reliabilityManager.isNotificationsEnabled()) {
+            reliabilityManager.openAppNotificationSettings(this)
+        } else {
+            systemBridge.dispatchStatusToWeb()
+        }
+    }
+
+    private fun refreshLocationAsyncAndDispatch() {
+        if (!::reliabilityManager.isInitialized || !::systemBridge.isInitialized) return
+        locationExecutor.execute {
+            reliabilityManager.refreshDeviceLocationLabel()
+            systemBridge.dispatchStatusToWeb()
+        }
+    }
+
+    private fun requestLocationPermissionOrSettings() {
+        if (reliabilityManager.isLocationPermissionGranted()) {
+            refreshLocationAsyncAndDispatch()
+            return
+        }
+        val shouldAsk =
+            !reliabilityManager.hasAskedLocationPermission() ||
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    this,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) ||
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    this,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                )
+        if (shouldAsk) {
+            reliabilityManager.markLocationPermissionAsked()
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            )
+            return
+        }
+        reliabilityManager.openAppDetailsSettings(this)
+    }
+
+    fun ensureForegroundServiceStarted(): Boolean {
+        val intent = Intent(this, BotForegroundService::class.java).apply {
+            action = BotForegroundService.ACTION_START_RUNTIME
+        }
+        return try {
+            ContextCompat.startForegroundService(this, intent)
+            true
+        } catch (err: Throwable) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                err is ForegroundServiceStartNotAllowedException
+            ) {
+                bridgeHost.emitBotLog(
+                    severity = "warn",
+                    category = "SYSTEM",
+                    rawMessage = "Android membatasi start ForegroundService di latar belakang; buka aplikasi untuk memulai sesi."
+                )
+            }
+            false
+        }
+    }
+
+    fun stopForegroundService(): Boolean {
+        return stopService(Intent(this, BotForegroundService::class.java))
+    }
+
+    override fun onDestroy() {
+        boundService?.removeStatusListener(serviceListener)
+        if (serviceBound) {
+            try {
+                unbindService(serviceConnection)
+            } catch (_: Throwable) {
+                // Ignore
+            }
+            serviceBound = false
+        }
+        boundService = null
+        locationExecutor.shutdownNow()
+        if (::appUpdateManager.isInitialized) {
+            appUpdateManager.dispose()
+        }
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        bridgeHost.dispose()
+        webView.removeJavascriptInterface(SystemReliabilityBridge.JS_INTERFACE_NAME)
+        webView.removeJavascriptInterface(AndroidBotBridgeHost.JS_INTERFACE_NAME)
+        webView.destroy()
+        super.onDestroy()
+    }
+}

@@ -1,0 +1,5235 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import express, { type NextFunction, type Request, type Response, type Router } from 'express';
+import { REGISTERED_COMMANDS } from './commandHandler.ts';
+import { resolveSafeSubpath } from './configManager.ts';
+import { maskPhoneNumber, sanitizeLogText } from './logger.ts';
+import { isMediaBinaryAvailable, runMediaCommand } from './nativeCommandRunner.ts';
+import { BotAccessDeniedError, type MultiBotManager, type TenantScope } from './multiBotManager.ts';
+import {
+  isLoopbackIp,
+  type LanDashboardController,
+  type PublicLanDashboardToken,
+} from './localSecurityManager.ts';
+import type { PublicUserAccount, UserRole } from './userAuthManager.ts';
+import { VISUAL_WORKFLOW_TEMPLATES } from './groupIntelligenceEngine.ts';
+import { CUYARA_FEATURE_REGISTRY } from '../src/core/groupFeatureRegistry.ts';
+import type {
+  AiProviderId,
+  AuditActionSource,
+  AuditExecutionStatus,
+  AutomationWorkflow,
+  AutoReadStoryConfig,
+  BankAccountEntry,
+  ContactFilterGroup,
+  DynamicQrisProvider,
+  EwalletAccountEntry,
+  ForwardTargetMode,
+  GroupFeatureSuiteConfig,
+  GroupProtectionSettings,
+  MediaFilterKind,
+  MediaFilterSource,
+  MultiAccountAutomationSnapshot,
+  PersonalReminderChannel,
+  PersonalReminderRepeat,
+  PersonalTodoPriority,
+  PersonalVaultItemType,
+  PostStoryPayload,
+  PriorityContactEntry,
+  PrivateForwardMediaFilter,
+  ServerAutoResponderRule,
+  ServerScheduledTask,
+  StickerAudioAspectRatio,
+  StickerAudioMode,
+  StickerAudioQuality,
+  StoreOrderStatus,
+  StorePaymentStatus,
+  StoreProductStatus,
+  StoreProductVariant,
+  StoreProfile,
+  WhatsAppPrivacySettings,
+} from './types.ts';
+import { PairingCodeInProgressError, type WhatsAppBotRuntime } from './whatsappRuntime.ts';
+
+interface AuthenticatedRequest extends Request {
+  authUser?: PublicUserAccount;
+  scopedTicketBotId?: string;
+  isLanClient?: boolean;
+  lanDashboardToken?: PublicLanDashboardToken;
+  ownerSessionValid?: boolean;
+  ownerReauthValid?: boolean;
+  verifiedLocalLoopback?: boolean;
+}
+
+function isSensitiveOwnerRoute(method: string, pathName: string): boolean {
+  const m = method.toUpperCase();
+  if (m === 'DELETE' && pathName === '/bot/session') return true;
+  if (m === 'DELETE' && /^\/bots\/[^/]+$/.test(pathName)) return true;
+  if ((m === 'PUT' || m === 'POST' || m === 'DELETE') && pathName.startsWith('/bot/ai/settings')) return true;
+  if (m === 'POST' && pathName === '/bot/ai/reset') return true;
+  if (
+    (m === 'PUT' || m === 'POST' || m === 'DELETE') &&
+    pathName.startsWith('/bot/payments/') &&
+    pathName !== '/bot/payments/webhook'
+  ) {
+    return true;
+  }
+  if (m === 'POST' && pathName === '/bot/plugins/custom') return true;
+  if (m === 'DELETE' && /^\/bot\/plugins\/custom\/[^/]+$/.test(pathName)) return true;
+  if (m === 'POST' && pathName === '/bot/backups/restore') return true;
+  if (m === 'POST' && pathName.startsWith('/bot/migration/')) return true;
+  if (m === 'DELETE' && /^\/bot\/backups\/[^/]+$/.test(pathName)) return true;
+  if (m === 'GET' && /^\/bot\/backups\/[^/]+\/download$/.test(pathName)) return true;
+  if (m === 'POST' && pathName === '/security/owner/change-pin') return true;
+  if (m === 'POST' && pathName === '/security/owner/recovery-codes/regenerate') return true;
+  if (
+    (m === 'POST' || m === 'DELETE') &&
+    pathName.startsWith('/dashboard/lan/')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+const SERVER_BOOT_TIME_MS = Date.now();
+
+export interface ApiServerLifecycleInfo {
+  instanceId?: string;
+  ready: boolean;
+  lifecycleState: 'STARTING' | 'READY' | 'RECOVERING' | 'RESTARTING' | 'ERROR';
+  bootStartedAtMs: number;
+  readyAtMs: number | null;
+  startupDurationMs: number | null;
+  heartbeatAtMs?: number;
+  heartbeatAgeMs?: number;
+  restartReason?: string | null;
+  lastError?: string | null;
+  warningCount?: number;
+  lastWarningAtMs?: number | null;
+  lastWarningMessage?: string | null;
+}
+
+function mapGeminiErrorMetadata(
+  err: unknown,
+  cleanMessage: string
+): { code: string; httpStatus: number; geminiStatus: string } {
+  const rawStatus =
+    typeof (err as { httpStatus?: number })?.httpStatus === 'number'
+      ? (err as { httpStatus: number }).httpStatus
+      : null;
+  const geminiStatus = String(
+    (err as { geminiStatus?: string })?.geminiStatus ?? ''
+  ).trim();
+  const lower = cleanMessage.toLowerCase();
+
+  if (
+    geminiStatus === 'missing_key' ||
+    lower.includes('belum dikonfigurasi') ||
+    lower.includes('api key belum')
+  ) {
+    return { code: 'GEMINI_MISSING_KEY', httpStatus: rawStatus ?? 400, geminiStatus: 'missing_key' };
+  }
+  if (
+    geminiStatus === 'invalid_key' ||
+    rawStatus === 401 ||
+    rawStatus === 403 ||
+    lower.includes('tidak valid')
+  ) {
+    return { code: 'GEMINI_INVALID_KEY', httpStatus: rawStatus ?? 401, geminiStatus: 'invalid_key' };
+  }
+  if (
+    geminiStatus === 'quota_exceeded' ||
+    rawStatus === 429 ||
+    lower.includes('quota') ||
+    lower.includes('rate limit')
+  ) {
+    return { code: 'GEMINI_QUOTA_EXCEEDED', httpStatus: 429, geminiStatus: 'quota_exceeded' };
+  }
+  if (lower.includes('timeout') || rawStatus === 504) {
+    return { code: 'GEMINI_TIMEOUT', httpStatus: 504, geminiStatus: geminiStatus || 'unavailable' };
+  }
+  if (lower.includes('dinonaktifkan')) {
+    return { code: 'GEMINI_DISABLED', httpStatus: 400, geminiStatus: 'disabled' };
+  }
+  if (rawStatus === 404 || (lower.includes('model') && lower.includes('tidak ditemukan'))) {
+    return {
+      code: 'GEMINI_MODEL_NOT_FOUND',
+      httpStatus: 404,
+      geminiStatus: geminiStatus || 'unavailable',
+    };
+  }
+  return {
+    code: 'GEMINI_FAILED',
+    httpStatus: rawStatus ?? 502,
+    geminiStatus: geminiStatus || 'unavailable',
+  };
+}
+
+function getSafeDownloadFilename(name: string, fallback: string): string {
+  return name.replace(/[^a-zA-Z0-9._-]/g, '_') || fallback;
+}
+
+function isMultiBotManager(candidate: WhatsAppBotRuntime | MultiBotManager): candidate is MultiBotManager {
+  return (
+    typeof (candidate as MultiBotManager).listRuntimes === 'function' &&
+    typeof (candidate as MultiBotManager).getRuntime === 'function'
+  );
+}
+
+function sendRouteError(
+  res: Response,
+  err: unknown,
+  fallbackStatus = 400,
+  fallbackMsg = 'Permintaan gagal diproses.'
+): void {
+  if (err instanceof BotAccessDeniedError) {
+    res.status(403).json({ error: err.message });
+    return;
+  }
+  if (err instanceof PairingCodeInProgressError) {
+    res.status(409).json({ error: sanitizeLogText(err.message), code: err.code });
+    return;
+  }
+  const rawMsg = err instanceof Error ? err.message : fallbackMsg;
+  const msg = sanitizeLogText(rawMsg);
+  const status = msg.includes('tidak ditemukan') ? 404 : fallbackStatus;
+  res.status(status).json({ error: msg });
+}
+
+function extractBearerToken(req: Request): string {
+  const header = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+  if (!header) return '';
+  if (header.toLowerCase().startsWith('bearer ')) {
+    return header.slice(7).trim();
+  }
+  return '';
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isMediaTicketPath(pathName: string): boolean {
+  return (
+    /^\/bot\/media\/[^/]+\/file$/.test(pathName) ||
+    /^\/bot\/media\/[^/]+\/thumb$/.test(pathName) ||
+    /^\/bot\/qr\/[^/]+\/file$/.test(pathName) ||
+    /^\/bot\/qr-media\/[^/]+$/.test(pathName) ||
+    /^\/bot\/pdf\/[^/]+\/file$/.test(pathName) ||
+    /^\/bot\/backups\/[^/]+\/download$/.test(pathName) ||
+    /^\/bot\/store\/media\/[^/]+$/.test(pathName) ||
+    pathName === '/bot/payments/static-qris/file' ||
+    /^\/bot\/media\/sticker-audio\/[^/]+\/file$/.test(pathName) ||
+    /^\/bot\/vault\/items\/[^/]+\/file$/.test(pathName)
+  );
+}
+
+const inFlightThumbnails = new Map<string, Promise<string | null>>();
+const MAX_THUMB_CACHE_FILES = 400;
+
+function isValidMediaId(raw: string): boolean {
+  if (!raw || raw.length > 200) return false;
+  if (raw.includes('..') || raw.includes('/') || raw.includes('\\') || raw.includes('\0')) {
+    return false;
+  }
+  return true;
+}
+
+function parseQueryString(value: unknown, maxLen = 120): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, maxLen);
+}
+
+function parseOptionalInt(value: unknown): number | undefined {
+  if (typeof value !== 'string' && typeof value !== 'number') return undefined;
+  const trimmed = String(value).trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? Math.floor(parsed) : undefined;
+}
+
+function pruneThumbCacheDir(cacheDir: string): void {
+  try {
+    const names = fs.readdirSync(cacheDir);
+    if (names.length <= MAX_THUMB_CACHE_FILES) return;
+    const stats = names
+      .map((name) => {
+        const filePath = path.join(cacheDir, name);
+        try {
+          const st = fs.statSync(filePath);
+          return { filePath, mtimeMs: st.mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter((entry): entry is { filePath: string; mtimeMs: number } => entry !== null)
+      .sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const excess = stats.length - Math.floor(MAX_THUMB_CACHE_FILES * 0.8);
+    for (let i = 0; i < excess; i += 1) {
+      try {
+        fs.unlinkSync(stats[i].filePath);
+      } catch {
+        // Ignore race unlink errors.
+      }
+    }
+  } catch {
+    // Non-fatal cache prune.
+  }
+}
+
+async function getOrCreateFfmpegThumbnail(params: {
+  sourcePath: string;
+  downloadsBaseDir: string;
+  cacheKey: string;
+  width: number;
+  kind: string;
+}): Promise<string | null> {
+  const { sourcePath, downloadsBaseDir, cacheKey, width, kind } = params;
+  if (kind !== 'IMAGE' && kind !== 'VIDEO') return null;
+  if (!isMediaBinaryAvailable('ffmpeg')) return null;
+
+  const cacheDir = resolveSafeSubpath(downloadsBaseDir, '.thumb_cache');
+  const fileName = `${cacheKey}.jpg`;
+  const thumbPath = resolveSafeSubpath(cacheDir, fileName);
+
+  if (fs.existsSync(thumbPath)) {
+    try {
+      const st = fs.statSync(thumbPath);
+      if (st.size > 0) return thumbPath;
+    } catch {
+      // Regenerate below.
+    }
+  }
+
+  const existingJob = inFlightThumbnails.get(thumbPath);
+  if (existingJob) {
+    return existingJob;
+  }
+
+  const job = (async (): Promise<string | null> => {
+    try {
+      fs.mkdirSync(cacheDir, { recursive: true });
+      const tmpPath = `${thumbPath}.${process.pid}.${Date.now()}.tmp.jpg`;
+      const scaleFilter = `scale='min(${width},iw)':-2:force_original_aspect_ratio=decrease`;
+      const args =
+        kind === 'VIDEO'
+          ? [
+              '-y',
+              '-ss',
+              '00:00:00.500',
+              '-i',
+              sourcePath,
+              '-frames:v',
+              '1',
+              '-vf',
+              scaleFilter,
+              '-q:v',
+              '6',
+              tmpPath,
+            ]
+          : [
+              '-y',
+              '-i',
+              sourcePath,
+              '-frames:v',
+              '1',
+              '-vf',
+              scaleFilter,
+              '-q:v',
+              '6',
+              tmpPath,
+            ];
+      await runMediaCommand('ffmpeg', args, { timeoutMs: 8_000 });
+      if (fs.existsSync(tmpPath)) {
+        const st = fs.statSync(tmpPath);
+        if (st.size > 0) {
+          fs.renameSync(tmpPath, thumbPath);
+          pruneThumbCacheDir(cacheDir);
+          return thumbPath;
+        }
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {
+          // Ignore cleanup error.
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inFlightThumbnails.delete(thumbPath);
+    }
+  })();
+
+  inFlightThumbnails.set(thumbPath, job);
+  return job;
+}
+
+export function createBotApiRouter(
+  runtimeOrManager: WhatsAppBotRuntime | MultiBotManager,
+  options?: {
+    lanDashboard?: LanDashboardController;
+    getLifecycleStatus?: () => ApiServerLifecycleInfo;
+  }
+): Router {
+  const router = express.Router();
+
+  // Echo or generate sanitized correlation ID for safe request tracing
+  router.use((req: Request, res: Response, next: NextFunction) => {
+    const rawId =
+      typeof req.headers['x-cuyara-request-id'] === 'string'
+        ? req.headers['x-cuyara-request-id'].trim()
+        : '';
+    const safeId = /^[A-Za-z0-9_-]{4,64}$/.test(rawId)
+      ? rawId
+      : `srv-${crypto.randomBytes(4).toString('hex')}`;
+    res.setHeader('x-cuyara-request-id', safeId);
+    next();
+  });
+
+  router.use(express.json({ limit: '35mb' }));
+
+  const manager = isMultiBotManager(runtimeOrManager) ? runtimeOrManager : null;
+  const userAuth = manager ? manager.getUserAuthManager() : null;
+  const ownerSecurity = manager ? manager.getLocalOwnerSecurity() : null;
+  const lanDashboard = options?.lanDashboard ?? manager?.getLanDashboardController() ?? null;
+  const getLifecycleStatus = (): ApiServerLifecycleInfo =>
+    options?.getLifecycleStatus?.() ?? {
+      ready: true,
+      lifecycleState: 'READY',
+      bootStartedAtMs: SERVER_BOOT_TIME_MS,
+      readyAtMs: SERVER_BOOT_TIME_MS,
+      startupDurationMs: 0,
+    };
+
+  // Sliding-window rate limit for auth endpoints (25 req / 60s per IP)
+  const authRateMap = new Map<string, number[]>();
+  const checkAuthRateLimit = (req: Request, res: Response): boolean => {
+    const key = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const now = Date.now();
+    const hits = (authRateMap.get(key) ?? []).filter((ts) => now - ts < 60_000);
+    if (hits.length >= 25) {
+      res.status(429).json({
+        error: 'Terlalu banyak percobaan login/verifikasi. Coba lagi dalam 1 menit.',
+      });
+      return false;
+    }
+    hits.push(now);
+    authRateMap.set(key, hits);
+    if (authRateMap.size > 500) {
+      for (const [ip, list] of authRateMap.entries()) {
+        if (list.every((ts) => now - ts >= 60_000)) authRateMap.delete(ip);
+      }
+    }
+    return true;
+  };
+
+  // Local Android loopback token + LAN #DASBOR token guard
+  router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const fromLanServer = Boolean(
+      (req as unknown as { __cuyaraIsLanServer?: boolean }).__cuyaraIsLanServer
+    );
+    const headerDashToken =
+      typeof req.headers['x-cuyara-dashboard-token'] === 'string'
+        ? req.headers['x-cuyara-dashboard-token'].trim()
+        : '';
+    const queryDashToken = typeof req.query.dt === 'string' ? req.query.dt.trim() : '';
+    const dashCandidate = headerDashToken || queryDashToken;
+
+    if (dashCandidate && lanDashboard) {
+      const verifiedDash = lanDashboard.verifyToken(dashCandidate, req.socket?.remoteAddress);
+      if (verifiedDash) {
+        req.lanDashboardToken = verifiedDash;
+        req.isLanClient = true;
+      }
+    }
+    if (fromLanServer) {
+      req.isLanClient = true;
+    }
+
+    if (req.method === 'GET' && req.path === '/health') {
+      next();
+      return;
+    }
+
+    const life = getLifecycleStatus();
+    if (!life.ready) {
+      res.status(503).json({
+        ok: false,
+        ready: false,
+        instanceId: life.instanceId ?? null,
+        lifecycleState: life.lifecycleState,
+        code:
+          life.lifecycleState === 'RESTARTING' || life.lifecycleState === 'ERROR'
+            ? 'BACKEND_CRASH_OR_RESTART'
+            : 'BACKEND_STARTING',
+        error:
+          life.lifecycleState === 'RESTARTING'
+            ? 'Backend Node.js sedang memulai ulang layanan. Coba sebentar lagi.'
+            : life.lifecycleState === 'ERROR'
+              ? life.lastError || 'Backend Node.js mengalami error saat memulai.'
+              : 'Backend Node.js sedang menyiapkan layanan internal. Coba sebentar lagi.',
+      });
+      return;
+    }
+
+    if (fromLanServer) {
+      if (!req.lanDashboardToken) {
+        res.status(401).json({
+          error: 'Token Local Web Dashboard (#DASBOR) tidak valid, kedaluwarsa, atau sudah dicabut.',
+          code: 'DASHBOARD_TOKEN_REQUIRED',
+        });
+        return;
+      }
+      next();
+      return;
+    }
+
+    const expectedLocalToken = String(process.env.CUYARA_LOCAL_RPC_TOKEN ?? '').trim();
+    if (!expectedLocalToken || req.lanDashboardToken) {
+      next();
+      return;
+    }
+
+    const headerToken =
+      typeof req.headers['x-cuyara-local-token'] === 'string'
+        ? req.headers['x-cuyara-local-token'].trim()
+        : '';
+    const queryToken = typeof req.query.lt === 'string' ? req.query.lt.trim() : '';
+    const candidate = headerToken || queryToken;
+    if (!candidate || !timingSafeStringEqual(candidate, expectedLocalToken)) {
+      res.status(401).json({
+        error: 'Token runtime lokal Android tidak valid atau tidak disertakan.',
+      });
+      return;
+    }
+    if (isLoopbackIp(req.socket?.remoteAddress) && headerToken && timingSafeStringEqual(headerToken, expectedLocalToken)) {
+      req.verifiedLocalLoopback = true;
+    }
+    next();
+  });
+
+  // Local Owner PIN/Password lock & sensitive-action re-auth middleware
+  router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!ownerSecurity) {
+      next();
+      return;
+    }
+    const ownerHeader =
+      typeof req.headers['x-cuyara-owner-token'] === 'string'
+        ? req.headers['x-cuyara-owner-token'].trim()
+        : '';
+    const ownerQuery = typeof req.query.ot === 'string' ? req.query.ot.trim() : '';
+    const ownerTokenCandidate = ownerHeader || ownerQuery;
+    const reauthHeader =
+      typeof req.headers['x-cuyara-owner-reauth'] === 'string'
+        ? req.headers['x-cuyara-owner-reauth'].trim()
+        : '';
+
+    req.ownerSessionValid = ownerSecurity.isOwnerSessionValid(ownerTokenCandidate);
+    req.ownerReauthValid = ownerSecurity.verifyReauth(reauthHeader).valid;
+
+    const isOwnerPublicRoute =
+      (req.method === 'GET' && req.path === '/health') ||
+      (req.method === 'GET' && req.path === '/auth/status') ||
+      (req.method === 'POST' && req.path === '/auth/login') ||
+      (req.method === 'POST' && req.path === '/auth/login-pin') ||
+      (req.method === 'POST' && req.path === '/auth/bootstrap-admin') ||
+      (req.method === 'POST' && req.path === '/auth/register') ||
+      (req.method === 'POST' && req.path === '/auth/recover-password') ||
+      (req.method === 'POST' && req.path === '/auth/logout') ||
+      (req.method === 'GET' && req.path === '/security/owner/status') ||
+      (req.method === 'POST' && req.path === '/security/owner/setup') ||
+      (req.method === 'POST' && req.path === '/security/owner/unlock') ||
+      (req.method === 'POST' && req.path === '/security/owner/lock') ||
+      (req.method === 'POST' && req.path === '/security/owner/reauth') ||
+      (req.method === 'POST' && req.path === '/security/owner/recover') ||
+      (req.method === 'POST' && req.path === '/bot/payments/webhook') ||
+      (req.method === 'POST' && req.path === '/bots/network-recovered') ||
+      (req.method === 'POST' && req.path === '/bot/ops/device-health/report');
+
+    // Enforce Local Owner Lock on host device when PIN is configured
+    if (ownerSecurity.isConfigured() && !req.lanDashboardToken && !isOwnerPublicRoute) {
+      if (!req.ownerSessionValid) {
+        res.status(401).json({
+          error: 'Aplikasi terkunci. Masukkan PIN/kata sandi Owner lokal untuk melanjutkan.',
+          code: 'OWNER_LOCKED',
+        });
+        return;
+      }
+    }
+
+    // Enforce fresh Owner PIN re-authentication on sensitive actions (especially from LAN clients!)
+    if (isSensitiveOwnerRoute(req.method, req.path)) {
+      if (req.isLanClient && !ownerSecurity.isConfigured()) {
+        res.status(403).json({
+          error:
+            'Tindakan sensitif dari perangkat LAN diblokir sampai PIN Owner diatur langsung di HP host.',
+          code: 'OWNER_SETUP_REQUIRED',
+        });
+        return;
+      }
+      if (ownerSecurity.isConfigured() && !req.ownerReauthValid) {
+        res.status(403).json({
+          error: 'Autentikasi ulang PIN Owner diperlukan untuk membuka atau mengubah pengaturan sensitif.',
+          code: 'OWNER_REAUTH_REQUIRED',
+        });
+        return;
+      }
+    }
+
+    next();
+  });
+
+  // Auth enforcement & Bearer/MediaTicket resolver (multi-user mode)
+  router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const bearer = extractBearerToken(req);
+    if (bearer && userAuth) {
+      const verified = userAuth.verifySessionToken(bearer);
+      if (verified) {
+        req.authUser = verified;
+      }
+    }
+
+    if (!req.authUser && req.method === 'GET' && userAuth && isMediaTicketPath(req.path)) {
+      const mt = typeof req.query.mt === 'string' ? req.query.mt.trim() : '';
+      if (mt) {
+        const ticketRes = userAuth.verifyScopedTicket(mt, 'media');
+        if (ticketRes) {
+          req.authUser = ticketRes.user;
+          if (ticketRes.botId) {
+            req.scopedTicketBotId = ticketRes.botId;
+          }
+        }
+      }
+    }
+
+    const enforced = Boolean(userAuth?.isAuthEnforced());
+    if (!enforced || req.lanDashboardToken) {
+      next();
+      return;
+    }
+
+    const isVerifiedLocalSystemCall =
+      Boolean(req.verifiedLocalLoopback) &&
+      req.method === 'POST' &&
+      (req.path === '/bots/network-recovered' || req.path === '/bot/ops/device-health/report');
+
+    const isPublicRoute =
+      isVerifiedLocalSystemCall ||
+      (req.method === 'GET' && req.path === '/health') ||
+      (req.method === 'GET' && req.path === '/auth/status') ||
+      (req.method === 'GET' && req.path === '/security/owner/status') ||
+      (req.method === 'POST' && req.path === '/auth/login') ||
+      (req.method === 'POST' && req.path === '/auth/login-pin') ||
+      (req.method === 'POST' && req.path === '/auth/bootstrap-admin') ||
+      (req.method === 'POST' && req.path === '/auth/register') ||
+      (req.method === 'POST' && req.path === '/auth/recover-password') ||
+      (req.method === 'POST' && req.path === '/auth/logout') ||
+      (req.method === 'POST' && req.path === '/security/owner/unlock') ||
+      (req.method === 'POST' && req.path === '/security/owner/recover') ||
+      (req.method === 'POST' && req.path === '/security/owner/lock') ||
+      (req.method === 'POST' && req.path === '/bot/payments/webhook');
+
+    if (isPublicRoute || req.authUser) {
+      next();
+      return;
+    }
+
+    res.status(401).json({
+      error: 'Autentikasi diperlukan. Silakan login terlebih dahulu.',
+    });
+  });
+
+  const requireAdmin = (req: AuthenticatedRequest, res: Response): boolean => {
+    if (userAuth?.isAuthEnforced() && req.authUser?.role !== 'ADMIN') {
+      res.status(403).json({
+        error: 'Akses ditolak: fitur ini hanya tersedia untuk Admin utama.',
+      });
+      return false;
+    }
+    return true;
+  };
+
+  const resolveRuntime = (req: AuthenticatedRequest): WhatsAppBotRuntime => {
+    const rawRequested = String(req.query.botId ?? req.headers['x-bot-id'] ?? '').trim();
+    if (req.scopedTicketBotId && rawRequested && rawRequested !== req.scopedTicketBotId) {
+      throw new BotAccessDeniedError('Tiket media tidak berlaku untuk bot yang diminta.');
+    }
+    const requestedBotId = rawRequested || req.scopedTicketBotId || '';
+    if (manager) {
+      if (req.authUser) {
+        return manager.getRuntimeForUser(requestedBotId || undefined, req.authUser.id);
+      }
+      return manager.getRuntime(requestedBotId || undefined);
+    }
+    return runtimeOrManager as WhatsAppBotRuntime;
+  };
+
+  const resolveTenant = (req: AuthenticatedRequest): TenantScope | null => {
+    if (!manager) return null;
+    if (req.authUser) {
+      const requestedBotId = String(req.query.botId ?? req.headers['x-bot-id'] ?? '').trim();
+      if (req.scopedTicketBotId && requestedBotId && requestedBotId !== req.scopedTicketBotId) {
+        throw new BotAccessDeniedError('Tiket media tidak berlaku untuk bot yang diminta.');
+      }
+      const botToCheck = requestedBotId || req.scopedTicketBotId || '';
+      if (botToCheck) {
+        manager.assertBotOwnership(botToCheck, req.authUser.id);
+      }
+      return manager.getTenantScope(req.authUser.id);
+    }
+    return manager.getTenantScope('admin');
+  };
+
+  const getDefaultRuntime = (): WhatsAppBotRuntime =>
+    manager ? manager.getDefaultRuntime() : (runtimeOrManager as WhatsAppBotRuntime);
+
+  router.get('/health', (_req: Request, res: Response) => {
+    const life = getLifecycleStatus();
+    const now = Date.now();
+    const runtimesList = manager ? manager.listRuntimes() : [runtimeOrManager as WhatsAppBotRuntime];
+    const waInfos = runtimesList.map((rt) => {
+      const i = rt.getInfo();
+      return {
+        botId: i.botId || 'default',
+        connectionState: i.connectionState,
+        runtimeState: i.runtimeState ?? 'STOPPED',
+        botOperational: Boolean(i.botOperational),
+        messageListenerAttached: Boolean(i.messageListenerAttached),
+      };
+    });
+    const botOperationalCount = waInfos.filter((w) => w.botOperational).length;
+    const heartbeatAtMs = life.heartbeatAtMs ?? now;
+    res.status(life.ready ? 200 : 503).json({
+      ok: life.ready,
+      ready: life.ready,
+      instanceId: life.instanceId ?? null,
+      lifecycleState: life.lifecycleState,
+      bootStartedAtMs: life.bootStartedAtMs,
+      readyAtMs: life.readyAtMs,
+      startupDurationMs: life.startupDurationMs,
+      heartbeatAtMs,
+      heartbeatAgeMs: life.heartbeatAgeMs ?? Math.max(0, now - heartbeatAtMs),
+      restartReason: life.restartReason ?? null,
+      lastError: life.lastError ?? null,
+      warningCount: life.warningCount ?? 0,
+      lastWarningAtMs: life.lastWarningAtMs ?? null,
+      lastWarningMessage: life.lastWarningMessage ?? null,
+      waConnectedCount: waInfos.filter((w) => w.connectionState === 'CONNECTED').length,
+      botOperationalCount,
+      waBots: waInfos,
+      runtime: 'node-baileys-7.0.2',
+      timestampMs: now,
+      uptimeSec: Math.floor((now - SERVER_BOOT_TIME_MS) / 1000),
+      authEnforced: Boolean(userAuth?.isAuthEnforced()),
+      ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
+      lanDashboardRunning: Boolean(lanDashboard?.getStatus().running),
+    });
+  });
+
+  // --- Local Owner Security (PIN/Password, Re-Auth, Keystore-Backed Recovery) ---
+  router.get('/security/owner/status', (req: AuthenticatedRequest, res: Response) => {
+    if (!ownerSecurity) {
+      res.json({
+        configured: false,
+        locked: false,
+        unlocked: true,
+        reauthValid: false,
+        reauthExpiresAtMs: null,
+        displayName: 'Owner CUYARA',
+        remainingRecoveryCodes: 0,
+        failedAttempts: 0,
+        lockoutUntilMs: null,
+        keystoreBacked: false,
+        localModePromptSetup: false,
+        whatsappRecoveryPending: false,
+        isLanClient: Boolean(req.isLanClient),
+      });
+      return;
+    }
+    const ownerHeader =
+      typeof req.headers['x-cuyara-owner-token'] === 'string'
+        ? req.headers['x-cuyara-owner-token'].trim()
+        : '';
+    const reauthHeader =
+      typeof req.headers['x-cuyara-owner-reauth'] === 'string'
+        ? req.headers['x-cuyara-owner-reauth'].trim()
+        : '';
+    res.json({
+      ...ownerSecurity.getStatus(ownerHeader, reauthHeader),
+      isLanClient: Boolean(req.isLanClient),
+      lanTokenLabel: req.lanDashboardToken?.label ?? null,
+      lanTokenExpiresAtMs: req.lanDashboardToken?.expiresAtMs ?? null,
+    });
+  });
+
+  router.post('/security/owner/setup', (req: AuthenticatedRequest, res: Response) => {
+    if (!ownerSecurity) {
+      res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
+      return;
+    }
+    if (req.isLanClient) {
+      res.status(403).json({
+        error: 'Setup awal PIN Owner hanya dapat dilakukan langsung di HP host, bukan dari perangkat LAN.',
+      });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    try {
+      const result = ownerSecurity.setupOwner({
+        displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
+        pin: String(req.body?.pin ?? ''),
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal membuat PIN Owner lokal.',
+      });
+    }
+  });
+
+  router.post('/security/owner/unlock', (req: AuthenticatedRequest, res: Response) => {
+    if (!ownerSecurity) {
+      res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    try {
+      const result = ownerSecurity.unlockOwner(String(req.body?.pin ?? ''));
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'Gagal membuka kunci aplikasi.',
+      });
+    }
+  });
+
+  router.post('/security/owner/lock', (req: AuthenticatedRequest, res: Response) => {
+    if (ownerSecurity) {
+      const ownerHeader =
+        typeof req.headers['x-cuyara-owner-token'] === 'string'
+          ? req.headers['x-cuyara-owner-token'].trim()
+          : '';
+      const reauthHeader =
+        typeof req.headers['x-cuyara-owner-reauth'] === 'string'
+          ? req.headers['x-cuyara-owner-reauth'].trim()
+          : '';
+      ownerSecurity.revokeToken(ownerHeader);
+      ownerSecurity.revokeToken(reauthHeader);
+    }
+    res.json({ ok: true });
+  });
+
+  router.post('/security/owner/reauth', (req: AuthenticatedRequest, res: Response) => {
+    if (!ownerSecurity) {
+      res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    try {
+      const result = ownerSecurity.reauthOwner(String(req.body?.pin ?? ''));
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'Verifikasi ulang PIN Owner gagal.',
+      });
+    }
+  });
+
+  router.post('/security/owner/change-pin', (req: AuthenticatedRequest, res: Response) => {
+    if (!ownerSecurity) {
+      res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    try {
+      const result = ownerSecurity.changeOwnerPin({
+        currentPin: String(req.body?.currentPin ?? ''),
+        newPin: String(req.body?.newPin ?? ''),
+        displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal mengganti PIN Owner.',
+      });
+    }
+  });
+
+  router.post(
+    '/security/owner/recovery-codes/regenerate',
+    (req: AuthenticatedRequest, res: Response) => {
+      if (!ownerSecurity) {
+        res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
+        return;
+      }
+      if (!checkAuthRateLimit(req, res)) return;
+      try {
+        const result = ownerSecurity.regenerateRecoveryCodes(String(req.body?.pin ?? ''));
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Gagal membuat ulang kode pemulihan.',
+        });
+      }
+    }
+  );
+
+  router.post('/security/owner/recover', (req: AuthenticatedRequest, res: Response) => {
+    if (!ownerSecurity) {
+      res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    const isHostLoopback = !req.isLanClient && isLoopbackIp(req.socket?.remoteAddress);
+    if (!isHostLoopback) {
+      res.status(403).json({
+        error:
+          'Pemulihan PIN Owner hanya diizinkan langsung dari HP host (127.0.0.1), bukan dari perangkat LAN.',
+      });
+      return;
+    }
+    try {
+      const result = ownerSecurity.recoverOwnerPin({
+        recoveryCode: String(req.body?.recoveryCode ?? ''),
+        newPin: String(req.body?.newPin ?? ''),
+        isHostLoopback,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Pemulihan PIN Owner gagal.',
+      });
+    }
+  });
+
+  // --- Local Web Dashboard (#DASBOR) LAN Control & Token Lifecycle ---
+  router.get('/dashboard/lan/status', (_req: AuthenticatedRequest, res: Response) => {
+    if (!lanDashboard) {
+      res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
+      return;
+    }
+    res.json(lanDashboard.getStatus());
+  });
+
+  router.post('/dashboard/lan/start', async (req: AuthenticatedRequest, res: Response) => {
+    if (!lanDashboard) {
+      res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
+      return;
+    }
+    try {
+      const preferredPort =
+        typeof req.body?.port === 'number' && Number.isInteger(req.body.port)
+          ? req.body.port
+          : undefined;
+      res.json(await lanDashboard.start(preferredPort));
+    } catch (err) {
+      sendRouteError(res, err, 500, 'Gagal menyalakan Local Web Dashboard LAN.');
+    }
+  });
+
+  router.post('/dashboard/lan/stop', async (_req: AuthenticatedRequest, res: Response) => {
+    if (!lanDashboard) {
+      res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
+      return;
+    }
+    try {
+      res.json(await lanDashboard.stop());
+    } catch (err) {
+      sendRouteError(res, err, 500, 'Gagal menghentikan Local Web Dashboard LAN.');
+    }
+  });
+
+  router.post('/dashboard/lan/tokens', async (req: AuthenticatedRequest, res: Response) => {
+    if (!lanDashboard) {
+      res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
+      return;
+    }
+    try {
+      const issued = await lanDashboard.issueAccess({
+        label: typeof req.body?.label === 'string' ? req.body.label : undefined,
+        ttlMinutes: typeof req.body?.ttlMinutes === 'number' ? req.body.ttlMinutes : undefined,
+        botId: typeof req.body?.botId === 'string' ? req.body.botId : undefined,
+        autoStart: req.body?.autoStart !== false,
+      });
+      res.json({ ok: true, ...issued });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menerbitkan token Local Web Dashboard.');
+    }
+  });
+
+  router.delete('/dashboard/lan/tokens/:tokenId', (req: AuthenticatedRequest, res: Response) => {
+    if (!lanDashboard) {
+      res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
+      return;
+    }
+    const tokenId = String(req.params.tokenId ?? '').trim();
+    const ok = lanDashboard.revokeToken(tokenId);
+    res.status(ok ? 200 : 404).json({
+      ok,
+      error: ok ? undefined : 'Token dashboard tidak ditemukan atau sudah dicabut.',
+    });
+  });
+
+  router.post('/dashboard/lan/tokens/revoke-all', (_req: AuthenticatedRequest, res: Response) => {
+    if (!lanDashboard) {
+      res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
+      return;
+    }
+    const revokedCount = lanDashboard.revokeAllTokens();
+    res.json({ ok: true, revokedCount });
+  });
+
+  // --- Multi-User Auth & Admin Control ---
+  router.get('/auth/status', (req: AuthenticatedRequest, res: Response) => {
+    const ownerConfigured = Boolean(ownerSecurity?.isConfigured());
+    if (!userAuth) {
+      res.json({
+        authEnforced: false,
+        hasUsers: false,
+        hasPrimaryOwner: false,
+        primaryOwnerDisplayName: null,
+        hasEnvAdminPasscode: false,
+        allowSelfRegistration: false,
+        defaultMaxBotsPerUser: 5,
+        localOwnerConfigured: ownerConfigured,
+        localModePromptSetup: Boolean(ownerSecurity?.shouldPromptFirstRunSetup()),
+        user: null,
+      });
+      return;
+    }
+    res.json({
+      ...userAuth.getPublicStatus(req.authUser ?? null),
+      localOwnerConfigured: ownerConfigured,
+      localModePromptSetup: Boolean(ownerSecurity?.shouldPromptFirstRunSetup()),
+    });
+  });
+
+  router.post('/auth/bootstrap-admin', (req: AuthenticatedRequest, res: Response) => {
+    if (!userAuth) {
+      res.status(400).json({ error: 'Manajemen pengguna tidak aktif pada mode single runtime.' });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    try {
+      const result = userAuth.bootstrapAdmin({
+        username: String(req.body?.username ?? ''),
+        displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
+        password: String(req.body?.password ?? ''),
+      });
+      let pinSetup: {
+        ownerToken: string;
+        ownerExpiresAtMs: number;
+        reauthToken: string;
+        reauthExpiresAtMs: number;
+        recoveryCodes: string[];
+      } | null = null;
+      const rawPin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+      if (rawPin && ownerSecurity && !ownerSecurity.isConfigured() && !req.isLanClient) {
+        try {
+          pinSetup = ownerSecurity.setupOwner({
+            displayName: result.user.displayName,
+            pin: rawPin,
+          });
+        } catch (pinErr) {
+          // Non-fatal fallback: keep account even if PIN validation failed separately
+          res.status(200).json({
+            ...result,
+            pinSetupError: pinErr instanceof Error ? pinErr.message : 'Gagal membuat PIN lokal.',
+          });
+          return;
+        }
+      } else if (ownerSecurity && ownerSecurity.isConfigured() && !req.isLanClient) {
+        const ownerSess = ownerSecurity.issueSessionForVerifiedPrimaryOwner();
+        if (ownerSess) {
+          pinSetup = {
+            ownerToken: ownerSess.ownerToken,
+            ownerExpiresAtMs: ownerSess.ownerExpiresAtMs,
+            reauthToken: '',
+            reauthExpiresAtMs: 0,
+            recoveryCodes: [],
+          };
+        }
+      }
+      res.json({
+        ...result,
+        ...(pinSetup
+          ? {
+              ownerToken: pinSetup.ownerToken,
+              ownerExpiresAtMs: pinSetup.ownerExpiresAtMs,
+              reauthToken: pinSetup.reauthToken || undefined,
+              reauthExpiresAtMs: pinSetup.reauthExpiresAtMs || undefined,
+              recoveryCodes: pinSetup.recoveryCodes.length > 0 ? pinSetup.recoveryCodes : undefined,
+            }
+          : {}),
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal membuat akun Admin.' });
+    }
+  });
+
+  router.post('/auth/register', (req: AuthenticatedRequest, res: Response) => {
+    if (!userAuth) {
+      res.status(400).json({ error: 'Manajemen pengguna tidak aktif.' });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    try {
+      const result = userAuth.registerUser({
+        username: String(req.body?.username ?? ''),
+        displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
+        password: String(req.body?.password ?? ''),
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(403).json({ error: err instanceof Error ? err.message : 'Pendaftaran gagal.' });
+    }
+  });
+
+  router.post('/auth/login', (req: AuthenticatedRequest, res: Response) => {
+    if (!userAuth) {
+      res.status(400).json({ error: 'Manajemen pengguna tidak aktif.' });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    try {
+      const result = userAuth.login(
+        String(req.body?.username ?? ''),
+        String(req.body?.password ?? '')
+      );
+      let ownerSess: { ownerToken: string; ownerExpiresAtMs: number } | null = null;
+      if (
+        result.user.role === 'ADMIN' &&
+        !req.isLanClient &&
+        ownerSecurity &&
+        ownerSecurity.isConfigured()
+      ) {
+        ownerSess = ownerSecurity.issueSessionForVerifiedPrimaryOwner();
+      }
+      res.json({
+        ...result,
+        ...(ownerSess ?? {}),
+      });
+    } catch (err) {
+      res.status(401).json({ error: err instanceof Error ? err.message : 'Login gagal.' });
+    }
+  });
+
+  router.post('/auth/login-pin', (req: AuthenticatedRequest, res: Response) => {
+    if (!ownerSecurity || !ownerSecurity.isConfigured()) {
+      res.status(400).json({
+        error: 'PIN Owner lokal belum diaktifkan pada perangkat ini.',
+      });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    try {
+      const unlocked = ownerSecurity.unlockOwner(String(req.body?.pin ?? ''));
+      const ownerAccount = userAuth ? userAuth.issueTokenForVerifiedPrimaryOwner() : null;
+      res.json({
+        ok: true,
+        ...unlocked,
+        ...(ownerAccount ? { user: ownerAccount.user, token: ownerAccount.token } : {}),
+      });
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'PIN Owner lokal salah.',
+      });
+    }
+  });
+
+  router.post('/auth/recover-password', (req: AuthenticatedRequest, res: Response) => {
+    if (!userAuth) {
+      res.status(400).json({ error: 'Manajemen akun tidak aktif.' });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    const isHostLoopback = !req.isLanClient && isLoopbackIp(req.socket?.remoteAddress);
+    if (!isHostLoopback) {
+      res.status(403).json({
+        error:
+          'Pemulihan kata sandi Owner hanya diizinkan langsung dari perangkat host (127.0.0.1), bukan dari perangkat LAN.',
+      });
+      return;
+    }
+    if (!ownerSecurity || !ownerSecurity.isConfigured()) {
+      res.status(400).json({
+        error:
+          'Pemulihan lokal membutuhkan PIN Owner atau Kode Pemulihan/OTP #pinreset yang aktif. Belum ada metode pemulihan lokal yang terkonfigurasi.',
+      });
+      return;
+    }
+
+    const recoveryCode = typeof req.body?.recoveryCode === 'string' ? req.body.recoveryCode.trim() : '';
+    const currentPin = typeof req.body?.currentPin === 'string' ? req.body.currentPin.trim() : '';
+    const newPassword = String(req.body?.newPassword ?? '');
+    const newPin = typeof req.body?.newPin === 'string' ? req.body.newPin.trim() : '';
+    const targetUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : undefined;
+
+    if (!recoveryCode && !currentPin) {
+      res.status(400).json({
+        error:
+          'Masukkan Kode Pemulihan (CYR-XXXX-XXXX), OTP #pinreset WhatsApp, atau PIN Owner lokal yang valid.',
+      });
+      return;
+    }
+
+    try {
+      // Validate password & optional target account BEFORE consuming one-time recovery code
+      const pwLenOk = newPassword.length >= 8 && newPassword.length <= 128;
+      if (!pwLenOk) {
+        throw new Error('Kata sandi baru harus 8 hingga 128 karakter.');
+      }
+
+      let ownerTokens: {
+        ownerToken: string;
+        ownerExpiresAtMs: number;
+        reauthToken: string;
+        reauthExpiresAtMs: number;
+        remainingRecoveryCodes?: number;
+        usedMethod: 'SAVED_RECOVERY_CODE' | 'WHATSAPP_OWNER_OTP' | 'LOCAL_OWNER_PIN';
+      };
+
+      if (recoveryCode) {
+        if (newPin) {
+          const pinRes = ownerSecurity.recoverOwnerPin({
+            recoveryCode,
+            newPin,
+            isHostLoopback,
+          });
+          ownerTokens = {
+            ownerToken: pinRes.ownerToken,
+            ownerExpiresAtMs: pinRes.ownerExpiresAtMs,
+            reauthToken: pinRes.reauthToken,
+            reauthExpiresAtMs: pinRes.reauthExpiresAtMs,
+            remainingRecoveryCodes: pinRes.remainingRecoveryCodes,
+            usedMethod: pinRes.usedMethod,
+          };
+        } else {
+          const verified = ownerSecurity.verifyRecoveryCredentialOnly({
+            recoveryCode,
+            isHostLoopback,
+          });
+          const sess = ownerSecurity.issueSessionForVerifiedPrimaryOwner();
+          ownerTokens = {
+            ownerToken: sess?.ownerToken ?? '',
+            ownerExpiresAtMs: sess?.ownerExpiresAtMs ?? 0,
+            reauthToken: '',
+            reauthExpiresAtMs: 0,
+            remainingRecoveryCodes: verified.remainingRecoveryCodes,
+            usedMethod: verified.usedMethod,
+          };
+        }
+      } else {
+        const unlocked = ownerSecurity.unlockOwner(currentPin);
+        ownerTokens = {
+          ownerToken: unlocked.ownerToken,
+          ownerExpiresAtMs: unlocked.ownerExpiresAtMs,
+          reauthToken: unlocked.reauthToken,
+          reauthExpiresAtMs: unlocked.reauthExpiresAtMs,
+          usedMethod: 'LOCAL_OWNER_PIN',
+        };
+      }
+
+      const resetAcc = userAuth.resetPrimaryOwnerPasswordAfterVerification(
+        newPassword,
+        targetUsername
+      );
+      res.json({
+        ok: true,
+        ...resetAcc,
+        ownerToken: ownerTokens.ownerToken || undefined,
+        ownerExpiresAtMs: ownerTokens.ownerExpiresAtMs || undefined,
+        reauthToken: ownerTokens.reauthToken || undefined,
+        reauthExpiresAtMs: ownerTokens.reauthExpiresAtMs || undefined,
+        remainingRecoveryCodes: ownerTokens.remainingRecoveryCodes,
+        usedMethod: ownerTokens.usedMethod,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Pemulihan kata sandi Owner gagal.',
+      });
+    }
+  });
+
+  router.post('/auth/logout', (req: AuthenticatedRequest, res: Response) => {
+    if (userAuth) {
+      userAuth.revokeSessionToken(extractBearerToken(req));
+    }
+    res.json({ ok: true });
+  });
+
+  router.post('/auth/ws-ticket', (req: AuthenticatedRequest, res: Response) => {
+    if (!userAuth) {
+      res.json({ ticket: '', expiresInMs: 0 });
+      return;
+    }
+    if (!req.authUser) {
+      res.status(401).json({ error: 'Autentikasi diperlukan.' });
+      return;
+    }
+    try {
+      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      if (botId && manager) {
+        manager.assertBotOwnership(botId, req.authUser.id);
+      }
+      const ticket = userAuth.createScopedTicket({
+        uid: req.authUser.id,
+        botId: botId || undefined,
+        purpose: 'ws',
+        ttlMs: 2 * 60_000,
+      });
+      res.json({ ticket, expiresInMs: 2 * 60_000 });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat tiket WebSocket.');
+    }
+  });
+
+  router.post('/auth/media-ticket', (req: AuthenticatedRequest, res: Response) => {
+    if (!userAuth) {
+      res.json({ ticket: '', expiresInMs: 0 });
+      return;
+    }
+    if (!req.authUser) {
+      res.status(401).json({ error: 'Autentikasi diperlukan.' });
+      return;
+    }
+    try {
+      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      if (botId && manager) {
+        manager.assertBotOwnership(botId, req.authUser.id);
+      }
+      const ticket = userAuth.createScopedTicket({
+        uid: req.authUser.id,
+        botId: botId || undefined,
+        purpose: 'media',
+        ttlMs: 10 * 60_000,
+      });
+      res.json({ ticket, expiresInMs: 10 * 60_000 });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat tiket media.');
+    }
+  });
+
+  router.get('/auth/users', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!userAuth) {
+      res.json({ users: [], policy: { version: 1, allowSelfRegistration: false, defaultMaxBotsPerUser: 5 } });
+      return;
+    }
+    res.json({
+      users: userAuth.listUsers(),
+      policy: userAuth.getAuthPolicy(),
+    });
+  });
+
+  router.post('/auth/users', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!userAuth) {
+      res.status(400).json({ error: 'Manajemen pengguna tidak aktif.' });
+      return;
+    }
+    try {
+      const created = userAuth.adminCreateUser({
+        username: String(req.body?.username ?? ''),
+        displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
+        password: String(req.body?.password ?? ''),
+        role: req.body?.role === 'ADMIN' ? 'ADMIN' : ('USER' as UserRole),
+        maxBots: typeof req.body?.maxBots === 'number' ? req.body.maxBots : undefined,
+      });
+      res.json(created);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal membuat akun pengguna.' });
+    }
+  });
+
+  router.put('/auth/users/:id', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!userAuth) {
+      res.status(400).json({ error: 'Manajemen pengguna tidak aktif.' });
+      return;
+    }
+    try {
+      const userId = String(req.params.id ?? '').trim();
+      const updated = userAuth.adminUpdateUser(userId, {
+        displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
+        disabled: typeof req.body?.disabled === 'boolean' ? req.body.disabled : undefined,
+        maxBots: typeof req.body?.maxBots === 'number' ? req.body.maxBots : undefined,
+        newPassword: typeof req.body?.newPassword === 'string' ? req.body.newPassword : undefined,
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal memperbarui pengguna.' });
+    }
+  });
+
+  router.put('/auth/policy', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!userAuth) {
+      res.status(400).json({ error: 'Manajemen pengguna tidak aktif.' });
+      return;
+    }
+    const updated = userAuth.updateAuthPolicy({
+      allowSelfRegistration:
+        typeof req.body?.allowSelfRegistration === 'boolean' ? req.body.allowSelfRegistration : undefined,
+      defaultMaxBotsPerUser:
+        typeof req.body?.defaultMaxBotsPerUser === 'number' ? req.body.defaultMaxBotsPerUser : undefined,
+    });
+    res.json(updated);
+  });
+
+  router.get('/system/device-context', (_req: Request, res: Response) => {
+    const ctx = manager ? manager.getDeviceContext() : getDefaultRuntime().getDeviceContext();
+    res.json(ctx);
+  });
+
+  router.put('/system/device-context', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = (req.body ?? {}) as {
+        locationLabel?: string;
+        locationPermissionGranted?: boolean;
+        source?: 'ANDROID_GEOCODER' | 'WEB_PREVIEW' | 'NONE';
+      };
+      if (
+        typeof body.locationLabel === 'string' &&
+        /-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/.test(body.locationLabel)
+      ) {
+        res.status(400).json({
+          error: 'Raw GPS coordinates are not permitted; only sanitized city/region names are allowed.',
+        });
+        return;
+      }
+      const payload = {
+        locationLabel: typeof body.locationLabel === 'string' ? body.locationLabel : undefined,
+        locationPermissionGranted:
+          typeof body.locationPermissionGranted === 'boolean'
+            ? body.locationPermissionGranted
+            : undefined,
+        source: body.source,
+      };
+      const updated = manager
+        ? manager.updateDeviceContext(payload)
+        : getDefaultRuntime().updateDeviceContext(payload);
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to update device context.',
+      });
+    }
+  });
+
+  // --- Multi-Nomor Bot Manager ---
+  router.get('/bots', (req: AuthenticatedRequest, res: Response) => {
+    if (manager) {
+      res.json(req.authUser ? manager.getSnapshotForUser(req.authUser.id) : manager.getSnapshot());
+      return;
+    }
+    const single = getDefaultRuntime();
+    res.json({
+      activeBotId: single.getBotId(),
+      globalConfig: single.getConfig(),
+      bots: [
+        {
+          id: single.getBotId(),
+          label: single.getBotLabel(),
+          enabled: single.isBotEnabled(),
+          isDefault: true,
+          workspaceDir: single.getStorageRootDir(),
+          createdAtMs: Date.now(),
+          info: single.getInfo(),
+          config: single.getConfig(),
+        },
+      ],
+    });
+  });
+
+  router.put('/bots/global-config', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = (req.body ?? {}) as {
+        config?: Partial<AutoReadStoryConfig>;
+        applyToExistingBots?: boolean;
+      };
+      const patch = body.config && typeof body.config === 'object' ? body.config : (body as Partial<AutoReadStoryConfig>);
+      if (manager) {
+        res.json(manager.updateGlobalConfig(patch, Boolean(body.applyToExistingBots)));
+        return;
+      }
+      getDefaultRuntime().updateConfig(patch);
+      res.json({ activeBotId: 'default', globalConfig: getDefaultRuntime().getConfig(), bots: [] });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update global config.' });
+    }
+  });
+
+  router.post('/bots/active', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = String(req.body?.botId ?? '').trim();
+      if (!botId) {
+        res.status(400).json({ error: 'botId is required.' });
+        return;
+      }
+      if (!manager) {
+        res.status(400).json({ error: 'MultiBotManager tidak aktif pada mode single runtime.' });
+        return;
+      }
+      res.json(manager.setActiveBotId(botId, req.authUser?.id));
+    } catch (err) {
+      sendRouteError(res, err, 404, 'Bot not found.');
+    }
+  });
+
+  router.post('/bots', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!manager) {
+        res.status(400).json({ error: 'MultiBotManager tidak aktif.' });
+        return;
+      }
+      const body = req.body as { label?: string; id?: string; inheritGlobalConfig?: boolean };
+      const ownerUserId = req.authUser?.id || 'admin';
+      const created = manager.addBot({
+        label: String(body?.label ?? ''),
+        id: body?.id,
+        inheritGlobalConfig: req.authUser && req.authUser.role !== 'ADMIN' ? false : body?.inheritGlobalConfig,
+        ownerUserId,
+        maxBotsForOwner: req.authUser?.maxBots,
+      });
+      const snapshot = req.authUser
+        ? manager.getSnapshotForUser(req.authUser.id, created.id)
+        : manager.getSnapshot();
+      res.json({ bot: created, snapshot });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to create bot instance.');
+    }
+  });
+
+  router.put('/bots/:botId', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!manager) {
+        res.status(400).json({ error: 'MultiBotManager tidak aktif.' });
+        return;
+      }
+      const botId = String(req.params.botId ?? '').trim();
+      if (req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const updated = await manager.updateBot(botId, {
+        label: typeof req.body?.label === 'string' ? req.body.label : undefined,
+        enabled: typeof req.body?.enabled === 'boolean' ? req.body.enabled : undefined,
+      });
+      const snapshot = req.authUser
+        ? manager.getSnapshotForUser(req.authUser.id, botId)
+        : manager.getSnapshot();
+      res.json({ bot: updated, snapshot });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to update bot.');
+    }
+  });
+
+  router.delete('/bots/:botId', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!manager) {
+        res.status(400).json({ error: 'MultiBotManager tidak aktif.' });
+        return;
+      }
+      const botId = String(req.params.botId ?? '').trim();
+      if (req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      await manager.removeBot(botId);
+      const snapshot = req.authUser
+        ? manager.getSnapshotForUser(req.authUser.id)
+        : manager.getSnapshot();
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to remove bot.');
+    }
+  });
+
+  router.post('/bots/:botId/start', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = String(req.params.botId ?? '').trim();
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const info = manager ? await manager.startBot(botId) : (await getDefaultRuntime().startBot(), getDefaultRuntime().getInfo());
+      res.json(info);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to start bot.');
+    }
+  });
+
+  router.post('/bots/:botId/stop', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = String(req.params.botId ?? '').trim();
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const info = manager ? await manager.stopBot(botId) : (await getDefaultRuntime().stopBot(), getDefaultRuntime().getInfo());
+      res.json(info);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to stop bot.');
+    }
+  });
+
+  router.post('/bots/:botId/reconnect', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = String(req.params.botId ?? '').trim();
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const info = manager ? await manager.reconnectBot(botId) : (await getDefaultRuntime().reconnectBot(), getDefaultRuntime().getInfo());
+      res.json(info);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to reconnect bot.');
+    }
+  });
+
+  router.post('/bots/network-recovered', async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (manager) {
+        const result = await manager.reconnectEnabledBots();
+        res.json({ ok: true, ...result });
+        return;
+      }
+      const rt = getDefaultRuntime();
+      const outcome = await rt.recoverAfterNetworkChange();
+      res.json({
+        ok: true,
+        reconnectedIds: outcome === 'RECONNECTED' ? [rt.getBotId()] : [],
+        healthyIds: outcome === 'HEALTHY' ? [rt.getBotId()] : [],
+        skippedIds: outcome === 'SKIPPED' ? [rt.getBotId()] : [],
+      });
+    } catch (err) {
+      sendRouteError(res, err, 500, 'Failed to trigger network recovery reconnect.');
+    }
+  });
+
+  router.post('/bots/:botId/qr/request', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = String(req.params.botId ?? '').trim();
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const info = manager
+        ? await manager.requestQrPairing(botId, false)
+        : await getDefaultRuntime().requestQrPairing(false);
+      res.json(info);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to request QR.');
+    }
+  });
+
+  router.post('/bots/:botId/qr/refresh', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = String(req.params.botId ?? '').trim();
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const info = manager
+        ? await manager.requestQrPairing(botId, true)
+        : await getDefaultRuntime().requestQrPairing(true);
+      res.json(info);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to refresh QR.');
+    }
+  });
+
+  router.post('/bots/:botId/pairing-code', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = String(req.params.botId ?? '').trim();
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const phoneNumber = typeof req.body?.phoneNumber === 'string' ? req.body.phoneNumber : '';
+      if (manager) {
+        res.json(await manager.requestPairingCode(botId, phoneNumber));
+        return;
+      }
+      const code = await getDefaultRuntime().requestPairingCode(phoneNumber);
+      res.json({ code, info: getDefaultRuntime().getInfo() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to request pairing code.');
+    }
+  });
+
+  router.delete('/bots/:botId/session', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = String(req.params.botId ?? '').trim();
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const info = manager
+        ? await manager.deleteBotSession(botId)
+        : (await getDefaultRuntime().deleteSession(), getDefaultRuntime().getInfo());
+      res.json(info);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to delete session.');
+    }
+  });
+
+  router.get('/bot/info', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getInfo());
+  });
+
+  router.get('/bot/config', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getConfig());
+  });
+
+  router.put('/bot/config', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Partial<AutoReadStoryConfig>;
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      res.status(400).json({ error: 'Invalid config patch payload.' });
+      return;
+    }
+    const updated = resolveRuntime(req).updateConfig(body);
+    res.json(updated);
+  });
+
+  router.get('/bot/privacy', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getPrivacyStatusSnapshot());
+  });
+
+  router.put('/bot/privacy', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Partial<WhatsAppPrivacySettings>;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      res.status(400).json({ error: 'Invalid WhatsApp privacy settings payload.' });
+      return;
+    }
+    try {
+      const snapshot = await resolveRuntime(req).updateAndApplyPrivacySettings(body);
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui pengaturan privasi WhatsApp.');
+    }
+  });
+
+  router.post('/bot/privacy/sync', async (req: Request, res: Response) => {
+    try {
+      const snapshot = await resolveRuntime(req).syncPrivacyFromWhatsApp();
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyinkronkan privasi dari server WhatsApp.');
+    }
+  });
+
+  router.post('/bot/start', async (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    try {
+      await rt.startBot();
+      res.json(rt.getInfo());
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to start bot.' });
+    }
+  });
+
+  router.post('/bot/qr/request', async (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    try {
+      const info = await rt.requestQrPairing(false);
+      res.json(info);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to request QR.');
+    }
+  });
+
+  router.post('/bot/qr/refresh', async (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    try {
+      const info = await rt.requestQrPairing(true);
+      res.json(info);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to refresh QR.');
+    }
+  });
+
+  router.post('/bot/pairing-code', async (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    const phoneNumber = typeof req.body?.phoneNumber === 'string' ? req.body.phoneNumber : '';
+    try {
+      const code = await rt.requestPairingCode(phoneNumber);
+      res.json({ code, info: rt.getInfo() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to request pairing code.');
+    }
+  });
+
+  router.post('/bot/stop', async (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    await rt.stopBot();
+    res.json(rt.getInfo());
+  });
+
+  router.post('/bot/reconnect', async (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    try {
+      await rt.reconnectBot();
+      res.json(rt.getInfo());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to reconnect bot.');
+    }
+  });
+
+  router.delete('/bot/session', async (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    await rt.deleteSession();
+    res.json(rt.getInfo());
+  });
+
+  router.get('/bot/contacts', (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    const wantsPaginated =
+      req.query.paginated === '1' ||
+      req.query.limit !== undefined ||
+      req.query.offset !== undefined ||
+      req.query.q !== undefined ||
+      req.query.group !== undefined ||
+      req.query.letter !== undefined;
+    if (!wantsPaginated) {
+      res.json(rt.getContacts());
+      return;
+    }
+    const result = rt.queryContactsPaginated({
+      limit: parseOptionalInt(req.query.limit),
+      offset: parseOptionalInt(req.query.offset),
+      q: parseQueryString(req.query.q, 120),
+      group: (parseQueryString(req.query.group, 24).toUpperCase() || 'ALL') as ContactFilterGroup,
+      letter: parseQueryString(req.query.letter, 4).toUpperCase(),
+    });
+    res.json(result);
+  });
+
+  router.post('/bot/contacts/sync', async (req: Request, res: Response) => {
+    try {
+      const list = await resolveRuntime(req).syncContacts();
+      res.json(list);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to sync contacts.' });
+    }
+  });
+
+  router.get('/bot/media', (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    const wantsPaginated =
+      req.query.paginated === '1' ||
+      req.query.limit !== undefined ||
+      req.query.offset !== undefined ||
+      req.query.q !== undefined ||
+      req.query.kind !== undefined ||
+      req.query.source !== undefined;
+    if (!wantsPaginated) {
+      res.json(rt.getCapturedMedia());
+      return;
+    }
+    const result = rt.queryCapturedMediaPaginated({
+      limit: parseOptionalInt(req.query.limit),
+      offset: parseOptionalInt(req.query.offset),
+      q: parseQueryString(req.query.q, 120),
+      kind: (parseQueryString(req.query.kind, 24).toUpperCase() || 'ALL') as MediaFilterKind,
+      source: (parseQueryString(req.query.source, 24).toUpperCase() || 'ALL') as MediaFilterSource,
+    });
+    res.json(result);
+  });
+
+  router.get('/bot/media/:id/thumb', async (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    const mediaId = String(req.params.id ?? '').trim();
+    if (!isValidMediaId(mediaId)) {
+      res.status(400).json({ error: 'Invalid media id.' });
+      return;
+    }
+    const item = rt.getCapturedMediaById(mediaId);
+    if (!item) {
+      res.status(404).json({ error: 'Media item not found.' });
+      return;
+    }
+
+    const downloadsBaseDir = rt.getDownloadsBaseDir();
+    let absPath: string;
+    try {
+      absPath = resolveSafeSubpath(downloadsBaseDir, item.localRelativePath);
+    } catch {
+      res.status(403).json({ error: 'Invalid media path.' });
+      return;
+    }
+
+    if (!fs.existsSync(absPath)) {
+      res.status(404).json({ error: 'Media file no longer exists on disk.' });
+      return;
+    }
+
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(absPath);
+    } catch {
+      res.status(404).json({ error: 'Unable to read media metadata.' });
+      return;
+    }
+
+    const rawWidth = parseOptionalInt(req.query.w);
+    const width = rawWidth !== undefined ? Math.min(640, Math.max(120, rawWidth)) : 320;
+    const itemKind = String(item.kind || '').toUpperCase();
+    const cacheHash = crypto
+      .createHash('sha1')
+      .update(`${item.id}:${stat.size}:${Math.floor(stat.mtimeMs)}:${width}:${itemKind}`)
+      .digest('hex');
+    const etag = `"thumb-${cacheHash}"`;
+
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('ETag', etag);
+
+    if (itemKind === 'IMAGE' || itemKind === 'VIDEO') {
+      const thumbPath = await getOrCreateFfmpegThumbnail({
+        sourcePath: absPath,
+        downloadsBaseDir,
+        cacheKey: cacheHash,
+        width,
+        kind: itemKind,
+      });
+      if (thumbPath) {
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.sendFile(thumbPath);
+        return;
+      }
+    }
+
+    if (itemKind === 'IMAGE') {
+      const safeMime = /^image\/[a-z0-9.+-]+/i.test(item.mimeType)
+        ? item.mimeType.split(';')[0]
+        : 'image/jpeg';
+      res.setHeader('Content-Type', safeMime);
+      res.sendFile(absPath);
+      return;
+    }
+
+    res.status(404).json({ error: 'Thumbnail unavailable for this media type.' });
+  });
+
+  router.get('/bot/media/:id/file', (req: Request, res: Response) => {
+    const rt = resolveRuntime(req);
+    const mediaId = String(req.params.id ?? '').trim();
+    if (!isValidMediaId(mediaId)) {
+      res.status(400).json({ error: 'Invalid media id.' });
+      return;
+    }
+    const item = rt.getCapturedMediaById(mediaId);
+    if (!item) {
+      res.status(404).json({ error: 'Media item not found.' });
+      return;
+    }
+
+    let absPath: string;
+    try {
+      absPath = resolveSafeSubpath(rt.getDownloadsBaseDir(), item.localRelativePath);
+    } catch {
+      res.status(403).json({ error: 'Invalid media path.' });
+      return;
+    }
+
+    if (!fs.existsSync(absPath)) {
+      res.status(404).json({ error: 'Media file no longer exists on disk.' });
+      return;
+    }
+
+    const safeMime = /^(image|video|audio|application\/pdf)\/[a-z0-9.+-]+/i.test(item.mimeType)
+      ? item.mimeType.split(';')[0]
+      : /^application\/pdf$/i.test(item.mimeType.split(';')[0] ?? '')
+        ? 'application/pdf'
+        : 'application/octet-stream';
+    const safeName = getSafeDownloadFilename(item.fileName, 'media.bin');
+    const asDownload = req.query.download === '1';
+
+    try {
+      const stat = fs.statSync(absPath);
+      const etag = `"media-${crypto
+        .createHash('sha1')
+        .update(`${item.id}:${stat.size}:${Math.floor(stat.mtimeMs)}:${asDownload ? 'dl' : 'in'}`)
+        .digest('hex')}"`;
+      res.setHeader('ETag', etag);
+      if (!req.headers.range && req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+    } catch {
+      // Proceed to sendFile if stat fails transiently.
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', asDownload ? 'private, no-cache' : 'private, max-age=300');
+    res.setHeader('Content-Type', safeMime);
+    res.setHeader(
+      'Content-Disposition',
+      `${asDownload ? 'attachment' : 'inline'}; filename="${safeName}"`
+    );
+    res.sendFile(absPath);
+  });
+
+  // --- Legacy & Scheduler / AutoResponder Plugin Snapshot ---
+  router.get('/bot/plugins', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getPlugins());
+  });
+
+  router.post('/bot/plugins/responder', (req: Request, res: Response) => {
+    try {
+      const body = req.body as
+        | (Omit<ServerAutoResponderRule, 'id' | 'hitCount' | 'lastTriggeredAtMs'> & { id?: string })
+        | undefined;
+      if (!body || typeof body !== 'object') {
+        res.status(400).json({ error: 'Invalid responder payload.' });
+        return;
+      }
+      res.json(resolveRuntime(req).upsertAutoResponder(body));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save rule.' });
+    }
+  });
+
+  router.delete('/bot/plugins/responder/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteAutoResponder(id));
+  });
+
+  router.post('/bot/plugins/scheduler', (req: Request, res: Response) => {
+    try {
+      const body = req.body as
+        | (Omit<ServerScheduledTask, 'id' | 'lastExecutedAtMs' | 'lastResultNote'> & {
+            id?: string;
+            mediaBase64?: string;
+          })
+        | undefined;
+      if (!body || typeof body !== 'object') {
+        res.status(400).json({ error: 'Invalid scheduled task payload.' });
+        return;
+      }
+      res.json(resolveRuntime(req).upsertScheduledTask(body));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save task.' });
+    }
+  });
+
+  router.post('/bot/plugins/scheduler/:id/pause', (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const paused = Boolean(req.body?.paused);
+      res.json(resolveRuntime(req).setScheduledTaskPaused(id, paused));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update task pause state.' });
+    }
+  });
+
+  router.post('/bot/plugins/scheduler/:id/send-now', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(await resolveRuntime(req).sendScheduledTaskNow(id));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to execute scheduled task.' });
+    }
+  });
+
+  router.delete('/bot/plugins/scheduler/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteScheduledTask(id));
+  });
+
+  // --- CUYARA Open Plugin Registry & Developer Center ---
+  router.get('/bot/plugins/registry', (req: AuthenticatedRequest, res: Response) => {
+    res.json(resolveRuntime(req).getPluginRegistry());
+  });
+
+  router.post('/bot/plugins/registry/reload', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      res.json(await resolveRuntime(req).reloadPluginRegistry());
+    } catch (err) {
+      sendRouteError(res, err, 500, 'Failed to reload plugin registry.');
+    }
+  });
+
+  router.post('/bot/plugins/registry/bulk', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const enabled = Boolean(req.body?.enabled);
+      res.json(await resolveRuntime(req).bulkSetPluginsEnabled(enabled));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed bulk plugin update.');
+    }
+  });
+
+  router.post('/bot/plugins/registry/:id/toggle', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const enabled = Boolean(req.body?.enabled);
+      res.json(await resolveRuntime(req).setPluginEnabled(id, enabled));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to toggle plugin.');
+    }
+  });
+
+  router.put('/bot/plugins/registry/:id/config', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const cfg = (req.body?.config ?? req.body ?? {}) as Record<string, unknown>;
+      if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) {
+        res.status(400).json({ error: 'Invalid plugin config object.' });
+        return;
+      }
+      res.json(await resolveRuntime(req).updatePluginConfig(id, cfg));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to update plugin config.');
+    }
+  });
+
+  router.get('/bot/plugins/registry/:id/readme', (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const readme = resolveRuntime(req).getPluginReadme(id);
+    res.json({ id, readme });
+  });
+
+  router.post('/bot/plugins/custom/validate', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = req.body as {
+        id?: string;
+        code?: string;
+        commands?: string[];
+        allowLegacyCjs?: boolean;
+      };
+      const result = await resolveRuntime(req).validateCustomPlugin({
+        id: body?.id,
+        code: String(body?.code ?? ''),
+        commands: Array.isArray(body?.commands) ? body.commands : [],
+        allowLegacyCjs: body?.allowLegacyCjs,
+      });
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Validation failed.');
+    }
+  });
+
+  router.get('/bot/plugins/custom/:id/source', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(resolveRuntime(req).getCustomPluginSource(id));
+    } catch (err) {
+      sendRouteError(res, err, 404, 'Plugin source not found.');
+    }
+  });
+
+  router.post('/bot/plugins/custom', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = req.body as {
+        id?: string;
+        name?: string;
+        version?: string;
+        description?: string;
+        commands?: string[];
+        code?: string;
+        config?: Record<string, unknown>;
+        permissions?: string[];
+        dependencies?: string[];
+      };
+      if (!body || typeof body !== 'object' || !body.id || !body.name || !body.code) {
+        res.status(400).json({ error: 'Fields id, name, and code are required.' });
+        return;
+      }
+      res.json(
+        await resolveRuntime(req).installCustomPlugin({
+          id: body.id,
+          name: body.name,
+          version: body.version,
+          description: body.description,
+          commands: Array.isArray(body.commands) ? body.commands : [],
+          code: body.code,
+          config: body.config,
+          permissions: Array.isArray(body.permissions) ? body.permissions : undefined,
+          dependencies: Array.isArray(body.dependencies) ? body.dependencies : undefined,
+        })
+      );
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to install custom plugin.');
+    }
+  });
+
+  router.delete('/bot/plugins/custom/:id', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(await resolveRuntime(req).removeCustomPlugin(id));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to remove custom plugin.');
+    }
+  });
+
+  // --- Priority Contacts & Forwarding Router ---
+  router.get('/bot/priority', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getPriorityDirectory());
+  });
+
+  router.put('/bot/priority', (req: Request, res: Response) => {
+    try {
+      const body = req.body as (Partial<PriorityContactEntry> & { phoneNumber?: string }) | undefined;
+      if (!body || typeof body.phoneNumber !== 'string' || !body.phoneNumber.trim()) {
+        res.status(400).json({ error: 'phoneNumber is required.' });
+        return;
+      }
+      res.json(resolveRuntime(req).upsertPriorityContact({ ...body, phoneNumber: body.phoneNumber }));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save priority contact.' });
+    }
+  });
+
+  router.delete('/bot/priority/:phone', (req: Request, res: Response) => {
+    const phone = String(req.params.phone ?? '').trim();
+    res.json(resolveRuntime(req).removePriorityContact(phone));
+  });
+
+  router.get('/bot/forwarding', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getForwardingSnapshot());
+  });
+
+  router.put('/bot/forwarding/default', (req: Request, res: Response) => {
+    try {
+      const mode = String(req.body?.mode ?? '').toUpperCase() as ForwardTargetMode;
+      const targetJid = typeof req.body?.targetJid === 'string' ? req.body.targetJid : '';
+      if (mode !== 'OWNER' && mode !== 'NUMBER' && mode !== 'GROUP') {
+        res.status(400).json({ error: 'Invalid forward target mode (OWNER | NUMBER | GROUP).' });
+        return;
+      }
+      res.json(resolveRuntime(req).setDefaultForwardTarget(mode, targetJid));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update default target.' });
+    }
+  });
+
+  router.post('/bot/forwarding/rules', (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        id?: string;
+        scope?: 'PLUGIN' | 'CONTACT' | 'CATEGORY';
+        key?: string;
+        mode?: ForwardTargetMode;
+        targetJid?: string;
+        enabled?: boolean;
+      };
+      if (!body || !body.scope || !body.key || !body.mode) {
+        res.status(400).json({ error: 'Fields scope, key, and mode are required.' });
+        return;
+      }
+      res.json(
+        resolveRuntime(req).upsertForwardingRule({
+          id: body.id,
+          scope: body.scope,
+          key: body.key,
+          mode: body.mode,
+          targetJid: String(body.targetJid ?? ''),
+          enabled: body.enabled,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save forwarding rule.' });
+    }
+  });
+
+  router.delete('/bot/forwarding/rules/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteForwardingRule(id));
+  });
+
+  // --- Private Chat Forwarder (per-bot isolation) ---
+  router.get('/bot/private-forwarder', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getPrivateForwarderSnapshot());
+  });
+
+  router.put('/bot/private-forwarder', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        enabled?: boolean;
+        mediaFilter?: Partial<PrivateForwardMediaFilter>;
+        excludedDigits?: string[];
+      };
+      res.json(
+        resolveRuntime(req).updatePrivateForwarderSettings({
+          enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+          mediaFilter:
+            body.mediaFilter && typeof body.mediaFilter === 'object' ? body.mediaFilter : undefined,
+          excludedDigits: Array.isArray(body.excludedDigits) ? body.excludedDigits : undefined,
+        })
+      );
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan pengaturan Penerusan Chat Pribadi.');
+    }
+  });
+
+  router.post('/bot/private-forwarder/destinations', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        id?: string;
+        label?: string;
+        mode?: ForwardTargetMode;
+        targetJid?: string;
+        enabled?: boolean;
+      };
+      const mode = String(body.mode ?? '').toUpperCase() as ForwardTargetMode;
+      if (mode !== 'OWNER' && mode !== 'NUMBER' && mode !== 'GROUP') {
+        res.status(400).json({ error: 'Mode tujuan harus OWNER, NUMBER, atau GROUP.' });
+        return;
+      }
+      res.json(
+        resolveRuntime(req).upsertPrivateForwarderDestination({
+          id: typeof body.id === 'string' ? body.id : undefined,
+          label: typeof body.label === 'string' ? body.label : undefined,
+          mode,
+          targetJid: typeof body.targetJid === 'string' ? body.targetJid : '',
+          enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+        })
+      );
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan tujuan Penerusan Chat Pribadi.');
+    }
+  });
+
+  router.delete('/bot/private-forwarder/destinations/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deletePrivateForwarderDestination(id));
+  });
+
+  router.post('/bot/private-forwarder/destinations/:id/test', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const result = await resolveRuntime(req).testPrivateForwarderDestination(id);
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Uji koneksi tujuan gagal.');
+    }
+  });
+
+  router.delete('/bot/private-forwarder/logs', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).clearPrivateForwarderLogs());
+  });
+
+  // --- Personal Reminder & To-Do (per-bot isolation, offline, no Gemini key needed) ---
+  router.get('/bot/personal-reminders', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getPersonalReminderTodoManager().getSnapshot());
+  });
+
+  router.put('/bot/personal-reminders/settings', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        ownerNotificationJid?: string;
+        defaultChannel?: PersonalReminderChannel;
+        timeZone?: string;
+      };
+      res.json(
+        resolveRuntime(req)
+          .getPersonalReminderTodoManager()
+          .updateSettings({
+            ownerNotificationJid:
+              typeof body.ownerNotificationJid === 'string'
+                ? body.ownerNotificationJid
+                : undefined,
+            defaultChannel: body.defaultChannel,
+            timeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
+          })
+      );
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui pengaturan Personal Reminder & To-Do.');
+    }
+  });
+
+  router.post('/bot/personal-reminders/reminders', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        id?: string;
+        title?: string;
+        message?: string;
+        scheduleDateYmd?: string;
+        scheduleTimeHhMm?: string;
+        nextTriggerAtMs?: number;
+        repeat?: PersonalReminderRepeat;
+        timeZone?: string;
+        channel?: PersonalReminderChannel;
+        targetJid?: string;
+        snoozeMinutesDefault?: number;
+      };
+      const mgr = resolveRuntime(req).getPersonalReminderTodoManager();
+      const item = mgr.upsertReminder({
+        id: typeof body.id === 'string' ? body.id : undefined,
+        title: typeof body.title === 'string' ? body.title : undefined,
+        message: typeof body.message === 'string' ? body.message : '',
+        scheduleDateYmd: typeof body.scheduleDateYmd === 'string' ? body.scheduleDateYmd : undefined,
+        scheduleTimeHhMm: typeof body.scheduleTimeHhMm === 'string' ? body.scheduleTimeHhMm : undefined,
+        nextTriggerAtMs: typeof body.nextTriggerAtMs === 'number' ? body.nextTriggerAtMs : undefined,
+        repeat: body.repeat,
+        timeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
+        channel: body.channel,
+        targetJid: typeof body.targetJid === 'string' ? body.targetJid : undefined,
+        snoozeMinutesDefault:
+          typeof body.snoozeMinutesDefault === 'number' ? body.snoozeMinutesDefault : undefined,
+        source: 'DASHBOARD',
+      });
+      res.json({ item, snapshot: mgr.getSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan pengingat pribadi.');
+    }
+  });
+
+  router.post('/bot/personal-reminders/reminders/:id/snooze', (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const body = (req.body ?? {}) as { minutes?: number };
+      const mgr = resolveRuntime(req).getPersonalReminderTodoManager();
+      const item = mgr.snoozeReminder(id, typeof body.minutes === 'number' ? body.minutes : undefined);
+      res.json({ item, snapshot: mgr.getSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menunda (snooze) pengingat.');
+    }
+  });
+
+  router.post('/bot/personal-reminders/reminders/:id/complete', (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const mgr = resolveRuntime(req).getPersonalReminderTodoManager();
+      const item = mgr.completeReminder(id);
+      res.json({ item, snapshot: mgr.getSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyelesaikan pengingat.');
+    }
+  });
+
+  router.post('/bot/personal-reminders/reminders/:id/reactivate', (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const mgr = resolveRuntime(req).getPersonalReminderTodoManager();
+      const item = mgr.reactivateReminder(id);
+      res.json({ item, snapshot: mgr.getSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengaktifkan kembali pengingat.');
+    }
+  });
+
+  router.delete('/bot/personal-reminders/reminders/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const mgr = resolveRuntime(req).getPersonalReminderTodoManager();
+    const deleted = mgr.deleteReminder(id);
+    res.json({ deleted, snapshot: mgr.getSnapshot() });
+  });
+
+  router.delete('/bot/personal-reminders/logs', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getPersonalReminderTodoManager().clearLogs());
+  });
+
+  router.post('/bot/personal-reminders/todos', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        id?: string;
+        title?: string;
+        notes?: string;
+        priority?: PersonalTodoPriority;
+        dueDateYmd?: string;
+        dueTimeHhMm?: string;
+        completed?: boolean;
+      };
+      const mgr = resolveRuntime(req).getPersonalReminderTodoManager();
+      const item = mgr.upsertTodo({
+        id: typeof body.id === 'string' ? body.id : undefined,
+        title: typeof body.title === 'string' ? body.title : '',
+        notes: typeof body.notes === 'string' ? body.notes : undefined,
+        priority: body.priority,
+        dueDateYmd: typeof body.dueDateYmd === 'string' ? body.dueDateYmd : undefined,
+        dueTimeHhMm: typeof body.dueTimeHhMm === 'string' ? body.dueTimeHhMm : undefined,
+        completed: typeof body.completed === 'boolean' ? body.completed : undefined,
+        source: 'DASHBOARD',
+      });
+      res.json({ item, snapshot: mgr.getSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan To-Do pribadi.');
+    }
+  });
+
+  router.post('/bot/personal-reminders/todos/:id/toggle', (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const body = (req.body ?? {}) as { completed?: boolean };
+      const mgr = resolveRuntime(req).getPersonalReminderTodoManager();
+      const item = mgr.toggleTodo(
+        id,
+        typeof body.completed === 'boolean' ? body.completed : undefined
+      );
+      res.json({ item, snapshot: mgr.getSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengubah status To-Do.');
+    }
+  });
+
+  router.delete('/bot/personal-reminders/todos/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const mgr = resolveRuntime(req).getPersonalReminderTodoManager();
+    const deleted = mgr.deleteTodo(id);
+    res.json({ deleted, snapshot: mgr.getSnapshot() });
+  });
+
+  router.post('/bot/personal-reminders/todos/clear-completed', (req: Request, res: Response) => {
+    const mgr = resolveRuntime(req).getPersonalReminderTodoManager();
+    const cleared = mgr.clearCompletedTodos();
+    res.json({ cleared, snapshot: mgr.getSnapshot() });
+  });
+
+  // --- Personal Vault / Save Anything (local-only per-bot isolation) ---
+  router.get('/bot/vault', (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const itemType =
+      typeof req.query.itemType === 'string'
+        ? (req.query.itemType as PersonalVaultItemType | 'ALL')
+        : undefined;
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const tag = typeof req.query.tag === 'string' ? req.query.tag : undefined;
+    const sender = typeof req.query.sender === 'string' ? req.query.sender : undefined;
+    const favoriteOnly = req.query.favoriteOnly === '1' || req.query.favoriteOnly === 'true';
+    const dateFromYmd = typeof req.query.dateFromYmd === 'string' ? req.query.dateFromYmd : undefined;
+    const dateToYmd = typeof req.query.dateToYmd === 'string' ? req.query.dateToYmd : undefined;
+
+    res.json(
+      resolveRuntime(req).getPersonalVaultManager().getSnapshot({
+        q,
+        itemType,
+        category,
+        tag,
+        sender,
+        favoriteOnly,
+        dateFromYmd,
+        dateToYmd,
+      })
+    );
+  });
+
+  router.post('/bot/vault/items', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        itemType?: PersonalVaultItemType;
+        title?: string;
+        textContent?: string;
+        note?: string;
+        category?: string;
+        tags?: string[];
+        favorite?: boolean;
+        mediaBase64?: string;
+        mimeType?: string;
+        fileName?: string;
+      };
+      let mediaBuffer: Buffer | undefined;
+      if (typeof body.mediaBase64 === 'string' && body.mediaBase64.trim()) {
+        const cleaned = body.mediaBase64.includes(',')
+          ? body.mediaBase64.split(',').slice(1).join(',')
+          : body.mediaBase64;
+        mediaBuffer = Buffer.from(cleaned.trim(), 'base64');
+      }
+      const mgr = resolveRuntime(req).getPersonalVaultManager();
+      const item = mgr.saveManualItem({
+        itemType: body.itemType,
+        title: typeof body.title === 'string' ? body.title : undefined,
+        textContent: typeof body.textContent === 'string' ? body.textContent : undefined,
+        note: typeof body.note === 'string' ? body.note : undefined,
+        category: typeof body.category === 'string' ? body.category : undefined,
+        tags: Array.isArray(body.tags) ? body.tags : undefined,
+        favorite: typeof body.favorite === 'boolean' ? body.favorite : undefined,
+        mediaBuffer,
+        mimeType: typeof body.mimeType === 'string' ? body.mimeType : undefined,
+        fileName: typeof body.fileName === 'string' ? body.fileName : undefined,
+      });
+      res.json({ item, snapshot: mgr.getSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan item ke Personal Vault.');
+    }
+  });
+
+  router.put('/bot/vault/items/:id', (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const body = (req.body ?? {}) as {
+        title?: string;
+        note?: string;
+        category?: string;
+        tags?: string[];
+        favorite?: boolean;
+      };
+      const mgr = resolveRuntime(req).getPersonalVaultManager();
+      const item = mgr.updateItem(id, {
+        title: typeof body.title === 'string' ? body.title : undefined,
+        note: typeof body.note === 'string' ? body.note : undefined,
+        category: typeof body.category === 'string' ? body.category : undefined,
+        tags: Array.isArray(body.tags) ? body.tags : undefined,
+        favorite: typeof body.favorite === 'boolean' ? body.favorite : undefined,
+      });
+      res.json({ item, snapshot: mgr.getSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui item Personal Vault.');
+    }
+  });
+
+  router.get('/bot/vault/items/:id/file', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    if (!isValidMediaId(id)) {
+      res.status(400).json({ error: 'ID item Vault tidak valid.' });
+      return;
+    }
+    const found = resolveRuntime(req).getPersonalVaultManager().resolveMediaFilePath(id);
+    if (!found) {
+      res.status(404).json({ error: 'File media item Vault tidak ditemukan.' });
+      return;
+    }
+    const mime = found.item.media?.mimeType || 'application/octet-stream';
+    const safeMime = /^(image|video|audio|application\/pdf|text\/plain)\/[a-z0-9.+-]+/i.test(mime)
+      ? mime.split(';')[0]
+      : mime.split(';')[0] === 'application/pdf'
+        ? 'application/pdf'
+        : 'application/octet-stream';
+    const safeName = getSafeDownloadFilename(found.item.media?.fileName || 'vault_item', 'vault_item.bin');
+    const isDownload = req.query.download === '1';
+    res.setHeader('Content-Type', safeMime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Disposition',
+      `${isDownload ? 'attachment' : 'inline'}; filename="${safeName}"`
+    );
+    res.sendFile(found.filePath);
+  });
+
+  router.get('/bot/vault/export', (req: Request, res: Response) => {
+    const archive = resolveRuntime(req).getPersonalVaultManager().exportArchive();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="cuyara-personal-vault-${archive.botId}.json"`
+    );
+    res.send(JSON.stringify(archive, null, 2));
+  });
+
+  router.delete('/bot/vault/items/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const mgr = resolveRuntime(req).getPersonalVaultManager();
+    const deleted = mgr.deleteItem(id);
+    res.json({ deleted, snapshot: mgr.getSnapshot() });
+  });
+
+  router.post('/bot/vault/clear', (req: Request, res: Response) => {
+    const mgr = resolveRuntime(req).getPersonalVaultManager();
+    const result = mgr.clearAll();
+    res.json({ ...result, snapshot: mgr.getSnapshot() });
+  });
+
+  // --- Automation Studio ---
+  router.get('/bot/workflows', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getAutomationSnapshot());
+  });
+
+  router.post('/bot/workflows', (req: Request, res: Response) => {
+    try {
+      const body = req.body as
+        | (Omit<
+            AutomationWorkflow,
+            'id' | 'executionCount' | 'lastExecutedAtMs' | 'lastError' | 'createdAtMs' | 'updatedAtMs'
+          > & { id?: string })
+        | undefined;
+      if (!body || typeof body !== 'object' || !body.name || !body.trigger) {
+        res.status(400).json({ error: 'Workflow name and trigger are required.' });
+        return;
+      }
+      res.json(resolveRuntime(req).upsertAutomationWorkflow(body));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save workflow.' });
+    }
+  });
+
+  router.post('/bot/workflows/:id/duplicate', (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(resolveRuntime(req).duplicateAutomationWorkflow(id));
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Workflow not found.' });
+    }
+  });
+
+  router.delete('/bot/workflows/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteAutomationWorkflow(id));
+  });
+
+  router.post('/bot/workflows/:id/test', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const sampleCtx = (req.body ?? {}) as {
+        senderDigits?: string;
+        senderName?: string;
+        messageText?: string;
+        isPriority?: boolean;
+      };
+      res.json(await resolveRuntime(req).testAutomationWorkflow(id, sampleCtx));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed workflow test.' });
+    }
+  });
+
+  // --- QR & PDF Maker ---
+  router.get('/bot/qr', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getQrPdfSnapshot().qrRecords);
+  });
+
+  router.post('/bot/qr/generate', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        content?: string;
+        widthPx?: number;
+        fgColor?: string;
+        bgColor?: string;
+        format?: 'png' | 'jpeg';
+        logoBase64?: string;
+      };
+      if (!body?.content || typeof body.content !== 'string') {
+        res.status(400).json({ error: 'QR content string is required.' });
+        return;
+      }
+      const record = await resolveRuntime(req).generateQrFromText({
+        content: body.content,
+        widthPx: body.widthPx,
+        fgColor: body.fgColor,
+        bgColor: body.bgColor,
+        format: body.format,
+        logoBase64: body.logoBase64,
+      });
+      res.json(record);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to generate QR.' });
+    }
+  });
+
+  router.post('/bot/qr/media', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        fileName?: string;
+        mimeType?: string;
+        mediaBase64?: string;
+        publicBaseUrl?: string;
+        widthPx?: number;
+        fgColor?: string;
+        bgColor?: string;
+      };
+      if (!body?.mediaBase64 || typeof body.mediaBase64 !== 'string') {
+        res.status(400).json({ error: 'mediaBase64 is required.' });
+        return;
+      }
+      const host = req.get('host');
+      const derivedBaseUrl = host
+        ? `${req.protocol}://${host}`
+        : `http://127.0.0.1:${process.env.PORT || 3000}`;
+      const publicBaseUrl =
+        typeof body.publicBaseUrl === 'string' && /^https?:\/\//i.test(body.publicBaseUrl.trim())
+          ? body.publicBaseUrl.trim()
+          : derivedBaseUrl;
+
+      const result = await resolveRuntime(req).generateQrForMedia({
+        fileName: String(body.fileName || 'media.bin'),
+        mimeType: String(body.mimeType || 'application/octet-stream'),
+        mediaBase64: body.mediaBase64,
+        publicBaseUrl,
+        widthPx: body.widthPx,
+        fgColor: body.fgColor,
+        bgColor: body.bgColor,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create Media QR.' });
+    }
+  });
+
+  router.get('/bot/qr/:id/file', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const file = resolveRuntime(req).getQrFile(id);
+    if (!file) {
+      res.status(404).json({ error: 'QR file not found.' });
+      return;
+    }
+    const safeName = getSafeDownloadFilename(file.record.fileName, 'qr.png');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', file.record.mimeType || 'image/png');
+    res.setHeader(
+      'Content-Disposition',
+      `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${safeName}"`
+    );
+    res.sendFile(file.absPath);
+  });
+
+  router.get('/bot/qr-media/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const media = resolveRuntime(req).getQrMediaFile(id);
+    if (!media) {
+      res.status(404).json({ error: 'QR media file not found.' });
+      return;
+    }
+    const safeName = getSafeDownloadFilename(media.fileName, 'media.bin');
+    const safeMime = /^(image|video|audio|application\/pdf)[a-z0-9./+-]*/i.test(media.mimeType)
+      ? media.mimeType.split(';')[0]
+      : 'application/octet-stream';
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', safeMime);
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.sendFile(media.absPath);
+  });
+
+  router.get('/bot/pdf', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getQrPdfSnapshot().pdfRecords);
+  });
+
+  router.post('/bot/pdf/generate', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        title?: string;
+        images?: Array<{ fileName?: string; mimeType?: string; dataBase64?: string }>;
+        pageSize?: 'A4' | 'LETTER';
+        orientation?: 'PORTRAIT' | 'LANDSCAPE';
+        marginPt?: number;
+      };
+      if (!body || !Array.isArray(body.images) || body.images.length === 0) {
+        res.status(400).json({ error: 'At least 1 image is required to build PDF.' });
+        return;
+      }
+      const record = await resolveRuntime(req).generatePdfFromImages({
+        title: body.title,
+        images: body.images,
+        pageSize: body.pageSize,
+        orientation: body.orientation,
+        marginPt: body.marginPt,
+      });
+      res.json(record);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to generate PDF.' });
+    }
+  });
+
+  router.post('/bot/pdf/document', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        fileName?: string;
+        mimeType?: string;
+        dataBase64?: string;
+        title?: string;
+        pageSize?: 'A4' | 'LETTER';
+        orientation?: 'PORTRAIT' | 'LANDSCAPE';
+        marginPt?: number;
+      };
+      if (!body || !body.fileName || !body.dataBase64) {
+        res.status(400).json({ error: 'fileName and dataBase64 are required to convert document to PDF.' });
+        return;
+      }
+      const record = await resolveRuntime(req).generatePdfFromDocument({
+        fileName: body.fileName,
+        mimeType: body.mimeType,
+        dataBase64: body.dataBase64,
+        title: body.title,
+        pageSize: body.pageSize,
+        orientation: body.orientation,
+        marginPt: body.marginPt,
+      });
+      res.json(record);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to convert document to PDF.' });
+    }
+  });
+
+  router.get('/bot/pdf/:id/file', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const file = resolveRuntime(req).getPdfFile(id);
+    if (!file) {
+      res.status(404).json({ error: 'PDF file not found.' });
+      return;
+    }
+    const safeName = getSafeDownloadFilename(file.record.fileName, 'document.pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${safeName}"`
+    );
+    res.sendFile(file.absPath);
+  });
+
+  // --- Sticker Audio Maker (Combined MP4 Video + Playable Audio) ---
+  router.get('/bot/media/sticker-audio', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).listStickerAudioRecords());
+  });
+
+  router.post('/bot/media/sticker-audio', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        visualBase64?: string;
+        visualMimeType?: string;
+        visualFileName?: string;
+        audioBase64?: string;
+        audioMimeType?: string;
+        audioFileName?: string;
+        audioUrl?: string;
+        audioMode?: StickerAudioMode;
+        aspectRatio?: StickerAudioAspectRatio;
+        durationSeconds?: number;
+        quality?: StickerAudioQuality;
+        title?: string;
+        sendToJid?: string;
+      };
+      if (!body || typeof body !== 'object' || !body.visualBase64) {
+        res.status(400).json({ error: 'visualBase64 (gambar, WebP, atau video) wajib diisi.' });
+        return;
+      }
+      const created = await resolveRuntime(req).composeStickerAudio({
+        visualBase64: body.visualBase64,
+        visualMimeType: body.visualMimeType,
+        visualFileName: body.visualFileName,
+        audioBase64: body.audioBase64,
+        audioMimeType: body.audioMimeType,
+        audioFileName: body.audioFileName,
+        audioUrl: body.audioUrl,
+        audioMode: body.audioMode,
+        aspectRatio: body.aspectRatio,
+        durationSeconds: body.durationSeconds,
+        quality: body.quality,
+        title: body.title,
+        sendToJid: body.sendToJid,
+      });
+      res.json(created);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal membuat video MP4 Sticker Audio.',
+      });
+    }
+  });
+
+  router.post('/bot/media/sticker-audio/:id/send', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const targetJid = String(req.body?.targetJid ?? '').trim();
+      if (!targetJid) {
+        res.status(400).json({ error: 'targetJid / nomor WhatsApp wajib diisi.' });
+        return;
+      }
+      res.json(await resolveRuntime(req).sendStickerAudioToWhatsApp(id, targetJid));
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal mengirim Sticker Audio MP4 ke WhatsApp.',
+      });
+    }
+  });
+
+  router.get('/bot/media/sticker-audio/:id/file', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const file = resolveRuntime(req).getStickerAudioFile(id);
+    if (!file) {
+      res.status(404).json({ error: 'Sticker Audio MP4 tidak ditemukan.' });
+      return;
+    }
+    const safeName = getSafeDownloadFilename(file.record.fileName, 'sticker_audio.mp4');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader(
+      'Content-Disposition',
+      `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${safeName}"`
+    );
+    res.sendFile(file.absPath);
+  });
+
+  // --- Keyword Alerts, Contact Monitor & Group Protection ---
+  router.get('/bot/alerts', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).listKeywordAlerts());
+  });
+
+  router.post('/bot/alerts', (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        id?: string;
+        keyword?: string;
+        caseSensitive?: boolean;
+        targetScope?: 'ALL' | 'PERSONAL' | 'GROUP';
+        enabled?: boolean;
+      };
+      if (!body?.keyword || typeof body.keyword !== 'string') {
+        res.status(400).json({ error: 'Keyword is required.' });
+        return;
+      }
+      res.json(
+        resolveRuntime(req).upsertKeywordAlert({
+          id: body.id,
+          keyword: body.keyword,
+          caseSensitive: body.caseSensitive,
+          targetScope: body.targetScope,
+          enabled: body.enabled,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save keyword alert.' });
+    }
+  });
+
+  router.delete('/bot/alerts/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteKeywordAlert(id));
+  });
+
+  router.get('/bot/monitors', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).listContactMonitors());
+  });
+
+  router.post('/bot/monitors', (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        phoneNumber?: string;
+        label?: string;
+        trackPresence?: boolean;
+        trackProfile?: boolean;
+        enabled?: boolean;
+      };
+      if (!body?.phoneNumber || typeof body.phoneNumber !== 'string') {
+        res.status(400).json({ error: 'phoneNumber is required.' });
+        return;
+      }
+      res.json(
+        resolveRuntime(req).upsertContactMonitor({
+          phoneNumber: body.phoneNumber,
+          label: body.label,
+          trackPresence: body.trackPresence,
+          trackProfile: body.trackProfile,
+          enabled: body.enabled,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save contact monitor.' });
+    }
+  });
+
+  router.delete('/bot/monitors/:phone', (req: Request, res: Response) => {
+    const phone = String(req.params.phone ?? '').trim();
+    res.json(resolveRuntime(req).removeContactMonitor(phone));
+  });
+
+  router.get('/bot/groups', async (req: Request, res: Response) => {
+    try {
+      const groups = await resolveRuntime(req).listGroupDirectory();
+      res.json(groups);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal memuat daftar grup.' });
+    }
+  });
+
+  router.get('/bot/group-settings', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getGroupSettings());
+  });
+
+  router.put('/bot/group-settings', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Partial<GroupProtectionSettings>;
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      res.status(400).json({ error: 'Invalid group protection payload.' });
+      return;
+    }
+    res.json(resolveRuntime(req).updateGroupSettings(body));
+  });
+
+  router.get('/bot/group-warnings', (req: Request, res: Response) => {
+    const groupJid = typeof req.query.groupJid === 'string' ? req.query.groupJid.trim() : undefined;
+    res.json(resolveRuntime(req).listGroupWarnings(groupJid || undefined));
+  });
+
+  router.post('/bot/group-warnings/reset', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { groupJid?: string; participantJid?: string };
+    const groupJid = typeof body.groupJid === 'string' ? body.groupJid.trim() : '';
+    const participantJid =
+      typeof body.participantJid === 'string' ? body.participantJid.trim() : undefined;
+    res.json(resolveRuntime(req).resetGroupWarning(groupJid, participantJid || undefined));
+  });
+
+  router.post('/bot/group-announcement', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as { groupJid?: string; mode?: 'open' | 'close' };
+      if (!body.groupJid || (body.mode !== 'open' && body.mode !== 'close')) {
+        res.status(400).json({ error: 'groupJid (group:<id> atau @g.us) and mode ("open" | "close") are required.' });
+        return;
+      }
+      res.json(await resolveRuntime(req).setGroupAnnouncementMode(body.groupJid, body.mode));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal mengubah status grup.' });
+    }
+  });
+
+  // --- CUYARA Complete Group Automation Suite (Batch 1 - 4) ---
+  router.get('/bot/group-automation/snapshot', async (req: Request, res: Response) => {
+    try {
+      const snapshot = await resolveRuntime(req).getGroupAutomationSnapshot();
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat snapshot Pusat Manajemen Grup.');
+    }
+  });
+
+  router.put('/bot/group-automation/config', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const ga = rt.getGroupAutomationManager();
+      const body = (req.body ?? {}) as {
+        scope?: 'GLOBAL' | 'ACCOUNT' | 'GROUP';
+        groupJid?: string;
+        patch?: Partial<GroupFeatureSuiteConfig>;
+      };
+      const patch = body.patch && typeof body.patch === 'object' ? body.patch : {};
+      const scope = body.scope === 'GLOBAL' || body.scope === 'GROUP' ? body.scope : 'ACCOUNT';
+      if (scope === 'GROUP') {
+        if (!body.groupJid) {
+          res.status(400).json({ error: 'groupJid wajib diisi untuk scope GROUP.' });
+          return;
+        }
+        ga.updateGroupConfig(body.groupJid, patch);
+      } else if (scope === 'GLOBAL') {
+        ga.updateGlobalConfig(patch);
+      } else {
+        ga.updateAccountConfig(patch);
+      }
+      res.json(await rt.getGroupAutomationSnapshot());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan konfigurasi Group Automation.');
+    }
+  });
+
+  router.post('/bot/group-automation/group-reset', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const groupJid = String(req.body?.groupJid ?? '').trim();
+      if (!groupJid) {
+        res.status(400).json({ error: 'groupJid wajib diisi.' });
+        return;
+      }
+      rt.getGroupAutomationManager().resetGroupConfig(groupJid);
+      res.json(await rt.getGroupAutomationSnapshot());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mereset konfigurasi grup.');
+    }
+  });
+
+  router.post('/bot/group-automation/toggle', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const body = (req.body ?? {}) as {
+        featureId?: string;
+        enabled?: boolean;
+        scope?: 'GLOBAL' | 'ACCOUNT' | 'GROUP';
+        groupJid?: string;
+        autoDeleteCommand?: boolean;
+        cooldownSec?: number;
+      };
+      const featureId = String(body.featureId ?? '').trim();
+      if (!featureId || typeof body.enabled !== 'boolean') {
+        res.status(400).json({ error: 'featureId dan enabled (boolean) wajib diisi.' });
+        return;
+      }
+      const scope = body.scope === 'GLOBAL' || body.scope === 'GROUP' ? body.scope : 'ACCOUNT';
+      rt.getGroupAutomationManager().setFeatureToggle({
+        featureId,
+        enabled: body.enabled,
+        scope,
+        groupJid: body.groupJid,
+        autoDeleteCommand: body.autoDeleteCommand,
+        cooldownSec: body.cooldownSec,
+      });
+      res.json(await rt.getGroupAutomationSnapshot());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengubah toggle fitur grup.');
+    }
+  });
+
+  router.post('/bot/group-automation/auto-reply', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const rule = rt.getGroupAutomationManager().upsertAutoReplyRule(req.body ?? {});
+      res.json({ rule, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan aturan AutoReply grup.');
+    }
+  });
+
+  router.delete('/bot/group-automation/auto-reply/:id', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getGroupAutomationManager().deleteAutoReplyRule(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus aturan AutoReply grup.');
+    }
+  });
+
+  router.post('/bot/group-automation/auto-react', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const rule = rt.getGroupAutomationManager().upsertAutoReactRule(req.body ?? {});
+      res.json({ rule, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan aturan AutoReact grup.');
+    }
+  });
+
+  router.delete('/bot/group-automation/auto-react/:id', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getGroupAutomationManager().deleteAutoReactRule(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus aturan AutoReact grup.');
+    }
+  });
+
+  router.post('/bot/group-automation/warnings', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const body = (req.body ?? {}) as {
+        groupJid?: string;
+        participantJid?: string;
+        reason?: string;
+        action?: string;
+      };
+      if (!body.groupJid || !body.participantJid) {
+        res.status(400).json({ error: 'groupJid dan participantJid wajib diisi.' });
+        return;
+      }
+      const result = rt.getGroupAutomationManager().addWarning({
+        groupJid: body.groupJid,
+        participantJid: body.participantJid,
+        reason: String(body.reason ?? 'Pelanggaran aturan grup').trim(),
+        action: body.action || 'DASHBOARD_WARN',
+      });
+      res.json({ ...result, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menambahkan peringatan.');
+    }
+  });
+
+  router.post('/bot/group-automation/warnings/reset', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const groupJid = typeof req.body?.groupJid === 'string' ? req.body.groupJid.trim() : '';
+      const participantJid =
+        typeof req.body?.participantJid === 'string' ? req.body.participantJid.trim() : undefined;
+      const result = rt.resetGroupWarning(groupJid, participantJid || undefined);
+      res.json({ ...result, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mereset peringatan.');
+    }
+  });
+
+  router.post('/bot/group-automation/config-backup/export', (req: Request, res: Response) => {
+    try {
+      const bundle = resolveRuntime(req).getGroupAutomationManager().exportConfigBackup();
+      res.json(bundle);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengekspor konfigurasi grup.');
+    }
+  });
+
+  router.post('/bot/group-automation/config-backup/import', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      rt.getGroupAutomationManager().importConfigBackup(req.body ?? {});
+      res.json({ ok: true, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memulihkan konfigurasi grup.');
+    }
+  });
+
+  router.post('/bot/group-automation/chat-backup/export', (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const body = (req.body ?? {}) as {
+        groupJid?: string;
+        groupSubject?: string;
+        consentConfirmed?: boolean;
+        format?: 'json' | 'txt';
+        passphrase?: string;
+      };
+      if (!body.groupJid) {
+        res.status(400).json({ error: 'groupJid wajib dipilih.' });
+        return;
+      }
+      const out = rt.getGroupAutomationManager().exportLocalChatBackup({
+        groupJid: body.groupJid,
+        groupSubject: body.groupSubject,
+        consentConfirmed: Boolean(body.consentConfirmed),
+        format: body.format === 'txt' ? 'txt' : 'json',
+        passphrase: typeof body.passphrase === 'string' ? body.passphrase : undefined,
+      });
+      res.json(out);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengekspor ChatBackup lokal grup.');
+    }
+  });
+
+  router.post('/bot/group-automation/action', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const result = await rt.executeGroupDashboardAction(req.body ?? {});
+      res.json({ ...result, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengeksekusi aksi grup.');
+    }
+  });
+
+  // --- Advanced Group Intelligence: Reliability, Smart Moderation, Audit & Rollback, Visual Workflows ---
+  router.get('/bot/group-automation/reliability', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      res.json(await rt.getReliabilityAndCapabilityReport());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengevaluasi keandalan dan kapabilitas runtime.');
+    }
+  });
+
+  router.post('/bot/group-automation/moderation/dry-run', (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const body = (req.body ?? {}) as {
+        groupJid?: string;
+        participantJid?: string;
+        text?: string;
+        mentionedJids?: string[];
+        senderIsAdmin?: boolean;
+        botIsAdmin?: boolean;
+      };
+      const result = rt.evaluateModerationDryRun({
+        groupJid: body.groupJid,
+        participantJid: body.participantJid,
+        text: String(body.text ?? ''),
+        mentionedJids: Array.isArray(body.mentionedJids) ? body.mentionedJids : undefined,
+        senderIsAdmin: Boolean(body.senderIsAdmin),
+        botIsAdmin: body.botIsAdmin !== false,
+      });
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menjalankan simulasi moderasi.');
+    }
+  });
+
+  router.post('/bot/group-automation/moderation/profiles/clear', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const groupJid = typeof req.body?.groupJid === 'string' ? req.body.groupJid.trim() : undefined;
+      const clearedCount = rt.getGroupAutomationManager().clearMemberRiskProfiles(groupJid || undefined);
+      res.json({ clearedCount, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membersihkan profil risiko anggota.');
+    }
+  });
+
+  router.get('/bot/group-automation/audit', (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const source = typeof req.query.source === 'string' ? (req.query.source as AuditActionSource) : undefined;
+      const status = typeof req.query.status === 'string' ? (req.query.status as AuditExecutionStatus) : undefined;
+      const groupJid = typeof req.query.groupJid === 'string' ? req.query.groupJid.trim() : undefined;
+      const limit = Number(req.query.limit ?? 120);
+      res.json({
+        entries: rt.getGroupAutomationManager().listAuditLogs({
+          source: source || undefined,
+          status: status || undefined,
+          groupJid: groupJid || undefined,
+          limit: Number.isFinite(limit) ? limit : 120,
+        }),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat audit log konfigurasi.');
+    }
+  });
+
+  router.get('/bot/group-automation/versions/:id/preview', (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const preview = rt.getGroupAutomationManager().previewConfigRollback(String(req.params.id ?? ''));
+      res.json(preview);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat pratinjau rollback.');
+    }
+  });
+
+  router.post('/bot/group-automation/versions/:id/rollback', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const actor = req.authUser?.username || 'Dashboard';
+      const preview = rt
+        .getGroupAutomationManager()
+        .rollbackToVersion(String(req.params.id ?? ''), { source: 'DASHBOARD', actor });
+      res.json({ preview, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal melakukan rollback konfigurasi.');
+    }
+  });
+
+  router.get('/bot/group-automation/workflows/templates', (_req: Request, res: Response) => {
+    res.json({ templates: VISUAL_WORKFLOW_TEMPLATES });
+  });
+
+  router.post('/bot/group-automation/workflows', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const actor = req.authUser?.username || 'Dashboard';
+      const workflow = rt
+        .getGroupAutomationManager()
+        .upsertWorkflow(req.body ?? {}, { source: 'DASHBOARD', actor });
+      res.json({ workflow, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan workflow otomasi visual.');
+    }
+  });
+
+  router.post('/bot/group-automation/workflows/:id/toggle', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const workflow = rt
+        .getGroupAutomationManager()
+        .toggleWorkflow(String(req.params.id ?? ''), Boolean(req.body?.enabled));
+      res.json({ workflow, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengubah status workflow.');
+    }
+  });
+
+  router.post('/bot/group-automation/workflows/:id/duplicate', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const workflow = rt
+        .getGroupAutomationManager()
+        .duplicateWorkflow(String(req.params.id ?? ''));
+      res.json({ workflow, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menduplikasi workflow.');
+    }
+  });
+
+  router.delete('/bot/group-automation/workflows/:id', async (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt
+        .getGroupAutomationManager()
+        .deleteWorkflow(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: await rt.getGroupAutomationSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus workflow.');
+    }
+  });
+
+  router.post('/bot/group-automation/workflows/dry-run', (req: Request, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const body = (req.body ?? {}) as {
+        workflowId?: string;
+        draftWorkflow?: Record<string, unknown>;
+        workflowDraft?: Record<string, unknown>;
+        sampleContext?: Record<string, unknown>;
+        groupJid?: string;
+        groupSubject?: string;
+        sampleText?: string;
+        memberCount?: number;
+        botIsAdmin?: boolean;
+        afkActive?: boolean;
+      };
+      const sc = body.sampleContext ?? {};
+      const result = rt.getGroupAutomationManager().dryRunWorkflow({
+        workflowId: body.workflowId,
+        draftWorkflow: (body.draftWorkflow ?? body.workflowDraft) as Parameters<
+          ReturnType<WhatsAppBotRuntime['getGroupAutomationManager']>['dryRunWorkflow']
+        >[0]['draftWorkflow'],
+        sampleContext: {
+          groupJid:
+            typeof sc.groupJid === 'string'
+              ? sc.groupJid
+              : typeof body.groupJid === 'string'
+                ? body.groupJid
+                : undefined,
+          groupSubject:
+            typeof sc.groupSubject === 'string'
+              ? sc.groupSubject
+              : typeof body.groupSubject === 'string'
+                ? body.groupSubject
+                : undefined,
+          messageText:
+            typeof sc.messageText === 'string'
+              ? sc.messageText
+              : typeof body.sampleText === 'string'
+                ? body.sampleText
+                : '',
+          memberCount:
+            typeof sc.memberCount === 'number'
+              ? sc.memberCount
+              : typeof body.memberCount === 'number'
+                ? body.memberCount
+                : 12,
+          botIsAdmin:
+            typeof sc.botIsAdmin === 'boolean' ? sc.botIsAdmin : Boolean(body.botIsAdmin),
+          isAfkActive:
+            typeof sc.isAfkActive === 'boolean' ? sc.isAfkActive : Boolean(body.afkActive),
+        },
+      });
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal melakukan simulasi workflow.');
+    }
+  });
+
+  const buildSingleRuntimeMultiAccountOverview = async (
+    rt: WhatsAppBotRuntime
+  ): Promise<MultiAccountAutomationSnapshot> => {
+    const info = rt.getInfo();
+    const ga = rt.getGroupAutomationManager();
+    const gaStats = ga.getMultiAccountSummaryStats();
+    const effCfg = ga.resolveEffectiveConfig();
+    const telemetry = await rt.getMultiAccountTelemetry();
+    return {
+      activeBotId: rt.getBotId(),
+      defaultBotId: rt.getBotId(),
+      accounts: [
+        {
+          botId: rt.getBotId(),
+          label: rt.getBotLabel(),
+          ownerUserId: 'admin',
+          enabled: true,
+          isDefault: true,
+          isActive: true,
+          normalizedState:
+            info.connectionState === 'CONNECTED'
+              ? 'CONNECTED'
+              : info.connectionState === 'ERROR' || info.connectionState === 'LOGGED_OUT'
+                ? 'ERROR'
+                : info.connectionState === 'RECONNECTING'
+                  ? 'RECOVERING'
+                  : info.connectionState === 'QR_REQUIRED' ||
+                      info.connectionState === 'PAIRING_CODE_REQUIRED'
+                    ? 'PAIRING'
+                    : info.connectionState === 'CONNECTING'
+                      ? 'CONNECTING'
+                      : 'DISCONNECTED',
+          rawConnectionState: info.connectionState,
+          lifecycleState: info.runtimeState ?? 'STOPPED',
+          phoneMasked: info.connectedPhone ? maskPhoneNumber(info.connectedPhone, true) : 'Belum paired',
+          groupsCount: telemetry.groupsCount,
+          groupsMetadataAvailable: telemetry.groupsMetadataAvailable,
+          activeFeaturesCount: gaStats.activeFeaturesCount,
+          totalRegistryFeatures: CUYARA_FEATURE_REGISTRY.length,
+          workflowsCount: gaStats.workflowsCount,
+          activeWorkflowsCount: gaStats.activeWorkflowsCount,
+          warningsCount: gaStats.warningsCount,
+          moderationTriggersCount: gaStats.moderationTriggersCount,
+          schedulerEnabled: telemetry.schedulerEnabled,
+          lastError: info.lastError ?? null,
+          lastActivityAtMs: telemetry.lastActivityAtMs,
+          isolationScopeNote: `Mode single-runtime aktif (${rt.getBotId()}).`,
+          effectivePolicy: {
+            moderationIntelPolicy: effCfg.moderationIntelPolicy ?? 'WARN',
+            moderationSimulationMode: Boolean(effCfg.moderationSimulationMode),
+            welcomeEnabled: Boolean(effCfg.welcomeEnabled),
+            antiLinkEnabled: Boolean(effCfg.antiLinkEnabled),
+          },
+        },
+      ],
+      updatedAtMs: Date.now(),
+    };
+  };
+
+  router.get('/multi-account/automation/overview', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (manager) {
+        const overview = await manager.getMultiAccountAutomationOverview(req.authUser?.id);
+        res.json(overview);
+        return;
+      }
+      res.json(await buildSingleRuntimeMultiAccountOverview(resolveRuntime(req)));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat ringkasan multi-akun.');
+    }
+  });
+
+  router.post('/multi-account/automation/default', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      if (!botId) {
+        res.status(400).json({ error: 'botId wajib dipilih.' });
+        return;
+      }
+      if (manager) {
+        manager.setDefaultBot(botId, req.authUser?.id);
+        const overview = await manager.getMultiAccountAutomationOverview(req.authUser?.id);
+        res.json({ ok: true, overview });
+        return;
+      }
+      res.json({ ok: true, overview: await buildSingleRuntimeMultiAccountOverview(resolveRuntime(req)) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengganti bot default.');
+    }
+  });
+
+  router.post('/multi-account/automation/toggle-enabled', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      if (!botId) {
+        res.status(400).json({ error: 'botId wajib dipilih.' });
+        return;
+      }
+      if (!manager) {
+        res.status(400).json({ error: 'Mode multi-bot manager belum aktif di server ini.' });
+        return;
+      }
+      if (req.authUser) {
+        manager.assertBotOwnership(botId, req.authUser.id);
+      }
+      await manager.updateBot(botId, { enabled: Boolean(req.body?.enabled) });
+      const overview = await manager.getMultiAccountAutomationOverview(req.authUser?.id);
+      res.json({ ok: true, overview });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengubah status aktif akun bot.');
+    }
+  });
+
+  router.put('/multi-account/automation/config', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      const patch = (req.body?.patch ?? {}) as Partial<GroupFeatureSuiteConfig>;
+      const actor = req.authUser?.username || 'Dashboard';
+      let targetRuntime: WhatsAppBotRuntime;
+      if (manager) {
+        if (req.authUser) {
+          targetRuntime = manager.getRuntimeForUser(botId || undefined, req.authUser.id);
+        } else {
+          targetRuntime = manager.getRuntime(botId || undefined);
+        }
+      } else {
+        targetRuntime = resolveRuntime(req);
+      }
+      targetRuntime.getGroupAutomationManager().updateAccountConfig(patch, {
+        source: 'DASHBOARD',
+        actor,
+      });
+      const overview = manager
+        ? await manager.getMultiAccountAutomationOverview(req.authUser?.id)
+        : await buildSingleRuntimeMultiAccountOverview(targetRuntime);
+      res.json({
+        ok: true,
+        updatedBotId: targetRuntime.getBotId(),
+        overview,
+        snapshot: await targetRuntime.getGroupAutomationSnapshot(),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui konfigurasi terisolasi akun bot.');
+    }
+  });
+
+  // --- Smart Auto-Reply, Mode AFK & Jam Operasional ---
+  router.get('/bot/smart-responder', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getSmartResponderSnapshot());
+  });
+
+  router.post('/bot/smart-responder/rules', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        id?: string;
+        name?: string;
+        enabled?: boolean;
+        keywords?: string[];
+        matchMode?: 'contains' | 'exact' | 'startsWith';
+        scope?: 'all' | 'private' | 'group';
+        replyText?: string;
+        cooldownSec?: number;
+      };
+      if (!body.name || !Array.isArray(body.keywords) || !body.replyText) {
+        res.status(400).json({ error: 'name, keywords array, and replyText are required.' });
+        return;
+      }
+      res.json(
+        resolveRuntime(req).upsertSmartReplyRule({
+          id: body.id,
+          name: body.name,
+          enabled: body.enabled,
+          keywords: body.keywords,
+          matchMode: body.matchMode,
+          scope: body.scope,
+          replyText: body.replyText,
+          cooldownSec: body.cooldownSec,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan aturan auto-reply.' });
+    }
+  });
+
+  router.delete('/bot/smart-responder/rules/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteSmartReplyRule(id));
+  });
+
+  router.put('/bot/smart-responder/afk', (req: Request, res: Response) => {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      res.status(400).json({ error: 'Invalid AFK payload.' });
+      return;
+    }
+    res.json(resolveRuntime(req).updateAfkSettings(body));
+  });
+
+  router.put('/bot/smart-responder/business-hours', (req: Request, res: Response) => {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      res.status(400).json({ error: 'Invalid business hours payload.' });
+      return;
+    }
+    res.json(resolveRuntime(req).updateBusinessHoursSettings(body));
+  });
+
+  // --- OpsToolkit: Kas/Order, Kesehatan HP & Reminder Interaktif ---
+  router.get('/bot/ops', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getOpsToolkitSnapshot());
+  });
+
+  router.post('/bot/ops/cash', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        type?: 'IN' | 'OUT';
+        amount?: number;
+        category?: string;
+        note?: string;
+      };
+      if (body.amount === undefined) {
+        res.status(400).json({ error: 'Nominal wajib diisi.' });
+        return;
+      }
+      res.json(
+        resolveRuntime(req).addCashEntry({
+          type: body.type === 'OUT' ? 'OUT' : 'IN',
+          amount: Number(body.amount),
+          category: body.category,
+          note: body.note,
+          source: 'DASHBOARD',
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal mencatat kas.' });
+    }
+  });
+
+  router.delete('/bot/ops/cash/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteCashEntry(id));
+  });
+
+  router.get('/bot/ops/cash/export.csv', (req: Request, res: Response) => {
+    const csv = resolveRuntime(req).exportCashCsv();
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="cuyara-kas-${stamp}.csv"`);
+    res.send(csv);
+  });
+
+  router.put('/bot/ops/device-health/settings', (req: Request, res: Response) => {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      res.status(400).json({ error: 'Invalid device health settings payload.' });
+      return;
+    }
+    res.json(resolveRuntime(req).updateDeviceHealthSettings(body as Record<string, unknown>));
+  });
+
+  router.post('/bot/ops/device-health/report', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        batteryPercent?: number;
+        isCharging?: boolean;
+        temperatureC?: number;
+        thermalStatus?: string;
+        thermalStatusCode?: number;
+        source?: 'ANDROID' | 'MANUAL_TEST';
+      };
+      const payload = {
+        batteryPercent: Number(body.batteryPercent ?? 100),
+        isCharging: Boolean(body.isCharging),
+        temperatureC: Number(body.temperatureC ?? 32),
+        thermalStatus: typeof body.thermalStatus === 'string' ? body.thermalStatus : undefined,
+        thermalStatusCode:
+          typeof body.thermalStatusCode === 'number' && Number.isFinite(body.thermalStatusCode)
+            ? body.thermalStatusCode
+            : undefined,
+        source: (body.source === 'MANUAL_TEST' ? 'MANUAL_TEST' : 'ANDROID') as 'ANDROID' | 'MANUAL_TEST',
+      };
+      const primary = resolveRuntime(req);
+      const result = manager
+        ? await manager.propagateDeviceHealth(primary, payload)
+        : await primary.reportDeviceHealth(payload);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal memproses laporan kesehatan HP.' });
+    }
+  });
+
+  router.post('/bot/ops/reminders', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        id?: string;
+        title?: string;
+        kind?: 'BILL' | 'BIRTHDAY' | 'ATTENDANCE';
+        targetJid?: string;
+        messageText?: string;
+        scheduleDate?: string;
+        scheduleTime?: string;
+        repeat?: 'ONCE' | 'DAILY' | 'MONTHLY' | 'YEARLY';
+        timezoneOffsetMinutes?: number;
+        confirmKeywords?: string[];
+        enabled?: boolean;
+      };
+      res.json(
+        resolveRuntime(req).upsertInteractiveReminder({
+          id: body.id,
+          title: String(body.title ?? ''),
+          kind: body.kind ?? 'ATTENDANCE',
+          targetJid: String(body.targetJid ?? ''),
+          messageText: String(body.messageText ?? ''),
+          scheduleDate: String(body.scheduleDate ?? ''),
+          scheduleTime: String(body.scheduleTime ?? '08:00'),
+          repeat: body.repeat ?? 'ONCE',
+          timezoneOffsetMinutes: body.timezoneOffsetMinutes,
+          confirmKeywords: body.confirmKeywords,
+          enabled: body.enabled,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan reminder.' });
+    }
+  });
+
+  router.delete('/bot/ops/reminders/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteInteractiveReminder(id));
+  });
+
+  router.post('/bot/ops/reminders/:id/clear', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).clearReminderConfirmations(id));
+  });
+
+  // --- Smart Auto-Reply AI (Gemini API) ---
+  router.get('/bot/gemini-auto-reply', (req: AuthenticatedRequest, res: Response) => {
+    res.json(
+      resolveRuntime(req).getGeminiAutoReplySnapshot({
+        redactMaskedKey: Boolean(req.isLanClient),
+      })
+    );
+  });
+
+  router.put('/bot/gemini-auto-reply', (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      res.status(400).json({ error: 'Payload Smart Auto-Reply AI tidak valid.' });
+      return;
+    }
+    const rt = resolveRuntime(req);
+    rt.updateGeminiAutoReplySettings(body);
+    res.json(
+      rt.getGeminiAutoReplySnapshot({
+        redactMaskedKey: Boolean(req.isLanClient),
+      })
+    );
+  });
+
+  router.post('/bot/gemini-auto-reply/test', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        messageText?: string;
+        senderName?: string;
+        isGroup?: boolean;
+        tone?: 'RAMAH' | 'PROFESIONAL' | 'SANTAI' | 'CS_TOKO' | 'HUMORIS' | 'SINGKAT';
+        customPersona?: string;
+        businessContext?: string;
+        maxReplySentences?: number;
+        language?: 'auto' | 'id' | 'en';
+        includeSenderName?: boolean;
+      };
+      if (!body.messageText || !String(body.messageText).trim()) {
+        res.status(400).json({ error: 'Teks pesan simulasi wajib diisi.' });
+        return;
+      }
+      const result = await resolveRuntime(req).testGeminiAutoReply({
+        messageText: String(body.messageText),
+        senderName: body.senderName,
+        isGroup: body.isGroup,
+        tone: body.tone,
+        customPersona: body.customPersona,
+        businessContext: body.businessContext,
+        maxReplySentences: body.maxReplySentences,
+        language: body.language,
+        includeSenderName: body.includeSenderName,
+      });
+      res.json(result);
+    } catch (err) {
+      const rawMessage = sanitizeLogText(
+        err instanceof Error ? err.message : 'Gagal menghasilkan balasan simulasi Gemini.'
+      );
+      const meta = mapGeminiErrorMetadata(err, rawMessage);
+      res.status(meta.httpStatus).json({
+        error: rawMessage,
+        code: meta.code,
+        errorDomain: 'GEMINI',
+        geminiStatus: meta.geminiStatus,
+      });
+    }
+  });
+
+  router.post('/bot/gemini-auto-reply/clear-context', (req: Request, res: Response) => {
+    const remoteJid =
+      typeof req.body?.remoteJid === 'string' && req.body.remoteJid.trim()
+        ? req.body.remoteJid.trim()
+        : undefined;
+    res.json(resolveRuntime(req).clearGeminiAutoReplyHistory(remoteJid));
+  });
+
+  // --- Webhooks, Profiles, Templates & Broadcast ---
+  router.get('/bot/webhooks', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getWebhooksSnapshot());
+  });
+
+  router.post('/bot/webhooks', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        id?: string;
+        name?: string;
+        url?: string;
+        secretHeader?: string;
+        events?: string[];
+        enabled?: boolean;
+      };
+      if (!body?.name || !body?.url) {
+        res.status(400).json({ error: 'Webhook name and URL are required.' });
+        return;
+      }
+      res.json(
+        await resolveRuntime(req).upsertWebhook({
+          id: body.id,
+          name: body.name,
+          url: body.url,
+          secretHeader: body.secretHeader,
+          events: body.events,
+          enabled: body.enabled,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Webhook validation error.' });
+    }
+  });
+
+  router.delete('/bot/webhooks/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteWebhook(id));
+  });
+
+  router.post('/bot/webhooks/:id/test', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(await resolveRuntime(req).testWebhook(id));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to test webhook.' });
+    }
+  });
+
+  router.get('/bot/profiles', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).listProfiles());
+  });
+
+  router.post('/bot/profiles', (req: Request, res: Response) => {
+    try {
+      const name = String(req.body?.name ?? '').trim();
+      const description = typeof req.body?.description === 'string' ? req.body.description : '';
+      if (!name) {
+        res.status(400).json({ error: 'Profile name is required.' });
+        return;
+      }
+      res.json(resolveRuntime(req).saveCurrentAsProfile(name, description));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save profile.' });
+    }
+  });
+
+  router.post('/bot/profiles/:id/apply', (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(resolveRuntime(req).applyProfile(id));
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Profile not found.' });
+    }
+  });
+
+  router.delete('/bot/profiles/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteProfile(id));
+  });
+
+  router.get('/bot/templates', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).listTemplates());
+  });
+
+  router.post('/bot/templates', (req: Request, res: Response) => {
+    try {
+      const body = req.body as { id?: string; name?: string; category?: string; content?: string };
+      if (!body?.name || !body?.content) {
+        res.status(400).json({ error: 'Template name and content are required.' });
+        return;
+      }
+      res.json(
+        resolveRuntime(req).upsertTemplate({
+          id: body.id,
+          name: body.name,
+          category: body.category,
+          content: body.content,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save template.' });
+    }
+  });
+
+  router.delete('/bot/templates/:id', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    res.json(resolveRuntime(req).deleteTemplate(id));
+  });
+
+  router.get('/bot/broadcasts', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).listBroadcasts());
+  });
+
+  router.post('/bot/broadcasts', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        title?: string;
+        targets?: string[];
+        messageText?: string;
+        delayMs?: number;
+        minDelayMs?: number;
+        maxDelayMs?: number;
+      };
+      if (!body || !Array.isArray(body.targets) || !body.messageText) {
+        res.status(400).json({ error: 'targets array and messageText are required.' });
+        return;
+      }
+      res.json(
+        await resolveRuntime(req).runBroadcast({
+          title: body.title,
+          targets: body.targets,
+          messageText: body.messageText,
+          delayMs: body.delayMs,
+          minDelayMs: body.minDelayMs,
+          maxDelayMs: body.maxDelayMs,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Broadcast failed.' });
+    }
+  });
+
+  // --- Security, Backups, Analytics, System Monitor, Docs & Optional AI ---
+  router.get('/bot/security', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getSecurityAuditLogs());
+  });
+
+  router.get('/bot/backups', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).listBackups());
+  });
+
+  router.post('/bot/backups', (req: Request, res: Response) => {
+    const created = resolveRuntime(req).createBackupSnapshot();
+    res.json(created.record);
+  });
+
+  router.get('/bot/backups/:id/download', (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const file = resolveRuntime(req).getBackupFile(id);
+    if (!file) {
+      res.status(404).json({ error: 'Backup record not found.' });
+      return;
+    }
+    const safeName = getSafeDownloadFilename(file.record.fileName, 'cuyara_backup.json');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.sendFile(file.absPath);
+  });
+
+  router.post('/bot/backups/restore', (req: Request, res: Response) => {
+    try {
+      const body = req.body;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ error: 'Invalid backup bundle JSON.' });
+        return;
+      }
+      res.json(resolveRuntime(req).restoreBackupPayload(body));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to restore backup.' });
+    }
+  });
+
+  router.post('/bot/backups/encrypted-export', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as { passphrase?: string };
+      if (!body.passphrase || typeof body.passphrase !== 'string') {
+        res.status(400).json({ error: 'Password backup wajib diisi (minimal 8 karakter).' });
+        return;
+      }
+      res.json(resolveRuntime(req).exportEncryptedBackup(body.passphrase));
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal membuat backup terenkripsi.',
+      });
+    }
+  });
+
+  router.post('/bot/backups/encrypted-restore', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as { envelope?: unknown; passphrase?: string };
+      if (!body.envelope || !body.passphrase || typeof body.passphrase !== 'string') {
+        res.status(400).json({ error: 'File backup terenkripsi dan password wajib diisi.' });
+        return;
+      }
+      res.json(resolveRuntime(req).restoreEncryptedBackup(body.envelope, body.passphrase));
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal memulihkan backup terenkripsi.',
+      });
+    }
+  });
+
+  // --- Encrypted Config & Workflow Migration (Excludes WhatsApp Session & Secrets) ---
+  router.post('/bot/migration/export', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        passphrase?: string;
+        includeSections?: import('./configMigration.ts').MigrationSectionId[];
+      };
+      if (!body.passphrase || typeof body.passphrase !== 'string') {
+        res.status(400).json({ error: 'Passphrase migrasi wajib diisi (8-128 karakter).' });
+        return;
+      }
+      res.json(resolveRuntime(req).exportEncryptedConfigMigration(body.passphrase, body.includeSections));
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal mengekspor bundel migrasi konfigurasi.',
+      });
+    }
+  });
+
+  router.post('/bot/migration/preview', (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as { envelope?: unknown; payload?: unknown; passphrase?: string };
+      const target = body.envelope ?? body.payload;
+      if (!target) {
+        res.status(400).json({ error: 'Berkas migrasi (envelope atau payload) wajib disertakan.' });
+        return;
+      }
+      res.json(resolveRuntime(req).previewEncryptedConfigMigration(target, body.passphrase));
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal memvalidasi atau mempratinjau berkas migrasi.',
+      });
+    }
+  });
+
+  router.post('/bot/migration/import', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        envelope?: unknown;
+        payload?: unknown;
+        passphrase?: string;
+        conflictStrategy?: import('./configMigration.ts').MigrationConflictStrategy;
+        selectedSections?: import('./configMigration.ts').MigrationSectionId[];
+      };
+      const target = body.envelope ?? body.payload;
+      if (!target) {
+        res.status(400).json({ error: 'Berkas migrasi (envelope atau payload) wajib disertakan.' });
+        return;
+      }
+      const strategy =
+        body.conflictStrategy === 'OVERWRITE' ||
+        body.conflictStrategy === 'RENAME_DUPLICATES' ||
+        body.conflictStrategy === 'REPLACE_ALL'
+          ? body.conflictStrategy
+          : 'SKIP_EXISTING';
+      const summary = await resolveRuntime(req).importEncryptedConfigMigration({
+        envelopeOrPayload: target,
+        passphrase: body.passphrase,
+        conflictStrategy: strategy,
+        selectedSections: body.selectedSections,
+      });
+      res.json(summary);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal mengimpor bundel migrasi konfigurasi.',
+      });
+    }
+  });
+
+  router.get('/bot/analytics', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getAnalyticsSnapshot());
+  });
+
+  router.get('/bot/monitor', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getSystemMonitorSnapshot());
+  });
+
+  // --- CUYARA Plugins Store ---
+  router.get('/bot/plugins/store', (req: AuthenticatedRequest, res: Response) => {
+    res.json(resolveRuntime(req).getPluginStoreSnapshot());
+  });
+
+  router.post('/bot/plugins/store/:id/install', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(await resolveRuntime(req).installStorePlugin(id));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to install store plugin.');
+    }
+  });
+
+  router.post('/bot/plugins/store/:id/toggle', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const enabled = Boolean(req.body?.enabled);
+      res.json(await resolveRuntime(req).toggleStorePlugin(id, enabled));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to toggle store plugin.');
+    }
+  });
+
+  router.delete('/bot/plugins/store/:id', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(await resolveRuntime(req).uninstallStorePlugin(id));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to uninstall store plugin.');
+    }
+  });
+
+  // --- AI Provider Settings (Encrypted AES-256-GCM, Per-User Tenant Isolated) ---
+  const LAN_KEY_BLOCK_MSG =
+    'Pengelolaan API Key hanya diizinkan langsung dari perangkat host Owner, bukan dari perangkat LAN.';
+
+  router.get('/bot/ai/settings', (req: AuthenticatedRequest, res: Response) => {
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.aiSettings : resolveRuntime(req).getAiSettingsManager();
+    const isLan = Boolean(req.isLanClient);
+    res.json({
+      ...mgr.getPublicSettings({ redactMaskedKey: isLan }),
+      lanRestricted: isLan,
+    });
+  });
+
+  router.put('/bot/ai/settings', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = req.body as {
+        activeProvider?: AiProviderId;
+        enabled?: boolean;
+        systemPrompt?: string;
+        provider?: AiProviderId;
+        apiKey?: string;
+        model?: string;
+        baseUrl?: string;
+      };
+      const isLan = Boolean(req.isLanClient);
+      if (isLan && typeof body?.apiKey === 'string' && body.apiKey.trim().length > 0) {
+        res.status(403).json({
+          error: LAN_KEY_BLOCK_MSG,
+          code: 'LAN_KEY_ACCESS_BLOCKED',
+        });
+        return;
+      }
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.aiSettings : resolveRuntime(req).getAiSettingsManager();
+      mgr.updateSettings(body ?? {});
+      res.json({
+        ...mgr.getPublicSettings({ redactMaskedKey: isLan }),
+        lanRestricted: isLan,
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to update AI settings.');
+    }
+  });
+
+  router.post('/bot/ai/test', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (req.isLanClient) {
+        res.status(403).json({
+          error: LAN_KEY_BLOCK_MSG,
+          code: 'LAN_KEY_ACCESS_BLOCKED',
+        });
+        return;
+      }
+      const providerId = req.body?.provider as AiProviderId | undefined;
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.aiSettings : resolveRuntime(req).getAiSettingsManager();
+      res.json(await mgr.testConnection(providerId));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to test AI connection.');
+    }
+  });
+
+  router.delete('/bot/ai/settings/:provider', (req: AuthenticatedRequest, res: Response) => {
+    if (req.isLanClient) {
+      res.status(403).json({
+        error: LAN_KEY_BLOCK_MSG,
+        code: 'LAN_KEY_ACCESS_BLOCKED',
+      });
+      return;
+    }
+    const provider = String(req.params.provider ?? '').trim() as AiProviderId;
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.aiSettings : resolveRuntime(req).getAiSettingsManager();
+    res.json(mgr.deleteProviderKey(provider));
+  });
+
+  router.post('/bot/ai/reset', (req: AuthenticatedRequest, res: Response) => {
+    if (req.isLanClient) {
+      res.status(403).json({
+        error: LAN_KEY_BLOCK_MSG,
+        code: 'LAN_KEY_ACCESS_BLOCKED',
+      });
+      return;
+    }
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.aiSettings : resolveRuntime(req).getAiSettingsManager();
+    res.json(mgr.resetAll());
+  });
+
+  // --- CUYARA Business Store (Per-User Tenant Isolated) ---
+  router.get('/bot/store', (req: AuthenticatedRequest, res: Response) => {
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+    res.json(mgr.getSnapshot());
+  });
+
+  router.put('/bot/store/profile', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+      res.json(mgr.updateProfile((req.body ?? {}) as Partial<StoreProfile>));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to update store profile.');
+    }
+  });
+
+  router.post('/bot/store/profile/logo', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const imageBase64 = String(req.body?.imageBase64 ?? '');
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+      res.json(mgr.uploadProfileLogo(imageBase64));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to upload store logo.');
+    }
+  });
+
+  router.post('/bot/store/products', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = req.body as {
+        id?: string;
+        sku?: string;
+        name: string;
+        category?: string;
+        price: number;
+        stock: number;
+        status?: StoreProductStatus;
+        description?: string;
+        variants?: StoreProductVariant[];
+        imageBase64?: string;
+        removeImage?: boolean;
+      };
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+      res.json(mgr.upsertProduct(body));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to save product.');
+    }
+  });
+
+  router.delete('/bot/store/products/:id', (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+    res.json(mgr.deleteProduct(id));
+  });
+
+  router.post('/bot/store/orders', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+      const body = req.body as {
+        customerName: string;
+        customerPhone: string;
+        botId?: string;
+        items: Array<{ productIdOrSku: string; variantName?: string; qty: number }>;
+        note?: string;
+      };
+      const created = mgr.createOrder(body);
+      try {
+        const rt = resolveRuntime(req);
+        void rt.notifyStoreTransaction(
+          `🛒 *TRANSAKSI BARU ${created.order.orderCode}*\nPelanggan: ${created.order.customerName}\nTotal: Rp ${created.order.totalAmount.toLocaleString('id-ID')}\nStatus: ${created.order.orderStatus}`
+        );
+      } catch {
+        // User may create a test order before creating their first WA bot
+      }
+      res.json(created);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to create order.');
+    }
+  });
+
+  router.put('/bot/store/orders/:id/status', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const body = req.body as {
+        orderStatus?: StoreOrderStatus;
+        paymentStatus?: StorePaymentStatus;
+        paymentRef?: string;
+        note?: string;
+      };
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+      res.json(mgr.updateOrderStatus(id, body ?? {}));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to update order status.');
+    }
+  });
+
+  router.delete('/bot/store/orders/:id', (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id ?? '').trim();
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+    res.json(mgr.deleteOrder(id));
+  });
+
+  router.get('/bot/store/media/:fileName', (req: AuthenticatedRequest, res: Response) => {
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.storeManager : resolveRuntime(req).getStoreManager();
+    const file = mgr.getMediaFile(String(req.params.fileName ?? ''));
+    if (!file) {
+      res.status(404).json({ error: 'Store media not found.' });
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', file.mimeType);
+    res.sendFile(file.absPath);
+  });
+
+  // --- Payment Settings & Static / Dynamic QRIS (Per-User Tenant Isolated) ---
+  router.get('/bot/payments', (req: AuthenticatedRequest, res: Response) => {
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.paymentManager : resolveRuntime(req).getPaymentManager();
+    res.json(mgr.getPublicSettings());
+  });
+
+  router.put('/bot/payments/general', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = req.body as {
+        botScope?: 'GLOBAL' | 'SPECIFIC';
+        assignedBotId?: string;
+        bankAccounts?: BankAccountEntry[];
+        ewallets?: EwalletAccountEntry[];
+        paymentNote?: string;
+        staticQrisEnabled?: boolean;
+      };
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.paymentManager : resolveRuntime(req).getPaymentManager();
+      res.json(mgr.updateGeneralSettings(body ?? {}));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to update payment settings.');
+    }
+  });
+
+  router.post('/bot/payments/static-qris', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const imageBase64 = String(req.body?.imageBase64 ?? '');
+      const emvcoPayload =
+        typeof req.body?.emvcoPayload === 'string' ? req.body.emvcoPayload : undefined;
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.paymentManager : resolveRuntime(req).getPaymentManager();
+      res.json(mgr.uploadStaticQris(imageBase64, emvcoPayload));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to upload Static QRIS.');
+    }
+  });
+
+  router.delete('/bot/payments/static-qris', (req: AuthenticatedRequest, res: Response) => {
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.paymentManager : resolveRuntime(req).getPaymentManager();
+    res.json(mgr.removeStaticQris());
+  });
+
+  router.get('/bot/payments/static-qris/file', (req: AuthenticatedRequest, res: Response) => {
+    const tenant = resolveTenant(req);
+    const mgr = tenant ? tenant.paymentManager : resolveRuntime(req).getPaymentManager();
+    const file = mgr.getStaticQrisFile();
+    if (!file) {
+      res.status(404).json({ error: 'Static QRIS belum diunggah.' });
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', file.mimeType);
+    res.sendFile(file.absPath);
+  });
+
+  router.put('/bot/payments/dynamic-qris', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = req.body as {
+        dynamicQrisEnabled?: boolean;
+        dynamicProvider?: DynamicQrisProvider;
+        dynamicMerchantId?: string;
+        dynamicMerchantName?: string;
+        dynamicSandboxMode?: boolean;
+        dynamicCustomEndpointUrl?: string;
+        dynamicExpiryMinutes?: number;
+        emvcoPayload?: string;
+        serverKey?: string;
+        webhookSecret?: string;
+        clearSecrets?: boolean;
+      };
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.paymentManager : resolveRuntime(req).getPaymentManager();
+      res.json(await mgr.updateDynamicQrisConfig(body ?? {}));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to update Dynamic QRIS.');
+    }
+  });
+
+  router.post('/bot/payments/dynamic-qris/create', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const amount = Number(req.body?.amount ?? 0);
+      const orderCode = typeof req.body?.orderCode === 'string' ? req.body.orderCode : undefined;
+      const customerName = typeof req.body?.customerName === 'string' ? req.body.customerName : undefined;
+      const tenant = resolveTenant(req);
+      const mgr = tenant ? tenant.paymentManager : resolveRuntime(req).getPaymentManager();
+      const created = await mgr.createDynamicQrisTransaction({
+        amount,
+        orderCode,
+        customerName,
+      });
+      res.json({
+        transaction: created.transaction,
+        qrDataUrl: `data:image/png;base64,${created.qrImageBuffer.toString('base64')}`,
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to create Dynamic QRIS.');
+    }
+  });
+
+  router.post(
+    '/bot/payments/transactions/:id/confirm',
+    (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const txId = String(req.params.id ?? '').trim();
+        const rawStatus = String(req.body?.status ?? '').toUpperCase();
+        if (rawStatus !== 'PAID' && rawStatus !== 'FAILED' && rawStatus !== 'EXPIRED') {
+          res.status(400).json({ error: 'Status konfirmasi wajib PAID, FAILED, atau EXPIRED.' });
+          return;
+        }
+        const tenant = resolveTenant(req);
+        const mgr = tenant ? tenant.paymentManager : resolveRuntime(req).getPaymentManager();
+        res.json(mgr.confirmManualPaymentTransaction(txId, rawStatus));
+      } catch (err) {
+        sendRouteError(res, err, 400, 'Gagal mengonfirmasi status transaksi QRIS.');
+      }
+    }
+  );
+
+  router.post('/bot/payments/webhook', (req: Request, res: Response) => {
+    try {
+      const botId = String(req.query.botId ?? req.headers['x-bot-id'] ?? '').trim();
+      const userId = String(req.query.userId ?? '').trim();
+      let payMgr = getDefaultRuntime().getPaymentManager();
+      let notifyRt: WhatsAppBotRuntime | null = getDefaultRuntime();
+      if (manager) {
+        if (botId) {
+          const rt = manager.getRuntime(botId);
+          payMgr = rt.getPaymentManager();
+          notifyRt = rt;
+        } else if (userId) {
+          payMgr = manager.getTenantScope(userId).paymentManager;
+          notifyRt = null;
+        }
+      }
+      const result = payMgr.handleWebhookCallback({
+        headers: req.headers,
+        body: (req.body ?? {}) as Record<string, unknown>,
+      });
+      if (result.status === 'PAID' && notifyRt) {
+        void notifyRt.notifyStoreTransaction(
+          `💳 *PEMBAYARAN TERVERIFIKASI (PAID)*\nRef/Order: ${result.orderCode || '-'}\n${result.amount ? `Nominal: Rp ${result.amount.toLocaleString('id-ID')}\n` : ''}Sinkron Order: ${result.orderUpdated ? 'Berhasil' : 'Transaksi Standalone'}`
+        );
+      }
+      res.json(result);
+    } catch (err) {
+      res.status(401).json({ error: err instanceof Error ? err.message : 'Webhook verification failed.' });
+    }
+  });
+
+  router.get('/bot/docs/user-guide', (_req: Request, res: Response) => {
+    try {
+      const guidePath = resolveSafeSubpath(path.resolve(process.cwd(), 'docs'), 'USER_GUIDE.md');
+      const content = fs.existsSync(guidePath)
+        ? fs.readFileSync(guidePath, 'utf8')
+        : '# CUYARA Core User Guide\nDokumentasi belum tersedia.';
+      res.json({ content });
+    } catch {
+      res.status(500).json({ error: 'Failed to read user guide.' });
+    }
+  });
+
+  router.get('/bot/docs/plugin-guide', (_req: Request, res: Response) => {
+    try {
+      const guidePath = resolveSafeSubpath(path.resolve(process.cwd(), 'docs'), 'PLUGIN_DEVELOPER_GUIDE.md');
+      const content = fs.existsSync(guidePath)
+        ? fs.readFileSync(guidePath, 'utf8')
+        : '# CUYARA Plugin Developer Guide\nDokumentasi belum tersedia.';
+      res.json({ content });
+    } catch {
+      res.status(500).json({ error: 'Failed to read plugin developer guide.' });
+    }
+  });
+
+  router.post('/bot/ai/assist', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        mode?: 'DRAFT_REPLY' | 'SUMMARIZE' | 'SUGGEST_WORKFLOW' | 'WHATSAPP_QA';
+        promptText?: string;
+        language?: 'id' | 'en';
+      };
+      const mode =
+        body?.mode === 'SUMMARIZE' || body?.mode === 'SUGGEST_WORKFLOW' || body?.mode === 'WHATSAPP_QA'
+          ? body.mode
+          : 'DRAFT_REPLY';
+      const promptText = String(body?.promptText ?? '').trim();
+      if (!promptText) {
+        res.status(400).json({ error: 'promptText is required.' });
+        return;
+      }
+      res.json(
+        await resolveRuntime(req).runAiAssist({
+          mode,
+          promptText,
+          language: body?.language === 'en' ? 'en' : 'id',
+        })
+      );
+    } catch (err) {
+      const cleanMessage = sanitizeLogText(
+        err instanceof Error ? err.message : 'AI assist failed.'
+      );
+      const meta = mapGeminiErrorMetadata(err, cleanMessage);
+      res.status(meta.httpStatus).json({
+        error: cleanMessage,
+        code: meta.code,
+        errorDomain: 'GEMINI',
+        geminiStatus: meta.geminiStatus,
+      });
+    }
+  });
+
+  // --- WhatsApp Channel Auto-Follow ---
+  router.get('/bot/newsletter', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getNewsletterAutoFollowSnapshot());
+  });
+
+  router.post('/bot/newsletter/run', async (req: Request, res: Response) => {
+    try {
+      const snapshot = await resolveRuntime(req).runNewsletterAutoFollowNow();
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menjalankan Auto-Follow Channel.');
+    }
+  });
+
+  router.post('/bot/newsletter/channels', (req: Request, res: Response) => {
+    try {
+      const target = typeof req.body?.target === 'string' ? req.body.target : '';
+      const snapshot = resolveRuntime(req).addNewsletterChannel(target);
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menambahkan target WhatsApp Channel.');
+    }
+  });
+
+  router.delete('/bot/newsletter/channels/:id', (req: Request, res: Response) => {
+    try {
+      const id = decodeURIComponent(String(req.params.id ?? '').trim());
+      const snapshot = resolveRuntime(req).removeNewsletterChannel(id);
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus target WhatsApp Channel.');
+    }
+  });
+
+  // --- Story, Commands & Logs ---
+  router.post('/bot/story', async (req: Request, res: Response) => {
+    const payload = req.body as PostStoryPayload | undefined;
+    if (!payload || typeof payload !== 'object' || !payload.type) {
+      res.status(400).json({ error: 'Invalid post story payload.' });
+      return;
+    }
+    try {
+      const result = await resolveRuntime(req).postStory(payload);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to post story.' });
+    }
+  });
+
+  router.get('/bot/commands', (_req: Request, res: Response) => {
+    res.json(REGISTERED_COMMANDS);
+  });
+
+  router.post('/bot/commands/execute', async (req: Request, res: Response) => {
+    const commandText = typeof req.body?.commandText === 'string' ? req.body.commandText : '';
+    const result = await resolveRuntime(req).executeCommand(commandText);
+    res.json(result);
+  });
+
+  router.get('/bot/logs', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getLogs());
+  });
+
+  router.delete('/bot/logs', (req: AuthenticatedRequest, res: Response) => {
+    resolveRuntime(req).clearLogs();
+    res.json({ cleared: true });
+  });
+
+  // --- Student Workspace & Offline-First Productivity API ---
+  const buildStudentSnapshotPayload = (rt: WhatsAppBotRuntime) => {
+    const tenantSnap = rt.getStudentWorkspace().getSnapshot();
+    const botSnap = rt.getBotStudentStore().getSnapshot();
+    return {
+      ...tenantSnap,
+      activeBotId: rt.getBotId(),
+      waQueue: botSnap.waQueue,
+      botArchive: botSnap.archive.items,
+      activeAlarms: rt.getStudentWorkspace().listActiveAlarmDescriptors(),
+    };
+  };
+
+  router.get('/student/snapshot', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      res.json(buildStudentSnapshotPayload(rt));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat data Student Workspace.');
+    }
+  });
+
+  router.post('/student/export', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      res.json(rt.getStudentWorkspace().exportBundle());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengekspor bundle Student Workspace.');
+    }
+  });
+
+  router.post('/student/import', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const mode = req.body?.mode === 'REPLACE' ? 'REPLACE' : 'MERGE';
+      const result = rt.getStudentWorkspace().importBundle(req.body?.bundle ?? req.body, mode);
+      res.json({ ok: true, ...result, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengimpor bundle Student Workspace.');
+    }
+  });
+
+  router.post('/student/planner/course', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const item = rt.getStudentWorkspace().upsertCourse(req.body ?? {});
+      res.json({ item, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan mata kuliah.');
+    }
+  });
+
+  router.delete('/student/planner/course/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getStudentWorkspace().deleteCourse(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus mata kuliah.');
+    }
+  });
+
+  router.post('/student/planner/schedule', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const item = rt.getStudentWorkspace().upsertScheduleBlock(req.body ?? {});
+      res.json({ item, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan jadwal kuliah.');
+    }
+  });
+
+  router.delete('/student/planner/schedule/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getStudentWorkspace().deleteScheduleBlock(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus jadwal kuliah.');
+    }
+  });
+
+  router.post('/student/planner/task', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const item = rt.getStudentWorkspace().upsertTask(req.body ?? {});
+      res.json({ item, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan to-do belajar.');
+    }
+  });
+
+  router.delete('/student/planner/task/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getStudentWorkspace().deleteTask(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus to-do belajar.');
+    }
+  });
+
+  router.post('/student/planner/goals', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const goals = rt.getStudentWorkspace().updateGoals(req.body ?? {});
+      res.json({ goals, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui target belajar.');
+    }
+  });
+
+  router.post('/student/focus/config', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      rt.getStudentWorkspace().updateFocusConfig(req.body ?? {});
+      res.json({ snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui konfigurasi Pomodoro.');
+    }
+  });
+
+  router.post('/student/focus/control', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const action = String(req.body?.action ?? '').toUpperCase();
+      if (!['START', 'PAUSE', 'RESUME', 'RESET', 'COMPLETE'].includes(action)) {
+        res.status(400).json({ error: 'Aksi Pomodoro tidak valid.' });
+        return;
+      }
+      rt.getStudentWorkspace().controlFocusTimer(
+        action as 'START' | 'PAUSE' | 'RESUME' | 'RESET' | 'COMPLETE',
+        {
+          phase: req.body?.phase,
+          durationMinutes: req.body?.durationMinutes,
+          linkedTaskId: req.body?.linkedTaskId,
+          linkedCourse: req.body?.linkedCourse,
+        }
+      );
+      res.json({ snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengontrol timer fokus.');
+    }
+  });
+
+  router.post('/student/flashcards/deck', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deck = rt.getStudentWorkspace().upsertDeck(req.body ?? {});
+      res.json({ deck, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan deck flashcard.');
+    }
+  });
+
+  router.delete('/student/flashcards/deck/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getStudentWorkspace().deleteDeck(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus deck flashcard.');
+    }
+  });
+
+  router.post('/student/flashcards/card', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const card = rt.getStudentWorkspace().upsertCard(req.body ?? {});
+      res.json({ card, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan kartu flashcard.');
+    }
+  });
+
+  router.delete('/student/flashcards/card/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getStudentWorkspace().deleteCard(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus kartu flashcard.');
+    }
+  });
+
+  router.post('/student/flashcards/card/:id/review', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const quality = Number(req.body?.quality);
+      if (!Number.isFinite(quality) || quality < 0 || quality > 5) {
+        res.status(400).json({ error: 'Skor review SM-2 harus antara 0 sampai 5.' });
+        return;
+      }
+      const card = rt
+        .getStudentWorkspace()
+        .reviewCard(String(req.params.id ?? ''), quality as 0 | 1 | 2 | 3 | 4 | 5);
+      res.json({ card, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mencatat review flashcard.');
+    }
+  });
+
+  router.post('/student/notes', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const note = rt.getStudentWorkspace().upsertNote(req.body ?? {});
+      res.json({ note, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan catatan.');
+    }
+  });
+
+  router.delete('/student/notes/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getStudentWorkspace().deleteNote(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus catatan.');
+    }
+  });
+
+  router.post('/student/notes/ai-assist', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const content = String(req.body?.content ?? '').trim();
+      const action = String(req.body?.action ?? 'SUMMARIZE').toUpperCase();
+      if (!content) {
+        res.status(400).json({ error: 'Isi catatan kosong.' });
+        return;
+      }
+      const promptPrefix =
+        action === 'FLASHCARDS'
+          ? 'Buat 3 pasangan Tanya/Jawab singkat dari catatan kuliah berikut:\n\n'
+          : action === 'CLEANUP'
+            ? 'Rapikan struktur poin-poin catatan kuliah berikut tanpa mengubah fakta inti:\n\n'
+            : 'Ringkas catatan kuliah berikut menjadi poin penting yang mudah dipelajari:\n\n';
+      const result = await rt.runAiAssist({
+        mode: 'SUMMARIZE',
+        promptText: `${promptPrefix}${content.slice(0, 6000)}`,
+        language: rt.getConfig().language,
+      });
+      res.json({
+        configured: result.configured,
+        output: result.output || '',
+        model: result.model,
+        note: result.configured
+          ? 'Hasil bantuan AI bersifat opsional dan tidak menimpa catatan asli kecuali Anda memilih menyimpannya.'
+          : 'AI belum dikonfigurasi. Catatan offline Anda tetap aman dan dapat digunakan penuh tanpa AI.',
+      });
+    } catch (err) {
+      res.json({
+        configured: false,
+        output: '',
+        note: err instanceof Error ? err.message : 'AI tidak tersedia saat ini; mode offline tetap aktif.',
+      });
+    }
+  });
+
+  router.post('/student/assignments', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const assignment = rt.getStudentWorkspace().upsertAssignment(req.body ?? {});
+      res.json({
+        assignment,
+        activeAlarms: rt.getStudentWorkspace().listActiveAlarmDescriptors(),
+        snapshot: buildStudentSnapshotPayload(rt),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan tugas.');
+    }
+  });
+
+  router.delete('/student/assignments/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const removed = rt.getStudentWorkspace().deleteAssignment(String(req.params.id ?? ''));
+      res.json({
+        deleted: Boolean(removed),
+        removedAlarmId: removed?.alarmId ?? null,
+        activeAlarms: rt.getStudentWorkspace().listActiveAlarmDescriptors(),
+        snapshot: buildStudentSnapshotPayload(rt),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus tugas.');
+    }
+  });
+
+  router.get('/student/alarms/active', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      res.json({
+        alarms: rt.getStudentWorkspace().listActiveAlarmDescriptors(),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat daftar alarm aktif.');
+    }
+  });
+
+  router.post('/student/calc/evaluate', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const expression = String(req.body?.expression ?? '');
+      const angleMode = req.body?.angleMode === 'RAD' ? 'RAD' : 'DEG';
+      const entry = rt.getStudentWorkspace().evaluateAndSaveCalc(expression, angleMode);
+      res.json({ entry, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghitung ekspresi.');
+    }
+  });
+
+  router.post('/student/calc/clear', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      rt.getStudentWorkspace().clearCalcHistory();
+      res.json({ cleared: true, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus riwayat kalkulator.');
+    }
+  });
+
+  router.post('/student/gpa', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const gpa = rt.getStudentWorkspace().updateGpaState(req.body ?? {});
+      res.json({ gpa, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui data IPK/GPA.');
+    }
+  });
+
+  router.post('/student/citations', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const entry = rt.getStudentWorkspace().addCitation(req.body ?? {});
+      res.json({ entry, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat sitasi akademik.');
+    }
+  });
+
+  router.delete('/student/citations/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getStudentWorkspace().deleteCitation(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus sitasi.');
+    }
+  });
+
+  router.post('/student/templates', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const item = rt.getStudentWorkspace().upsertTemplate(req.body ?? {});
+      res.json({ item, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan template teks.');
+    }
+  });
+
+  router.delete('/student/templates/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getStudentWorkspace().deleteTemplate(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus template teks.');
+    }
+  });
+
+  router.post('/student/finance/transaction', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const tx = rt.getStudentWorkspace().addFinanceTransaction(req.body ?? {});
+      res.json({ tx, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mencatat transaksi keuangan.');
+    }
+  });
+
+  router.delete('/student/finance/transaction/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const deleted = rt.getStudentWorkspace().deleteFinanceTransaction(String(req.params.id ?? ''));
+      res.json({ deleted, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus transaksi keuangan.');
+    }
+  });
+
+  router.post('/student/finance/budget', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const finance = rt
+        .getStudentWorkspace()
+        .updateFinanceBudget(req.body?.monthlyBudget ?? 0, req.body?.categoryBudgets);
+      res.json({ finance, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan anggaran bulanan.');
+    }
+  });
+
+  router.get('/student/finance/export.csv', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const csv = rt.getStudentWorkspace().exportFinanceCsv();
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="cuyara-student-finance.csv"');
+      res.send(csv);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengekspor CSV keuangan.');
+    }
+  });
+
+  router.post('/student/archive', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const scope = req.body?.scope === 'BOT' ? rt.getBotStudentStore() : rt.getStudentWorkspace();
+      const item = scope.addArchiveEntry({
+        kind: req.body?.kind ?? 'NOTE',
+        title: req.body?.title ?? 'Arsip',
+        content: req.body?.content ?? '',
+        tags: req.body?.tags,
+        chatJid: req.body?.chatJid,
+        senderName: req.body?.senderName,
+        sourceBotId: rt.getBotId(),
+      });
+      res.json({ item, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menyimpan arsip.');
+    }
+  });
+
+  router.delete('/student/archive/:id', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const id = String(req.params.id ?? '');
+      const d1 = rt.getStudentWorkspace().deleteArchiveEntry(id);
+      const d2 = rt.getBotStudentStore().deleteArchiveEntry(id);
+      res.json({ deleted: d1 || d2, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus item arsip.');
+    }
+  });
+
+  router.post('/student/wa/queue', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const out = await rt.sendOrQueueWhatsAppMessage({
+        targetJid: String(req.body?.targetJid ?? ''),
+        messageText: String(req.body?.messageText ?? ''),
+        kind: req.body?.kind,
+        idempotencyKey: req.body?.idempotencyKey,
+        queueIfOffline: true,
+      });
+      res.json({ ...out, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengirim atau mengantrekan pesan WhatsApp.');
+    }
+  });
+
+  router.post('/student/wa/queue/:id/cancel', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const cancelled = rt.getBotStudentStore().cancelQueueItem(String(req.params.id ?? ''));
+      res.json({ cancelled, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membatalkan antrean pesan.');
+    }
+  });
+
+  router.post('/student/wa/queue/flush', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const out = await rt.flushPendingWhatsAppQueue();
+      res.json({ ...out, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memproses antrean offline WhatsApp.');
+    }
+  });
+
+  router.post('/student/wa/announcement/draft', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const draft = rt.getBotStudentStore().createAnnouncementDraft({
+        botId: rt.getBotId(),
+        targetGroupJids: Array.isArray(req.body?.targetGroupJids) ? req.body.targetGroupJids : [],
+        targetGroupNames: Array.isArray(req.body?.targetGroupNames) ? req.body.targetGroupNames : undefined,
+        messageText: String(req.body?.messageText ?? ''),
+        createdBySender: req.authUser?.username || 'dashboard_owner',
+      });
+      res.json({ draft, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat draf pengumuman.');
+    }
+  });
+
+  router.post('/student/wa/announcement/:token/confirm', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const result = await rt.dispatchAnnouncementDraft(String(req.params.token ?? ''));
+      res.json({ ok: true, ...result, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengonfirmasi pengiriman pengumuman.');
+    }
+  });
+
+  router.post('/student/wa/announcement/:token/cancel', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rt = resolveRuntime(req);
+      const cancelled = rt
+        .getBotStudentStore()
+        .cancelAnnouncementDraft(String(req.params.token ?? ''), rt.getBotId());
+      res.json({ cancelled, snapshot: buildStudentSnapshotPayload(rt) });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membatalkan draf pengumuman.');
+    }
+  });
+
+  router.use((req: Request, res: Response) => {
+    res.status(404).json({
+      error: `Endpoint API (${req.method} /api${req.path}) tidak ditemukan pada server CUYARA.`,
+      code: 'API_ENDPOINT_NOT_FOUND',
+      endpoint: `/api${req.path}`,
+    });
+  });
+
+  router.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    sendRouteError(res, err, 400, 'Terjadi kesalahan pada server.');
+  });
+
+  return router;
+}

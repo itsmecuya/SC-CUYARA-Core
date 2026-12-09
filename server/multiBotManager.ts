@@ -1,0 +1,1107 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { AiSettingsManager } from './aiSettingsManager.ts';
+import { registerGlobalGeminiConfigResolver } from './geminiClient.ts';
+import { DEFAULT_SERVER_CONFIG, resolveSafeSubpath } from './configManager.ts';
+import { maskPhoneNumber, StructuredBotLogger } from './logger.ts';
+import { PaymentManager } from './paymentManager.ts';
+import { PluginStoreManager } from './pluginStore.ts';
+import { SecretCrypto } from './secretCrypto.ts';
+import { StoreManager } from './storeManager.ts';
+import { StudentWorkspaceManager } from './studentWorkspaceManager.ts';
+import { sanitizeLocationLabel } from './connectionNotifier.ts';
+import { CUYARA_FEATURE_REGISTRY } from '../src/core/groupFeatureRegistry.ts';
+import {
+  LocalOwnerSecurityManager,
+  type LanDashboardController,
+} from './localSecurityManager.ts';
+import { UserAuthManager } from './userAuthManager.ts';
+import type {
+  AutoReadStoryConfig,
+  BotInstanceSummary,
+  BotLogEntry,
+  BotRuntimeInfo,
+  MultiAccountAutomationItem,
+  MultiAccountAutomationSnapshot,
+  MultiAccountNormalizedState,
+  MultiBotSnapshot,
+} from './types.ts';
+import { WhatsAppBotRuntime, type DeviceContextState } from './whatsappRuntime.ts';
+
+interface StoredBotRecord {
+  id: string;
+  label: string;
+  ownerUserId?: string;
+  enabled: boolean;
+  isDefault: boolean;
+  createdAtMs: number;
+}
+
+export interface TenantScope {
+  userId: string;
+  rootDir: string;
+  secretCrypto: SecretCrypto;
+  aiSettings: AiSettingsManager;
+  storeManager: StoreManager;
+  paymentManager: PaymentManager;
+  studentWorkspace: StudentWorkspaceManager;
+}
+
+export class BotAccessDeniedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BotAccessDeniedError';
+  }
+}
+
+interface BotsRegistryFile {
+  activeBotId: string;
+  bots: StoredBotRecord[];
+}
+
+export class MultiBotManager {
+  private readonly storageRootDir: string;
+  private readonly registryPath: string;
+  private readonly globalConfigPath: string;
+  private readonly deviceContextPath: string;
+  private readonly sharedForwardedDedup = new Set<string>();
+  private readonly sharedSecretCrypto: SecretCrypto;
+  private readonly sharedLogger: StructuredBotLogger;
+  private readonly sharedAiSettings: AiSettingsManager;
+  private readonly sharedPluginStore: PluginStoreManager;
+  private readonly sharedStoreManager: StoreManager;
+  private readonly sharedPaymentManager: PaymentManager;
+  private readonly userAuthManager: UserAuthManager;
+  private readonly localOwnerSecurity: LocalOwnerSecurityManager;
+  private lanDashboardController: LanDashboardController | null = null;
+  private readonly tenantScopes = new Map<string, TenantScope>();
+  private readonly runtimes = new Map<string, WhatsAppBotRuntime>();
+  private readonly runtimeUnsubs = new Map<string, Array<() => void>>();
+  private unsubSharedLogger: (() => void) | null = null;
+
+  private activeBotId = 'default';
+  private registryRecords: StoredBotRecord[] = [];
+  private globalConfig: AutoReadStoryConfig;
+  private deviceContext: DeviceContextState;
+
+  private readonly snapshotListeners = new Set<(snap: MultiBotSnapshot) => void>();
+  private readonly botStatusListeners = new Set<(info: BotRuntimeInfo) => void>();
+  private readonly botQrListeners = new Set<(payload: { botId: string; qrData: string | null }) => void>();
+  private readonly botLogListeners = new Set<(entry: BotLogEntry) => void>();
+
+  constructor(storageRootDir = process.env.BOT_STORAGE_DIR || path.resolve(process.cwd(), 'data', 'core')) {
+    this.storageRootDir = path.resolve(storageRootDir);
+    fs.mkdirSync(this.storageRootDir, { recursive: true });
+    this.registryPath = resolveSafeSubpath(this.storageRootDir, 'bots.json');
+    this.globalConfigPath = resolveSafeSubpath(this.storageRootDir, 'global-config.json');
+    this.deviceContextPath = resolveSafeSubpath(this.storageRootDir, 'device-context.json');
+
+    this.userAuthManager = new UserAuthManager(this.storageRootDir);
+    this.localOwnerSecurity = new LocalOwnerSecurityManager(this.storageRootDir);
+    this.sharedLogger = new StructuredBotLogger(200, { botId: 'global', botLabel: 'CUYARA Hub' });
+    this.sharedSecretCrypto = new SecretCrypto(this.storageRootDir);
+    this.sharedAiSettings = new AiSettingsManager(
+      this.storageRootDir,
+      this.sharedSecretCrypto,
+      this.sharedLogger
+    );
+    registerGlobalGeminiConfigResolver(() => this.sharedAiSettings.resolveGeminiConfig());
+    this.sharedPluginStore = new PluginStoreManager();
+    this.sharedStoreManager = new StoreManager(this.storageRootDir, this.sharedLogger);
+    this.sharedPaymentManager = new PaymentManager(
+      this.storageRootDir,
+      this.sharedSecretCrypto,
+      this.sharedLogger,
+      (orderCodeOrId, paymentRef) =>
+        this.sharedStoreManager.markOrderPaidByRef(orderCodeOrId, paymentRef)
+    );
+    const sharedStudentWorkspace = new StudentWorkspaceManager(this.storageRootDir, this.sharedLogger);
+    this.tenantScopes.set('admin', {
+      userId: 'admin',
+      rootDir: this.storageRootDir,
+      secretCrypto: this.sharedSecretCrypto,
+      aiSettings: this.sharedAiSettings,
+      storeManager: this.sharedStoreManager,
+      paymentManager: this.sharedPaymentManager,
+      studentWorkspace: sharedStudentWorkspace,
+    });
+
+    this.globalConfig = this.loadGlobalConfig();
+    this.deviceContext = this.loadDeviceContext();
+    this.loadRegistry();
+
+    for (const rec of this.registryRecords) {
+      this.createRuntimeForRecord(rec);
+    }
+
+    this.unsubSharedLogger = this.sharedLogger.subscribe((entry) => {
+      let targetBotId: string | undefined;
+      let cleanMsg = entry.message;
+      const prefixMatch = /^\[bot:([a-zA-Z0-9_-]+)\]\s*(.*)$/.exec(cleanMsg);
+      if (prefixMatch) {
+        targetBotId = prefixMatch[1];
+        cleanMsg = prefixMatch[2] || cleanMsg;
+      } else if (entry.category === 'STORE') {
+        const storeProfile = this.sharedStoreManager.getSnapshot().profile;
+        if (storeProfile.assignedBotMode === 'SPECIFIC' && storeProfile.assignedBotId) {
+          targetBotId = storeProfile.assignedBotId;
+        }
+      } else if (entry.category === 'PAYMENT') {
+        const payCfg = this.sharedPaymentManager.getPublicSettings();
+        if (payCfg.botScope === 'SPECIFIC' && payCfg.assignedBotId) {
+          targetBotId = payCfg.assignedBotId;
+        }
+      }
+      const targetRuntime =
+        (targetBotId ? this.runtimes.get(targetBotId) : undefined) ??
+        this.runtimes.get(this.activeBotId) ??
+        this.runtimes.get('default');
+      targetRuntime?.logExternal(entry.severity, entry.category, cleanMsg);
+    });
+  }
+
+  private cloneConfig(cfg: AutoReadStoryConfig): AutoReadStoryConfig {
+    return {
+      ...cfg,
+      accessMode: cfg.accessMode === 'PUBLIC' ? 'PUBLIC' : 'SELF',
+      batteryMode:
+        cfg.batteryMode === 'BATTERY_SAVER' || cfg.batteryMode === 'PERFORMANCE'
+          ? cfg.batteryMode
+          : 'BALANCED',
+      emojis: [...cfg.emojis],
+      blackList: [...cfg.blackList],
+      whiteList: [...cfg.whiteList],
+      priorityNumbers: [...cfg.priorityNumbers],
+      commandPrefixes: [...(cfg.commandPrefixes ?? ['.', '#', '!', '/'])],
+      commandTriggerMode:
+        cfg.commandTriggerMode === 'PREFIX_REQUIRED' ? 'PREFIX_REQUIRED' : 'PREFIX_OPTIONAL',
+      customCommandPrefix: cfg.customCommandPrefix ?? '',
+      commandCaseInsensitive: cfg.commandCaseInsensitive !== false,
+      privacySettings: cfg.privacySettings
+        ? { ...cfg.privacySettings }
+        : DEFAULT_SERVER_CONFIG.privacySettings
+          ? { ...DEFAULT_SERVER_CONFIG.privacySettings }
+          : undefined,
+    };
+  }
+
+  private loadGlobalConfig(): AutoReadStoryConfig {
+    if (!fs.existsSync(this.globalConfigPath)) {
+      const initial = this.cloneConfig(DEFAULT_SERVER_CONFIG);
+      this.writeJsonAtomic(this.globalConfigPath, initial);
+      return initial;
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.globalConfigPath, 'utf8')) as Partial<AutoReadStoryConfig>;
+      return {
+        ...this.cloneConfig(DEFAULT_SERVER_CONFIG),
+        ...parsed,
+        accessMode: parsed.accessMode === 'PUBLIC' ? 'PUBLIC' : 'SELF',
+        batteryMode:
+          parsed.batteryMode === 'BATTERY_SAVER' || parsed.batteryMode === 'PERFORMANCE'
+            ? parsed.batteryMode
+            : 'BALANCED',
+        emojis: Array.isArray(parsed.emojis) ? [...parsed.emojis] : [...DEFAULT_SERVER_CONFIG.emojis],
+        blackList: Array.isArray(parsed.blackList) ? [...parsed.blackList] : [],
+        whiteList: Array.isArray(parsed.whiteList) ? [...parsed.whiteList] : [],
+        priorityNumbers: Array.isArray(parsed.priorityNumbers) ? [...parsed.priorityNumbers] : [],
+        commandPrefixes: Array.isArray(parsed.commandPrefixes)
+          ? [...parsed.commandPrefixes]
+          : [...(DEFAULT_SERVER_CONFIG.commandPrefixes ?? ['.', '#', '!', '/'])],
+        commandTriggerMode:
+          parsed.commandTriggerMode === 'PREFIX_REQUIRED' ? 'PREFIX_REQUIRED' : 'PREFIX_OPTIONAL',
+        customCommandPrefix:
+          typeof parsed.customCommandPrefix === 'string'
+            ? parsed.customCommandPrefix.replace(/\s+/g, '').trim().slice(0, 12)
+            : '',
+        commandCaseInsensitive: parsed.commandCaseInsensitive !== false,
+        privacySettings: parsed.privacySettings
+          ? {
+              ...(DEFAULT_SERVER_CONFIG.privacySettings ?? {
+                markOnlineOnConnect: false,
+                lastSeenPrivacy: 'contacts',
+                onlinePrivacy: 'match_last_seen',
+                readReceiptsPrivacy: 'all',
+                profilePicturePrivacy: 'contacts',
+                statusPrivacy: 'contacts',
+              }),
+              ...parsed.privacySettings,
+            }
+          : DEFAULT_SERVER_CONFIG.privacySettings
+            ? { ...DEFAULT_SERVER_CONFIG.privacySettings }
+            : undefined,
+      };
+    } catch {
+      return this.cloneConfig(DEFAULT_SERVER_CONFIG);
+    }
+  }
+
+  private writeJsonAtomic(filePath: string, data: unknown): void {
+    const tmp = `${filePath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmp, filePath);
+  }
+
+  private loadRegistry(): void {
+    if (!fs.existsSync(this.registryPath)) {
+      this.activeBotId = 'default';
+      this.registryRecords = [
+        {
+          id: 'default',
+          label: 'Bot Utama',
+          ownerUserId: 'admin',
+          enabled: true,
+          isDefault: true,
+          createdAtMs: Date.now(),
+        },
+      ];
+      this.saveRegistry();
+      return;
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.registryPath, 'utf8')) as BotsRegistryFile;
+      const list = Array.isArray(parsed.bots) ? parsed.bots : [];
+      if (!list.some((b) => b.id === 'default')) {
+        list.unshift({
+          id: 'default',
+          label: 'Bot Utama',
+          ownerUserId: 'admin',
+          enabled: true,
+          isDefault: true,
+          createdAtMs: Date.now(),
+        });
+      }
+      this.registryRecords = list.map((b) => ({
+        id: String(b.id).replace(/[^a-zA-Z0-9_-]/g, '_') || 'default',
+        label: String(b.label || b.id).trim() || 'CUYARA Bot',
+        ownerUserId:
+          typeof b.ownerUserId === 'string' && b.ownerUserId.trim()
+            ? b.ownerUserId.replace(/[^a-zA-Z0-9_-]/g, '_')
+            : 'admin',
+        enabled: b.enabled !== false,
+        isDefault: b.id === 'default',
+        createdAtMs: Number(b.createdAtMs) || Date.now(),
+      }));
+      this.activeBotId = this.registryRecords.some((b) => b.id === parsed.activeBotId)
+        ? parsed.activeBotId
+        : 'default';
+    } catch {
+      this.activeBotId = 'default';
+      this.registryRecords = [
+        {
+          id: 'default',
+          label: 'Bot Utama',
+          ownerUserId: 'admin',
+          enabled: true,
+          isDefault: true,
+          createdAtMs: Date.now(),
+        },
+      ];
+      this.saveRegistry();
+    }
+  }
+
+  private saveRegistry(): void {
+    this.writeJsonAtomic(this.registryPath, {
+      activeBotId: this.activeBotId,
+      bots: this.registryRecords,
+    });
+  }
+
+  getTenantScope(userId = 'admin'): TenantScope {
+    const cleanUid = String(userId || 'admin').replace(/[^a-zA-Z0-9_-]/g, '_') || 'admin';
+    const existing = this.tenantScopes.get(cleanUid);
+    if (existing) return existing;
+
+    const usersRoot = resolveSafeSubpath(this.storageRootDir, 'users');
+    const tenantRoot = resolveSafeSubpath(usersRoot, cleanUid);
+    fs.mkdirSync(tenantRoot, { recursive: true });
+    const tenantLogger = new StructuredBotLogger(120, { botId: `tenant_${cleanUid}`, botLabel: cleanUid });
+    const secretCrypto = new SecretCrypto(tenantRoot);
+    const aiSettings = new AiSettingsManager(tenantRoot, secretCrypto, tenantLogger);
+    const storeManager = new StoreManager(tenantRoot, tenantLogger);
+    const paymentManager = new PaymentManager(tenantRoot, secretCrypto, tenantLogger, (orderCodeOrId, paymentRef) =>
+      storeManager.markOrderPaidByRef(orderCodeOrId, paymentRef)
+    );
+    const studentWorkspace = new StudentWorkspaceManager(tenantRoot, tenantLogger);
+    const scope: TenantScope = {
+      userId: cleanUid,
+      rootDir: tenantRoot,
+      secretCrypto,
+      aiSettings,
+      storeManager,
+      paymentManager,
+      studentWorkspace,
+    };
+    this.tenantScopes.set(cleanUid, scope);
+    return scope;
+  }
+
+  private getWorkspaceDirForBot(botId: string, ownerUserId = 'admin'): string {
+    const cleanUid = String(ownerUserId || 'admin').replace(/[^a-zA-Z0-9_-]/g, '_') || 'admin';
+    if (cleanUid !== 'admin') {
+      const tenant = this.getTenantScope(cleanUid);
+      const userBotsRoot = resolveSafeSubpath(tenant.rootDir, 'bots');
+      fs.mkdirSync(userBotsRoot, { recursive: true });
+      return resolveSafeSubpath(userBotsRoot, botId);
+    }
+    if (botId === 'default') return this.storageRootDir;
+    const botsRoot = resolveSafeSubpath(this.storageRootDir, 'bots');
+    fs.mkdirSync(botsRoot, { recursive: true });
+    return resolveSafeSubpath(botsRoot, botId);
+  }
+
+  private createRuntimeForRecord(rec: StoredBotRecord): WhatsAppBotRuntime {
+    const existing = this.runtimes.get(rec.id);
+    if (existing) return existing;
+
+    const ownerUid = rec.ownerUserId || 'admin';
+    const tenant = this.getTenantScope(ownerUid);
+    const workspaceDir = this.getWorkspaceDirForBot(rec.id, ownerUid);
+    const runtime = new WhatsAppBotRuntime(workspaceDir, {
+      botId: rec.id,
+      botLabel: rec.label,
+      botEnabled: rec.enabled,
+      authNamespace: rec.id === 'default' ? process.env.SESSION_NAMESPACE || 'default' : 'default',
+      initialDefaults: rec.id === 'default' ? undefined : this.cloneConfig(this.globalConfig),
+      sharedForwardedDedup: this.sharedForwardedDedup,
+      sharedSecretCrypto: tenant.secretCrypto,
+      sharedAiSettings: tenant.aiSettings,
+      sharedPluginStore: this.sharedPluginStore,
+      sharedStoreManager: tenant.storeManager,
+      sharedPaymentManager: tenant.paymentManager,
+      sharedStudentWorkspace: tenant.studentWorkspace,
+      sharedRootDir: tenant.rootDir,
+      getDeviceLocationLabel: () => this.deviceContext.locationLabel,
+    });
+
+    runtime.setLocalSecurityProviders({
+      getLanDashboard: () => this.lanDashboardController,
+      getOwnerSecurity: () => this.localOwnerSecurity,
+    });
+
+    const unsubStatus = runtime.subscribeStatus((info) => {
+      for (const cb of this.botStatusListeners) cb(info);
+      this.emitSnapshotUpdate();
+    });
+    const unsubQr = runtime.subscribeQr((qrData) => {
+      for (const cb of this.botQrListeners) cb({ botId: rec.id, qrData });
+    });
+    const unsubLog = runtime.subscribeLogs((entry) => {
+      for (const cb of this.botLogListeners) cb(entry);
+    });
+
+    this.runtimes.set(rec.id, runtime);
+    this.runtimeUnsubs.set(rec.id, [unsubStatus, unsubQr, unsubLog]);
+    return runtime;
+  }
+
+  getStorageRootDir(): string {
+    return this.storageRootDir;
+  }
+
+  private loadDeviceContext(): DeviceContextState {
+    if (!fs.existsSync(this.deviceContextPath)) {
+      return {
+        locationLabel: 'Lokasi tidak tersedia',
+        locationPermissionGranted: false,
+        source: 'NONE',
+        updatedAtMs: Date.now(),
+      };
+    }
+    try {
+      const parsed = JSON.parse(
+        fs.readFileSync(this.deviceContextPath, 'utf8')
+      ) as Partial<DeviceContextState>;
+      return {
+        locationLabel: sanitizeLocationLabel(parsed.locationLabel),
+        locationPermissionGranted: Boolean(parsed.locationPermissionGranted),
+        source:
+          parsed.source === 'ANDROID_GEOCODER' || parsed.source === 'WEB_PREVIEW'
+            ? parsed.source
+            : 'NONE',
+        updatedAtMs:
+          typeof parsed.updatedAtMs === 'number' && Number.isFinite(parsed.updatedAtMs)
+            ? parsed.updatedAtMs
+            : Date.now(),
+      };
+    } catch {
+      return {
+        locationLabel: 'Lokasi tidak tersedia',
+        locationPermissionGranted: false,
+        source: 'NONE',
+        updatedAtMs: Date.now(),
+      };
+    }
+  }
+
+  getDeviceContext(): DeviceContextState {
+    return { ...this.deviceContext };
+  }
+
+  updateDeviceContext(input: {
+    locationLabel?: string;
+    locationPermissionGranted?: boolean;
+    source?: 'ANDROID_GEOCODER' | 'WEB_PREVIEW' | 'NONE';
+  }): DeviceContextState {
+    if (
+      typeof input.locationLabel === 'string' &&
+      /-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/.test(input.locationLabel)
+    ) {
+      throw new Error('Koordinat GPS mentah tidak diizinkan; hanya label kota/wilayah yang boleh disimpan.');
+    }
+    const next: DeviceContextState = {
+      locationLabel: sanitizeLocationLabel(
+        input.locationLabel !== undefined ? input.locationLabel : this.deviceContext.locationLabel
+      ),
+      locationPermissionGranted:
+        typeof input.locationPermissionGranted === 'boolean'
+          ? input.locationPermissionGranted
+          : this.deviceContext.locationPermissionGranted,
+      source:
+        input.source === 'ANDROID_GEOCODER' || input.source === 'WEB_PREVIEW' || input.source === 'NONE'
+          ? input.source
+          : this.deviceContext.source,
+      updatedAtMs: Date.now(),
+    };
+    this.deviceContext = next;
+    this.writeJsonAtomic(this.deviceContextPath, next);
+    return { ...next };
+  }
+
+  getSharedForwardedDedup(): Set<string> {
+    return this.sharedForwardedDedup;
+  }
+
+  getAiSettingsManager(): AiSettingsManager {
+    return this.sharedAiSettings;
+  }
+
+  getPluginStoreManager(): PluginStoreManager {
+    return this.sharedPluginStore;
+  }
+
+  getStoreManager(): StoreManager {
+    return this.sharedStoreManager;
+  }
+
+  getPaymentManager(): PaymentManager {
+    return this.sharedPaymentManager;
+  }
+
+  getUserAuthManager(): UserAuthManager {
+    return this.userAuthManager;
+  }
+
+  getLocalOwnerSecurity(): LocalOwnerSecurityManager {
+    return this.localOwnerSecurity;
+  }
+
+  setLanDashboardController(controller: LanDashboardController | null): void {
+    this.lanDashboardController = controller;
+  }
+
+  getLanDashboardController(): LanDashboardController | null {
+    return this.lanDashboardController;
+  }
+
+  getBotOwnerId(botId: string): string | null {
+    const rec = this.registryRecords.find((b) => b.id === botId);
+    return rec ? rec.ownerUserId || 'admin' : null;
+  }
+
+  assertBotOwnership(botId: string, userId: string): StoredBotRecord {
+    const rec = this.registryRecords.find((b) => b.id === botId);
+    if (!rec) {
+      throw new Error(`Bot "${botId}" tidak ditemukan.`);
+    }
+    const owner = rec.ownerUserId || 'admin';
+    if (owner !== userId) {
+      throw new BotAccessDeniedError(`Akses ditolak: bot "${botId}" bukan milik akun Anda.`);
+    }
+    return rec;
+  }
+
+  getRuntime(botId?: string): WhatsAppBotRuntime {
+    const requested = (botId || this.activeBotId || 'default').trim();
+    const target = this.runtimes.get(requested) ?? this.runtimes.get('default');
+    if (!target) {
+      throw new Error(`Bot runtime "${requested}" tidak ditemukan.`);
+    }
+    return target;
+  }
+
+  getRuntimeForUser(botId: string | undefined, userId: string): WhatsAppBotRuntime {
+    const requested = String(botId ?? '').trim();
+    if (requested) {
+      this.assertBotOwnership(requested, userId);
+      const rt = this.runtimes.get(requested);
+      if (!rt) throw new Error(`Bot runtime "${requested}" tidak ditemukan.`);
+      return rt;
+    }
+    const ownedRecords = this.registryRecords.filter((b) => (b.ownerUserId || 'admin') === userId);
+    if (ownedRecords.length === 0) {
+      throw new Error('Anda belum memiliki bot WhatsApp. Buat bot baru terlebih dahulu.');
+    }
+    const preferred =
+      ownedRecords.find((b) => b.id === this.activeBotId) ?? ownedRecords[0];
+    const rt = this.runtimes.get(preferred.id);
+    if (!rt) throw new Error('Bot runtime Anda tidak tersedia.');
+    return rt;
+  }
+
+  getDefaultRuntime(): WhatsAppBotRuntime {
+    return this.getRuntime('default');
+  }
+
+  getActiveBotId(): string {
+    return this.activeBotId;
+  }
+
+  setActiveBotId(botId: string, userId?: string): MultiBotSnapshot {
+    if (!this.runtimes.has(botId)) {
+      throw new Error(`Bot "${botId}" tidak ditemukan.`);
+    }
+    if (userId) {
+      this.assertBotOwnership(botId, userId);
+      return this.getSnapshotForUser(userId, botId);
+    }
+    this.activeBotId = botId;
+    this.saveRegistry();
+    this.runtimes
+      .get(botId)
+      ?.logExternal('INFO', 'SYSTEM', `Bot "${this.runtimes.get(botId)?.getBotLabel() ?? botId}" dipilih sebagai bot aktif.`);
+    const snap = this.getSnapshot();
+    this.emitSnapshotUpdate();
+    return snap;
+  }
+
+  getGlobalConfig(): AutoReadStoryConfig {
+    return this.cloneConfig(this.globalConfig);
+  }
+
+  updateGlobalConfig(
+    patch: Partial<AutoReadStoryConfig>,
+    applyToExistingBots = false
+  ): MultiBotSnapshot {
+    this.globalConfig = {
+      ...this.globalConfig,
+      ...patch,
+      emojis: Array.isArray(patch.emojis) ? [...patch.emojis] : [...this.globalConfig.emojis],
+      blackList: Array.isArray(patch.blackList) ? [...patch.blackList] : [...this.globalConfig.blackList],
+      whiteList: Array.isArray(patch.whiteList) ? [...patch.whiteList] : [...this.globalConfig.whiteList],
+      priorityNumbers: Array.isArray(patch.priorityNumbers)
+        ? [...patch.priorityNumbers]
+        : [...this.globalConfig.priorityNumbers],
+      commandPrefixes: Array.isArray(patch.commandPrefixes)
+        ? [...patch.commandPrefixes]
+        : [...(this.globalConfig.commandPrefixes ?? ['.', '#', '!', '/'])],
+    };
+    this.writeJsonAtomic(this.globalConfigPath, this.globalConfig);
+
+    if (applyToExistingBots) {
+      for (const rt of this.runtimes.values()) {
+        rt.updateConfig(patch);
+      }
+    }
+
+    const snap = this.getSnapshot();
+    this.emitSnapshotUpdate();
+    return snap;
+  }
+
+  addBot(input: {
+    label: string;
+    id?: string;
+    inheritGlobalConfig?: boolean;
+    ownerUserId?: string;
+    maxBotsForOwner?: number;
+  }): BotInstanceSummary {
+    const ownerUserId = String(input.ownerUserId || 'admin').replace(/[^a-zA-Z0-9_-]/g, '_') || 'admin';
+    const maxTotal = Math.max(5, Math.min(100, Number(process.env.MAX_TOTAL_BOTS || 25) || 25));
+    if (this.registryRecords.length >= maxTotal) {
+      throw new Error(`Batas maksimum total bot pada server (${maxTotal}) telah tercapai.`);
+    }
+    const maxPerOwner =
+      typeof input.maxBotsForOwner === 'number' && input.maxBotsForOwner >= 1
+        ? input.maxBotsForOwner
+        : Math.max(1, Number(process.env.MAX_BOTS_PER_USER || 5) || 5);
+    if (ownerUserId !== 'admin') {
+      const ownedCount = this.registryRecords.filter((b) => (b.ownerUserId || 'admin') === ownerUserId).length;
+      if (ownedCount >= maxPerOwner) {
+        throw new Error(`Batas maksimum ${maxPerOwner} bot untuk akun Anda telah tercapai.`);
+      }
+    }
+
+    const cleanLabel = String(input.label ?? '').trim();
+    if (!cleanLabel) {
+      throw new Error('Label bot wajib diisi.');
+    }
+    const baseSlug = (input.id || cleanLabel)
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 22);
+    const ownerPrefix = ownerUserId === 'admin' ? '' : `${ownerUserId.slice(0, 10)}_`;
+    let candidateId =
+      baseSlug && baseSlug !== 'default'
+        ? `${ownerPrefix}${baseSlug}`
+        : `${ownerPrefix}bot_${Date.now().toString(36)}`;
+    if (this.runtimes.has(candidateId) || candidateId === 'default') {
+      candidateId = `${candidateId}_${Date.now().toString(36).slice(-4)}`;
+    }
+
+    const rec: StoredBotRecord = {
+      id: candidateId,
+      label: cleanLabel,
+      ownerUserId,
+      enabled: true,
+      isDefault: false,
+      createdAtMs: Date.now(),
+    };
+
+    const tenant = this.getTenantScope(ownerUserId);
+    const workspaceDir = this.getWorkspaceDirForBot(rec.id, ownerUserId);
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    // Pass globalConfig only when inheritGlobalConfig !== false; otherwise strictly Section C defaults
+    const runtime = new WhatsAppBotRuntime(workspaceDir, {
+      botId: rec.id,
+      botLabel: rec.label,
+      botEnabled: rec.enabled,
+      authNamespace: 'default',
+      initialDefaults:
+        input.inheritGlobalConfig === false
+          ? this.cloneConfig(DEFAULT_SERVER_CONFIG)
+          : this.cloneConfig(this.globalConfig),
+      sharedForwardedDedup: this.sharedForwardedDedup,
+      sharedSecretCrypto: tenant.secretCrypto,
+      sharedAiSettings: tenant.aiSettings,
+      sharedPluginStore: this.sharedPluginStore,
+      sharedStoreManager: tenant.storeManager,
+      sharedPaymentManager: tenant.paymentManager,
+      sharedStudentWorkspace: tenant.studentWorkspace,
+      sharedRootDir: tenant.rootDir,
+      getDeviceLocationLabel: () => this.deviceContext.locationLabel,
+    });
+
+    const unsubStatus = runtime.subscribeStatus((info) => {
+      for (const cb of this.botStatusListeners) cb(info);
+      this.emitSnapshotUpdate();
+    });
+    const unsubQr = runtime.subscribeQr((qrData) => {
+      for (const cb of this.botQrListeners) cb({ botId: rec.id, qrData });
+    });
+    const unsubLog = runtime.subscribeLogs((entry) => {
+      for (const cb of this.botLogListeners) cb(entry);
+    });
+
+    this.runtimes.set(rec.id, runtime);
+    this.runtimeUnsubs.set(rec.id, [unsubStatus, unsubQr, unsubLog]);
+    this.registryRecords.push(rec);
+    this.saveRegistry();
+
+    const summary = this.buildSummary(rec, runtime);
+    runtime.logExternal('SUCCESS', 'SYSTEM', `Bot baru "${rec.label}" (${rec.id}) ditambahkan ke Multi-Bot.`);
+    this.emitSnapshotUpdate();
+    return summary;
+  }
+
+  async updateBot(
+    botId: string,
+    patch: { label?: string; enabled?: boolean }
+  ): Promise<BotInstanceSummary> {
+    const rec = this.registryRecords.find((b) => b.id === botId);
+    const runtime = this.runtimes.get(botId);
+    if (!rec || !runtime) {
+      throw new Error(`Bot "${botId}" tidak ditemukan.`);
+    }
+
+    if (typeof patch.label === 'string' && patch.label.trim()) {
+      rec.label = patch.label.trim();
+    }
+    if (typeof patch.enabled === 'boolean') {
+      rec.enabled = patch.enabled;
+      if (!patch.enabled) {
+        await runtime.stopBot();
+      }
+    }
+    runtime.setBotMetadata({ label: rec.label, enabled: rec.enabled });
+    runtime.logExternal(
+      'INFO',
+      'SYSTEM',
+      `Pengaturan bot "${rec.label}" diperbarui (enabled=${String(rec.enabled)}).`
+    );
+    this.saveRegistry();
+    this.emitSnapshotUpdate();
+    return this.buildSummary(rec, runtime);
+  }
+
+  async startBot(botId: string): Promise<BotRuntimeInfo> {
+    const rec = this.registryRecords.find((b) => b.id === botId);
+    const runtime = this.getRuntime(botId);
+    if (rec && !rec.enabled) {
+      throw new Error(`Bot "${rec.label}" sedang nonaktif (disabled). Aktifkan bot terlebih dahulu.`);
+    }
+    await runtime.startBot();
+    return runtime.getInfo();
+  }
+
+  async stopBot(botId: string): Promise<BotRuntimeInfo> {
+    const runtime = this.getRuntime(botId);
+    await runtime.stopBot();
+    return runtime.getInfo();
+  }
+
+  async reconnectBot(botId: string): Promise<BotRuntimeInfo> {
+    const rec = this.registryRecords.find((b) => b.id === botId);
+    const runtime = this.getRuntime(botId);
+    if (rec && !rec.enabled) {
+      throw new Error(`Bot "${rec.label}" sedang nonaktif (disabled). Aktifkan bot terlebih dahulu.`);
+    }
+    await runtime.reconnectBot();
+    return runtime.getInfo();
+  }
+
+  async requestQrPairing(botId: string, isRefresh = false): Promise<BotRuntimeInfo> {
+    const rec = this.registryRecords.find((b) => b.id === botId);
+    const runtime = this.getRuntime(botId);
+    if (rec && !rec.enabled) {
+      throw new Error(`Bot "${rec.label}" sedang nonaktif (disabled). Aktifkan bot terlebih dahulu.`);
+    }
+    return runtime.requestQrPairing(isRefresh);
+  }
+
+  async requestPairingCode(botId: string, phoneNumber: string): Promise<{ code: string; info: BotRuntimeInfo }> {
+    const rec = this.registryRecords.find((b) => b.id === botId);
+    const runtime = this.getRuntime(botId);
+    if (rec && !rec.enabled) {
+      throw new Error(`Bot "${rec.label}" sedang nonaktif (disabled). Aktifkan bot terlebih dahulu.`);
+    }
+    const code = await runtime.requestPairingCode(phoneNumber);
+    return { code, info: runtime.getInfo() };
+  }
+
+  async deleteBotSession(botId: string): Promise<BotRuntimeInfo> {
+    const runtime = this.getRuntime(botId);
+    await runtime.deleteSession();
+    return runtime.getInfo();
+  }
+
+  async removeBot(botId: string): Promise<MultiBotSnapshot> {
+    if (botId === 'default') {
+      throw new Error('Bot Utama (default) tidak dapat dihapus; gunakan Delete Session jika ingin reset sesi.');
+    }
+    const idx = this.registryRecords.findIndex((b) => b.id === botId);
+    if (idx === -1) {
+      throw new Error(`Bot "${botId}" tidak ditemukan.`);
+    }
+
+    const rec = this.registryRecords[idx];
+    const ownerUid = rec.ownerUserId || 'admin';
+    const runtime = this.runtimes.get(botId);
+    if (runtime) {
+      await runtime.shutdown();
+    }
+    const unsubs = this.runtimeUnsubs.get(botId) ?? [];
+    for (const u of unsubs) u();
+    this.runtimeUnsubs.delete(botId);
+    this.runtimes.delete(botId);
+    this.registryRecords.splice(idx, 1);
+
+    if (this.activeBotId === botId) {
+      this.activeBotId = 'default';
+    }
+    this.saveRegistry();
+
+    const workspaceDir = this.getWorkspaceDirForBot(botId, ownerUid);
+    if (fs.existsSync(workspaceDir)) {
+      fs.rmSync(workspaceDir, { recursive: true, force: true });
+    }
+
+    const snap = this.getSnapshot();
+    this.runtimes
+      .get(this.activeBotId)
+      ?.logExternal('WARN', 'SYSTEM', `Bot "${botId}" dihapus permanen dari Multi-Bot.`);
+    this.emitSnapshotUpdate();
+    return snap;
+  }
+
+  private buildSummary(rec: StoredBotRecord, runtime: WhatsAppBotRuntime): BotInstanceSummary {
+    return {
+      id: rec.id,
+      label: rec.label,
+      ownerUserId: rec.ownerUserId || 'admin',
+      enabled: rec.enabled,
+      isDefault: rec.isDefault,
+      workspaceDir: runtime.getStorageRootDir(),
+      createdAtMs: rec.createdAtMs,
+      info: runtime.getInfo(),
+      config: runtime.getConfig(),
+    };
+  }
+
+  getSnapshot(): MultiBotSnapshot {
+    const bots = this.registryRecords
+      .map((rec) => {
+        const rt = this.runtimes.get(rec.id);
+        return rt ? this.buildSummary(rec, rt) : null;
+      })
+      .filter((x): x is BotInstanceSummary => x !== null);
+
+    return {
+      activeBotId: this.activeBotId,
+      globalConfig: this.cloneConfig(this.globalConfig),
+      bots,
+    };
+  }
+
+  getSnapshotForUser(userId: string, preferredActiveBotId?: string): MultiBotSnapshot {
+    const bots = this.registryRecords
+      .filter((rec) => (rec.ownerUserId || 'admin') === userId)
+      .map((rec) => {
+        const rt = this.runtimes.get(rec.id);
+        return rt ? this.buildSummary(rec, rt) : null;
+      })
+      .filter((x): x is BotInstanceSummary => x !== null);
+
+    const active =
+      (preferredActiveBotId && bots.some((b) => b.id === preferredActiveBotId) ? preferredActiveBotId : '') ||
+      (bots.some((b) => b.id === this.activeBotId) ? this.activeBotId : bots[0]?.id ?? '');
+
+    return {
+      activeBotId: active,
+      globalConfig: this.cloneConfig(this.globalConfig),
+      bots,
+    };
+  }
+
+  async setDefaultBot(botId: string, userId?: string): Promise<MultiAccountAutomationSnapshot> {
+    const cleanId = String(botId ?? '').trim();
+    if (!this.runtimes.has(cleanId)) {
+      throw new Error(`Bot "${cleanId}" tidak ditemukan.`);
+    }
+    if (userId) {
+      this.assertBotOwnership(cleanId, userId);
+    }
+    for (const rec of this.registryRecords) {
+      rec.isDefault = rec.id === cleanId;
+    }
+    this.activeBotId = cleanId;
+    this.saveRegistry();
+    this.runtimes
+      .get(cleanId)
+      ?.logExternal('INFO', 'SYSTEM', `Akun bot "${cleanId}" dipilih sebagai bot default & aktif.`);
+    this.emitSnapshotUpdate();
+    return this.getMultiAccountAutomationOverview(userId);
+  }
+
+  async getMultiAccountAutomationOverview(userId?: string): Promise<MultiAccountAutomationSnapshot> {
+    const records = userId
+      ? this.registryRecords.filter((rec) => (rec.ownerUserId || 'admin') === userId)
+      : [...this.registryRecords];
+
+    const mapNormalizedState = (info: BotRuntimeInfo): MultiAccountNormalizedState => {
+      if (info.connectionState === 'CONNECTED') return 'CONNECTED';
+      if (info.connectionState === 'ERROR' || info.connectionState === 'LOGGED_OUT') return 'ERROR';
+      if (info.connectionState === 'RECONNECTING' || info.runtimeState === 'RECONNECTING') {
+        return 'RECOVERING';
+      }
+      if (
+        info.connectionState === 'QR_REQUIRED' ||
+        info.connectionState === 'PAIRING_CODE_REQUIRED'
+      ) {
+        return 'PAIRING';
+      }
+      if (info.connectionState === 'CONNECTING' || info.runtimeState === 'STARTING') {
+        return 'CONNECTING';
+      }
+      return 'DISCONNECTED';
+    };
+
+    const accounts: MultiAccountAutomationItem[] = [];
+    for (const rec of records) {
+      const rt = this.runtimes.get(rec.id);
+      if (!rt) continue;
+      const info = rt.getInfo();
+      const ga = rt.getGroupAutomationManager();
+      const gaStats = ga.getMultiAccountSummaryStats();
+      const effCfg = ga.resolveEffectiveConfig();
+      const telemetry = await rt.getMultiAccountTelemetry();
+
+      accounts.push({
+        botId: rec.id,
+        label: rec.label,
+        ownerUserId: rec.ownerUserId || 'admin',
+        enabled: rec.enabled,
+        isDefault: rec.isDefault,
+        isActive: rec.id === this.activeBotId,
+        normalizedState: mapNormalizedState(info),
+        rawConnectionState: info.connectionState,
+        lifecycleState: info.runtimeState ?? 'STOPPED',
+        phoneMasked: info.connectedPhone
+          ? maskPhoneNumber(info.connectedPhone, true)
+          : info.sessionExists
+            ? 'Sesi tersimpan (belum konek)'
+            : 'Belum paired',
+        groupsCount: telemetry.groupsCount,
+        groupsMetadataAvailable: telemetry.groupsMetadataAvailable,
+        activeFeaturesCount: gaStats.activeFeaturesCount,
+        totalRegistryFeatures: CUYARA_FEATURE_REGISTRY.length,
+        workflowsCount: gaStats.workflowsCount,
+        activeWorkflowsCount: gaStats.activeWorkflowsCount,
+        warningsCount: gaStats.warningsCount,
+        moderationTriggersCount: gaStats.moderationTriggersCount,
+        schedulerEnabled: telemetry.schedulerEnabled,
+        lastError: info.lastError,
+        lastActivityAtMs: telemetry.lastActivityAtMs,
+        isolationScopeNote: `Sesi, aturan grup, & workflow terisolasi khusus bot "${rec.id}". Izin admin grup dievaluasi terpisah per grup.`,
+        effectivePolicy: {
+          moderationIntelPolicy: effCfg.moderationIntelPolicy ?? 'WARN',
+          moderationSimulationMode: Boolean(effCfg.moderationSimulationMode),
+          welcomeEnabled: Boolean(effCfg.welcomeEnabled),
+          antiLinkEnabled: Boolean(effCfg.antiLinkEnabled),
+        },
+      });
+    }
+
+    const defaultRec = records.find((r) => r.isDefault) ?? records[0];
+    return {
+      activeBotId:
+        accounts.some((a) => a.botId === this.activeBotId)
+          ? this.activeBotId
+          : accounts[0]?.botId ?? this.activeBotId,
+      defaultBotId: defaultRec?.id ?? this.activeBotId,
+      accounts,
+      updatedAtMs: Date.now(),
+    };
+  }
+
+  listRuntimes(): WhatsAppBotRuntime[] {
+    return Array.from(this.runtimes.values());
+  }
+
+  async propagateDeviceHealth(
+    primaryRuntime: WhatsAppBotRuntime,
+    input: {
+      batteryPercent: number;
+      isCharging: boolean;
+      temperatureC: number;
+      thermalStatus?: string;
+      thermalStatusCode?: number;
+      source?: 'ANDROID' | 'MANUAL_TEST';
+    }
+  ) {
+    const primaryResult = await primaryRuntime.reportDeviceHealth(input);
+    for (const rt of this.runtimes.values()) {
+      if (rt !== primaryRuntime) {
+        rt.applyExternalDeviceHealth(input);
+      }
+    }
+    return primaryResult;
+  }
+
+  async reconnectEnabledBots(): Promise<{
+    reconnectedIds: string[];
+    healthyIds: string[];
+    skippedIds: string[];
+  }> {
+    const reconnectedIds: string[] = [];
+    const healthyIds: string[] = [];
+    const skippedIds: string[] = [];
+    for (const rec of this.registryRecords) {
+      const rt = this.runtimes.get(rec.id);
+      if (!rt || !rec.enabled) {
+        skippedIds.push(rec.id);
+        continue;
+      }
+      try {
+        const outcome = await rt.recoverAfterNetworkChange();
+        if (outcome === 'RECONNECTED') {
+          reconnectedIds.push(rec.id);
+        } else if (outcome === 'HEALTHY') {
+          healthyIds.push(rec.id);
+        } else {
+          skippedIds.push(rec.id);
+        }
+      } catch {
+        skippedIds.push(rec.id);
+      }
+    }
+    return { reconnectedIds, healthyIds, skippedIds };
+  }
+
+  async autoResumeEnabledBots(): Promise<string[]> {
+    const resumedIds: string[] = [];
+    for (const rec of this.registryRecords) {
+      const rt = this.runtimes.get(rec.id);
+      if (
+        !rt ||
+        !rec.enabled ||
+        rt.getDesiredState() !== 'STARTED' ||
+        !rt.hasSavedRegisteredSession() ||
+        rt.wasManuallyStopped()
+      ) {
+        continue;
+      }
+      const state = rt.getInfo().connectionState;
+      if (state === 'CONNECTED' || state === 'CONNECTING') {
+        continue;
+      }
+      try {
+        await rt.startBot();
+        resumedIds.push(rec.id);
+      } catch {
+        // Non-fatal during startup auto-resume
+      }
+    }
+    return resumedIds;
+  }
+
+  subscribeSnapshots(listener: (snap: MultiBotSnapshot) => void): () => void {
+    this.snapshotListeners.add(listener);
+    return () => {
+      this.snapshotListeners.delete(listener);
+    };
+  }
+
+  subscribeAllBotStatus(listener: (info: BotRuntimeInfo) => void): () => void {
+    this.botStatusListeners.add(listener);
+    return () => {
+      this.botStatusListeners.delete(listener);
+    };
+  }
+
+  subscribeAllBotQr(listener: (payload: { botId: string; qrData: string | null }) => void): () => void {
+    this.botQrListeners.add(listener);
+    return () => {
+      this.botQrListeners.delete(listener);
+    };
+  }
+
+  subscribeAllBotLogs(listener: (entry: BotLogEntry) => void): () => void {
+    this.botLogListeners.add(listener);
+    return () => {
+      this.botLogListeners.delete(listener);
+    };
+  }
+
+  private emitSnapshotUpdate(): void {
+    if (this.snapshotListeners.size === 0) return;
+    const snap = this.getSnapshot();
+    for (const cb of this.snapshotListeners) {
+      cb(snap);
+    }
+  }
+
+  async shutdownAll(): Promise<void> {
+    if (this.unsubSharedLogger) {
+      this.unsubSharedLogger();
+      this.unsubSharedLogger = null;
+    }
+    for (const unsubs of this.runtimeUnsubs.values()) {
+      for (const u of unsubs) u();
+    }
+    this.runtimeUnsubs.clear();
+    await Promise.all(Array.from(this.runtimes.values()).map((rt) => rt.shutdown()));
+  }
+}

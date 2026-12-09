@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CUYARA Core</string>
+    <string name="notification_channel_id">cuyara_core_runtime</string>
+    <string name="notification_channel_name">CUYARA Core Runtime Service</string>
+</resources>

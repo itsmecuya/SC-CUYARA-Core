@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "appPackageId": "com.cuyara.lite",
+  "appVersionName": "1.1.0",
+  "appVersionCode": 7,
+  "runtime": "javet-node-android-6.0.4",
+  "ffmpeg": "ffmpeg-kit-full-8.1.9",
+  "bundleSizeBytes": 17507942,
+  "bundleSha256": "eeb2e58492e64942",
+  "builtAtIso": "2026-12-09T15:18:13.640Z"
+}

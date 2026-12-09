@@ -1,0 +1,250 @@
+package com.cuyara.core.bridge
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import com.cuyara.core.service.StudentAlarmScheduler
+import com.cuyara.core.system.AppUpdateManager
+import com.cuyara.core.system.BackgroundReliabilityManager
+import org.json.JSONObject
+
+/**
+ * Bridge reliabilitas latar belakang & runtime lokal on-device (`window.__CuyaraCoreSystemBridge`).
+ */
+class SystemReliabilityBridge(
+    private val webView: WebView,
+    private val manager: BackgroundReliabilityManager,
+    private val appUpdateManager: AppUpdateManager,
+    private val onRequestNotifications: () -> Unit,
+    private val onRequestBatteryExemption: () -> Unit,
+    private val onOpenAutostart: () -> Unit,
+    private val onOpenOemBattery: () -> Unit,
+    private val onOpenAppPermissions: () -> Unit,
+    private val onRequestLocation: () -> Unit,
+    private val onRefreshLocation: () -> Unit,
+    private val onGetLocalRuntimeUrl: () -> String,
+    private val onGetLocalAuthToken: () -> String,
+    private val onGetLocalRuntimeStatusJson: () -> JSONObject,
+    private val onRestartLocalRuntime: () -> Unit
+) {
+    companion object {
+        const val JS_INTERFACE_NAME = "__CuyaraCoreSystemBridge"
+        private const val MANUAL_RESTART_DEBOUNCE_MS = 2500L
+    }
+
+    @JavascriptInterface
+    fun getReliabilityStatusJson(): String {
+        return manager.buildStatusJson().toString()
+    }
+
+    @JavascriptInterface
+    fun getLocalRuntimeUrl(): String {
+        return onGetLocalRuntimeUrl()
+    }
+
+    @JavascriptInterface
+    fun getLocalAuthToken(): String {
+        return onGetLocalAuthToken()
+    }
+
+    @JavascriptInterface
+    fun getLocalRuntimeStatusJson(): String {
+        return onGetLocalRuntimeStatusJson().toString()
+    }
+
+    @Volatile
+    private var lastRestartTriggerAtMs: Long = 0L
+
+    @JavascriptInterface
+    fun restartLocalRuntime() {
+        val now = System.currentTimeMillis()
+        if (now - lastRestartTriggerAtMs < MANUAL_RESTART_DEBOUNCE_MS) return
+        lastRestartTriggerAtMs = now
+        webView.post { onRestartLocalRuntime() }
+    }
+
+    @JavascriptInterface
+    fun requestNotifications() {
+        webView.post { onRequestNotifications() }
+    }
+
+    @JavascriptInterface
+    fun requestDisableBatteryOptimization() {
+        webView.post { onRequestBatteryExemption() }
+    }
+
+    @JavascriptInterface
+    fun openAutostartSettings() {
+        webView.post { onOpenAutostart() }
+    }
+
+    @JavascriptInterface
+    fun openOemBatterySettings() {
+        webView.post { onOpenOemBattery() }
+    }
+
+    @JavascriptInterface
+    fun openAppPermissionsSettings() {
+        webView.post { onOpenAppPermissions() }
+    }
+
+    @JavascriptInterface
+    fun requestLocationPermission() {
+        webView.post { onRequestLocation() }
+    }
+
+    @JavascriptInterface
+    fun refreshLocation() {
+        webView.post { onRefreshLocation() }
+    }
+
+    @JavascriptInterface
+    fun confirmAutostartEnabled(confirmed: Boolean): String {
+        manager.setAutostartConfirmedByUser(confirmed)
+        val json = manager.buildStatusJson().toString()
+        dispatchStatusToWeb(json)
+        return json
+    }
+
+    @JavascriptInterface
+    fun completeSetup(): String {
+        val current = manager.buildStatusJson()
+        val allReady = current.optBoolean("allRequiredReady", false)
+        if (allReady) {
+            manager.setSetupCompleted(true)
+        }
+        val updated = manager.buildStatusJson().toString()
+        dispatchStatusToWeb(updated)
+        return updated
+    }
+
+    @JavascriptInterface
+    fun getBackendUrl(): String {
+        val localUrl = onGetLocalRuntimeUrl()
+        if (localUrl.isNotEmpty()) return localUrl
+        return manager.getBackendUrl()
+    }
+
+    @JavascriptInterface
+    fun setBackendUrl(url: String): String {
+        return manager.setBackendUrl(url)
+    }
+
+    @JavascriptInterface
+    fun scheduleStudentAlarm(
+        alarmId: String,
+        title: String,
+        body: String,
+        triggerAtMs: Double,
+        category: String,
+        accountId: String
+    ): String {
+        val appCtx = webView.context.applicationContext
+        return StudentAlarmScheduler.scheduleAlarm(
+            context = appCtx,
+            alarmId = alarmId,
+            title = title,
+            body = body,
+            triggerAtMs = triggerAtMs.toLong(),
+            category = category,
+            accountId = accountId
+        ).toString()
+    }
+
+    @JavascriptInterface
+    fun cancelStudentAlarm(alarmId: String): String {
+        val appCtx = webView.context.applicationContext
+        return StudentAlarmScheduler.cancelAlarm(appCtx, alarmId).toString()
+    }
+
+    @JavascriptInterface
+    fun syncStudentAlarmsJson(alarmsJson: String, accountId: String): String {
+        val appCtx = webView.context.applicationContext
+        return StudentAlarmScheduler.syncAlarmsFromJson(appCtx, alarmsJson, accountId).toString()
+    }
+
+    @JavascriptInterface
+    fun getStudentAlarmCapabilitiesJson(): String {
+        val appCtx = webView.context.applicationContext
+        return StudentAlarmScheduler.getCapabilitiesJson(appCtx).toString()
+    }
+
+    @JavascriptInterface
+    fun openExactAlarmSettings() {
+        webView.post {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val ctx = webView.context
+                try {
+                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        data = Uri.parse("package:${ctx.packageName}")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    ctx.startActivity(intent)
+                } catch (_: Throwable) {
+                    onOpenAppPermissions()
+                }
+            } else {
+                onOpenAppPermissions()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun getAppVersionInfoJson(): String {
+        return appUpdateManager.getInstalledVersionInfoJson().toString()
+    }
+
+    @JavascriptInterface
+    fun startAppUpdateDownload(
+        downloadUrl: String,
+        expectedVersionCode: Double,
+        expectedSha256: String,
+        fileName: String
+    ): String {
+        return appUpdateManager.startDownloadAndVerify(
+            rawUrl = downloadUrl,
+            expectedVersionCode = expectedVersionCode.toLong(),
+            expectedSha256 = expectedSha256,
+            rawFileName = fileName
+        ).toString()
+    }
+
+    @JavascriptInterface
+    fun cancelAppUpdateDownload(): String {
+        return appUpdateManager.cancelDownload().toString()
+    }
+
+    @JavascriptInterface
+    fun installDownloadedApk(): String {
+        return appUpdateManager.installDownloadedApk().toString()
+    }
+
+    @JavascriptInterface
+    fun openUnknownSourcesSettings(): Boolean {
+        return appUpdateManager.openUnknownSourcesSettings()
+    }
+
+    fun dispatchStatusToWeb(statusJson: String = manager.buildStatusJson().toString()) {
+        val js = "window.__cuyaraOnReliabilityChanged && window.__cuyaraOnReliabilityChanged($statusJson);"
+        webView.post {
+            webView.evaluateJavascript(js, null)
+        }
+    }
+
+    fun dispatchLocalRuntimeToWeb(statusJson: String = onGetLocalRuntimeStatusJson().toString()) {
+        val js = "window.__cuyaraOnLocalRuntimeChanged && window.__cuyaraOnLocalRuntimeChanged($statusJson);"
+        webView.post {
+            webView.evaluateJavascript(js, null)
+        }
+    }
+
+    fun dispatchAppUpdateProgressToWeb(progressJson: String) {
+        val js = "window.__cuyaraOnAppUpdateProgress && window.__cuyaraOnAppUpdateProgress($progressJson);"
+        webView.post {
+            webView.evaluateJavascript(js, null)
+        }
+    }
+}
