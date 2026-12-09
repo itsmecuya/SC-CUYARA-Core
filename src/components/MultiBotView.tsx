@@ -3,16 +3,20 @@ import type {
   AutoReadStoryConfig,
   BotInstanceSummary,
   BotLanguage,
+  MultiAccountAutomationSnapshot,
   MultiBotSnapshot,
 } from '../core/autoReadStoryTypes';
 import { controlApiClient } from '../core/controlApiClient';
 import { formatPhoneWithSensor } from '../core/botBridge';
+import { formatIndonesianTimeOnly } from '../core/timeFormat';
 import { BotConnectionStateBadge } from './StatusPrimitives';
 import {
+  Activity,
   Bot,
   CheckCircle2,
   Edit3,
   Globe,
+  History,
   Play,
   Plus,
   QrCode,
@@ -68,6 +72,24 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
     botsSnapshot?.globalConfig ?? null
   );
   const [applyGlobalToExisting, setApplyGlobalToExisting] = useState(false);
+
+  // Unified WhatsApp Intelligence overview
+  const [intelOverview, setIntelOverview] = useState<MultiAccountAutomationSnapshot | null>(null);
+  const [expandedHistoryBotId, setExpandedHistoryBotId] = useState<string | null>(null);
+
+  const loadIntelOverview = async () => {
+    if (isMock) return;
+    try {
+      const ov = await controlApiClient.getMultiAccountAutomationOverview();
+      setIntelOverview(ov);
+    } catch {
+      // Non-fatal fallback to botsSnapshot metrics
+    }
+  };
+
+  useEffect(() => {
+    void loadIntelOverview();
+  }, [botsSnapshot?.bots.length, isMock]);
 
   useEffect(() => {
     if (botsSnapshot?.globalConfig) {
@@ -248,6 +270,23 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
 
   const bots = botsSnapshot?.bots ?? [];
   const connectedCount = bots.filter((b) => b.info.connectionState === 'CONNECTED').length;
+  const overviewMap = new Map(
+    (intelOverview?.accounts ?? []).map((acc) => [acc.botId, acc])
+  );
+  const avgHealthScore =
+    intelOverview && intelOverview.accounts.length > 0
+      ? Math.round(
+          intelOverview.accounts.reduce((sum, a) => sum + (a.healthScore ?? 100), 0) /
+            intelOverview.accounts.length
+        )
+      : bots.length > 0
+      ? Math.round((connectedCount / bots.length) * 100)
+      : 100;
+  const crashLoopLockedCount = (intelOverview?.accounts ?? []).filter(
+    (a) => a.crashLoopLocked
+  ).length;
+  const totalMsgIn = bots.reduce((sum, b) => sum + (b.info.stats.messagesIn ?? 0), 0);
+  const totalMsgOut = bots.reduce((sum, b) => sum + (b.info.stats.messagesOut ?? 0), 0);
 
   return (
     <div className="space-y-6">
@@ -258,13 +297,15 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
             <div className="flex items-center gap-2">
               <Bot className="h-5 w-5 text-[#10B981]" />
               <h2 className="font-display text-xl font-extrabold text-[#F1F5F9]">
-                {language === 'id' ? 'Multi-Bot WhatsApp Manager' : 'Multi-Bot WhatsApp Manager'}
+                {language === 'id'
+                  ? 'WhatsApp Intelligence Center & Multi-Bot'
+                  : 'WhatsApp Intelligence Center & Multi-Bot'}
               </h2>
             </div>
             <p className="mt-1 text-xs text-[#94A3B8]">
               {language === 'id'
-                ? 'Setiap nomor memiliki folder auth, socket Baileys, config fitur, listener, dan status runtime terisolasi.'
-                : 'Each number runs in an isolated workspace with separate Baileys socket, auth folder, config, and logs.'}
+                ? 'Setiap nomor memiliki folder auth, socket Baileys, skor kesehatan, riwayat koneksi, dan isolasi recovery mandiri.'
+                : 'Each number runs in an isolated workspace with separate Baileys socket, health score, connection history, and recovery isolation.'}
             </p>
           </div>
           <div className="flex items-center gap-3 text-xs">
@@ -273,12 +314,55 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => void onRefreshMultiBots()}
+              onClick={() => {
+                void onRefreshMultiBots();
+                void loadIntelOverview();
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 font-semibold text-[#F1F5F9] hover:border-[#06B6D4]"
             >
               <RefreshCw className="h-3.5 w-3.5 text-[#22D3EE]" />
               <span>Refresh</span>
             </button>
+          </div>
+        </div>
+
+        {/* Unified Multi-Account Health Strip */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Connected Accounts</p>
+            <p className="mt-0.5 font-mono text-base font-bold text-[#34D399] tabular-nums">
+              {connectedCount} / {bots.length}
+            </p>
+          </div>
+          <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Avg Health Score</p>
+            <p
+              className={`mt-0.5 font-mono text-base font-bold tabular-nums ${
+                avgHealthScore >= 80
+                  ? 'text-[#34D399]'
+                  : avgHealthScore >= 50
+                  ? 'text-[#FBBF24]'
+                  : 'text-[#FB7185]'
+              }`}
+            >
+              {avgHealthScore} / 100
+            </p>
+          </div>
+          <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Crash-Loop Locked</p>
+            <p
+              className={`mt-0.5 font-mono text-base font-bold tabular-nums ${
+                crashLoopLockedCount > 0 ? 'text-[#FB7185]' : 'text-[#22D3EE]'
+              }`}
+            >
+              {crashLoopLockedCount}
+            </p>
+          </div>
+          <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Total Traffic (In/Out)</p>
+            <p className="mt-0.5 font-mono text-base font-bold text-[#F1F5F9] tabular-nums">
+              {totalMsgIn} / {totalMsgOut}
+            </p>
           </div>
         </div>
 
@@ -349,6 +433,10 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
             bot.info.connectionState === 'QR_REQUIRED' ||
             bot.info.connectionState === 'PAIRING_CODE_REQUIRED' ||
             bot.info.connectionState === 'RECONNECTING';
+          const intelAcc = overviewMap.get(bot.id);
+          const healthScore = intelAcc?.healthScore ?? (bot.info.connectionState === 'CONNECTED' ? 100 : 75);
+          const recentConns = bot.info.connectionHistory ?? intelAcc?.recentConnections ?? [];
+          const historyExpanded = expandedHistoryBotId === bot.id;
 
           return (
             <div
@@ -408,6 +496,23 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                       {isSelected && (
                         <span className="rounded border border-[#10B981]/45 bg-[#10B981]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#34D399]">
                           ACTIVE CONSOLE
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                          healthScore >= 80
+                            ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                            : healthScore >= 50
+                            ? 'border-[#F59E0B]/45 bg-[#F59E0B]/10 text-[#FBBF24]'
+                            : 'border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FB7185]'
+                        }`}
+                      >
+                        <Activity className="h-3 w-3" />
+                        <span>{healthScore}/100</span>
+                      </span>
+                      {intelAcc?.crashLoopLocked && (
+                        <span className="rounded border border-[#F43F5E]/50 bg-[#F43F5E]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FB7185]">
+                          CRASH-LOOP LOCKED
                         </span>
                       )}
                     </div>
@@ -478,6 +583,42 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                     {bot.info.stats.messagesIn ?? 0} / {bot.info.stats.messagesOut ?? 0}
                   </p>
                 </div>
+              </div>
+
+              {/* Connection History Timeline Toggle */}
+              <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setExpandedHistoryBotId(historyExpanded ? null : bot.id)}
+                  className="flex w-full items-center justify-between text-left text-[#94A3B8] hover:text-[#F1F5F9]"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <History className="h-3.5 w-3.5 text-[#22D3EE]" />
+                    <span>Riwayat Koneksi ({recentConns.length})</span>
+                  </span>
+                  <span className="font-mono text-[10px] text-[#22D3EE]">
+                    {historyExpanded ? 'Tutup' : 'Lihat Timeline'}
+                  </span>
+                </button>
+                {historyExpanded && (
+                  <div className="mt-2 max-h-36 overflow-y-auto divide-y divide-[#1E293B]/70 border-t border-[#1E293B]/70 pt-1.5">
+                    {recentConns.length === 0 ? (
+                      <p className="py-1 text-[#94A3B8]">Belum ada transisi koneksi tercatat.</p>
+                    ) : (
+                      recentConns.slice(0, 10).map((evt) => (
+                        <div key={evt.id} className="flex items-center justify-between gap-2 py-1">
+                          <div className="min-w-0 truncate">
+                            <span className="font-mono text-[10px] text-[#34D399]">{evt.state}</span>{' '}
+                            <span className="text-[#94A3B8]">{evt.reason}</span>
+                          </div>
+                          <span className="shrink-0 font-mono text-[10px] text-[#94A3B8] tabular-nums">
+                            {formatIndonesianTimeOnly(evt.timestampMs)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
 
               {bot.info.lastError && (

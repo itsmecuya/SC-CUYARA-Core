@@ -4,6 +4,12 @@
  * Secrets & session tokens are NEVER written to browser localStorage/sessionStorage.
  */
 
+import type {
+  LanPairingChallengeInfo,
+  LanPermissionScope,
+  LanRemoteAuditEntry,
+} from './autoReadStoryTypes';
+
 export interface AuthUserAccount {
   id: string;
   username: string;
@@ -59,6 +65,8 @@ export interface LanDashboardTokenInfo {
   label: string;
   tokenPreview: string;
   botId?: string;
+  scope?: LanPermissionScope;
+  pairingId?: string;
   createdAtMs: number;
   expiresAtMs: number;
   revokedAtMs: number | null;
@@ -78,6 +86,8 @@ export interface LanDashboardStatusPayload {
   localUrl: string;
   activeTokenCount: number;
   tokens: LanDashboardTokenInfo[];
+  pairings?: LanPairingChallengeInfo[];
+  auditLogs?: LanRemoteAuditEntry[];
   publicExposureBlocked: boolean;
   ownerLockConfigured: boolean;
 }

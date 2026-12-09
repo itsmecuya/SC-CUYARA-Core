@@ -392,6 +392,7 @@ export interface BotRuntimeInfo {
     lastSeenPrivacy: WhatsAppPrivacyAudience;
     onlinePrivacy: WhatsAppOnlinePrivacyAudience;
   };
+  connectionHistory?: ConnectionHistoryEvent[];
 }
 
 export interface CommandExecutionResult {
@@ -475,6 +476,16 @@ export type PluginCategory =
 
 export type PluginLifecycleStatus = 'ACTIVE' | 'DISABLED' | 'ERROR' | 'INCOMPATIBLE';
 
+export interface PluginConfigBackupSnapshot {
+  id: string;
+  pluginId: string;
+  pluginName: string;
+  version: string;
+  reason: string;
+  createdAtMs: number;
+  config: Record<string, unknown>;
+}
+
 export interface PluginRuntimeRecord {
   id: string;
   name: string;
@@ -512,12 +523,32 @@ export interface PluginRuntimeRecord {
   pluginSourceType?: 'DIRECTORY' | 'SINGLE_FILE';
   access?: 'PUBLIC' | 'OWNER';
   recentLogs?: Array<{ timestampMs: number; level: string; message: string }>;
+  execCount?: number;
+  timeoutCount?: number;
+  avgDurationMs?: number;
+  maxDurationMs?: number;
+  lastExecutedAtMs?: number | null;
+  executionTimeoutMs?: number;
+  permissionsEnforced?: boolean;
+  compatibilityOk?: boolean;
+  compatibilityIssues?: string[];
 }
 
 export interface PluginHistoryEntry {
   id: string;
   pluginId: string;
-  action: 'ENABLED' | 'DISABLED' | 'INSTALLED' | 'UPDATED' | 'CONFIG_CHANGED' | 'ERROR' | 'RELOADED' | 'REMOVED';
+  action:
+    | 'ENABLED'
+    | 'DISABLED'
+    | 'INSTALLED'
+    | 'UPDATED'
+    | 'CONFIG_CHANGED'
+    | 'CONFIG_ROLLBACK'
+    | 'ERROR'
+    | 'TIMEOUT'
+    | 'COMPATIBILITY_WARN'
+    | 'RELOADED'
+    | 'REMOVED';
   detail: string;
   timestampMs: number;
 }
@@ -526,6 +557,7 @@ export interface PluginRegistrySnapshot {
   coreVersion: string;
   plugins: PluginRuntimeRecord[];
   history: PluginHistoryEntry[];
+  configBackups?: PluginConfigBackupSnapshot[];
 }
 
 export interface PriorityContactEntry {
@@ -540,12 +572,19 @@ export interface PriorityContactEntry {
   updatedAtMs: number;
 }
 
+export interface ForwardTargetEndpoint {
+  mode: ForwardTargetMode;
+  targetJid: string;
+  label?: string;
+}
+
 export interface ForwardingRule {
   id: string;
   scope: 'PLUGIN' | 'CONTACT' | 'CATEGORY';
   key: string;
   mode: ForwardTargetMode;
   targetJid: string;
+  extraTargets?: ForwardTargetEndpoint[];
   enabled: boolean;
   updatedAtMs: number;
 }
@@ -567,6 +606,9 @@ export interface ForwardingSnapshot {
   defaultTargetJid: string;
   rules: ForwardingRule[];
   history: ForwardingDeliveryLog[];
+  deliveredCount?: number;
+  failedCount?: number;
+  dedupSuppressedCount?: number;
 }
 
 export interface PrivateForwardDestination {
@@ -658,14 +700,33 @@ export interface AutomationAction {
   webhookId?: string;
 }
 
+export type AutomationConditionLogic = 'ALL' | 'ANY';
+
+export interface AutomationWorkflowBranch {
+  id: string;
+  label: string;
+  conditionLogic?: AutomationConditionLogic;
+  conditions: AutomationCondition[];
+  actions: AutomationAction[];
+}
+
 export interface AutomationWorkflow {
   id: string;
   name: string;
   description: string;
   enabled: boolean;
   trigger: AutomationTriggerType;
+  conditionLogic?: AutomationConditionLogic;
   conditions: AutomationCondition[];
   actions: AutomationAction[];
+  elseActions?: AutomationAction[];
+  branches?: AutomationWorkflowBranch[];
+  priority?: number;
+  maxRetries?: number;
+  retryDelayMs?: number;
+  timeoutMs?: number;
+  scheduleIntervalMinutes?: number;
+  lastScheduledAtMs?: number | null;
   executionCount: number;
   lastExecutedAtMs: number | null;
   lastError: string | null;
@@ -680,12 +741,22 @@ export interface AutomationExecutionLog {
   trigger: AutomationTriggerType;
   status: 'SUCCESS' | 'SKIPPED' | 'FAILED';
   detail: string;
+  correlationId?: string;
+  branchTaken?: string;
+  attempts?: number;
+  durationMs?: number;
   timestampMs: number;
 }
 
 export interface AutomationSnapshot {
   workflows: AutomationWorkflow[];
   logs: AutomationExecutionLog[];
+  queueSummary?: {
+    pending: number;
+    running: number;
+    completed: number;
+    failed: number;
+  };
 }
 
 export interface QrGenerationRecord {
@@ -2076,6 +2147,10 @@ export interface MultiAccountAutomationItem {
   lastError: string | null;
   lastActivityAtMs: number | null;
   isolationScopeNote: string;
+  healthScore?: number;
+  crashLoopLocked?: boolean;
+  connectionHistoryCount?: number;
+  recentConnections?: ConnectionHistoryEvent[];
   effectivePolicy?: {
     moderationIntelPolicy: ModerationIntelPolicy;
     moderationSimulationMode: boolean;
@@ -2247,6 +2322,7 @@ export type RuntimeRecoveryAction =
 export interface RuntimeIncidentRecord {
   id: string;
   timestampMs: number;
+  botId?: string;
   subsystem: 'RUNTIME' | 'WHATSAPP' | 'PLUGIN' | 'API' | 'ANDROID_HOST';
   cause: RuntimeIncidentCause;
   message: string;
@@ -2254,6 +2330,28 @@ export interface RuntimeIncidentRecord {
   outcome: 'RECORDED' | 'SUCCESS' | 'PARTIAL' | 'SKIPPED' | 'LOCKED' | 'FAILED';
   durationMs: number;
   attempt: number;
+}
+
+export interface RuntimeAccountRecoveryStatus {
+  botId: string;
+  label: string;
+  enabled: boolean;
+  connectionState: BotConnectionState;
+  runtimeState: BotRuntimeLifecycleState;
+  healthScore: number;
+  locked: boolean;
+  lockReason: string | null;
+  attemptsInWindow: number;
+  maxAttemptsInWindow: number;
+  backoffAttempt: number;
+  nextRetryDelayMs: number;
+  cooldownUntilMs: number | null;
+  lastFailureAtMs: number | null;
+  lastFailureCause: RuntimeIncidentCause | null;
+  lastRecoveryAtMs: number | null;
+  lastRecoveryAction: RuntimeRecoveryAction | null;
+  totalRecoveries: number;
+  lastError: string | null;
 }
 
 export interface RuntimeHealthDeduction {
@@ -2342,12 +2440,14 @@ export interface RuntimeIntelligenceSnapshot {
     batteryPercent: number | null;
   };
   crashLoopProtection: RuntimeCrashLoopStatus;
+  accountIsolation: Record<string, RuntimeAccountRecoveryStatus>;
   incidents: RuntimeIncidentRecord[];
 }
 
 export interface RuntimeIntelligenceRecoveryResult {
   ok: boolean;
   blockedByCrashLoop: boolean;
+  botId?: string;
   action: RuntimeRecoveryAction;
   resolvedAction: Exclude<RuntimeRecoveryAction, 'AUTO'>;
   cause: RuntimeIncidentCause;
@@ -2364,5 +2464,106 @@ export interface RuntimeIntelligenceDiagnosticReport {
   snapshot: RuntimeIntelligenceSnapshot;
   sanitizedNotes: string[];
 }
+
+// --- Unified Telemetry & Event Bus ---
+export type TelemetryEventSource =
+  | 'RUNTIME'
+  | 'RECOVERY'
+  | 'WATCHDOG'
+  | 'WORKFLOW'
+  | 'WHATSAPP'
+  | 'PLUGIN'
+  | 'REMOTE_LAN'
+  | 'AI_ASSISTANT'
+  | 'SECURITY'
+  | 'SYSTEM';
+
+export type TelemetryEventSeverity = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL';
+
+export interface CoreTelemetryEvent {
+  id: string;
+  timestampMs: number;
+  source: TelemetryEventSource;
+  category: string;
+  eventType: string;
+  severity: TelemetryEventSeverity;
+  botId?: string;
+  correlationId?: string;
+  outcome?: 'SUCCESS' | 'FAILED' | 'BLOCKED' | 'SKIPPED' | 'PENDING' | 'INFO';
+  message: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface CoreTelemetrySnapshot {
+  events: CoreTelemetryEvent[];
+  totalRecorded: number;
+  countsBySource: Record<string, number>;
+  countsBySeverity: Record<string, number>;
+  updatedAtMs: number;
+}
+
+export interface ConnectionHistoryEvent {
+  id: string;
+  timestampMs: number;
+  state: BotConnectionState;
+  previousState?: BotConnectionState;
+  reason?: string;
+  attempt?: number;
+  reconnectAttempt?: number;
+}
+
+export type LanPermissionScope = 'READ_ONLY' | 'OPERATOR' | 'ADMIN_LAN';
+export type LanDevicePairingStatus = 'PENDING' | 'APPROVED' | 'REVOKED' | 'EXPIRED';
+
+export interface LanPairingChallengeInfo {
+  pairingId: string;
+  pairingCode: string;
+  deviceLabel: string;
+  scope: LanPermissionScope;
+  botId?: string;
+  status: LanDevicePairingStatus;
+  createdAtMs: number;
+  expiresAtMs: number;
+  approvedAtMs: number | null;
+  clientIp: string | null;
+}
+
+export interface LanRemoteAuditEntry {
+  id: string;
+  timestampMs: number;
+  tokenId: string;
+  tokenLabel: string;
+  scope: LanPermissionScope;
+  clientIp: string;
+  method: string;
+  path: string;
+  allowed: boolean;
+  statusCode: number;
+  detail: string;
+}
+
+export type AiAssistMode =
+  | 'DRAFT_REPLY'
+  | 'SUMMARIZE'
+  | 'SUGGEST_WORKFLOW'
+  | 'WHATSAPP_QA'
+  | 'TROUBLESHOOT'
+  | 'DIAGNOSE'
+  | 'ACTIVITY_ANALYSIS'
+  | 'PLUGIN_ASSIST';
+
+export interface AiWorkflowDraftPreview {
+  workflow: Omit<
+    AutomationWorkflow,
+    'id' | 'executionCount' | 'lastExecutedAtMs' | 'lastError' | 'createdAtMs' | 'updatedAtMs'
+  >;
+  validationOk: boolean;
+  validationErrors: string[];
+  warnings: string[];
+  requiresApproval: boolean;
+  riskyActions: string[];
+  summary: string;
+}
+
 
 

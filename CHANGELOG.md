@@ -26,9 +26,22 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
 - **Audit Identitas GitHub & Setup Git Lokal:**
   - Membersihkan seluruh `33` referensi typo `itsmeecuya` menjadi `itsmecuya` (`itsmecuya/SC-CUYARA-Core` dan `itsmecuya/CUYARA-Core`) dan memverifikasi `0` sisa typo maupun kebocoran sesi/keystore.
   - Menginisialisasi repository Git lokal pada branch `main` dengan remote `origin -> https://github.com/itsmecuya/SC-CUYARA-Core.git`.
-- **Build Produksi, Asset Bundling & Regresi Penuh:**
-  - Membangun `dist/` via Vite (`vite build`) serta membundel `android/app/src/main/assets/` (`server-bundle.cjs` `16.75 MB`, `build-stamp.json` `com.cuyara.core` `1.0.0#1`, `web/`, dan `project.zip` `97` entri / `5432.3 KB`).
-  - Lulus `npm run lint` (`0` error), `260/260` tes backend & core (`npx tsx --test`), serta verifikasi browser Chromium nyata pada 14 area Control Center tanpa `pageerror` maupun API `5xx`.
+### Pembaruan Master Roadmap (6/6 Modul Inti + Unified Telemetry Bus)
+- **`CORE-INTELLIGENCE-01` (Intelligent Runtime & Self-Healing):**
+  - Penambahan `server/runtimeIntelligence.ts` dan `server/telemetryEventBus.ts` (`CoreTelemetryBus`) dengan pemantauan event-loop lag, CPU/RAM/storage, latensi API P95, crash-loop protection dengan exponential backoff + override manual, isolasi recovery per akun WhatsApp, auto-heal watchdog, dan laporan diagnostik JSON tersanitasi (`excludesCredentials: true`).
+- **`CORE-AUTOMATION-INTELLIGENCE-01` (Visual Automation Intelligence):**
+  - Peningkatan `server/automationEngine.ts` & `src/components/AutomationStudioView.tsx`: alur visual kondisional nyata (`IF` -> `ELSE-IF` branches -> `ELSE`), prioritas eksekusi, batas retry & timeout, antrean persistent/scheduler tick, riwayat eksekusi, toggle aktif/nonaktif, dan ekspor/impor workflow (`MERGE` / `REPLACE`).
+- **`CORE-WHATSAPP-INTELLIGENCE-01` (WhatsApp Intelligence Center & Multi-Destination Forwarding):**
+  - Peningkatan `server/forwardingRouter.ts`, `server/multiBotManager.ts`, `src/components/ControlRoutingView.tsx`, & `src/components/MultiBotView.tsx`: histori koneksi per akun, skor kesehatan & isolasi akun, analitik pesan & forwarding multi-tujuan (`extraTargets`) dengan deduplikasi JID & counter delivered/failed/dedup-suppressed.
+- **`CORE-PLUGIN-SECURITY-01` (Plugin Intelligence & Security):**
+  - Peningkatan `server/openPluginHost.ts` & `src/components/PluginEcosystemView.tsx`: sandbox fail-closed least-privilege (`permissions` check), execution timeout per plugin (`executionTimeoutMs`) + metrik performa (`execCount`, `timeoutCount`, `avgDurationMs`, `maxDurationMs`), diagnostik kompatibilitas dependensi/versi, serta auto-backup & rollback konfigurasi plugin (`rollbackPluginConfig`).
+- **`CORE-REMOTE-CONTROL-01` (Remote Control & LAN Dashboard Security):**
+  - Peningkatan `server/localSecurityManager.ts`, `server.ts`, `server/apiController.ts`, & `src/components/LocalSecurityLanPanel.tsx`: scope izin granular (`READ_ONLY`, `OPERATOR`, `ADMIN_LAN`), tantangan pairing perangkat LAN 6 karakter satu-kali-pakai (`/api/dashboard/lan/pairings*`), pembatas rate limit per-IP/token (`120 req/min` -> HTTP `429 LAN_RATE_LIMITED`), dan audit log perintah remote (`/api/dashboard/lan/audit`).
+- **`CORE-AI-ASSISTANT-01` (AI Automation Assistant & Diagnostics):**
+  - Peningkatan `server/geminiClient.ts`, `server/aiSettingsManager.ts`, `server/whatsappRuntime.ts`, `src/components/AutomationStudioView.tsx`, & `src/components/QrPdfAiToolsView.tsx`: dukungan 8 mode AI Assist termasuk `TROUBLESHOOT`, `DIAGNOSE`, `ACTIVITY_ANALYSIS`, dan `PLUGIN_ASSIST` dengan konteks diagnostik/telemetri/plugin tersanitasi (tanpa kredensial WA, PIN, token, atau API key), serta **AI Workflow Draft Generator** (`POST /api/bot/ai/workflow-draft`) dengan validasi schema (`validateWorkflowDraft`), deteksi aksi berisiko, dan wajib persetujuan review sebelum dimuat ke editor (`enabled: false`).
+- **Build Produksi, Asset Bundling & Regresi Penuh Terkini:**
+  - Membangun `dist/` via Vite (`vite build`) serta membundel `android/app/src/main/assets/` (`server-bundle.cjs` `16.88 MB` sha `5d575a1a66afa99d`, `build-stamp.json` `com.cuyara.core` `1.0.0#1`, `web/`, dan `project.zip` `99` entri / `5480.3 KB`).
+  - Lulus `npm run lint` (`0` error), serta **265/265** tes backend & core (`npx tsx --test --test-concurrency=1 src/core/*.test.ts server/*.test.ts`), termasuk `server/masterRoadmapModules.test.ts` yang mencakup ke-6 modul Master Roadmap dan `CoreTelemetryBus`.
 - **Status Pending (Di Luar Sandbox):**
   - Push branch `main` ke `itsmecuya/SC-CUYARA-Core`, pembuatan repository publik `itsmecuya/CUYARA-Core`, konfigurasi secret `CUYARA_CORE_*`, kompilasi Debug/Release APK Android via Gradle/CI (JDK/Android SDK/keystore tidak tersedia di kontainer), verifikasi `apksigner`/16 KB, dan uji perangkat Android fisik berdampingan dengan CUYARA Lite.
 
@@ -44,3 +57,4 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
 | **Arsitektur (ABI)** | `arm64-v8a` |
 | **Kompatibilitas Native** | 16 KB ELF Page-Size Aligned (Android 15+) |
 | **Signing Scheme** | APK Signature Scheme v2 & v3 (Key alias `cuyara-core`) |
+

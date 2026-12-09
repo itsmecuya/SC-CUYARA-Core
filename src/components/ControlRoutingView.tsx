@@ -5,6 +5,7 @@ import type {
   ContactMonitorEntry,
   ForwardingRule,
   ForwardingSnapshot,
+  ForwardTargetEndpoint,
   ForwardTargetMode,
   KeywordAlertRule,
   PriorityContactEntry,
@@ -85,6 +86,10 @@ export const ControlRoutingView: React.FC<ControlRoutingViewProps> = ({
   const [ruleKey, setRuleKey] = useState('anti-delete');
   const [ruleMode, setRuleMode] = useState<ForwardTargetMode>('NUMBER');
   const [ruleTargetJid, setRuleTargetJid] = useState('');
+  const [ruleExtraTargets, setRuleExtraTargets] = useState<ForwardTargetEndpoint[]>([]);
+  const [extraTargetMode, setExtraTargetMode] = useState<ForwardTargetMode>('NUMBER');
+  const [extraTargetJid, setExtraTargetJid] = useState('');
+  const [extraTargetLabel, setExtraTargetLabel] = useState('');
 
   // Alerts & Monitor forms
   const [alertKeyword, setAlertKeyword] = useState('');
@@ -229,6 +234,10 @@ export const ControlRoutingView: React.FC<ControlRoutingViewProps> = ({
     setRuleKey('anti-delete');
     setRuleMode('NUMBER');
     setRuleTargetJid('');
+    setRuleExtraTargets([]);
+    setExtraTargetMode('NUMBER');
+    setExtraTargetJid('');
+    setExtraTargetLabel('');
   };
 
   const handleEditForwardRule = (rule: ForwardingRule) => {
@@ -237,8 +246,24 @@ export const ControlRoutingView: React.FC<ControlRoutingViewProps> = ({
     setRuleKey(rule.key);
     setRuleMode(rule.mode);
     setRuleTargetJid(rule.targetJid);
+    setRuleExtraTargets(rule.extraTargets ? rule.extraTargets.map((t) => ({ ...t })) : []);
     setErrorMsg(null);
     setNoticeMsg(null);
+  };
+
+  const handleAddExtraTarget = () => {
+    if (ruleExtraTargets.length >= 6) return;
+    if (extraTargetMode !== 'OWNER' && !extraTargetJid.trim()) return;
+    setRuleExtraTargets((prev) => [
+      ...prev,
+      {
+        mode: extraTargetMode,
+        targetJid: extraTargetMode === 'OWNER' ? '' : extraTargetJid.trim(),
+        ...(extraTargetLabel.trim() ? { label: extraTargetLabel.trim() } : {}),
+      },
+    ]);
+    setExtraTargetJid('');
+    setExtraTargetLabel('');
   };
 
   const handleToggleForwardRule = async (rule: ForwardingRule) => {
@@ -252,6 +277,7 @@ export const ControlRoutingView: React.FC<ControlRoutingViewProps> = ({
         key: rule.key,
         mode: rule.mode,
         targetJid: rule.targetJid,
+        extraTargets: rule.extraTargets,
         enabled: !rule.enabled,
       });
       setForwarding(snap);
@@ -287,6 +313,7 @@ export const ControlRoutingView: React.FC<ControlRoutingViewProps> = ({
         key: ruleKey.trim(),
         mode: ruleMode,
         targetJid: ruleMode === 'OWNER' ? '' : ruleTargetJid.trim(),
+        extraTargets: ruleExtraTargets.length > 0 ? ruleExtraTargets : undefined,
         enabled: existing ? existing.enabled : true,
       });
       setForwarding(snap);
@@ -711,6 +738,27 @@ export const ControlRoutingView: React.FC<ControlRoutingViewProps> = ({
             </span>
           </div>
 
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Delivered</p>
+              <p className="font-mono text-sm font-bold text-[#34D399] tabular-nums">
+                {forwarding?.deliveredCount ?? 0}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Failed</p>
+              <p className="font-mono text-sm font-bold text-[#FB7185] tabular-nums">
+                {forwarding?.failedCount ?? 0}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Dedup Skipped</p>
+              <p className="font-mono text-sm font-bold text-[#22D3EE] tabular-nums">
+                {forwarding?.dedupSuppressedCount ?? 0}
+              </p>
+            </div>
+          </div>
+
           <div className="grid gap-6 lg:grid-cols-12">
             <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-5 space-y-5">
               <form onSubmit={(e) => void handleSaveDefaultForward(e)} className="space-y-3">
@@ -893,6 +941,67 @@ export const ControlRoutingView: React.FC<ControlRoutingViewProps> = ({
                     ))}
                   </select>
                 )}
+
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-[#94A3B8]">
+                      Tujuan Ekstra / Multi-Destination ({ruleExtraTargets.length}/6)
+                    </span>
+                  </div>
+                  {ruleExtraTargets.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {ruleExtraTargets.map((et, idx) => (
+                        <span
+                          key={`${et.mode}-${et.targetJid}-${idx}`}
+                          className="inline-flex items-center gap-1 rounded border border-[#06B6D4]/40 bg-[#06B6D4]/10 px-2 py-0.5 font-mono text-[10px] text-[#22D3EE]"
+                        >
+                          <span>
+                            {et.label ? `${et.label} · ` : ''}
+                            {et.mode} {et.targetJid || 'OWNER'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRuleExtraTargets((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="text-[#FB7185] hover:text-[#F1F5F9]"
+                            aria-label="Hapus tujuan ekstra"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-12 gap-1.5">
+                    <select
+                      value={extraTargetMode}
+                      onChange={(e) => setExtraTargetMode(e.target.value as ForwardTargetMode)}
+                      className="col-span-4 rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[11px] text-[#F1F5F9]"
+                    >
+                      <option value="NUMBER">NUMBER</option>
+                      <option value="GROUP">GROUP</option>
+                      <option value="OWNER">OWNER</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={extraTargetJid}
+                      disabled={extraTargetMode === 'OWNER'}
+                      onChange={(e) => setExtraTargetJid(e.target.value)}
+                      placeholder={extraTargetMode === 'OWNER' ? 'Owner' : '628xx / xxx@g.us'}
+                      className="col-span-5 rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 font-mono text-[11px] text-[#F1F5F9] disabled:opacity-50"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddExtraTarget}
+                      disabled={ruleExtraTargets.length >= 6}
+                      className="col-span-3 rounded border border-[#10B981]/45 bg-[#10B981]/10 px-2 py-1 text-[11px] font-semibold text-[#34D399] disabled:opacity-45"
+                    >
+                      + Target
+                    </button>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={mutating}
@@ -914,14 +1023,28 @@ export const ControlRoutingView: React.FC<ControlRoutingViewProps> = ({
                   ) : (
                     forwarding?.rules.map((r) => (
                       <div key={r.id} className="flex items-center justify-between gap-2 p-3 text-xs">
-                        <div className="min-w-0 flex-1 break-words">
-                          <span className="font-mono text-[#22D3EE]">
-                            [{r.scope}:{r.key}]
-                          </span>{' '}
-                          <span className="text-[#94A3B8]">-&gt;</span>{' '}
-                          <span className="font-mono text-[#F1F5F9] break-all">
-                            {r.mode} {r.targetJid}
-                          </span>
+                        <div className="min-w-0 flex-1 break-words space-y-1">
+                          <div>
+                            <span className="font-mono text-[#22D3EE]">
+                              [{r.scope}:{r.key}]
+                            </span>{' '}
+                            <span className="text-[#94A3B8]">-&gt;</span>{' '}
+                            <span className="font-mono text-[#F1F5F9] break-all">
+                              {r.mode} {r.targetJid}
+                            </span>
+                          </div>
+                          {r.extraTargets && r.extraTargets.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {r.extraTargets.map((et, idx) => (
+                                <span
+                                  key={`${r.id}-et-${idx}`}
+                                  className="rounded border border-[#06B6D4]/35 bg-[#06B6D4]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]"
+                                >
+                                  +{et.mode} {et.targetJid || 'OWNER'}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button

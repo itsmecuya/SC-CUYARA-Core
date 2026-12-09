@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type {
+  AiAssistMode,
   AiProviderId,
   AiProviderPublicSettings,
   AiProviderTestResult,
@@ -120,9 +121,7 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
   const [confirmDeleteKey, setConfirmDeleteKey] = useState(false);
   const [confirmResetAi, setConfirmResetAi] = useState(false);
 
-  const [aiMode, setAiMode] = useState<
-    'DRAFT_REPLY' | 'SUMMARIZE' | 'SUGGEST_WORKFLOW' | 'WHATSAPP_QA'
-  >('DRAFT_REPLY');
+  const [aiMode, setAiMode] = useState<AiAssistMode>('DRAFT_REPLY');
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiResponse, setAiResponse] = useState<{
     configured: boolean;
@@ -1870,17 +1869,17 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
             <form onSubmit={(e) => void handleRunAi(e)} className="space-y-3 text-xs">
               <select
                 value={aiMode}
-                onChange={(e) =>
-                  setAiMode(
-                    e.target.value as 'DRAFT_REPLY' | 'SUMMARIZE' | 'SUGGEST_WORKFLOW' | 'WHATSAPP_QA'
-                  )
-                }
+                onChange={(e) => setAiMode(e.target.value as AiAssistMode)}
                 className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
               >
                 <option value="DRAFT_REPLY">Draft Balasan Chat</option>
                 <option value="WHATSAPP_QA">Tanya Jawab WhatsApp (`#ai`)</option>
                 <option value="SUMMARIZE">Ringkas Percakapan / Log</option>
                 <option value="SUGGEST_WORKFLOW">Saran Aturan Automation Studio</option>
+                <option value="TROUBLESHOOT">Troubleshoot Runtime (Konteks Tersanitasi)</option>
+                <option value="DIAGNOSE">Diagnosa Kesehatan Sistem (Konteks Tersanitasi)</option>
+                <option value="ACTIVITY_ANALYSIS">Analisis Aktivitas & Telemetri</option>
+                <option value="PLUGIN_ASSIST">Bantuan Keamanan & Izin Plugin</option>
               </select>
               <textarea
                 rows={4}

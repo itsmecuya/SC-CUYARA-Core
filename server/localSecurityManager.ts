@@ -4,6 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveSafeSubpath } from './configManager.ts';
 import { SecretCrypto } from './secretCrypto.ts';
+import type {
+  LanPairingChallengeInfo,
+  LanPermissionScope,
+  LanRemoteAuditEntry,
+} from './types.ts';
 
 const OWNER_LOCK_FILE = 'owner-lock.enc';
 const LAN_TOKENS_FILE = 'lan-dashboard-tokens.enc';
@@ -14,6 +19,7 @@ const WA_RECOVERY_OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const DEFAULT_LAN_TOKEN_TTL_MIN = 120; // 2 hours
 const MIN_LAN_TOKEN_TTL_MIN = 5;
 const MAX_LAN_TOKEN_TTL_MIN = 24 * 60; // 24 hours
+const DEFAULT_PAIRING_TTL_MIN = 10;
 
 interface HashedRecoveryCode {
   id: string;
@@ -64,6 +70,8 @@ export interface StoredLanDashboardToken {
   tokenHash: string;
   tokenPreview: string;
   botId?: string;
+  scope?: LanPermissionScope;
+  pairingId?: string;
   createdAtMs: number;
   expiresAtMs: number;
   revokedAtMs: number | null;
@@ -76,6 +84,8 @@ export interface PublicLanDashboardToken {
   label: string;
   tokenPreview: string;
   botId?: string;
+  scope: LanPermissionScope;
+  pairingId?: string;
   createdAtMs: number;
   expiresAtMs: number;
   revokedAtMs: number | null;
@@ -89,6 +99,7 @@ export interface PublicLanDashboardToken {
 interface StoredLanTokensFile {
   version: 1;
   tokens: StoredLanDashboardToken[];
+  pairings?: LanPairingChallengeInfo[];
 }
 
 export interface LanInterfaceInfo {
@@ -106,6 +117,8 @@ export interface LanDashboardStatusSnapshot {
   localUrl: string;
   activeTokenCount: number;
   tokens: PublicLanDashboardToken[];
+  pairings: LanPairingChallengeInfo[];
+  auditLogs: LanRemoteAuditEntry[];
   publicExposureBlocked: boolean;
   ownerLockConfigured: boolean;
 }
@@ -118,6 +131,8 @@ export interface LanDashboardController {
     label?: string;
     ttlMinutes?: number;
     botId?: string;
+    scope?: LanPermissionScope;
+    pairingId?: string;
     autoStart?: boolean;
   }) => Promise<{
     token: string;
@@ -131,6 +146,32 @@ export interface LanDashboardController {
   revokeToken: (tokenId: string) => boolean;
   revokeAllTokens: () => number;
   verifyToken: (rawToken: string, clientIp?: string | null) => PublicLanDashboardToken | null;
+  listPairings: () => LanPairingChallengeInfo[];
+  createPairing: (options?: {
+    deviceLabel?: string;
+    scope?: LanPermissionScope;
+    botId?: string;
+    ttlMinutes?: number;
+    autoStart?: boolean;
+  }) => Promise<{ pairing: LanPairingChallengeInfo; status: LanDashboardStatusSnapshot }>;
+  claimPairing: (input: {
+    pairingCode: string;
+    clientIp?: string | null;
+    deviceLabel?: string;
+  }) => Promise<{
+    token: string;
+    record: PublicLanDashboardToken;
+    pairing: LanPairingChallengeInfo;
+    url: string;
+    localUrl: string;
+    lanIps: string[];
+    port: number;
+    expiresAtMs: number;
+  }>;
+  revokePairing: (pairingId: string) => boolean;
+  checkRateLimit: (key: string, maxRequests?: number, windowMs?: number) => boolean;
+  recordAudit: (entry: Omit<LanRemoteAuditEntry, 'id' | 'timestampMs'>) => void;
+  listAuditLogs: (limit?: number) => LanRemoteAuditEntry[];
 }
 
 function timingSafeHexEqual(a: string, b: string): boolean {
@@ -973,36 +1014,55 @@ export class LocalOwnerSecurityManager {
   }
 }
 
+export function normalizeLanScope(scope: unknown): LanPermissionScope {
+  if (scope === 'READ_ONLY' || scope === 'ADMIN_LAN' || scope === 'OPERATOR') {
+    return scope;
+  }
+  return 'OPERATOR';
+}
+
 export class LanDashboardTokenManager {
   private readonly filePath: string;
   private readonly cryptoBox: SecretCrypto;
   private tokens: StoredLanDashboardToken[] = [];
+  private pairings: LanPairingChallengeInfo[] = [];
+  private auditLogs: LanRemoteAuditEntry[] = [];
+  private readonly rateBuckets = new Map<string, number[]>();
 
   constructor(storageRootDir: string) {
     const resolvedRoot = path.resolve(storageRootDir);
     fs.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, LAN_TOKENS_FILE);
     this.cryptoBox = new SecretCrypto(resolvedRoot);
-    this.tokens = this.loadTokens();
+    const loaded = this.loadState();
+    this.tokens = loaded.tokens;
+    this.pairings = loaded.pairings;
   }
 
-  private loadTokens(): StoredLanDashboardToken[] {
-    if (!fs.existsSync(this.filePath)) return [];
+  private loadState(): { tokens: StoredLanDashboardToken[]; pairings: LanPairingChallengeInfo[] } {
+    if (!fs.existsSync(this.filePath)) return { tokens: [], pairings: [] };
     try {
       const encrypted = fs.readFileSync(this.filePath, 'utf8').trim();
-      if (!encrypted) return [];
+      if (!encrypted) return { tokens: [], pairings: [] };
       const parsed = JSON.parse(this.cryptoBox.decrypt(encrypted)) as Partial<StoredLanTokensFile>;
-      if (!Array.isArray(parsed.tokens)) return [];
-      return parsed.tokens.slice(0, 100);
+      return {
+        tokens: Array.isArray(parsed.tokens) ? parsed.tokens.slice(0, 100) : [],
+        pairings: Array.isArray(parsed.pairings) ? parsed.pairings.slice(0, 40) : [],
+      };
     } catch {
-      return [];
+      return { tokens: [], pairings: [] };
     }
   }
 
   private saveTokens(): void {
-    // Keep only most recent 50 tokens to bound file size
+    // Keep only most recent 50 tokens and 30 pairings to bound file size
     this.tokens = this.tokens.slice(0, 50);
-    const payload: StoredLanTokensFile = { version: 1, tokens: this.tokens };
+    this.pairings = this.pairings.slice(0, 30);
+    const payload: StoredLanTokensFile = {
+      version: 1,
+      tokens: this.tokens,
+      pairings: this.pairings,
+    };
     const encrypted = this.cryptoBox.encrypt(JSON.stringify(payload));
     const tmp = `${this.filePath}.tmp`;
     fs.writeFileSync(tmp, encrypted, { encoding: 'utf8', mode: 0o600 });
@@ -1018,6 +1078,8 @@ export class LanDashboardTokenManager {
       label: rec.label,
       tokenPreview: rec.tokenPreview,
       botId: rec.botId,
+      scope: normalizeLanScope(rec.scope),
+      pairingId: rec.pairingId,
       createdAtMs: rec.createdAtMs,
       expiresAtMs: rec.expiresAtMs,
       revokedAtMs: rec.revokedAtMs,
@@ -1033,6 +1095,8 @@ export class LanDashboardTokenManager {
     label?: string;
     ttlMinutes?: number;
     botId?: string;
+    scope?: LanPermissionScope;
+    pairingId?: string;
   }): { token: string; record: PublicLanDashboardToken } {
     const rawMin = Number(options?.ttlMinutes ?? DEFAULT_LAN_TOKEN_TTL_MIN);
     const ttlMinutes = Number.isFinite(rawMin)
@@ -1047,6 +1111,8 @@ export class LanDashboardTokenManager {
       tokenHash: sha256Hex(rawToken),
       tokenPreview: `${rawToken.slice(0, 8)}••••${rawToken.slice(-4)}`,
       botId: options?.botId?.trim() || undefined,
+      scope: normalizeLanScope(options?.scope),
+      pairingId: options?.pairingId,
       createdAtMs: now,
       expiresAtMs: now + ttlMinutes * 60_000,
       revokedAtMs: null,
@@ -1105,5 +1171,157 @@ export class LanDashboardTokenManager {
     }
     if (count > 0) this.saveTokens();
     return count;
+  }
+
+  createPairingChallenge(options?: {
+    deviceLabel?: string;
+    scope?: LanPermissionScope;
+    botId?: string;
+    ttlMinutes?: number;
+  }): LanPairingChallengeInfo {
+    const rawMin = Number(options?.ttlMinutes ?? DEFAULT_PAIRING_TTL_MIN);
+    const ttlMin = Number.isFinite(rawMin) ? Math.max(2, Math.min(60, Math.floor(rawMin))) : DEFAULT_PAIRING_TTL_MIN;
+    const now = Date.now();
+    const challenge: LanPairingChallengeInfo = {
+      pairingId: `pair_${crypto.randomBytes(6).toString('hex')}`,
+      pairingCode: generateHumanSafeChars(6),
+      deviceLabel: String(options?.deviceLabel ?? '').trim().slice(0, 60) || 'Perangkat LAN Baru',
+      scope: normalizeLanScope(options?.scope),
+      botId: options?.botId?.trim() || undefined,
+      status: 'PENDING',
+      createdAtMs: now,
+      expiresAtMs: now + ttlMin * 60_000,
+      approvedAtMs: null,
+      clientIp: null,
+    };
+    this.pairings.unshift(challenge);
+    this.saveTokens();
+    return { ...challenge };
+  }
+
+  listPairingChallenges(): LanPairingChallengeInfo[] {
+    const now = Date.now();
+    let mutated = false;
+    for (const p of this.pairings) {
+      if (p.status === 'PENDING' && now >= p.expiresAtMs) {
+        p.status = 'EXPIRED';
+        mutated = true;
+      }
+    }
+    if (mutated) this.saveTokens();
+    return this.pairings.map((p) => ({ ...p }));
+  }
+
+  claimPairingChallenge(input: {
+    pairingCode: string;
+    clientIp?: string | null;
+    deviceLabel?: string;
+  }): {
+    token: string;
+    record: PublicLanDashboardToken;
+    pairing: LanPairingChallengeInfo;
+  } {
+    const clientIpNorm = normalizeIp(input.clientIp);
+    if (input.clientIp && !isPrivateLanIp(input.clientIp)) {
+      throw new Error('Klaim pairing hanya diizinkan dari jaringan Wi-Fi / LAN lokal.');
+    }
+    const cleanCode = String(input.pairingCode ?? '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    if (cleanCode.length < 6) {
+      throw new Error('Kode pairing LAN harus terdiri dari 6 karakter.');
+    }
+    const now = Date.now();
+    let matched: LanPairingChallengeInfo | null = null;
+    for (const p of this.pairings) {
+      if (p.status === 'PENDING' && now >= p.expiresAtMs) {
+        p.status = 'EXPIRED';
+        continue;
+      }
+      if (p.status === 'PENDING' && timingSafeHexEqual(cleanCode, p.pairingCode.toUpperCase())) {
+        matched = p;
+        break;
+      }
+    }
+    if (!matched) {
+      throw new Error('Kode pairing LAN tidak valid, sudah digunakan, dicabut, atau kedaluwarsa.');
+    }
+    matched.status = 'APPROVED';
+    matched.approvedAtMs = now;
+    matched.clientIp = clientIpNorm;
+    if (input.deviceLabel && input.deviceLabel.trim()) {
+      matched.deviceLabel = input.deviceLabel.trim().slice(0, 60);
+    }
+
+    const issued = this.issueToken({
+      label: `Pair: ${matched.deviceLabel}`,
+      ttlMinutes: DEFAULT_LAN_TOKEN_TTL_MIN,
+      botId: matched.botId,
+      scope: matched.scope,
+      pairingId: matched.pairingId,
+    });
+    return {
+      token: issued.token,
+      record: issued.record,
+      pairing: { ...matched },
+    };
+  }
+
+  revokePairingChallenge(pairingId: string): boolean {
+    const target = this.pairings.find((p) => p.pairingId === pairingId);
+    if (!target || target.status === 'REVOKED') return false;
+    target.status = 'REVOKED';
+    const now = Date.now();
+    for (const tok of this.tokens) {
+      if (tok.pairingId === pairingId && tok.revokedAtMs === null) {
+        tok.revokedAtMs = now;
+      }
+    }
+    this.saveTokens();
+    return true;
+  }
+
+  checkRateLimit(key: string, maxRequests = 120, windowMs = 60_000): boolean {
+    const cleanKey = String(key || 'unknown').slice(0, 120);
+    const now = Date.now();
+    const hits = (this.rateBuckets.get(cleanKey) ?? []).filter((ts) => now - ts < windowMs);
+    if (hits.length >= maxRequests) {
+      this.rateBuckets.set(cleanKey, hits);
+      return false;
+    }
+    hits.push(now);
+    this.rateBuckets.set(cleanKey, hits);
+    if (this.rateBuckets.size > 400) {
+      for (const [k, list] of this.rateBuckets.entries()) {
+        if (list.every((ts) => now - ts >= windowMs)) this.rateBuckets.delete(k);
+      }
+    }
+    return true;
+  }
+
+  recordAudit(entry: Omit<LanRemoteAuditEntry, 'id' | 'timestampMs'>): void {
+    const item: LanRemoteAuditEntry = {
+      id: `naud_${crypto.randomBytes(5).toString('hex')}`,
+      timestampMs: Date.now(),
+      tokenId: entry.tokenId,
+      tokenLabel: entry.tokenLabel,
+      scope: normalizeLanScope(entry.scope),
+      clientIp: entry.clientIp,
+      method: entry.method,
+      path: entry.path,
+      allowed: Boolean(entry.allowed),
+      statusCode: Number(entry.statusCode) || 200,
+      detail: String(entry.detail ?? '').slice(0, 220),
+    };
+    this.auditLogs.unshift(item);
+    if (this.auditLogs.length > 200) {
+      this.auditLogs.length = 200;
+    }
+  }
+
+  listAuditLogs(limit = 100): LanRemoteAuditEntry[] {
+    const cleanLimit = Math.max(1, Math.min(200, Number(limit) || 100));
+    return this.auditLogs.slice(0, cleanLimit).map((a) => ({ ...a }));
   }
 }

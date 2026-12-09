@@ -16,9 +16,11 @@ import {
   type LanDashboardController,
 } from './localSecurityManager.ts';
 import { RuntimeIntelligenceService } from './runtimeIntelligence.ts';
+import { CoreTelemetryBus } from './telemetryEventBus.ts';
 import { UserAuthManager } from './userAuthManager.ts';
 import type {
   AutoReadStoryConfig,
+  BotConnectionState,
   BotInstanceSummary,
   BotLogEntry,
   BotRuntimeInfo,
@@ -74,11 +76,15 @@ export class MultiBotManager {
   private readonly sharedPaymentManager: PaymentManager;
   private readonly userAuthManager: UserAuthManager;
   private readonly localOwnerSecurity: LocalOwnerSecurityManager;
+  private readonly telemetryBus: CoreTelemetryBus;
   private readonly runtimeIntelligence: RuntimeIntelligenceService;
   private lanDashboardController: LanDashboardController | null = null;
   private readonly tenantScopes = new Map<string, TenantScope>();
   private readonly runtimes = new Map<string, WhatsAppBotRuntime>();
   private readonly runtimeUnsubs = new Map<string, Array<() => void>>();
+  private readonly lastBotStates = new Map<string, BotConnectionState>();
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  private watchdogRunning = false;
   private unsubSharedLogger: (() => void) | null = null;
 
   private activeBotId = 'default';
@@ -98,6 +104,7 @@ export class MultiBotManager {
     this.globalConfigPath = resolveSafeSubpath(this.storageRootDir, 'global-config.json');
     this.deviceContextPath = resolveSafeSubpath(this.storageRootDir, 'device-context.json');
 
+    this.telemetryBus = new CoreTelemetryBus(this.storageRootDir);
     this.userAuthManager = new UserAuthManager(this.storageRootDir);
     this.localOwnerSecurity = new LocalOwnerSecurityManager(this.storageRootDir);
     this.sharedLogger = new StructuredBotLogger(200, { botId: 'global', botLabel: 'CUYARA Hub' });
@@ -146,6 +153,23 @@ export class MultiBotManager {
       getPluginsSnapshots: () =>
         Array.from(this.runtimes.values()).map((rt) => rt.getPluginRegistry()),
       reconnectWhatsAppAccounts: () => this.reconnectEnabledBots(),
+      reconnectAccount: async (botId) => {
+        const rec = this.registryRecords.find((r) => r.id === botId);
+        const rt = this.runtimes.get(botId);
+        if (!rt || (rec && !rec.enabled)) {
+          return { ok: false, detail: `Akun "${botId}" tidak aktif atau tidak ditemukan.` };
+        }
+        const outcome = await rt.recoverAfterNetworkChange();
+        return {
+          ok: outcome !== 'SKIPPED',
+          detail:
+            outcome === 'RECONNECTED'
+              ? `Akun "${botId}" berhasil disambungkan ulang.`
+              : outcome === 'HEALTHY'
+                ? `Akun "${botId}" sudah terhubung sehat.`
+                : `Akun "${botId}" dilewati (belum ada sesi terdaftar atau dihentikan manual).`,
+        };
+      },
       recoverPlugins: async () => {
         const recoveredPluginIds: string[] = [];
         const isolatedPluginIds: string[] = [];
@@ -163,7 +187,15 @@ export class MultiBotManager {
         const resumedIds = await this.autoResumeEnabledBots();
         return { resumedIds };
       },
+      telemetryBus: this.telemetryBus,
     });
+
+    this.watchdogTimer = setInterval(() => {
+      void this.runPerAccountSelfHealingTick();
+    }, 30_000);
+    if (typeof (this.watchdogTimer as { unref?: () => void }).unref === 'function') {
+      (this.watchdogTimer as { unref: () => void }).unref();
+    }
 
     this.unsubSharedLogger = this.sharedLogger.subscribe((entry) => {
       let targetBotId: string | undefined;
@@ -404,6 +436,8 @@ export class MultiBotManager {
       sharedStudentWorkspace: tenant.studentWorkspace,
       sharedRootDir: tenant.rootDir,
       getDeviceLocationLabel: () => this.deviceContext.locationLabel,
+      telemetryBus: this.telemetryBus,
+      getSanitizedDiagnosticReport: () => this.runtimeIntelligence.buildSanitizedDiagnosticReport(),
     });
 
     runtime.setLocalSecurityProviders({
@@ -412,6 +446,18 @@ export class MultiBotManager {
     });
 
     const unsubStatus = runtime.subscribeStatus((info) => {
+      const prev = this.lastBotStates.get(rec.id);
+      if (prev !== info.connectionState) {
+        this.lastBotStates.set(rec.id, info.connectionState);
+        if (info.connectionState === 'ERROR') {
+          this.runtimeIntelligence.recordIncident({
+            subsystem: 'WHATSAPP',
+            botId: rec.id,
+            message: info.lastError || `Koneksi akun "${rec.label}" mengalami error.`,
+            countTowardCrashLoop: true,
+          });
+        }
+      }
       for (const cb of this.botStatusListeners) cb(info);
       this.emitSnapshotUpdate();
     });
@@ -530,6 +576,10 @@ export class MultiBotManager {
 
   getRuntimeIntelligence(): RuntimeIntelligenceService {
     return this.runtimeIntelligence;
+  }
+
+  getTelemetryBus(): CoreTelemetryBus {
+    return this.telemetryBus;
   }
 
   setLanDashboardController(controller: LanDashboardController | null): void {
@@ -717,9 +767,27 @@ export class MultiBotManager {
       sharedStudentWorkspace: tenant.studentWorkspace,
       sharedRootDir: tenant.rootDir,
       getDeviceLocationLabel: () => this.deviceContext.locationLabel,
+      telemetryBus: this.telemetryBus,
+    });
+
+    runtime.setLocalSecurityProviders({
+      getLanDashboard: () => this.lanDashboardController,
+      getOwnerSecurity: () => this.localOwnerSecurity,
     });
 
     const unsubStatus = runtime.subscribeStatus((info) => {
+      const prev = this.lastBotStates.get(rec.id);
+      if (prev !== info.connectionState) {
+        this.lastBotStates.set(rec.id, info.connectionState);
+        if (info.connectionState === 'ERROR') {
+          this.runtimeIntelligence.recordIncident({
+            subsystem: 'WHATSAPP',
+            botId: rec.id,
+            message: info.lastError || `Koneksi akun "${rec.label}" mengalami error.`,
+            countTowardCrashLoop: true,
+          });
+        }
+      }
       for (const cb of this.botStatusListeners) cb(info);
       this.emitSnapshotUpdate();
     });
@@ -953,6 +1021,7 @@ export class MultiBotManager {
       return 'DISCONNECTED';
     };
 
+    const intelligenceSnap = this.runtimeIntelligence.getSnapshot();
     const accounts: MultiAccountAutomationItem[] = [];
     for (const rec of records) {
       const rt = this.runtimes.get(rec.id);
@@ -962,6 +1031,18 @@ export class MultiBotManager {
       const gaStats = ga.getMultiAccountSummaryStats();
       const effCfg = ga.resolveEffectiveConfig();
       const telemetry = await rt.getMultiAccountTelemetry();
+      const accIsolation = intelligenceSnap.accountIsolation?.[rec.id];
+      const connHistory = info.connectionHistory ?? [];
+      let accountScore = 100;
+      if (!rec.enabled) accountScore -= 15;
+      if (info.connectionState === 'ERROR' || info.connectionState === 'LOGGED_OUT') accountScore -= 40;
+      else if (info.connectionState === 'RECONNECTING') accountScore -= 15;
+      else if (info.connectionState !== 'CONNECTED') accountScore -= 10;
+      if (accIsolation?.locked) accountScore -= 30;
+      else if ((accIsolation?.attemptsInWindow ?? 0) > 0) {
+        accountScore -= Math.min(20, (accIsolation?.attemptsInWindow ?? 0) * 6);
+      }
+      accountScore = Math.max(0, Math.min(100, accountScore));
 
       accounts.push({
         botId: rec.id,
@@ -990,6 +1071,10 @@ export class MultiBotManager {
         lastError: info.lastError,
         lastActivityAtMs: telemetry.lastActivityAtMs,
         isolationScopeNote: `Sesi, aturan grup, & workflow terisolasi khusus bot "${rec.id}". Izin admin grup dievaluasi terpisah per grup.`,
+        healthScore: accountScore,
+        crashLoopLocked: Boolean(accIsolation?.locked),
+        connectionHistoryCount: connHistory.length,
+        recentConnections: connHistory.slice(0, 6),
         effectivePolicy: {
           moderationIntelPolicy: effCfg.moderationIntelPolicy ?? 'WARN',
           moderationSimulationMode: Boolean(effCfg.moderationSimulationMode),
@@ -1128,7 +1213,40 @@ export class MultiBotManager {
     }
   }
 
+  private async runPerAccountSelfHealingTick(): Promise<void> {
+    if (this.watchdogRunning) return;
+    this.watchdogRunning = true;
+    try {
+      const intelSnap = this.runtimeIntelligence.getSnapshot();
+      const now = Date.now();
+      for (const rec of this.registryRecords) {
+        if (!rec.enabled) continue;
+        const rt = this.runtimes.get(rec.id);
+        if (!rt || rt.wasManuallyStopped() || !rt.hasSavedRegisteredSession()) continue;
+        if (rt.getDesiredState() !== 'STARTED') continue;
+        const info = rt.getInfo();
+        if (info.connectionState !== 'ERROR') continue;
+        const iso = intelSnap.accountIsolation?.[rec.id];
+        if (iso?.locked) continue;
+        if (iso?.cooldownUntilMs && now < iso.cooldownUntilMs) continue;
+        await this.runtimeIntelligence.executeRecovery({
+          action: 'RECONNECT_WA',
+          botId: rec.id,
+          reason: 'Watchdog self-healing per-akun',
+        });
+      }
+    } catch {
+      // Non-fatal watchdog tick
+    } finally {
+      this.watchdogRunning = false;
+    }
+  }
+
   async shutdownAll(): Promise<void> {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
     this.runtimeIntelligence.dispose();
     if (this.unsubSharedLogger) {
       this.unsubSharedLogger();

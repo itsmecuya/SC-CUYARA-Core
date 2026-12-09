@@ -11,6 +11,7 @@ import makeWASocket, {
   type WAVersion,
 } from '@whiskeysockets/baileys';
 import type { Boom } from '@hapi/boom';
+import { Type } from '@google/genai';
 import pino from 'pino';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -147,6 +148,7 @@ import { StickerPlugin } from './stickerPlugin.ts';
 import { StoreManager } from './storeManager.ts';
 import { StudentWorkspaceManager } from './studentWorkspaceManager.ts';
 import { StoryAndMediaHandler, StoryPriorityQueue } from './storyHandler.ts';
+import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
   AnalyticsSnapshot,
   AndroidThermalStatus,
@@ -166,12 +168,14 @@ import type {
   CapturedStatusMedia,
   CommandExecutionResult,
   ConfigProfile,
+  ConnectionHistoryEvent,
   ContactMonitorEntry,
   PaginatedContactsQuery,
   PaginatedContactsResponse,
   PaginatedMediaQuery,
   PaginatedMediaResponse,
   DetailedRuntimeState,
+  ForwardTargetEndpoint,
   ForwardTargetMode,
   ForwardingSnapshot,
   GroupManagementCenterSnapshot,
@@ -180,6 +184,7 @@ import type {
   MessageTemplateItem,
   NewsletterAutoFollowSnapshot,
   PdfGenerationRecord,
+  PluginConfigBackupSnapshot,
   PluginRegistrySnapshot,
   PostStoryPayload,
   PostStoryResult,
@@ -207,8 +212,16 @@ import type {
   WhatsAppPrivacySettings,
   WhatsAppPrivacyStatusSnapshot,
   WhatsAppPrivacySyncSettingResult,
+  AiAssistMode,
+  AiWorkflowDraftPreview,
+  AutomationAction,
+  AutomationCondition,
+  AutomationConditionLogic,
   AutomationSnapshot,
+  AutomationTriggerType,
   AutomationWorkflow,
+  AutomationWorkflowBranch,
+  RuntimeIntelligenceDiagnosticReport,
 } from './types.ts';
 
 export const CUYARA_SOURCE_REPO = 'https://github.com/itsmecuya/CUYARA-Core';
@@ -246,6 +259,8 @@ export interface WhatsAppBotRuntimeOptions {
   sharedStudentWorkspace?: StudentWorkspaceManager;
   sharedRootDir?: string;
   getDeviceLocationLabel?: () => string;
+  telemetryBus?: CoreTelemetryBus;
+  getSanitizedDiagnosticReport?: () => RuntimeIntelligenceDiagnosticReport | null;
   socketHealthProbe?: (sock: WASocket) => Promise<boolean>;
   createSocket?: (config: Parameters<typeof makeWASocket>[0]) => WASocket;
   pairingHandshakeTimeoutMs?: number;
@@ -278,6 +293,224 @@ function formatPairingCodeDisplay(code: string): string {
     return `${clean.slice(0, 4)}-${clean.slice(4, 8)}`;
   }
   return clean;
+}
+
+const VALID_WORKFLOW_TRIGGERS = new Set<AutomationTriggerType>([
+  'INCOMING_MESSAGE',
+  'OUTGOING_MESSAGE',
+  'PRIORITY_CONTACT',
+  'STORY_DETECTED',
+  'MEDIA_RECEIVED',
+  'KEYWORD_MATCH',
+  'MESSAGE_DELETED',
+  'MESSAGE_EDITED',
+  'SCHEDULE_TICK',
+  'GROUP_EVENT',
+  'PLUGIN_EVENT',
+]);
+
+type ConditionField = AutomationCondition['field'];
+type ConditionOperator = AutomationCondition['operator'];
+type WorkflowActionType = AutomationAction['type'];
+
+const VALID_CONDITION_FIELDS = new Set<ConditionField>([
+  'sender',
+  'groupJid',
+  'messageType',
+  'keyword',
+  'timeWindow',
+  'isPriority',
+  'pluginActive',
+]);
+
+const VALID_CONDITION_OPERATORS = new Set<ConditionOperator>([
+  'equals',
+  'contains',
+  'matches',
+  'inRange',
+  'isTrue',
+]);
+
+const VALID_ACTION_TYPES = new Set<WorkflowActionType>([
+  'SEND_MESSAGE',
+  'FORWARD_MESSAGE',
+  'DOWNLOAD_MEDIA',
+  'SAVE_MEDIA',
+  'CREATE_NOTIFICATION',
+  'RUN_PLUGIN',
+  'RUN_AUTO_RESPONDER',
+  'DELAY',
+  'CREATE_FILE',
+  'CALL_WEBHOOK',
+]);
+
+const RISKY_ACTION_TYPES = new Set<WorkflowActionType>([
+  'CALL_WEBHOOK',
+  'CREATE_FILE',
+  'RUN_PLUGIN',
+]);
+
+function sanitizeConditionList(rawList: unknown): {
+  items: AutomationCondition[];
+  errors: string[];
+} {
+  const items: AutomationCondition[] = [];
+  const errors: string[] = [];
+  if (!Array.isArray(rawList)) return { items, errors };
+  for (let i = 0; i < Math.min(rawList.length, 10); i += 1) {
+    const raw = (rawList[i] ?? {}) as Partial<AutomationCondition>;
+    const field = VALID_CONDITION_FIELDS.has(raw.field as ConditionField)
+      ? (raw.field as ConditionField)
+      : null;
+    const operator = VALID_CONDITION_OPERATORS.has(raw.operator as ConditionOperator)
+      ? (raw.operator as ConditionOperator)
+      : null;
+    if (!field || !operator) {
+      errors.push(`Kondisi #${i + 1} memiliki field/operator tidak valid.`);
+      continue;
+    }
+    items.push({
+      field,
+      operator,
+      value: String(raw.value ?? '').slice(0, 300),
+    });
+  }
+  return { items, errors };
+}
+
+function sanitizeActionList(rawList: unknown, labelPrefix: string): {
+  items: AutomationAction[];
+  errors: string[];
+  risky: string[];
+} {
+  const items: AutomationAction[] = [];
+  const errors: string[] = [];
+  const risky: string[] = [];
+  if (!Array.isArray(rawList)) return { items, errors, risky };
+  for (let i = 0; i < Math.min(rawList.length, 8); i += 1) {
+    const raw = (rawList[i] ?? {}) as Partial<AutomationAction>;
+    const type = VALID_ACTION_TYPES.has(raw.type as WorkflowActionType)
+      ? (raw.type as WorkflowActionType)
+      : null;
+    if (!type) {
+      errors.push(`${labelPrefix} action #${i + 1} bertipe tidak valid.`);
+      continue;
+    }
+    if (RISKY_ACTION_TYPES.has(type) && !risky.includes(type)) {
+      risky.push(type);
+    }
+    items.push({
+      type,
+      target: typeof raw.target === 'string' ? raw.target.slice(0, 240) : undefined,
+      template: typeof raw.template === 'string' ? raw.template.slice(0, 1200) : undefined,
+      delayMs: typeof raw.delayMs === 'number' && Number.isFinite(raw.delayMs) ? Math.max(0, Math.round(raw.delayMs)) : undefined,
+      pluginId: typeof raw.pluginId === 'string' ? raw.pluginId.slice(0, 80) : undefined,
+      webhookId: typeof raw.webhookId === 'string' ? raw.webhookId.slice(0, 80) : undefined,
+    });
+  }
+  return { items, errors, risky };
+}
+
+export function validateWorkflowDraft(
+  rawDraft: unknown,
+  fallbackPrompt = ''
+): AiWorkflowDraftPreview {
+  const input = (rawDraft && typeof rawDraft === 'object' ? rawDraft : {}) as Record<string, unknown>;
+  const validationErrors: string[] = [];
+  const warnings: string[] = [];
+  const riskyActions: string[] = [];
+
+  const rawTrigger = String(input.trigger ?? '').trim().toUpperCase();
+  const trigger: AutomationTriggerType = VALID_WORKFLOW_TRIGGERS.has(rawTrigger as AutomationTriggerType)
+    ? (rawTrigger as AutomationTriggerType)
+    : 'KEYWORD_MATCH';
+  if (!VALID_WORKFLOW_TRIGGERS.has(rawTrigger as AutomationTriggerType)) {
+    validationErrors.push(`Trigger "${rawTrigger || '(kosong)'}" tidak dikenal; fallback ke KEYWORD_MATCH.`);
+  }
+
+  const condResult = sanitizeConditionList(input.conditions);
+  validationErrors.push(...condResult.errors);
+
+  const actResult = sanitizeActionList(input.actions, 'THEN');
+  validationErrors.push(...actResult.errors);
+  for (const r of actResult.risky) {
+    if (!riskyActions.includes(r)) riskyActions.push(r);
+  }
+
+  const elseActResult = sanitizeActionList(input.elseActions, 'ELSE');
+  validationErrors.push(...elseActResult.errors);
+  for (const r of elseActResult.risky) {
+    if (!riskyActions.includes(r)) riskyActions.push(r);
+  }
+
+  const branches: AutomationWorkflowBranch[] = [];
+  if (Array.isArray(input.branches)) {
+    for (let i = 0; i < Math.min(input.branches.length, 4); i += 1) {
+      const rawBr = (input.branches[i] ?? {}) as Record<string, unknown>;
+      const brCond = sanitizeConditionList(rawBr.conditions);
+      const brAct = sanitizeActionList(rawBr.actions, `ELSE-IF #${i + 1}`);
+      validationErrors.push(...brCond.errors, ...brAct.errors);
+      for (const r of brAct.risky) {
+        if (!riskyActions.includes(r)) riskyActions.push(r);
+      }
+      if (brAct.items.length > 0) {
+        branches.push({
+          id: typeof rawBr.id === 'string' && rawBr.id.trim() ? rawBr.id.trim() : `br_${i + 1}`,
+          label: String(rawBr.label ?? `Cabang ${i + 1}`).slice(0, 60),
+          conditionLogic: rawBr.conditionLogic === 'ANY' ? 'ANY' : 'ALL',
+          conditions: brCond.items,
+          actions: brAct.items,
+        });
+      }
+    }
+  }
+
+  if (actResult.items.length === 0) {
+    validationErrors.push('Minimal harus ada 1 action valid pada cabang THEN.');
+  }
+  if (trigger === 'INCOMING_MESSAGE' && condResult.items.length === 0) {
+    warnings.push('Trigger INCOMING_MESSAGE tanpa kondisi akan berjalan untuk seluruh chat masuk.');
+  }
+  if (riskyActions.length > 0) {
+    warnings.push(`Aksi berisiko terdeteksi (${riskyActions.join(', ')}). Tinjau target sebelum mengaktifkan.`);
+  }
+
+  const conditionLogic: AutomationConditionLogic =
+    input.conditionLogic === 'ANY' ? 'ANY' : 'ALL';
+  const scheduleIntervalMinutes =
+    trigger === 'SCHEDULE_TICK'
+      ? Math.max(1, Math.min(1440, Number(input.scheduleIntervalMinutes) || 15))
+      : undefined;
+
+  const workflow: AiWorkflowDraftPreview['workflow'] = {
+    name: String(input.name ?? '').trim().slice(0, 80) || 'AI Draft Workflow',
+    description:
+      String(input.description ?? '').trim().slice(0, 240) ||
+      (fallbackPrompt ? `Dibuat AI dari prompt: ${fallbackPrompt.slice(0, 120)}` : 'Draf workflow otomatis dari AI Assistant'),
+    enabled: false,
+    trigger,
+    conditionLogic,
+    conditions: condResult.items,
+    branches,
+    elseActions: elseActResult.items,
+    actions: actResult.items,
+    priority: Math.max(1, Math.min(100, Math.round(Number(input.priority) || 50))),
+    maxRetries: Math.max(0, Math.min(3, Math.round(Number(input.maxRetries) || 0))),
+    timeoutMs: Math.max(1000, Math.min(30_000, Math.round(Number(input.timeoutMs) || 8000))),
+    scheduleIntervalMinutes,
+  };
+
+  return {
+    workflow,
+    validationOk: validationErrors.length === 0,
+    validationErrors,
+    warnings,
+    requiresApproval: true,
+    riskyActions,
+    summary:
+      String(input.summary ?? '').trim().slice(0, 280) ||
+      `${workflow.name}: ${workflow.trigger} (${workflow.conditions.length} kondisi) -> ${workflow.actions.map((a) => a.type).join(' + ') || 'No action'}`,
+  };
 }
 
 const STICKER_COMMANDS = new Set([
@@ -498,6 +731,10 @@ export class WhatsAppBotRuntime {
   private connectedJid: string | null = null;
   private lastError: string | null = null;
   private lastUpdatedAtMs = Date.now();
+  private readonly telemetryBus?: CoreTelemetryBus;
+  private readonly getSanitizedDiagnosticReport?: () => RuntimeIntelligenceDiagnosticReport | null;
+  private readonly connectionHistory: ConnectionHistoryEvent[] = [];
+  private lastRecordedHistoryState: BotConnectionState | null = null;
 
   private stats: BotActivityStats = {
     storiesRead: 0,
@@ -525,6 +762,8 @@ export class WhatsAppBotRuntime {
     this.botLabel = (options?.botLabel || (this.botId === 'default' ? 'Bot Utama' : this.botId)).trim();
     this.botEnabled = options?.botEnabled ?? true;
     this.sharedForwardedDedup = options?.sharedForwardedDedup;
+    this.telemetryBus = options?.telemetryBus;
+    this.getSanitizedDiagnosticReport = options?.getSanitizedDiagnosticReport;
     this.storageRootDir = path.resolve(storageRootDir);
     this.configManager = new ConfigManager(this.storageRootDir, options?.initialDefaults);
     const authNs =
@@ -661,6 +900,8 @@ export class WhatsAppBotRuntime {
           this.commandHandler.rememberBotSentId(sent?.key?.id);
           patchStats((prev) => ({ ...prev, messagesOut: (prev.messagesOut ?? 0) + 1 }));
         },
+        telemetryBus: this.telemetryBus,
+        botId: this.botId,
       }
     );
     void this.openPluginHost.initializeAll();
@@ -680,6 +921,35 @@ export class WhatsAppBotRuntime {
       dispatchWebhook: async (eventName, payload, webhookId) => {
         await this.webhookManager.dispatchEvent(eventName, payload, webhookId);
       },
+      executePlugin: async (pluginIdOrCommand, wfCtx) => {
+        const cleanCmd = pluginIdOrCommand.trim().toLowerCase();
+        const extRes = await this.openPluginHost.executeExternalCommand(cleanCmd, {
+          argsText: wfCtx.messageText || '',
+          senderName: wfCtx.senderName || 'Workflow',
+          remoteJid: wfCtx.remoteJid || '',
+          source: 'DASHBOARD',
+          isOwner: true,
+        });
+        if (extRes.handled) return extRes.output;
+        await this.openPluginHost.dispatchHook('workflow:run', {
+          target: pluginIdOrCommand,
+          trigger: wfCtx.trigger,
+          senderDigits: wfCtx.senderDigits,
+          messageText: wfCtx.messageText,
+        });
+      },
+      runAutoResponder: async (wfCtx) => {
+        const evalRes = this.smartResponder.evaluateIncomingMessage({
+          remoteJid: wfCtx.remoteJid || wfCtx.senderDigits || 'workflow',
+          senderName: wfCtx.senderName || 'Kontak',
+          text: wfCtx.messageText || '',
+          isGroup: Boolean(wfCtx.remoteJid && wfCtx.remoteJid.endsWith('@g.us')),
+          ownerMentionedInGroup: true,
+        });
+        return evalRes?.replyText ?? null;
+      },
+      telemetryBus: this.telemetryBus,
+      botId: this.botId,
     });
 
     const multiBotLabel = options?.sharedForwardedDedup ? this.botLabel : undefined;
@@ -857,13 +1127,17 @@ export class WhatsAppBotRuntime {
       if (this.connectionState === 'CONNECTED') {
         await Promise.allSettled([
           this.pluginManager.tickScheduler(this.activeSocket),
+          this.automationEngine.tickScheduledWorkflows(this.activeSocket),
           this.tickGroupOpenCloseSchedule(),
           this.tickVisualWorkflowSchedule(),
           this.tickInteractiveReminders(),
           this.tickPersonalReminders(),
         ]);
       } else {
-        await Promise.allSettled([this.tickPersonalReminders()]);
+        await Promise.allSettled([
+          this.automationEngine.tickScheduledWorkflows(null),
+          this.tickPersonalReminders(),
+        ]);
       }
     } finally {
       this.schedulerTickInFlight = false;
@@ -1290,19 +1564,46 @@ export class WhatsAppBotRuntime {
       return false;
     }
     try {
-      const dest = this.forwardingRouter.resolveDestination(this.activeSocket, {
+      const destinations = this.forwardingRouter.resolveDestinations(this.activeSocket, {
         pluginId: 'business-store',
         category: 'STORE_TRANSACTIONS',
         fallbackCategory: 'ADMIN',
-      }).jid;
-      if (!dest) return false;
+      });
+      if (destinations.length === 0) return false;
       const body = `${text.trim()}\n\nBot: ${this.botLabel}\nCUYARA Business Store`;
-      const sent = await this.activeSocket.sendMessage(dest, { text: body });
-      this.commandHandler.rememberBotSentId(sent?.key?.id);
-      this.stats = { ...this.stats, messagesOut: (this.stats.messagesOut ?? 0) + 1 };
-      this.emitStatusUpdate();
-      this.logger.push('SUCCESS', 'STORE', 'Notifikasi transaksi Business Store terkirim ke WhatsApp.');
-      return true;
+      let sentAny = false;
+      for (const dest of destinations) {
+        try {
+          const sent = await this.activeSocket.sendMessage(dest.jid, { text: body });
+          this.commandHandler.rememberBotSentId(sent?.key?.id);
+          this.stats = { ...this.stats, messagesOut: (this.stats.messagesOut ?? 0) + 1 };
+          sentAny = true;
+          this.forwardingRouter.recordDelivery({
+            sourcePlugin: 'business-store',
+            category: 'STORE_TRANSACTIONS',
+            senderLabel: this.botLabel,
+            targetMode: dest.mode,
+            targetJid: dest.jid,
+            status: 'DELIVERED',
+            detail: 'Notifikasi transaksi Business Store terkirim.',
+          });
+        } catch (destErr) {
+          this.forwardingRouter.recordDelivery({
+            sourcePlugin: 'business-store',
+            category: 'STORE_TRANSACTIONS',
+            senderLabel: this.botLabel,
+            targetMode: dest.mode,
+            targetJid: dest.jid,
+            status: 'FAILED',
+            detail: destErr instanceof Error ? destErr.message : 'Gagal kirim notifikasi store.',
+          });
+        }
+      }
+      if (sentAny) {
+        this.emitStatusUpdate();
+        this.logger.push('SUCCESS', 'STORE', 'Notifikasi transaksi Business Store terkirim ke WhatsApp.');
+      }
+      return sentAny;
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'Unknown error';
       this.logger.push('ERROR', 'STORE', `Gagal mengirim notifikasi transaksi Store ke WhatsApp: ${reason}`);
@@ -1403,6 +1704,7 @@ export class WhatsAppBotRuntime {
         lastSeenPrivacy: privacyCfg.lastSeenPrivacy,
         onlinePrivacy: privacyCfg.onlinePrivacy,
       },
+      connectionHistory: this.connectionHistory.slice(0, 40),
     };
   }
 
@@ -1809,6 +2111,20 @@ export class WhatsAppBotRuntime {
     return this.openPluginHost.updatePluginConfig(id, config);
   }
 
+  listPluginConfigBackups(pluginId?: string): PluginConfigBackupSnapshot[] {
+    return this.openPluginHost.listConfigBackups(pluginId);
+  }
+
+  createPluginConfigBackup(pluginId: string, reason?: string): PluginConfigBackupSnapshot {
+    return this.openPluginHost.createConfigBackup(pluginId, reason);
+  }
+
+  async rollbackPluginConfig(backupId: string): Promise<PluginRegistrySnapshot> {
+    const snap = await this.openPluginHost.rollbackPluginConfig(backupId);
+    this.emitStatusUpdate();
+    return snap;
+  }
+
   async validateCustomPlugin(input: {
     id?: string;
     code: string;
@@ -2145,6 +2461,7 @@ export class WhatsAppBotRuntime {
     key: string;
     mode: ForwardTargetMode;
     targetJid: string;
+    extraTargets?: ForwardTargetEndpoint[];
     enabled?: boolean;
   }): ForwardingSnapshot {
     return this.forwardingRouter.upsertRule(input);
@@ -2234,8 +2551,16 @@ export class WhatsAppBotRuntime {
   async testAutomationWorkflow(
     id: string,
     sampleCtx?: { senderDigits?: string; senderName?: string; messageText?: string; isPriority?: boolean }
-  ): Promise<{ matched: boolean; actionPreviews: string[] }> {
+  ): Promise<{ matched: boolean; branchTaken: string; actionPreviews: string[] }> {
     return this.automationEngine.testWorkflowDryRun(id, sampleCtx);
+  }
+
+  exportAutomationWorkflows() {
+    return this.automationEngine.exportWorkflows();
+  }
+
+  importAutomationWorkflows(payload: unknown, mode: 'MERGE' | 'REPLACE' = 'MERGE') {
+    return this.automationEngine.importWorkflows(payload, mode);
   }
 
   getQrPdfSnapshot(): { qrRecords: QrGenerationRecord[]; pdfRecords: PdfGenerationRecord[] } {
@@ -3755,15 +4080,84 @@ export class WhatsAppBotRuntime {
     };
   }
 
+  private buildSanitizedAiContext(mode: AiAssistMode): string {
+    const lines: string[] = [
+      `Bot: ${this.botLabel} (${this.botId}) | State: ${this.connectionState} (${this.detailedState}) | Desired: ${this.desiredState}`,
+      `Stats: msgsIn=${this.stats.messagesIn}, msgsOut=${this.stats.messagesOut}, stories=${this.stats.storiesRead}, autoReply=${this.stats.autoRepliesSent}, schedules=${this.stats.scheduledExecuted}`,
+      `Thermal: ${this.powerThermalSnapshot.thermalState} (${this.powerThermalSnapshot.batteryMode}), reconnectAttempts=${this.reconnectAttempts}/${this.maxReconnectAttempts}`,
+    ];
+    if (this.lastError) {
+      lines.push(`LastErrorSanitized: ${sanitizeLogText(this.lastError).slice(0, 180)}`);
+    }
+
+    if (mode === 'TROUBLESHOOT' || mode === 'DIAGNOSE') {
+      const diag = this.getSanitizedDiagnosticReport?.();
+      if (diag) {
+        lines.push(`HealthScore: ${diag.snapshot.healthScore}/100 (${diag.snapshot.healthGrade})`);
+        lines.push(...diag.sanitizedNotes.slice(0, 6));
+      }
+      const recentConn = this.connectionHistory.slice(0, 5).map(
+        (c) => `${new Date(c.timestampMs).toISOString()} ${c.state}${c.reason ? ` (${sanitizeLogText(c.reason).slice(0, 80)})` : ''}`
+      );
+      if (recentConn.length > 0) {
+        lines.push(`RecentConnections: ${recentConn.join(' | ')}`);
+      }
+    }
+
+    if (mode === 'ACTIVITY_ANALYSIS' || mode === 'TROUBLESHOOT') {
+      const snap = this.telemetryBus?.query({ botId: this.botId, limit: 15 });
+      if (snap && snap.events.length > 0) {
+        lines.push('RecentTelemetry:');
+        for (const ev of snap.events.slice(0, 10)) {
+          lines.push(`- [${ev.source}/${ev.severity}] ${ev.eventType}: ${sanitizeLogText(ev.message).slice(0, 140)}`);
+        }
+      }
+    }
+
+    if (mode === 'PLUGIN_ASSIST' || mode === 'DIAGNOSE') {
+      const pluginsSnap = this.openPluginHost.getSnapshot();
+      lines.push(`Plugins (${pluginsSnap.plugins.length}):`);
+      for (const p of pluginsSnap.plugins.slice(0, 12)) {
+        lines.push(
+          `- ${p.id} v${p.version} enabled=${p.enabled} compatOk=${p.compatibilityOk ?? true} perms=[${p.permissions.join(',') || 'NONE'}] execs=${p.execCount ?? 0} timeouts=${p.timeoutCount ?? 0}${p.lastError ? ` err=${sanitizeLogText(p.lastError).slice(0, 90)}` : ''}`
+        );
+      }
+    }
+
+    // Never include WA auth creds, PINs, tokens, or API keys
+    return lines.join('\n').slice(0, 3200);
+  }
+
   async runAiAssist(input: {
-    mode: 'DRAFT_REPLY' | 'SUMMARIZE' | 'SUGGEST_WORKFLOW' | 'WHATSAPP_QA';
+    mode: AiAssistMode;
     promptText: string;
     language?: 'id' | 'en';
   }) {
-    const result = await this.aiSettingsManager.generateAssist(input);
+    const needsSanitizedContext =
+      input.mode === 'TROUBLESHOOT' ||
+      input.mode === 'DIAGNOSE' ||
+      input.mode === 'ACTIVITY_ANALYSIS' ||
+      input.mode === 'PLUGIN_ASSIST';
+    const sanitizedContext = needsSanitizedContext
+      ? this.buildSanitizedAiContext(input.mode)
+      : undefined;
+
+    const result = await this.aiSettingsManager.generateAssist({
+      mode: input.mode,
+      promptText: input.promptText,
+      language: input.language,
+      sanitizedContext,
+    });
     if (!result.configured) {
       const resolved = this.aiSettingsManager.resolveGeminiConfig();
-      if (resolved.enabled && resolved.apiKey) {
+      if (
+        resolved.enabled &&
+        resolved.apiKey &&
+        (input.mode === 'DRAFT_REPLY' ||
+          input.mode === 'SUMMARIZE' ||
+          input.mode === 'SUGGEST_WORKFLOW' ||
+          input.mode === 'WHATSAPP_QA')
+      ) {
         return runOptionalAiAssistant({
           mode: input.mode === 'WHATSAPP_QA' ? 'DRAFT_REPLY' : input.mode,
           promptText: input.promptText,
@@ -3772,8 +4166,181 @@ export class WhatsAppBotRuntime {
           model: resolved.model,
         });
       }
+    } else {
+      this.telemetryBus?.emit({
+        source: 'AI_ASSISTANT',
+        category: 'AI',
+        eventType: 'AI_ASSIST_RUN',
+        severity: 'INFO',
+        outcome: 'SUCCESS',
+        botId: this.botId,
+        message: `AI Assistant (${result.provider}/${result.model}) menjalankan mode ${input.mode}.`,
+      });
     }
     return result;
+  }
+
+  async generateAiWorkflowDraft(input: {
+    promptText: string;
+    language?: 'id' | 'en';
+  }): Promise<{
+    configured: boolean;
+    provider: string;
+    model: string;
+    preview: AiWorkflowDraftPreview;
+  }> {
+    const cleanPrompt = String(input.promptText ?? '').trim().slice(0, 1200);
+    if (!cleanPrompt) {
+      throw new Error('promptText wajib diisi untuk membuat draf workflow AI.');
+    }
+
+    const langLabel = input.language === 'en' ? 'English' : 'Bahasa Indonesia';
+    const workflowSchema: Record<string, unknown> = {
+      type: Type.OBJECT,
+      properties: {
+        name: { type: Type.STRING },
+        description: { type: Type.STRING },
+        summary: { type: Type.STRING },
+        trigger: {
+          type: Type.STRING,
+          enum: [
+            'INCOMING_MESSAGE',
+            'OUTGOING_MESSAGE',
+            'PRIORITY_CONTACT',
+            'STORY_DETECTED',
+            'MEDIA_RECEIVED',
+            'KEYWORD_MATCH',
+            'MESSAGE_DELETED',
+            'MESSAGE_EDITED',
+            'SCHEDULE_TICK',
+            'GROUP_EVENT',
+            'PLUGIN_EVENT',
+          ],
+        },
+        conditionLogic: { type: Type.STRING, enum: ['ALL', 'ANY'] },
+        priority: { type: Type.NUMBER },
+        maxRetries: { type: Type.NUMBER },
+        timeoutMs: { type: Type.NUMBER },
+        scheduleIntervalMinutes: { type: Type.NUMBER },
+        conditions: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              field: {
+                type: Type.STRING,
+                enum: [
+                  'sender',
+                  'groupJid',
+                  'messageType',
+                  'keyword',
+                  'timeWindow',
+                  'isPriority',
+                  'pluginActive',
+                ],
+              },
+              operator: {
+                type: Type.STRING,
+                enum: ['equals', 'contains', 'matches', 'inRange', 'isTrue'],
+              },
+              value: { type: Type.STRING },
+            },
+            required: ['field', 'operator', 'value'],
+          },
+        },
+        actions: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              type: {
+                type: Type.STRING,
+                enum: [
+                  'SEND_MESSAGE',
+                  'FORWARD_MESSAGE',
+                  'DOWNLOAD_MEDIA',
+                  'SAVE_MEDIA',
+                  'CREATE_NOTIFICATION',
+                  'RUN_PLUGIN',
+                  'RUN_AUTO_RESPONDER',
+                  'DELAY',
+                  'CREATE_FILE',
+                  'CALL_WEBHOOK',
+                ],
+              },
+              target: { type: Type.STRING },
+              template: { type: Type.STRING },
+              delayMs: { type: Type.NUMBER },
+              pluginId: { type: Type.STRING },
+              webhookId: { type: Type.STRING },
+            },
+            required: ['type'],
+          },
+        },
+      },
+      required: ['name', 'trigger', 'conditionLogic', 'conditions', 'actions'],
+    };
+
+    const res = await this.aiSettingsManager.generateStructuredJson({
+      systemInstruction: `Kamu adalah arsitek workflow CUYARA Core. Konversikan permintaan pengguna menjadi JSON AutomationWorkflow valid dalam ${langLabel}. Output HARUS berupa objek JSON sesuai skema tanpa markdown.`,
+      promptText: `Permintaan otomasi:\n${cleanPrompt}\n\nBuat JSON workflow dengan name, description, summary, trigger, conditionLogic (ALL/ANY), priority (1-100), conditions, dan actions.`,
+      responseSchema: workflowSchema,
+    });
+
+    if (!res.configured) {
+      return {
+        configured: false,
+        provider: res.provider,
+        model: res.model,
+        preview: validateWorkflowDraft(
+          {
+            name: 'AI Draft Belum Aktif',
+            trigger: 'KEYWORD_MATCH',
+            conditionLogic: 'ALL',
+            conditions: [],
+            actions: [{ type: 'CREATE_NOTIFICATION', template: cleanPrompt.slice(0, 120) }],
+            summary: 'Provider AI belum diaktifkan/dikonfigurasi.',
+          },
+          cleanPrompt
+        ),
+      };
+    }
+
+    let parsed: unknown = {};
+    try {
+      const stripped = res.output
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      parsed = JSON.parse(stripped);
+    } catch {
+      parsed = {
+        name: 'AI Draft (Perlu Koreksi)',
+        trigger: 'KEYWORD_MATCH',
+        conditionLogic: 'ALL',
+        conditions: [],
+        actions: [],
+        summary: 'Model mengembalikan format JSON tidak valid.',
+      };
+    }
+
+    const preview = validateWorkflowDraft(parsed, cleanPrompt);
+    this.telemetryBus?.emit({
+      source: 'AI_ASSISTANT',
+      category: 'AI_WORKFLOW',
+      eventType: 'AI_WORKFLOW_DRAFT_GENERATED',
+      severity: preview.validationOk ? 'INFO' : 'WARN',
+      outcome: preview.validationOk ? 'SUCCESS' : 'FAILED',
+      botId: this.botId,
+      message: `AI membuat draf workflow "${preview.workflow.name}" (valid=${preview.validationOk}).`,
+    });
+
+    return {
+      configured: true,
+      provider: res.provider,
+      model: res.model,
+      preview,
+    };
   }
 
   setLocalSecurityProviders(providers: {
@@ -3802,6 +4369,50 @@ export class WhatsAppBotRuntime {
 
   private emitStatusUpdate(): void {
     this.lastUpdatedAtMs = Date.now();
+    if (this.connectionState !== this.lastRecordedHistoryState) {
+      const prev = this.lastRecordedHistoryState;
+      this.lastRecordedHistoryState = this.connectionState;
+      const reason =
+        this.connectionState === 'ERROR'
+          ? this.lastError || this.lastReconnectReason || undefined
+          : this.lastReconnectReason || undefined;
+      const evt: ConnectionHistoryEvent = {
+        id: `conn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        state: this.connectionState,
+        previousState: prev ?? undefined,
+        timestampMs: this.lastUpdatedAtMs,
+        reason,
+        reconnectAttempt: this.reconnectAttempts > 0 ? this.reconnectAttempts : undefined,
+      };
+      this.connectionHistory.unshift(evt);
+      if (this.connectionHistory.length > 40) {
+        this.connectionHistory.length = 40;
+      }
+      this.telemetryBus?.emit({
+        source: 'WHATSAPP',
+        category: 'CONNECTION',
+        severity:
+          this.connectionState === 'ERROR' || this.connectionState === 'LOGGED_OUT'
+            ? 'ERROR'
+            : this.connectionState === 'CONNECTED'
+              ? 'INFO'
+              : 'WARN',
+        eventType: `WA_STATE_${this.connectionState}`,
+        outcome:
+          this.connectionState === 'ERROR' || this.connectionState === 'LOGGED_OUT'
+            ? 'FAILED'
+            : this.connectionState === 'CONNECTED'
+              ? 'SUCCESS'
+              : 'INFO',
+        message: `Akun "${this.botLabel}" berubah dari ${prev ?? 'INIT'} ke ${this.connectionState}${reason ? ` (${reason})` : ''}.`,
+        botId: this.botId,
+        metadata: {
+          previousState: prev ?? null,
+          nextState: this.connectionState,
+          reconnectAttempts: this.reconnectAttempts,
+        },
+      });
+    }
     const snapshot = this.getInfo();
     for (const cb of this.statusListeners) {
       try {
@@ -6067,21 +6678,45 @@ export class WhatsAppBotRuntime {
             .enqueue(async () => {
               const prioMsg = await this.messageMonitor.resolvePrioritySender(sock, msg.key);
               const senderDigits = prioMsg.matchedDigits || prioMsg.candidateDigits[0] || fastDigits;
-              const dest = this.forwardingRouter.resolveDestination(sock, {
+              const destinations = this.forwardingRouter.resolveDestinations(sock, {
                 pluginId: 'keyword-alert',
                 contactDigits: senderDigits,
                 category: 'NOTIFICATIONS',
                 fallbackCategory: 'SECURITY',
-              }).jid;
-              if (dest && dest !== remoteJid) {
-                const alertText = [
-                  `🔔 *[KEYWORD ALERT: ${keywordsLabel}]*`,
-                  `Pengirim: ${senderName}`,
-                  `Bot: ${this.botLabel}`,
-                  `Pesan: ${trimmed.slice(0, 300)}`,
-                ].join('\n');
-                const sent = await sock.sendMessage(dest, { text: alertText });
-                this.commandHandler.rememberBotSentId(sent?.key?.id);
+              });
+              const alertText = [
+                `🔔 *[KEYWORD ALERT: ${keywordsLabel}]*`,
+                `Pengirim: ${senderName}`,
+                `Bot: ${this.botLabel}`,
+                `Pesan: ${trimmed.slice(0, 300)}`,
+              ].join('\n');
+              for (const dest of destinations) {
+                if (!dest.jid || dest.jid === remoteJid) continue;
+                try {
+                  const sent = await sock.sendMessage(dest.jid, { text: alertText });
+                  this.commandHandler.rememberBotSentId(sent?.key?.id);
+                  this.forwardingRouter.recordDelivery({
+                    sourcePlugin: 'keyword-alert',
+                    category: 'NOTIFICATIONS',
+                    senderLabel: senderName || senderDigits || 'Kontak',
+                    targetMode: dest.mode,
+                    targetJid: dest.jid,
+                    status: 'DELIVERED',
+                    detail: `Keyword Alert (${keywordsLabel}) terkirim.`,
+                  });
+                } catch (alertErr) {
+                  this.forwardingRouter.recordDelivery({
+                    sourcePlugin: 'keyword-alert',
+                    category: 'NOTIFICATIONS',
+                    senderLabel: senderName || senderDigits || 'Kontak',
+                    targetMode: dest.mode,
+                    targetJid: dest.jid,
+                    status: 'FAILED',
+                    detail: alertErr instanceof Error ? alertErr.message : 'Gagal kirim Keyword Alert.',
+                  });
+                }
+              }
+              if (destinations.some((d) => d.jid && d.jid !== remoteJid)) {
                 this.logger.push(
                   'SUCCESS',
                   'SECURITY',

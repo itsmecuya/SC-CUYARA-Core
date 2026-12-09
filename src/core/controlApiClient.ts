@@ -30,9 +30,11 @@ import {
 import type { GroupDirectoryEntry } from './groupIdentity';
 import type {
   AfkSettings,
+  AiAssistMode,
   AiProviderId,
   AiProviderPublicSettings,
   AiProviderTestResult,
+  AiWorkflowDraftPreview,
   AnalyticsSnapshot,
   AutomationSnapshot,
   AutomationWorkflow,
@@ -59,6 +61,7 @@ import type {
   EncryptedBackupEnvelope,
   EwalletAccountEntry,
   ForwardingSnapshot,
+  ForwardTargetEndpoint,
   ForwardTargetMode,
   GeminiReplyLanguage,
   GeminiReplyTone,
@@ -84,6 +87,9 @@ import type {
   InteractiveReminderRepeat,
   KeywordAlertRule,
   KeywordAutoReplyRule,
+  LanPairingChallengeInfo,
+  LanPermissionScope,
+  LanRemoteAuditEntry,
   MessageTemplateItem,
   MigrationConflictStrategy,
   MigrationSectionId,
@@ -101,6 +107,7 @@ import type {
   PersonalVaultItem,
   PersonalVaultItemType,
   PersonalVaultSnapshot,
+  PluginConfigBackupSnapshot,
   PluginRegistrySnapshot,
   PluginStoreSnapshot,
   PriorityContactEntry,
@@ -123,6 +130,13 @@ import type {
   StoreSnapshot,
   SystemMonitorSnapshot,
   SystemReliabilityReport,
+  CoreTelemetrySnapshot,
+  TelemetryEventSource,
+  TelemetryEventSeverity,
+  RuntimeIntelligenceSnapshot,
+  RuntimeIntelligenceDiagnosticReport,
+  RuntimeIntelligenceRecoveryResult,
+  RuntimeRecoveryAction,
   ModerationIntelPolicy,
   ModerationRiskLevel,
   ModerationRiskSignal,
@@ -416,6 +430,26 @@ export const controlApiClient = {
       method: 'PUT',
       body: JSON.stringify({ config }),
     }),
+  listPluginConfigBackups: (id: string) =>
+    apiJson<{ backups: PluginConfigBackupSnapshot[] }>(
+      `/api/bot/plugins/registry/${encodeURIComponent(id)}/backups`
+    ),
+  createPluginConfigBackup: (id: string, reason?: string) =>
+    apiJson<{ backup: PluginConfigBackupSnapshot; snapshot: PluginRegistrySnapshot }>(
+      `/api/bot/plugins/registry/${encodeURIComponent(id)}/backups`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }
+    ),
+  rollbackPluginConfig: (id: string, backupId: string) =>
+    apiJson<PluginRegistrySnapshot>(
+      `/api/bot/plugins/registry/${encodeURIComponent(id)}/rollback`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ backupId }),
+      }
+    ),
   getPluginReadme: (id: string) =>
     apiJson<{ id: string; readme: string }>(`/api/bot/plugins/registry/${encodeURIComponent(id)}/readme`),
   validateCustomPlugin: (payload: {
@@ -545,6 +579,7 @@ export const controlApiClient = {
     key: string;
     mode: ForwardTargetMode;
     targetJid: string;
+    extraTargets?: ForwardTargetEndpoint[];
     enabled?: boolean;
   }) =>
     apiJson<ForwardingSnapshot>('/api/bot/forwarding/rules', {
@@ -617,13 +652,22 @@ export const controlApiClient = {
     id: string,
     sampleCtx?: { senderDigits?: string; senderName?: string; messageText?: string; isPriority?: boolean }
   ) =>
-    apiJson<{ matched: boolean; actionPreviews: string[] }>(
+    apiJson<{ matched: boolean; branchTaken?: string; actionPreviews: string[] }>(
       `/api/bot/workflows/${encodeURIComponent(id)}/test`,
       {
         method: 'POST',
         body: JSON.stringify(sampleCtx ?? {}),
       }
     ),
+  exportWorkflows: () =>
+    apiJson<{ schemaVersion: number; exportedAtMs: number; workflows: AutomationWorkflow[] }>(
+      '/api/bot/workflows/export'
+    ),
+  importWorkflows: (payload: unknown, mode: 'MERGE' | 'REPLACE' = 'MERGE') =>
+    apiJson<{ importedCount: number; snapshot: AutomationSnapshot }>('/api/bot/workflows/import', {
+      method: 'POST',
+      body: JSON.stringify({ payload, mode }),
+    }),
 
   // QR & PDF Maker
   listQrRecords: () => apiJson<QrGenerationRecord[]>('/api/bot/qr'),
@@ -1000,6 +1044,43 @@ export const controlApiClient = {
     }),
   getAnalytics: () => apiJson<AnalyticsSnapshot>('/api/bot/analytics'),
   getSystemMonitor: () => apiJson<SystemMonitorSnapshot>('/api/bot/monitor'),
+  getRuntimeIntelligence: () => apiJson<RuntimeIntelligenceSnapshot>('/api/system/intelligence'),
+  getRuntimeDiagnosticReport: () =>
+    apiJson<RuntimeIntelligenceDiagnosticReport>('/api/system/intelligence/report'),
+  recoverRuntimeIntelligence: (input: {
+    action?: RuntimeRecoveryAction;
+    botId?: string;
+    forceOverride?: boolean;
+    reason?: string;
+  }) =>
+    apiJson<RuntimeIntelligenceRecoveryResult>('/api/system/intelligence/recover', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  overrideRuntimeCrashLoop: (note?: string, botId?: string) =>
+    apiJson<{ ok: boolean; snapshot: RuntimeIntelligenceSnapshot }>(
+      '/api/system/intelligence/crash-loop/override',
+      {
+        method: 'POST',
+        body: JSON.stringify({ note, botId }),
+      }
+    ),
+  getSystemTelemetry: (filter?: {
+    source?: TelemetryEventSource | 'ALL';
+    severity?: TelemetryEventSeverity | 'ALL';
+    botId?: string;
+    correlationId?: string;
+    limit?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (filter?.source && filter.source !== 'ALL') params.set('source', filter.source);
+    if (filter?.severity && filter.severity !== 'ALL') params.set('severity', filter.severity);
+    if (filter?.botId) params.set('botId', filter.botId);
+    if (filter?.correlationId) params.set('correlationId', filter.correlationId);
+    if (filter?.limit) params.set('limit', String(filter.limit));
+    const q = params.toString();
+    return apiJson<CoreTelemetrySnapshot>(`/api/system/telemetry${q ? `?${q}` : ''}`);
+  },
   getWhatsAppPrivacyStatus: () => apiJson<WhatsAppPrivacyStatusSnapshot>('/api/bot/privacy'),
   updateWhatsAppPrivacySettings: (patch: Partial<WhatsAppPrivacySettings>) =>
     apiJson<WhatsAppPrivacyStatusSnapshot>('/api/bot/privacy', {
@@ -1012,7 +1093,7 @@ export const controlApiClient = {
       body: JSON.stringify({}),
     }),
   runAiAssist: (input: {
-    mode: 'DRAFT_REPLY' | 'SUMMARIZE' | 'SUGGEST_WORKFLOW' | 'WHATSAPP_QA';
+    mode: AiAssistMode;
     promptText: string;
     language?: 'id' | 'en';
   }) =>
@@ -1023,6 +1104,16 @@ export const controlApiClient = {
         body: JSON.stringify(input),
       }
     ),
+  generateAiWorkflowDraft: (input: { promptText: string; language?: 'id' | 'en' }) =>
+    apiJson<{
+      configured: boolean;
+      provider: string;
+      model: string;
+      preview: AiWorkflowDraftPreview;
+    }>('/api/bot/ai/workflow-draft', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
 
   // Multi-Bot Management
   setActiveBotContext: (botId: string) => {
@@ -1476,6 +1567,7 @@ export const controlApiClient = {
     label?: string;
     ttlMinutes?: number;
     botId?: string;
+    scope?: LanPermissionScope;
     autoStart?: boolean;
   }) =>
     apiJson<{
@@ -1499,6 +1591,46 @@ export const controlApiClient = {
     apiJson<{ ok: boolean; revokedCount: number }>('/api/dashboard/lan/tokens/revoke-all', {
       method: 'POST',
     }),
+  listLanPairings: () =>
+    apiJson<{ pairings: LanPairingChallengeInfo[] }>('/api/dashboard/lan/pairings'),
+  createLanPairing: (payload?: {
+    deviceLabel?: string;
+    scope?: LanPermissionScope;
+    botId?: string;
+    ttlMinutes?: number;
+    autoStart?: boolean;
+  }) =>
+    apiJson<{
+      ok: boolean;
+      pairing: LanPairingChallengeInfo;
+      status: LanDashboardStatusPayload;
+    }>('/api/dashboard/lan/pairings', {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }),
+  claimLanPairing: (payload: { pairingCode: string; deviceLabel?: string }) =>
+    apiJson<{
+      ok: boolean;
+      token: string;
+      record: LanDashboardTokenInfo;
+      pairing: LanPairingChallengeInfo;
+      url: string;
+      localUrl: string;
+      lanIps: string[];
+      port: number;
+      expiresAtMs: number;
+    }>('/api/dashboard/lan/pairings/claim', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  revokeLanPairing: (pairingId: string) =>
+    apiJson<{ ok: boolean }>(`/api/dashboard/lan/pairings/${encodeURIComponent(pairingId)}`, {
+      method: 'DELETE',
+    }),
+  getLanAuditLogs: (limit = 80) =>
+    apiJson<{ auditLogs: LanRemoteAuditEntry[] }>(
+      `/api/dashboard/lan/audit?limit=${encodeURIComponent(limit)}`
+    ),
 
   // WhatsApp Channel Auto-Follow
   getNewsletterStatus: () =>

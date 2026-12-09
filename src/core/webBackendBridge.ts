@@ -28,6 +28,7 @@ import type {
   BotRuntimeInfo,
   CapturedStatusMedia,
   CommandExecutionResult,
+  CoreTelemetryEvent,
   MultiBotSnapshot,
   PaginatedContactsQuery,
   PaginatedContactsResponse,
@@ -58,6 +59,7 @@ interface WsSnapshotPayload {
   contacts: SyncedContact[];
   media: CapturedStatusMedia[];
   botsSnapshot?: MultiBotSnapshot;
+  telemetryEvents?: CoreTelemetryEvent[];
 }
 
 export interface WebBackendBotBridgeOptions {
@@ -73,6 +75,7 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
   >();
   private readonly logListeners = new Set<(log: BotLogEntry) => void>();
   private readonly botsListeners = new Set<(snap: MultiBotSnapshot) => void>();
+  private readonly telemetryListeners = new Set<(event: CoreTelemetryEvent) => void>();
   private readonly backendStatusListeners = new Set<(reachable: boolean) => void>();
   private readonly wsConnectionListeners = new Set<(connected: boolean) => void>();
 
@@ -190,6 +193,13 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
     this.botsListeners.add(listener);
     return () => {
       this.botsListeners.delete(listener);
+    };
+  }
+
+  onTelemetryEvent(listener: (event: CoreTelemetryEvent) => void): () => void {
+    this.telemetryListeners.add(listener);
+    return () => {
+      this.telemetryListeners.delete(listener);
     };
   }
 
@@ -355,6 +365,7 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
             | { type: 'status'; botId?: string; data: BotRuntimeInfo }
             | { type: 'qr'; botId?: string; data: string | null }
             | { type: 'log'; botId?: string; data: BotLogEntry }
+            | { type: 'telemetry_event'; botId?: string; data: CoreTelemetryEvent }
             | { type: 'bots'; data: MultiBotSnapshot };
 
           if (msg.type === 'bots') {
@@ -362,6 +373,11 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
               this.setActiveBotId(msg.data.activeBotId);
             }
             this.botsListeners.forEach((cb) => cb(msg.data));
+            return;
+          }
+
+          if (msg.type === 'telemetry_event') {
+            this.telemetryListeners.forEach((cb) => cb(msg.data));
             return;
           }
 
@@ -375,6 +391,11 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
             this.statusListeners.forEach((cb) => cb(msg.data.info.connectionState, msg.data.info));
             if (msg.data.botsSnapshot) {
               this.botsListeners.forEach((cb) => cb(msg.data.botsSnapshot!));
+            }
+            if (Array.isArray(msg.data.telemetryEvents)) {
+              for (let i = msg.data.telemetryEvents.length - 1; i >= 0; i -= 1) {
+                this.telemetryListeners.forEach((cb) => cb(msg.data.telemetryEvents![i]));
+              }
             }
             for (let i = this.cachedLogs.length - 1; i >= 0; i -= 1) {
               this.logListeners.forEach((cb) => cb(this.cachedLogs[i]));
@@ -438,6 +459,7 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
     this.statusListeners.clear();
     this.logListeners.clear();
     this.botsListeners.clear();
+    this.telemetryListeners.clear();
     this.backendStatusListeners.clear();
     this.wsConnectionListeners.clear();
   }

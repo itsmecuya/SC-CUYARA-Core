@@ -6,9 +6,15 @@ import type {
   BatteryMode,
   BotLanguage,
   BotRuntimeInfo,
+  CoreTelemetryEvent,
+  CoreTelemetrySnapshot,
   PluginRegistrySnapshot,
+  RuntimeIntelligenceSnapshot,
+  RuntimeRecoveryAction,
   SecurityAuditLog,
   SystemMonitorSnapshot,
+  TelemetryEventSeverity,
+  TelemetryEventSource,
   WebhookDeliveryLog,
   WebhookEndpoint,
 } from '../core/autoReadStoryTypes';
@@ -147,6 +153,10 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     endpoints: WebhookEndpoint[];
     logs: WebhookDeliveryLog[];
   }>({ endpoints: [], logs: [] });
+  const [intelligence, setIntelligence] = useState<RuntimeIntelligenceSnapshot | null>(null);
+  const [telemetrySnap, setTelemetrySnap] = useState<CoreTelemetrySnapshot | null>(null);
+  const [telemetrySourceFilter, setTelemetrySourceFilter] = useState<TelemetryEventSource | 'ALL'>('ALL');
+  const [telemetrySeverityFilter, setTelemetrySeverityFilter] = useState<TelemetryEventSeverity | 'ALL'>('ALL');
 
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -173,28 +183,111 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [mon, ana, sec, baks, wh] = await Promise.all([
+      const [mon, ana, sec, baks, wh, intelRes, telRes] = await Promise.all([
         controlApiClient.getSystemMonitor(),
         controlApiClient.getAnalytics(),
         controlApiClient.getSecurityLogs(),
         controlApiClient.listBackups(),
         controlApiClient.getWebhooksSnapshot(),
+        controlApiClient.getRuntimeIntelligence().catch(() => null),
+        controlApiClient
+          .getSystemTelemetry({
+            source: telemetrySourceFilter,
+            severity: telemetrySeverityFilter,
+            limit: 60,
+          })
+          .catch(() => null),
       ]);
       setMonitor(mon);
       setAnalytics(ana);
       setSecurityLogs(sec);
       setBackups(baks);
       setWebhooks(wh);
+      if (intelRes) setIntelligence(intelRes);
+      if (telRes) setTelemetrySnap(telRes);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat monitor sistem.');
     } finally {
       setLoading(false);
     }
-  }, [isMock]);
+  }, [isMock, telemetrySourceFilter, telemetrySeverityFilter]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const handleIntelligenceRecover = async (
+    action: RuntimeRecoveryAction,
+    botId?: string,
+    forceOverride = false
+  ) => {
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await controlApiClient.recoverRuntimeIntelligence({
+        action,
+        botId,
+        forceOverride,
+        reason: botId ? `Isolated recovery for ${botId}` : 'Control Center manual recovery',
+      });
+      setIntelligence(res.snapshot);
+      if (res.ok) {
+        setNoticeMsg(res.detail);
+      } else {
+        setErrorMsg(res.detail);
+      }
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menjalankan pemulihan runtime.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOverrideCrashLoop = async (botId?: string) => {
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await controlApiClient.overrideRuntimeCrashLoop(
+        botId ? `Override manual untuk akun ${botId}` : 'Override manual dari System Control',
+        botId
+      );
+      setIntelligence(res.snapshot);
+      setNoticeMsg(
+        botId
+          ? `Kunci crash-loop akun "${botId}" berhasil dibuka.`
+          : 'Kunci crash-loop runtime berhasil dibuka.'
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuka kunci crash-loop.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadDiagnostics = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const report = await controlApiClient.getRuntimeDiagnosticReport();
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `cuyara-core-diagnostics-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNoticeMsg('Laporan diagnostik tersanitasi berhasil diunduh.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengunduh laporan diagnostik.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleCreateBackup = async () => {
     setBusy(true);
@@ -910,6 +1003,286 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                   </div>
                 </div>
               )}
+            </section>
+          )}
+
+          {/* CORE-INTELLIGENCE-01: Runtime Self-Healing & Per-Account Recovery Isolation */}
+          {intelligence && (
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] pb-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
+                      Runtime Intelligence &amp; Self-Healing
+                    </h3>
+                    <span
+                      className={`rounded border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                        intelligence.healthGrade === 'OPTIMAL'
+                          ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                          : intelligence.healthGrade === 'DEGRADED'
+                            ? 'border-[#F59E0B]/45 bg-[#F59E0B]/10 text-[#FBBF24]'
+                            : 'border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FB7185]'
+                      }`}
+                    >
+                      Score {intelligence.healthScore}/100 ({intelligence.healthGrade})
+                    </span>
+                    {intelligence.crashLoopProtection.locked && (
+                      <span className="rounded border border-[#F43F5E]/50 bg-[#F43F5E]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FB7185]">
+                        CRASH-LOOP LOCKED
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#94A3B8]">
+                    Monitor event-loop lag, tekanan memori, backoff eksponensial, isolasi crash per akun, dan laporan diagnostik tersanitasi.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleIntelligenceRecover('AUTO')}
+                    className="rounded-lg bg-[#10B981] px-3 py-1.5 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
+                  >
+                    Auto-Heal Runtime
+                  </button>
+                  {intelligence.crashLoopProtection.locked && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleOverrideCrashLoop()}
+                      className="rounded-lg border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-3 py-1.5 font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/25 disabled:opacity-50"
+                    >
+                      Buka Kunci Crash-Loop
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleDownloadDiagnostics()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#06B6D4]/45 bg-[#06B6D4]/12 px-3 py-1.5 font-semibold text-[#22D3EE] hover:bg-[#06B6D4]/22 disabled:opacity-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Unduh Diagnostik JSON</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 font-mono">
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Event Loop Lag</p>
+                  <p className="mt-1 text-sm font-bold text-[#22D3EE] tabular-nums">
+                    {intelligence.resources.eventLoopLagMs} ms
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">API Latency Avg / P95</p>
+                  <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
+                    {intelligence.apiLatency.avgMs} / {intelligence.apiLatency.p95Ms} ms
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">CPU Load (1m)</p>
+                  <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
+                    {intelligence.resources.loadAvg1m.toFixed(2)} ({intelligence.resources.cpuCores} core)
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">WhatsApp Accounts</p>
+                  <p className="mt-1 text-sm font-bold text-[#34D399] tabular-nums">
+                    {intelligence.subsystems.waConnectedAccounts}/{intelligence.subsystems.waTotalAccounts} online
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Crash Window</p>
+                  <p className="mt-1 text-sm font-bold text-[#FBBF24] tabular-nums">
+                    {intelligence.crashLoopProtection.attemptsInWindow} / {intelligence.crashLoopProtection.maxAttemptsInWindow}
+                  </p>
+                </div>
+              </div>
+
+              {/* Per-Account Isolation Grid */}
+              {intelligence.accountIsolation && Object.keys(intelligence.accountIsolation).length > 0 && (
+                <div className="space-y-2">
+                  <p className="font-semibold text-[#F1F5F9]">Isolasi Pemulihan Per-Akun</p>
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {Object.values(intelligence.accountIsolation).map((acc) => (
+                      <div
+                        key={acc.botId}
+                        className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-[#F1F5F9]">{acc.botId}</span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                              acc.locked
+                                ? 'border-[#F43F5E]/50 text-[#FB7185]'
+                                : acc.attemptsInWindow > 0
+                                  ? 'border-[#F59E0B]/50 text-[#FBBF24]'
+                                  : 'border-[#10B981]/45 text-[#34D399]'
+                            }`}
+                          >
+                            {acc.locked
+                              ? 'ISOLATED LOCK'
+                              : `${acc.attemptsInWindow} fail · recovery ${acc.totalRecoveries}`}
+                          </span>
+                        </div>
+                        {acc.lastError && (
+                          <p className="text-[11px] text-[#94A3B8] truncate" title={acc.lastError}>
+                            {acc.lastError}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleIntelligenceRecover('RECONNECT_WA', acc.botId)}
+                            className="rounded border border-[#10B981]/45 bg-[#10B981]/10 px-2 py-1 text-[11px] text-[#34D399] hover:bg-[#10B981]/20"
+                          >
+                            Reconnect Akun
+                          </button>
+                          {acc.locked && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleOverrideCrashLoop(acc.botId)}
+                              className="rounded border border-[#F59E0B]/45 bg-[#F59E0B]/10 px-2 py-1 text-[11px] text-[#FBBF24]"
+                            >
+                              Unlock Akun
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(intelligence.deductions.length > 0 || intelligence.recommendations.length > 0) && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3 space-y-1">
+                    <p className="font-semibold text-[#F1F5F9]">Faktor Penalti Kesehatan</p>
+                    {intelligence.deductions.length === 0 ? (
+                      <p className="text-[#34D399]">Tidak ada penalti kesehatan saat ini.</p>
+                    ) : (
+                      intelligence.deductions.map((d, idx) => (
+                        <p key={idx} className="text-[11px] text-[#FBBF24]">
+                          -{d.points} pts · {d.reasonId}
+                        </p>
+                      ))
+                    )}
+                  </div>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3 space-y-1">
+                    <p className="font-semibold text-[#F1F5F9]">Rekomendasi Otomatis</p>
+                    {intelligence.recommendations.slice(0, 4).map((rec, idx) => (
+                      <p key={rec.id || idx} className="text-[11px] text-[#94A3B8]">
+                        • {rec.titleId}: {rec.detailId}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {intelligence.incidents.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="font-semibold text-[#F1F5F9]">Riwayat Insiden &amp; Pemulihan Terbaru</p>
+                  <div className="max-h-40 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
+                    {intelligence.incidents.slice(0, 10).map((item) => (
+                      <div key={item.id} className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]">
+                        <div className="min-w-0">
+                          <span
+                            className={`font-mono font-semibold ${
+                              item.outcome === 'SUCCESS' ? 'text-[#34D399]' : 'text-[#FB7185]'
+                            }`}
+                          >
+                            [{item.actionTaken ?? item.subsystem}]
+                          </span>{' '}
+                          <span className="text-[#F1F5F9]">{item.message}</span>
+                        </div>
+                        <span className="font-mono text-[10px] text-[#94A3B8] shrink-0 tabular-nums">
+                          {formatIndonesianTimeOnly(item.timestampMs)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Unified Telemetry Event Bus Stream */}
+          {telemetrySnap && (
+            <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E293B] pb-3">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
+                    Unified Telemetry Event Bus ({telemetrySnap.totalRecorded} recorded)
+                  </h3>
+                  <p className="text-[11px] text-[#94A3B8]">
+                    Aliran telemetri terpusat dari WhatsApp, Runtime, Workflow, Plugin, LAN Remote, AI Assistant, dan Keamanan.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={telemetrySourceFilter}
+                    onChange={(e) => setTelemetrySourceFilter(e.target.value as TelemetryEventSource | 'ALL')}
+                    className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
+                  >
+                    <option value="ALL">ALL SOURCES</option>
+                    <option value="RUNTIME">RUNTIME</option>
+                    <option value="RECOVERY">RECOVERY</option>
+                    <option value="WATCHDOG">WATCHDOG</option>
+                    <option value="WHATSAPP">WHATSAPP</option>
+                    <option value="WORKFLOW">WORKFLOW</option>
+                    <option value="PLUGIN">PLUGIN</option>
+                    <option value="REMOTE_LAN">REMOTE_LAN</option>
+                    <option value="AI_ASSISTANT">AI_ASSISTANT</option>
+                    <option value="SECURITY">SECURITY</option>
+                    <option value="SYSTEM">SYSTEM</option>
+                  </select>
+                  <select
+                    value={telemetrySeverityFilter}
+                    onChange={(e) => setTelemetrySeverityFilter(e.target.value as TelemetryEventSeverity | 'ALL')}
+                    className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
+                  >
+                    <option value="ALL">ALL LEVELS</option>
+                    <option value="INFO">INFO</option>
+                    <option value="WARN">WARN</option>
+                    <option value="ERROR">ERROR</option>
+                    <option value="CRITICAL">CRITICAL</option>
+                  </select>
+                </div>
+              </div>
+              <div className="max-h-64 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
+                {telemetrySnap.events.length === 0 ? (
+                  <p className="p-4 text-[#94A3B8]">Belum ada telemetry event pada filter ini.</p>
+                ) : (
+                  telemetrySnap.events.map((ev: CoreTelemetryEvent) => (
+                    <div key={ev.id} className="flex items-start justify-between gap-3 px-3 py-2 text-[11px]">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                              ev.severity === 'CRITICAL' || ev.severity === 'ERROR'
+                                ? 'border-[#F43F5E]/45 text-[#FB7185]'
+                                : ev.severity === 'WARN'
+                                  ? 'border-[#F59E0B]/45 text-[#FBBF24]'
+                                  : 'border-[#06B6D4]/45 text-[#22D3EE]'
+                            }`}
+                          >
+                            {ev.source}:{ev.severity}
+                          </span>
+                          <span className="text-[#34D399]">{ev.eventType}</span>
+                          {ev.botId && <span className="text-[#94A3B8]">bot={ev.botId}</span>}
+                        </div>
+                        <p className="text-[#F1F5F9] break-words">{ev.message}</p>
+                      </div>
+                      <span className="font-mono text-[10px] text-[#94A3B8] shrink-0 tabular-nums">
+                        {formatIndonesianTimeOnly(ev.timestampMs)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
             </section>
           )}
         </div>

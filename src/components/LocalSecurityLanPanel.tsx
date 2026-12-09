@@ -7,6 +7,7 @@ import {
   type LocalOwnerStatusPayload,
 } from '../core/apiBase';
 import { controlApiClient } from '../core/controlApiClient';
+import type { LanPermissionScope } from '../core/autoReadStoryTypes';
 import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
 import {
   CheckCircle2,
@@ -51,9 +52,12 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
   const [regenPin, setRegenPin] = useState('');
   const [newRecoveryCodes, setNewRecoveryCodes] = useState<string[] | null>(null);
 
-  // Issue LAN dashboard token
+  // Issue LAN dashboard token + device pairing
   const [tokenLabel, setTokenLabel] = useState('Perangkat Wi-Fi');
   const [ttlMinutes, setTtlMinutes] = useState<number>(120);
+  const [tokenScope, setTokenScope] = useState<LanPermissionScope>('OPERATOR');
+  const [pairingLabel, setPairingLabel] = useState('Laptop / Tablet LAN');
+  const [pairingScope, setPairingScope] = useState<LanPermissionScope>('OPERATOR');
   const [issuedUrl, setIssuedUrl] = useState<string | null>(null);
   const [issuedExpiresAt, setIssuedExpiresAt] = useState<number | null>(null);
 
@@ -211,14 +215,51 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
       const res = await controlApiClient.issueLanDashboardToken({
         label: tokenLabel.trim() || 'Perangkat Wi-Fi',
         ttlMinutes,
+        scope: tokenScope,
         autoStart: true,
       });
       setIssuedUrl(res.url);
       setIssuedExpiresAt(res.expiresAtMs);
-      setNoticeMsg('Token dashboard LAN diterbitkan. Tautan hanya ditampilkan sekali.');
+      setNoticeMsg(`Token dashboard LAN (${tokenScope}) diterbitkan. Tautan hanya ditampilkan sekali.`);
       await loadPanels();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menerbitkan token dashboard LAN.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreatePairing = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await controlApiClient.createLanPairing({
+        deviceLabel: pairingLabel.trim() || 'Perangkat LAN Baru',
+        scope: pairingScope,
+        ttlMinutes: 10,
+        autoStart: true,
+      });
+      setLanStatus(res.status);
+      setNoticeMsg(
+        `Kode pairing 6 karakter (${res.pairing.pairingCode}) siap diklaim dari jaringan Wi-Fi selama 10 menit.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat pairing challenge LAN.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokePairing = async (pairingId: string) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await controlApiClient.revokeLanPairing(pairingId);
+      setNoticeMsg('Pairing LAN dicabut beserta token turunannya.');
+      await loadPanels();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mencabut pairing LAN.');
     } finally {
       setBusy(false);
     }
@@ -603,23 +644,32 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                     value={tokenLabel}
                     onChange={(e) => setTokenLabel(e.target.value)}
                     placeholder="Label (mis. Laptop Rumah)"
-                    className="sm:col-span-6 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
+                    className="sm:col-span-5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[#F1F5F9]"
                   />
+                  <select
+                    value={tokenScope}
+                    onChange={(e) => setTokenScope(e.target.value as LanPermissionScope)}
+                    className="sm:col-span-3 rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-2 font-mono text-[11px] text-[#22D3EE]"
+                  >
+                    <option value="READ_ONLY">READ_ONLY</option>
+                    <option value="OPERATOR">OPERATOR</option>
+                    <option value="ADMIN_LAN">ADMIN_LAN</option>
+                  </select>
                   <select
                     value={ttlMinutes}
                     onChange={(e) => setTtlMinutes(Number(e.target.value))}
-                    className="sm:col-span-3 rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-2 text-[#F1F5F9]"
+                    className="sm:col-span-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-2 text-[#F1F5F9]"
                   >
-                    <option value={15}>15 mnt</option>
-                    <option value={60}>1 jam</option>
-                    <option value={120}>2 jam</option>
-                    <option value={480}>8 jam</option>
-                    <option value={1440}>24 jam</option>
+                    <option value={15}>15m</option>
+                    <option value={60}>1j</option>
+                    <option value={120}>2j</option>
+                    <option value={480}>8j</option>
+                    <option value={1440}>24j</option>
                   </select>
                   <button
                     type="submit"
                     disabled={busy}
-                    className="sm:col-span-3 rounded-lg bg-[#10B981] px-3 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
+                    className="sm:col-span-2 rounded-lg bg-[#10B981] px-3 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
                   >
                     Buat URL
                   </button>
@@ -652,10 +702,13 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                         className="flex items-center justify-between gap-2 p-2.5 text-[11px]"
                       >
                         <div className="min-w-0">
-                          <p className="font-semibold text-[#F1F5F9] truncate">
-                            {t.label}{' '}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-semibold text-[#F1F5F9] truncate">{t.label}</p>
+                            <span className="rounded bg-[#131D2E] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]">
+                              {t.scope ?? 'OPERATOR'}
+                            </span>
                             <span className="font-mono text-[#94A3B8]">({t.tokenPreview})</span>
-                          </p>
+                          </div>
                           <p className="text-[10px] text-[#94A3B8]">
                             {t.active
                               ? `Aktif s/d ${formatIndonesianTimeOnly(t.expiresAtMs)}`
@@ -677,6 +730,119 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                             <span>Cabut</span>
                           </button>
                         )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Device Pairing Challenge Generator */}
+              <div className="space-y-2 border-t border-[#1E293B] pt-3">
+                <p className="font-semibold text-[#F1F5F9]">
+                  Device Pairing Challenge (Kode 6 Karakter · TTL 10 Menit)
+                </p>
+                <div className="grid gap-2 sm:grid-cols-12">
+                  <input
+                    type="text"
+                    value={pairingLabel}
+                    onChange={(e) => setPairingLabel(e.target.value)}
+                    placeholder="Nama perangkat LAN"
+                    className="sm:col-span-5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-[#F1F5F9]"
+                  />
+                  <select
+                    value={pairingScope}
+                    onChange={(e) => setPairingScope(e.target.value as LanPermissionScope)}
+                    className="sm:col-span-4 rounded-lg border border-[#1E293B] bg-[#070B12] px-2 py-1.5 font-mono text-[11px] text-[#22D3EE]"
+                  >
+                    <option value="READ_ONLY">READ_ONLY</option>
+                    <option value="OPERATOR">OPERATOR</option>
+                    <option value="ADMIN_LAN">ADMIN_LAN</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleCreatePairing()}
+                    className="sm:col-span-3 rounded-lg border border-[#06B6D4]/50 bg-[#06B6D4]/15 px-3 py-1.5 font-semibold text-[#22D3EE] hover:bg-[#06B6D4]/25"
+                  >
+                    Buat Kode Pair
+                  </button>
+                </div>
+                {(lanStatus.pairings?.length ?? 0) > 0 && (
+                  <div className="max-h-36 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
+                    {(lanStatus.pairings ?? []).slice(0, 8).map((p) => (
+                      <div key={p.pairingId} className="flex items-center justify-between gap-2 p-2 text-[11px]">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold tracking-wider text-[#34D399]">
+                              {p.pairingCode}
+                            </span>
+                            <span className="truncate text-[#F1F5F9]">{p.deviceLabel}</span>
+                            <span className="rounded bg-[#131D2E] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]">
+                              {p.scope}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-[#94A3B8]">
+                            Status: {p.status}
+                            {p.clientIp ? ` · IP: ${p.clientIp}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {p.status === 'PENDING' && (
+                            <button
+                              type="button"
+                              onClick={() => void copyText(p.pairingCode, 'Kode pairing LAN')}
+                              className="rounded border border-[#1E293B] px-2 py-0.5 text-[10px] text-[#22D3EE]"
+                            >
+                              Salin
+                            </button>
+                          )}
+                          {p.status !== 'REVOKED' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleRevokePairing(p.pairingId)}
+                              className="rounded border border-[#FB7185]/40 px-2 py-0.5 text-[10px] text-[#FB7185]"
+                            >
+                              Cabut
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Remote LAN Audit Log */}
+              <div className="space-y-2 border-t border-[#1E293B] pt-3">
+                <span className="font-semibold text-[#F1F5F9]">
+                  Audit Log Perintah Remote LAN ({lanStatus.auditLogs?.length ?? 0})
+                </span>
+                <div className="max-h-36 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
+                  {!lanStatus.auditLogs || lanStatus.auditLogs.length === 0 ? (
+                    <p className="p-2.5 text-[11px] text-[#94A3B8]">
+                      Belum ada aktivitas remote LAN tercatat pada sesi ini.
+                    </p>
+                  ) : (
+                    lanStatus.auditLogs.slice(0, 20).map((a) => (
+                      <div key={a.id} className="flex items-center justify-between gap-2 p-2 text-[10px]">
+                        <div className="min-w-0">
+                          <p className="font-mono text-[#F1F5F9] truncate">
+                            [{a.method}] {a.path}
+                          </p>
+                          <p className="text-[#94A3B8] truncate">
+                            {a.tokenLabel} ({a.scope}) · {a.clientIp} · {a.detail}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 font-mono font-semibold ${
+                            a.allowed
+                              ? 'bg-[#10B981]/15 text-[#34D399]'
+                              : 'bg-[#F43F5E]/15 text-[#FB7185]'
+                          }`}
+                        >
+                          {a.statusCode}
+                        </span>
                       </div>
                     ))
                   )}

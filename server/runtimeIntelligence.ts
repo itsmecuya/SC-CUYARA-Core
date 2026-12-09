@@ -5,9 +5,11 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { resolveSafeSubpath } from './configManager.ts';
 import { sanitizeDiagnosticMessage } from './runtimeLifecycle.ts';
+import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
   BotRuntimeInfo,
   PluginRegistrySnapshot,
+  RuntimeAccountRecoveryStatus,
   RuntimeApiLatencySummary,
   RuntimeCrashLoopStatus,
   RuntimeHealthDeduction,
@@ -22,6 +24,20 @@ import type {
   ThermalState,
 } from './types.ts';
 
+interface PersistedAccountIsolationState {
+  locked: boolean;
+  lockReason: string | null;
+  backoffAttempt: number;
+  cooldownUntilMs: number | null;
+  lastFailureAtMs: number | null;
+  lastFailureCause: RuntimeIncidentCause | null;
+  lastRecoveryAtMs: number | null;
+  lastRecoveryAction: RuntimeRecoveryAction | null;
+  totalRecoveries: number;
+  failureTimestamps: number[];
+  lastError: string | null;
+}
+
 interface PersistedIntelligenceState {
   version: number;
   totalAutoRecoveries: number;
@@ -34,6 +50,7 @@ interface PersistedIntelligenceState {
   cooldownUntilMs: number | null;
   lastCrashAtMs: number | null;
   failureTimestamps: number[];
+  accountStates: Record<string, PersistedAccountIsolationState>;
   incidents: RuntimeIncidentRecord[];
 }
 
@@ -56,12 +73,14 @@ export interface RuntimeIntelligenceHooks {
     healthyIds: string[];
     skippedIds: string[];
   }>;
+  reconnectAccount?: (botId: string) => Promise<{ ok: boolean; detail: string }>;
   recoverPlugins: () => Promise<{
     recoveredPluginIds: string[];
     isolatedPluginIds: string[];
   }>;
   syncStateAndAutoResume: () => Promise<{ resumedIds: string[] }>;
   requestSafeRuntimeRestart?: (reason: string) => Promise<{ ok: boolean; detail: string }>;
+  telemetryBus?: CoreTelemetryBus;
   onRuntimeEvent?: (
     event: 'RUNTIME_DEGRADED' | 'RUNTIME_RECOVERED' | 'PLUGIN_ERROR',
     detail: { cause: RuntimeIncidentCause; message: string; botId?: string }
@@ -231,9 +250,33 @@ export class RuntimeIntelligenceService {
     this.hooks = { ...this.hooks, ...partialHooks };
   }
 
+  private createEmptyAccountState(): PersistedAccountIsolationState {
+    return {
+      locked: false,
+      lockReason: null,
+      backoffAttempt: 0,
+      cooldownUntilMs: null,
+      lastFailureAtMs: null,
+      lastFailureCause: null,
+      lastRecoveryAtMs: null,
+      lastRecoveryAction: null,
+      totalRecoveries: 0,
+      failureTimestamps: [],
+      lastError: null,
+    };
+  }
+
+  private getOrCreateAccountState(botId: string): PersistedAccountIsolationState {
+    const clean = String(botId || 'default').trim() || 'default';
+    if (!this.state.accountStates[clean]) {
+      this.state.accountStates[clean] = this.createEmptyAccountState();
+    }
+    return this.state.accountStates[clean];
+  }
+
   private loadState(): PersistedIntelligenceState {
     const empty: PersistedIntelligenceState = {
-      version: 1,
+      version: 2,
       totalAutoRecoveries: 0,
       lastRecoveryAction: null,
       lastRecoveryAtMs: null,
@@ -244,13 +287,35 @@ export class RuntimeIntelligenceService {
       cooldownUntilMs: null,
       lastCrashAtMs: null,
       failureTimestamps: [],
+      accountStates: {},
       incidents: [],
     };
     if (!fs.existsSync(this.statePath)) return empty;
     try {
       const parsed = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as Partial<PersistedIntelligenceState>;
+      const rawAccountStates =
+        parsed.accountStates && typeof parsed.accountStates === 'object' ? parsed.accountStates : {};
+      const accountStates: Record<string, PersistedAccountIsolationState> = {};
+      for (const [k, v] of Object.entries(rawAccountStates)) {
+        if (!v || typeof v !== 'object') continue;
+        accountStates[k] = {
+          locked: Boolean(v.locked),
+          lockReason: typeof v.lockReason === 'string' ? v.lockReason : null,
+          backoffAttempt: Number(v.backoffAttempt) || 0,
+          cooldownUntilMs: typeof v.cooldownUntilMs === 'number' ? v.cooldownUntilMs : null,
+          lastFailureAtMs: typeof v.lastFailureAtMs === 'number' ? v.lastFailureAtMs : null,
+          lastFailureCause: v.lastFailureCause ?? null,
+          lastRecoveryAtMs: typeof v.lastRecoveryAtMs === 'number' ? v.lastRecoveryAtMs : null,
+          lastRecoveryAction: v.lastRecoveryAction ?? null,
+          totalRecoveries: Number(v.totalRecoveries) || 0,
+          failureTimestamps: Array.isArray(v.failureTimestamps)
+            ? v.failureTimestamps.filter((x): x is number => typeof x === 'number').slice(-30)
+            : [],
+          lastError: typeof v.lastError === 'string' ? v.lastError : null,
+        };
+      }
       return {
-        version: 1,
+        version: 2,
         totalAutoRecoveries: Number(parsed.totalAutoRecoveries) || 0,
         lastRecoveryAction: parsed.lastRecoveryAction ?? null,
         lastRecoveryAtMs: typeof parsed.lastRecoveryAtMs === 'number' ? parsed.lastRecoveryAtMs : null,
@@ -263,6 +328,7 @@ export class RuntimeIntelligenceService {
         failureTimestamps: Array.isArray(parsed.failureTimestamps)
           ? parsed.failureTimestamps.filter((x): x is number => typeof x === 'number').slice(-30)
           : [],
+        accountStates,
         incidents: Array.isArray(parsed.incidents) ? parsed.incidents.slice(0, 40) : [],
       };
     } catch {
@@ -390,11 +456,15 @@ export class RuntimeIntelligenceService {
 
   private pruneWindow(nowMs: number): void {
     this.state.failureTimestamps = this.state.failureTimestamps.filter((ts) => nowMs - ts <= this.windowMs);
+    for (const acc of Object.values(this.state.accountStates)) {
+      acc.failureTimestamps = acc.failureTimestamps.filter((ts) => nowMs - ts <= this.windowMs);
+    }
   }
 
   recordIncident(input: {
     subsystem: RuntimeIncidentRecord['subsystem'];
     message: string;
+    botId?: string;
     cause?: RuntimeIncidentCause;
     countTowardCrashLoop?: boolean;
     nowMs?: number;
@@ -402,9 +472,27 @@ export class RuntimeIntelligenceService {
     const now = input.nowMs ?? Date.now();
     const cleanMsg = sanitizeDiagnosticMessage(input.message, 280);
     const cause = input.cause ?? classifyIncidentCause(cleanMsg, input.subsystem);
+    const botId = input.botId?.trim() || undefined;
     this.pruneWindow(now);
 
-    if (input.countTowardCrashLoop) {
+    let attemptNum = this.state.backoffAttempt;
+    if (botId && input.subsystem === 'WHATSAPP') {
+      const acc = this.getOrCreateAccountState(botId);
+      acc.lastFailureAtMs = now;
+      acc.lastFailureCause = cause;
+      acc.lastError = cleanMsg;
+      if (input.countTowardCrashLoop) {
+        acc.failureTimestamps.push(now);
+        acc.backoffAttempt += 1;
+        const delayMs = this.computeNextRetryDelayMs(acc.backoffAttempt - 1);
+        acc.cooldownUntilMs = now + delayMs;
+        if (acc.failureTimestamps.length >= this.maxAttemptsInWindow) {
+          acc.locked = true;
+          acc.lockReason = `Isolasi akun [${botId}] terkunci (crash-loop): ${acc.failureTimestamps.length} kegagalan dalam ${Math.round(this.windowMs / 1000)} detik (${cause}).`;
+        }
+      }
+      attemptNum = acc.backoffAttempt;
+    } else if (input.countTowardCrashLoop) {
       this.state.failureTimestamps.push(now);
       this.state.lastCrashAtMs = now;
       this.state.backoffAttempt += 1;
@@ -414,19 +502,21 @@ export class RuntimeIntelligenceService {
         this.state.locked = true;
         this.state.lockReason = `Crash-loop protection aktif: ${this.state.failureTimestamps.length} insiden dalam ${Math.round(this.windowMs / 1000)} detik (${cause}).`;
       }
+      attemptNum = this.state.backoffAttempt;
     }
 
     this.state.lastFailureCause = cause;
     const record: RuntimeIncidentRecord = {
       id: `inc_${crypto.randomBytes(5).toString('hex')}`,
       timestampMs: now,
+      ...(botId ? { botId } : {}),
       subsystem: input.subsystem,
       cause,
       message: cleanMsg,
       actionTaken: null,
       outcome: 'RECORDED',
       durationMs: 0,
-      attempt: this.state.backoffAttempt,
+      attempt: attemptNum,
     };
     this.state.incidents = [record, ...this.state.incidents].slice(0, 40);
     this.saveState();
@@ -434,20 +524,49 @@ export class RuntimeIntelligenceService {
     this.hooks.onRuntimeEvent?.(cause === 'PLUGIN_FAULT' ? 'PLUGIN_ERROR' : 'RUNTIME_DEGRADED', {
       cause,
       message: cleanMsg,
+      ...(botId ? { botId } : {}),
+    });
+    this.hooks.telemetryBus?.emit({
+      source: cause === 'PLUGIN_FAULT' ? 'PLUGIN' : 'WATCHDOG',
+      category: input.subsystem,
+      eventType: `INCIDENT_${cause}`,
+      severity: input.countTowardCrashLoop ? 'ERROR' : 'WARN',
+      ...(botId ? { botId } : {}),
+      outcome: 'FAILED',
+      message: cleanMsg,
+      metadata: { cause, attempt: attemptNum, isolatedAccount: Boolean(botId) },
     });
     return record;
   }
 
-  manualOverrideCrashLoop(note = 'Owner manual override'): RuntimeIntelligenceSnapshot {
-    this.state.locked = false;
-    this.state.lockReason = null;
-    this.state.backoffAttempt = 0;
-    this.state.cooldownUntilMs = null;
-    this.state.failureTimestamps = [];
+  manualOverrideCrashLoop(note = 'Owner manual override', botId?: string): RuntimeIntelligenceSnapshot {
+    const cleanBotId = botId?.trim();
+    if (cleanBotId) {
+      const acc = this.getOrCreateAccountState(cleanBotId);
+      acc.locked = false;
+      acc.lockReason = null;
+      acc.backoffAttempt = 0;
+      acc.cooldownUntilMs = null;
+      acc.failureTimestamps = [];
+    } else {
+      this.state.locked = false;
+      this.state.lockReason = null;
+      this.state.backoffAttempt = 0;
+      this.state.cooldownUntilMs = null;
+      this.state.failureTimestamps = [];
+      for (const acc of Object.values(this.state.accountStates)) {
+        acc.locked = false;
+        acc.lockReason = null;
+        acc.backoffAttempt = 0;
+        acc.cooldownUntilMs = null;
+        acc.failureTimestamps = [];
+      }
+    }
     const record: RuntimeIncidentRecord = {
       id: `ovr_${crypto.randomBytes(5).toString('hex')}`,
       timestampMs: Date.now(),
-      subsystem: 'RUNTIME',
+      ...(cleanBotId ? { botId: cleanBotId } : {}),
+      subsystem: cleanBotId ? 'WHATSAPP' : 'RUNTIME',
       cause: this.state.lastFailureCause ?? 'UNKNOWN',
       message: sanitizeDiagnosticMessage(note, 180),
       actionTaken: 'SYNC_STATE',
@@ -459,13 +578,24 @@ export class RuntimeIntelligenceService {
     this.saveState();
     this.hooks.onRuntimeEvent?.('RUNTIME_RECOVERED', {
       cause: record.cause,
-      message: 'Crash loop lock overridden by owner',
+      message: cleanBotId ? `Account [${cleanBotId}] crash-loop overridden` : 'Crash loop lock overridden by owner',
+      ...(cleanBotId ? { botId: cleanBotId } : {}),
+    });
+    this.hooks.telemetryBus?.emit({
+      source: 'RECOVERY',
+      category: cleanBotId ? 'WHATSAPP' : 'RUNTIME',
+      eventType: 'CRASH_LOOP_OVERRIDE',
+      severity: 'INFO',
+      ...(cleanBotId ? { botId: cleanBotId } : {}),
+      outcome: 'SUCCESS',
+      message: record.message,
     });
     return this.getSnapshot();
   }
 
   async executeRecovery(options?: {
     action?: RuntimeRecoveryAction;
+    botId?: string;
     causeHint?: RuntimeIncidentCause;
     forceOverride?: boolean;
     reason?: string;
@@ -473,6 +603,7 @@ export class RuntimeIntelligenceService {
   }): Promise<RuntimeIntelligenceRecoveryResult> {
     const now = options?.nowMs ?? Date.now();
     const startMs = Date.now();
+    const targetBotId = options?.botId?.trim() || undefined;
     this.pruneWindow(now);
 
     const requestedAction = options?.action ?? 'AUTO';
@@ -482,32 +613,59 @@ export class RuntimeIntelligenceService {
       this.state.lastFailureCause ??
       'UNKNOWN';
 
-    const resolvedAction: Exclude<RuntimeRecoveryAction, 'AUTO'> =
-      requestedAction === 'AUTO' ? mapCauseToRecommendedRecovery(cause) : requestedAction;
+    const resolvedAction: Exclude<RuntimeRecoveryAction, 'AUTO'> = targetBotId && requestedAction === 'AUTO'
+      ? 'RECONNECT_WA'
+      : requestedAction === 'AUTO'
+        ? mapCauseToRecommendedRecovery(cause)
+        : requestedAction;
+
+    const accState = targetBotId ? this.getOrCreateAccountState(targetBotId) : null;
 
     if (options?.forceOverride) {
-      this.state.locked = false;
-      this.state.lockReason = null;
-      this.state.cooldownUntilMs = null;
+      if (accState) {
+        accState.locked = false;
+        accState.lockReason = null;
+        accState.cooldownUntilMs = null;
+      } else {
+        this.state.locked = false;
+        this.state.lockReason = null;
+        this.state.cooldownUntilMs = null;
+      }
     }
 
-    if (this.state.locked && !options?.forceOverride) {
+    const activeLocked = accState ? accState.locked : this.state.locked;
+    const activeLockReason = accState ? accState.lockReason : this.state.lockReason;
+    const activeAttempt = accState ? accState.backoffAttempt : this.state.backoffAttempt;
+    const activeCooldownUntil = accState ? accState.cooldownUntilMs : this.state.cooldownUntilMs;
+
+    if (activeLocked && !options?.forceOverride) {
       const incident: RuntimeIncidentRecord = {
         id: `rec_${crypto.randomBytes(5).toString('hex')}`,
         timestampMs: now,
-        subsystem: 'RUNTIME',
+        ...(targetBotId ? { botId: targetBotId } : {}),
+        subsystem: targetBotId ? 'WHATSAPP' : 'RUNTIME',
         cause,
-        message: this.state.lockReason || 'Recovery diblokir oleh Crash-Loop Protection.',
+        message: activeLockReason || 'Recovery diblokir oleh Crash-Loop Protection.',
         actionTaken: resolvedAction,
         outcome: 'LOCKED',
         durationMs: 0,
-        attempt: this.state.backoffAttempt,
+        attempt: activeAttempt,
       };
       this.state.incidents = [incident, ...this.state.incidents].slice(0, 40);
       this.saveState();
+      this.hooks.telemetryBus?.emit({
+        source: 'RECOVERY',
+        category: incident.subsystem,
+        eventType: 'RECOVERY_LOCKED',
+        severity: 'WARN',
+        ...(targetBotId ? { botId: targetBotId } : {}),
+        outcome: 'BLOCKED',
+        message: incident.message,
+      });
       return {
         ok: false,
         blockedByCrashLoop: true,
+        ...(targetBotId ? { botId: targetBotId } : {}),
         action: requestedAction,
         resolvedAction,
         cause,
@@ -519,28 +677,30 @@ export class RuntimeIntelligenceService {
 
     if (
       !options?.forceOverride &&
-      this.state.cooldownUntilMs &&
-      now < this.state.cooldownUntilMs &&
-      resolvedAction === 'SAFE_RUNTIME_RESTART'
+      activeCooldownUntil &&
+      now < activeCooldownUntil &&
+      (resolvedAction === 'SAFE_RUNTIME_RESTART' || Boolean(accState))
     ) {
-      const waitSec = Math.max(1, Math.ceil((this.state.cooldownUntilMs - now) / 1000));
+      const waitSec = Math.max(1, Math.ceil((activeCooldownUntil - now) / 1000));
       const detail = `Cooldown recovery aktif (${waitSec}d tersisa) untuk mencegah restart beruntun.`;
       const incident: RuntimeIncidentRecord = {
         id: `rec_${crypto.randomBytes(5).toString('hex')}`,
         timestampMs: now,
-        subsystem: 'RUNTIME',
+        ...(targetBotId ? { botId: targetBotId } : {}),
+        subsystem: targetBotId ? 'WHATSAPP' : 'RUNTIME',
         cause,
         message: detail,
         actionTaken: resolvedAction,
         outcome: 'SKIPPED',
         durationMs: 0,
-        attempt: this.state.backoffAttempt,
+        attempt: activeAttempt,
       };
       this.state.incidents = [incident, ...this.state.incidents].slice(0, 40);
       this.saveState();
       return {
         ok: false,
         blockedByCrashLoop: false,
+        ...(targetBotId ? { botId: targetBotId } : {}),
         action: requestedAction,
         resolvedAction,
         cause,
@@ -552,10 +712,15 @@ export class RuntimeIntelligenceService {
 
     let detail = '';
     let outcome: RuntimeIncidentRecord['outcome'] = 'SUCCESS';
-    let subsystem: RuntimeIncidentRecord['subsystem'] = 'RUNTIME';
+    let subsystem: RuntimeIncidentRecord['subsystem'] = targetBotId ? 'WHATSAPP' : 'RUNTIME';
 
     try {
-      if (resolvedAction === 'RECONNECT_WA') {
+      if (targetBotId && resolvedAction === 'RECONNECT_WA' && this.hooks.reconnectAccount) {
+        subsystem = 'WHATSAPP';
+        const res = await this.hooks.reconnectAccount(targetBotId);
+        detail = res.detail;
+        outcome = res.ok ? 'SUCCESS' : 'PARTIAL';
+      } else if (resolvedAction === 'RECONNECT_WA') {
         subsystem = 'WHATSAPP';
         const res = await this.hooks.reconnectWhatsAppAccounts();
         detail = `Reconnect WA selesai: ${res.reconnectedIds.length} disambungkan ulang, ${res.healthyIds.length} sudah sehat, ${res.skippedIds.length} dilewati.`;
@@ -592,22 +757,45 @@ export class RuntimeIntelligenceService {
     } catch (err) {
       outcome = 'FAILED';
       detail = sanitizeDiagnosticMessage(err, 220);
-      this.state.failureTimestamps.push(now);
-      this.state.backoffAttempt += 1;
-      this.state.cooldownUntilMs = now + this.computeNextRetryDelayMs(this.state.backoffAttempt - 1);
-      if (this.state.failureTimestamps.length >= this.maxAttemptsInWindow) {
-        this.state.locked = true;
-        this.state.lockReason = `Crash-loop protection aktif setelah kegagalan beruntun (${this.state.failureTimestamps.length}x).`;
+      if (accState) {
+        accState.failureTimestamps.push(now);
+        accState.backoffAttempt += 1;
+        accState.lastError = detail;
+        accState.cooldownUntilMs = now + this.computeNextRetryDelayMs(accState.backoffAttempt - 1);
+        if (accState.failureTimestamps.length >= this.maxAttemptsInWindow) {
+          accState.locked = true;
+          accState.lockReason = `Isolasi akun [${targetBotId}] terkunci setelah kegagalan beruntun (${accState.failureTimestamps.length}x).`;
+        }
+      } else {
+        this.state.failureTimestamps.push(now);
+        this.state.backoffAttempt += 1;
+        this.state.cooldownUntilMs = now + this.computeNextRetryDelayMs(this.state.backoffAttempt - 1);
+        if (this.state.failureTimestamps.length >= this.maxAttemptsInWindow) {
+          this.state.locked = true;
+          this.state.lockReason = `Crash-loop protection aktif setelah kegagalan beruntun (${this.state.failureTimestamps.length}x).`;
+        }
       }
     }
 
     if (outcome === 'SUCCESS') {
       this.state.totalAutoRecoveries += 1;
-      this.state.backoffAttempt = Math.max(0, this.state.backoffAttempt - 1);
-      if (options?.forceOverride) {
-        this.state.locked = false;
-        this.state.lockReason = null;
-        this.state.failureTimestamps = [];
+      if (accState) {
+        accState.totalRecoveries += 1;
+        accState.backoffAttempt = Math.max(0, accState.backoffAttempt - 1);
+        accState.lastRecoveryAction = resolvedAction;
+        accState.lastRecoveryAtMs = now;
+        if (options?.forceOverride) {
+          accState.locked = false;
+          accState.lockReason = null;
+          accState.failureTimestamps = [];
+        }
+      } else {
+        this.state.backoffAttempt = Math.max(0, this.state.backoffAttempt - 1);
+        if (options?.forceOverride) {
+          this.state.locked = false;
+          this.state.lockReason = null;
+          this.state.failureTimestamps = [];
+        }
       }
     }
 
@@ -617,24 +805,40 @@ export class RuntimeIntelligenceService {
     const incident: RuntimeIncidentRecord = {
       id: `rec_${crypto.randomBytes(5).toString('hex')}`,
       timestampMs: now,
+      ...(targetBotId ? { botId: targetBotId } : {}),
       subsystem,
       cause,
       message: detail,
       actionTaken: resolvedAction,
       outcome,
       durationMs: Math.max(0, Date.now() - startMs),
-      attempt: this.state.backoffAttempt,
+      attempt: accState ? accState.backoffAttempt : this.state.backoffAttempt,
     };
     this.state.incidents = [incident, ...this.state.incidents].slice(0, 40);
     this.saveState();
 
     if (outcome === 'SUCCESS') {
-      this.hooks.onRuntimeEvent?.('RUNTIME_RECOVERED', { cause, message: detail });
+      this.hooks.onRuntimeEvent?.('RUNTIME_RECOVERED', {
+        cause,
+        message: detail,
+        ...(targetBotId ? { botId: targetBotId } : {}),
+      });
     }
+    this.hooks.telemetryBus?.emit({
+      source: 'RECOVERY',
+      category: subsystem,
+      eventType: `RECOVERY_${resolvedAction}`,
+      severity: outcome === 'FAILED' ? 'ERROR' : outcome === 'PARTIAL' ? 'WARN' : 'INFO',
+      ...(targetBotId ? { botId: targetBotId } : {}),
+      outcome: outcome === 'SUCCESS' ? 'SUCCESS' : outcome === 'FAILED' ? 'FAILED' : 'PENDING',
+      message: detail,
+      metadata: { cause, durationMs: incident.durationMs, attempt: incident.attempt },
+    });
 
     return {
       ok: outcome === 'SUCCESS' || outcome === 'PARTIAL',
       blockedByCrashLoop: false,
+      ...(targetBotId ? { botId: targetBotId } : {}),
       action: requestedAction,
       resolvedAction,
       cause,
@@ -904,6 +1108,45 @@ export class RuntimeIntelligenceService {
       lastFailureCause: this.state.lastFailureCause,
     };
 
+    const accountIsolation: Record<string, RuntimeAccountRecoveryStatus> = {};
+    for (const acc of accounts) {
+      const iso = this.state.accountStates[acc.botId] ?? this.createEmptyAccountState();
+      const baseAccScore =
+        acc.info.connectionState === 'CONNECTED'
+          ? 100
+          : acc.info.connectionState === 'CONNECTING' || acc.info.connectionState === 'RECONNECTING'
+            ? 80
+            : acc.info.connectionState === 'ERROR' || acc.info.connectionState === 'LOGGED_OUT'
+              ? 40
+              : 75;
+      const accScore = Math.max(
+        0,
+        baseAccScore - (iso.locked ? 30 : 0) - Math.min(20, iso.failureTimestamps.length * 5)
+      );
+      accountIsolation[acc.botId] = {
+        botId: acc.botId,
+        label: acc.info.botLabel || acc.botId,
+        enabled: acc.enabled,
+        connectionState: acc.info.connectionState,
+        runtimeState: acc.info.runtimeState ?? 'STOPPED',
+        healthScore: accScore,
+        locked: iso.locked,
+        lockReason: iso.lockReason,
+        attemptsInWindow: iso.failureTimestamps.length,
+        maxAttemptsInWindow: this.maxAttemptsInWindow,
+        backoffAttempt: iso.backoffAttempt,
+        nextRetryDelayMs: this.computeNextRetryDelayMs(iso.backoffAttempt),
+        cooldownUntilMs:
+          iso.cooldownUntilMs && iso.cooldownUntilMs > nowMs ? iso.cooldownUntilMs : null,
+        lastFailureAtMs: iso.lastFailureAtMs,
+        lastFailureCause: iso.lastFailureCause,
+        lastRecoveryAtMs: iso.lastRecoveryAtMs,
+        lastRecoveryAction: iso.lastRecoveryAction,
+        totalRecoveries: iso.totalRecoveries,
+        lastError: acc.info.lastError || iso.lastError,
+      };
+    }
+
     return {
       capturedAtMs: nowMs,
       uptimeMs: Math.max(0, nowMs - this.bootTimeMs),
@@ -928,6 +1171,7 @@ export class RuntimeIntelligenceService {
         batteryPercent,
       },
       crashLoopProtection: crashLoopStatus,
+      accountIsolation,
       incidents: this.state.incidents.slice(0, 25),
     };
   }

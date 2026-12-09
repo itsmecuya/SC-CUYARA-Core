@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type {
+  AiWorkflowDraftPreview,
   AutomationAction,
   AutomationCondition,
+  AutomationConditionLogic,
   AutomationSnapshot,
   AutomationTriggerType,
   AutomationWorkflow,
+  AutomationWorkflowBranch,
   BotLanguage,
 } from '../core/autoReadStoryTypes';
 import { controlApiClient } from '../core/controlApiClient';
@@ -12,12 +15,18 @@ import { formatIndonesianTimeOnly } from '../core/timeFormat';
 import { SmartResponderPanel } from './SmartResponderPanel';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import {
+  ArrowDown,
+  ArrowRight,
   CheckCircle2,
   Copy,
+  Download,
   FlaskConical,
+  GitBranch,
   Plus,
   ShieldAlert,
+  Sparkles,
   Trash2,
+  Upload,
   Workflow,
   XCircle,
 } from 'lucide-react';
@@ -79,6 +88,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
   const [description, setDescription] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [trigger, setTrigger] = useState<AutomationTriggerType>('INCOMING_MESSAGE');
+  const [conditionLogic, setConditionLogic] = useState<AutomationConditionLogic>('ALL');
   const [conditions, setConditions] = useState<AutomationCondition[]>([
     { field: 'keyword', operator: 'contains', value: 'urgent' },
   ]);
@@ -88,6 +98,13 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
       template: 'Workflow dipicu oleh {pengirim}: {pesan}',
     },
   ]);
+  const [branches, setBranches] = useState<AutomationWorkflowBranch[]>([]);
+  const [elseActions, setElseActions] = useState<AutomationAction[]>([]);
+  const [priority, setPriority] = useState<number>(10);
+  const [maxRetries, setMaxRetries] = useState<number>(0);
+  const [retryDelayMs, setRetryDelayMs] = useState<number>(500);
+  const [timeoutMs, setTimeoutMs] = useState<number>(12000);
+  const [scheduleIntervalMinutes, setScheduleIntervalMinutes] = useState<number>(15);
 
   const [sampleSender, setSampleSender] = useState('6281234567890');
   const [sampleName, setSampleName] = useState('Kontak Uji');
@@ -96,6 +113,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
   const [dryRunResult, setDryRunResult] = useState<{
     workflowName: string;
     matched: boolean;
+    branchTaken?: string;
     actionPreviews: string[];
   } | null>(null);
 
@@ -103,6 +121,16 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [pendingDeleteWf, setPendingDeleteWf] = useState<{ id: string; name: string } | null>(null);
+
+  // AI Workflow Draft Generator state
+  const [aiDraftPrompt, setAiDraftPrompt] = useState('');
+  const [aiDraftState, setAiDraftState] = useState<{
+    configured: boolean;
+    provider: string;
+    model: string;
+    preview: AiWorkflowDraftPreview;
+  } | null>(null);
+  const [aiDraftApproved, setAiDraftApproved] = useState(false);
 
   const loadSnapshot = useCallback(async () => {
     if (isMock) return;
@@ -123,32 +151,72 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
     setDescription('');
     setEnabled(true);
     setTrigger('INCOMING_MESSAGE');
+    setConditionLogic('ALL');
     setConditions([{ field: 'keyword', operator: 'contains', value: 'urgent' }]);
     setActions([{ type: 'CREATE_NOTIFICATION', template: 'Pesan dari {pengirim}: {pesan}' }]);
+    setBranches([]);
+    setElseActions([]);
+    setPriority(10);
+    setMaxRetries(0);
+    setRetryDelayMs(500);
+    setTimeoutMs(12000);
+    setScheduleIntervalMinutes(15);
   };
 
-  const applyPreset = (preset: 'priority-forward' | 'keyword-reply' | 'story-alert') => {
+  const applyPreset = (preset: 'priority-forward' | 'keyword-reply' | 'story-alert' | 'branch-router') => {
     setEditingId(undefined);
     if (preset === 'priority-forward') {
       setName('Prioritas -> Teruskan Otomatis');
       setDescription('Teruskan pesan prioritas berisi kata penting ke owner.');
       setTrigger('PRIORITY_CONTACT');
+      setConditionLogic('ALL');
       setConditions([{ field: 'isPriority', operator: 'isTrue', value: 'true' }]);
       setActions([{ type: 'FORWARD_MESSAGE', template: 'Prioritas {pengirim} ({jam}): {pesan}' }]);
+      setBranches([]);
+      setElseActions([]);
+      setPriority(25);
     } else if (preset === 'keyword-reply') {
       setName('Balas Otomatis Kata Kunci Harga');
       setDescription('Balas chat masuk yang mengandung kata harga.');
       setTrigger('INCOMING_MESSAGE');
+      setConditionLogic('ALL');
       setConditions([{ field: 'keyword', operator: 'contains', value: 'harga' }]);
       setActions([
         { type: 'SEND_MESSAGE', template: 'Halo {pengirim}, daftar layanan tersedia jam {jam}.' },
       ]);
+      setBranches([]);
+      setElseActions([]);
+      setPriority(15);
+    } else if (preset === 'branch-router') {
+      setName('Routing Multi-Cabang (IF / ELSE IF / ELSE)');
+      setDescription('Arahkan pesan urgent ke owner, order ke katalog, selain itu catat log.');
+      setTrigger('INCOMING_MESSAGE');
+      setConditionLogic('ANY');
+      setConditions([{ field: 'keyword', operator: 'contains', value: 'urgent' }]);
+      setActions([{ type: 'FORWARD_MESSAGE', template: '[URGENT] {pengirim}: {pesan}' }]);
+      setBranches([
+        {
+          id: 'branch_order',
+          label: 'Order / Harga',
+          conditionLogic: 'ANY',
+          conditions: [{ field: 'keyword', operator: 'contains', value: 'order' }],
+          actions: [{ type: 'RUN_AUTO_RESPONDER', template: 'Cek smart responder' }],
+        },
+      ]);
+      setElseActions([
+        { type: 'CREATE_NOTIFICATION', template: 'Pesan reguler dari {pengirim}: {pesan}' },
+      ]);
+      setPriority(30);
     } else {
       setName('Story Terdeteksi -> Notifikasi');
       setDescription('Catat notifikasi saat kontak mengunggah status baru.');
       setTrigger('STORY_DETECTED');
+      setConditionLogic('ALL');
       setConditions([]);
       setActions([{ type: 'CREATE_NOTIFICATION', template: 'Story baru dari {pengirim}: {pesan}' }]);
+      setBranches([]);
+      setElseActions([]);
+      setPriority(10);
     }
   };
 
@@ -158,8 +226,22 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
     setDescription(wf.description);
     setEnabled(wf.enabled);
     setTrigger(wf.trigger);
+    setConditionLogic(wf.conditionLogic === 'ANY' ? 'ANY' : 'ALL');
     setConditions(wf.conditions.map((c) => ({ ...c })));
     setActions(wf.actions.map((a) => ({ ...a })));
+    setBranches(
+      (wf.branches ?? []).map((b) => ({
+        ...b,
+        conditions: b.conditions.map((c) => ({ ...c })),
+        actions: b.actions.map((a) => ({ ...a })),
+      }))
+    );
+    setElseActions((wf.elseActions ?? []).map((a) => ({ ...a })));
+    setPriority(wf.priority ?? 10);
+    setMaxRetries(wf.maxRetries ?? 0);
+    setRetryDelayMs(wf.retryDelayMs ?? 500);
+    setTimeoutMs(wf.timeoutMs ?? 12000);
+    setScheduleIntervalMinutes(wf.scheduleIntervalMinutes ?? 15);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -174,8 +256,16 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
         description: description.trim(),
         enabled,
         trigger,
+        conditionLogic,
         conditions,
         actions,
+        branches,
+        elseActions,
+        priority,
+        maxRetries,
+        retryDelayMs,
+        timeoutMs,
+        scheduleIntervalMinutes: trigger === 'SCHEDULE_TICK' ? scheduleIntervalMinutes : undefined,
       });
       setSnapshot(next);
       setNoticeMsg(`Workflow "${name.trim()}" tersimpan.`);
@@ -197,8 +287,16 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
         description: wf.description,
         enabled: !wf.enabled,
         trigger: wf.trigger,
+        conditionLogic: wf.conditionLogic,
         conditions: wf.conditions,
         actions: wf.actions,
+        branches: wf.branches,
+        elseActions: wf.elseActions,
+        priority: wf.priority,
+        maxRetries: wf.maxRetries,
+        retryDelayMs: wf.retryDelayMs,
+        timeoutMs: wf.timeoutMs,
+        scheduleIntervalMinutes: wf.scheduleIntervalMinutes,
       });
       setSnapshot(next);
     } catch (err) {
@@ -245,6 +343,99 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
     }
   };
 
+  const handleExportWorkflows = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const exported = await controlApiClient.exportWorkflows();
+      const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `cuyara-workflows-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNoticeMsg(`Berhasil mengekspor ${exported.workflows.length} workflow ke JSON.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengekspor workflow.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportFile = async (file: File) => {
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const parsed = JSON.parse(await file.text()) as unknown;
+      const res = await controlApiClient.importWorkflows(parsed, 'MERGE');
+      setSnapshot(res.snapshot);
+      setNoticeMsg(`Berhasil mengimpor ${res.importedCount} workflow (MERGE).`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengimpor JSON workflow.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGenerateAiDraft = async () => {
+    const clean = aiDraftPrompt.trim();
+    if (!clean) {
+      setErrorMsg('Tuliskan deskripsi workflow terlebih dahulu.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    setAiDraftApproved(false);
+    try {
+      const res = await controlApiClient.generateAiWorkflowDraft({
+        promptText: clean,
+        language,
+      });
+      setAiDraftState(res);
+      if (!res.configured) {
+        setErrorMsg('AI provider belum dikonfigurasi/diaktifkan di menu QR/PDF/AI Tools.');
+      } else {
+        setNoticeMsg(`Draf AI "${res.preview.workflow.name}" siap ditinjau sebelum diterapkan.`);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat draf workflow AI.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApplyAiDraftToEditor = () => {
+    if (!aiDraftState) return;
+    if (aiDraftState.preview.requiresApproval && !aiDraftApproved) {
+      setErrorMsg('Centang persetujuan peninjauan draf AI terlebih dahulu.');
+      return;
+    }
+    const wf = aiDraftState.preview.workflow;
+    setEditingId(undefined);
+    setName(wf.name);
+    setDescription(wf.description ?? '');
+    setEnabled(false); // Safe default until operator saves & enables
+    setTrigger(wf.trigger);
+    setConditionLogic(wf.conditionLogic ?? 'ALL');
+    setConditions(wf.conditions.length > 0 ? wf.conditions : []);
+    setActions(wf.actions.length > 0 ? wf.actions : []);
+    setBranches(wf.branches ?? []);
+    setElseActions(wf.elseActions ?? []);
+    setPriority(wf.priority ?? 50);
+    setMaxRetries(wf.maxRetries ?? 0);
+    setRetryDelayMs(wf.retryDelayMs ?? 500);
+    setTimeoutMs(wf.timeoutMs ?? 8000);
+    setScheduleIntervalMinutes(wf.scheduleIntervalMinutes ?? 15);
+    setAiDraftState(null);
+    setAiDraftApproved(false);
+    setNoticeMsg(`Draf AI "${wf.name}" dimuat ke editor (status awal Nonaktif sampai Anda klik Simpan).`);
+  };
+
   if (isMock) {
     return (
       <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-6">
@@ -263,53 +454,259 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
       {/* Smart Auto-Reply, AFK & Jam Operasional */}
       <SmartResponderPanel isMock={isMock} />
 
-      {/* Header + Presets */}
+      {/* Header + Presets + Import/Export */}
       <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E293B] pb-4">
           <div>
             <div className="flex items-center gap-2">
               <Workflow className="h-5 w-5 text-[#10B981]" />
               <h2 className="font-display text-xl font-extrabold text-[#F1F5F9]">
-                CUYARA Automation Studio
+                CUYARA Visual Automation Studio
               </h2>
             </div>
             <p className="mt-1 text-xs text-[#94A3B8]">
               {language === 'id'
-                ? 'Susun otomasi visual IF (Trigger + Conditions) -> THEN (Actions) dengan proteksi anti-loop MAX_DEPTH = 3.'
-                : 'Build visual IF (Trigger + Conditions) -> THEN (Actions) rules with MAX_DEPTH = 3 loop protection.'}
+                ? 'Susun alur Trigger -> IF / ELSE-IF / ELSE -> Action dengan prioritas, retry, timeout, scheduler, dan import/export JSON.'
+                : 'Build executable Trigger -> IF / ELSE-IF / ELSE -> Action graphs with priority, retries, timeout, scheduler, and JSON import/export.'}
             </p>
           </div>
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#10B981]/35 bg-[#10B981]/10 px-3 py-1.5 font-mono text-[11px] text-[#34D399]">
-            <ShieldAlert className="h-3.5 w-3.5" />
-            <span>Anti-Loop Guard: Max Depth 3</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {snapshot?.queueSummary && (
+              <div className="rounded-lg border border-[#06B6D4]/35 bg-[#06B6D4]/10 px-2.5 py-1.5 font-mono text-[11px] text-[#22D3EE] tabular-nums">
+                Queue: {snapshot.queueSummary.running} run · {snapshot.queueSummary.completed} ok ·{' '}
+                {snapshot.queueSummary.failed} fail
+              </div>
+            )}
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#10B981]/35 bg-[#10B981]/10 px-3 py-1.5 font-mono text-[11px] text-[#34D399]">
+              <ShieldAlert className="h-3.5 w-3.5" />
+              <span>Anti-Loop Guard: Max Depth 3</span>
+            </div>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-[#94A3B8]">
-            {language === 'id' ? 'Template Cepat:' : 'Quick Templates:'}
-          </span>
-          <button
-            type="button"
-            onClick={() => applyPreset('priority-forward')}
-            className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] hover:border-[#10B981]/60"
-          >
-            + Priority Forward
-          </button>
-          <button
-            type="button"
-            onClick={() => applyPreset('keyword-reply')}
-            className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] hover:border-[#10B981]/60"
-          >
-            + Keyword Reply
-          </button>
-          <button
-            type="button"
-            onClick={() => applyPreset('story-alert')}
-            className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] hover:border-[#10B981]/60"
-          >
-            + Story Notification
-          </button>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-[#94A3B8]">
+              {language === 'id' ? 'Template Cepat:' : 'Quick Templates:'}
+            </span>
+            <button
+              type="button"
+              onClick={() => applyPreset('priority-forward')}
+              className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] hover:border-[#10B981]/60"
+            >
+              + Priority Forward
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('keyword-reply')}
+              className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] hover:border-[#10B981]/60"
+            >
+              + Keyword Reply
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('branch-router')}
+              className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#22D3EE] hover:border-[#06B6D4]/60"
+            >
+              + Multi-Branch IF/ELSE
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('story-alert')}
+              className="rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#F1F5F9] hover:border-[#10B981]/60"
+            >
+              + Story Notification
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleExportWorkflows()}
+              className="inline-flex items-center gap-1 rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#22D3EE] hover:border-[#06B6D4]/60"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export JSON</span>
+            </button>
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#1E293B] bg-[#070B12] px-2.5 py-1 text-xs text-[#34D399] hover:border-[#10B981]/60">
+              <Upload className="h-3.5 w-3.5" />
+              <span>Import JSON</span>
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleImportFile(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* AI Workflow Draft Generator */}
+        <div className="mt-4 rounded-xl border border-[#06B6D4]/30 bg-[#070B12] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[#22D3EE]" />
+              <span className="text-xs font-semibold text-[#F1F5F9]">
+                AI Workflow Draft Generator (Pratinjau & Gerbang Persetujuan)
+              </span>
+            </div>
+            <span className="font-mono text-[10px] text-[#94A3B8]">
+              Tidak langsung aktif tanpa review Anda
+            </span>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={aiDraftPrompt}
+              onChange={(e) => setAiDraftPrompt(e.target.value)}
+              placeholder='Contoh: Jika ada pesan mengandung "urgent" atau "invoice" dari kontak prioritas, kirim notifikasi ke owner & teruskan pesan'
+              className="flex-1 rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-xs text-[#F1F5F9]"
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleGenerateAiDraft()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#06B6D4]/50 bg-[#06B6D4]/15 px-3.5 py-2 text-xs font-semibold text-[#22D3EE] hover:bg-[#06B6D4]/25 disabled:opacity-45"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Buat Draf AI</span>
+            </button>
+          </div>
+          {aiDraftState && (
+            <div className="rounded-lg border border-[#1E293B] bg-[#0E1523] p-3 text-xs space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[#F1F5F9]">
+                  {aiDraftState.preview.workflow.name} ·{' '}
+                  <span className="font-mono text-[#22D3EE]">
+                    {aiDraftState.preview.workflow.trigger}
+                  </span>
+                </span>
+                <span
+                  className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    aiDraftState.preview.validationOk
+                      ? 'bg-[#10B981]/15 text-[#34D399]'
+                      : 'bg-[#F59E0B]/15 text-[#FBBF24]'
+                  }`}
+                >
+                  {aiDraftState.preview.validationOk ? 'VALIDATED JSON' : 'PERLU KOREKSI'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#94A3B8]">{aiDraftState.preview.summary}</p>
+              {aiDraftState.preview.validationErrors.length > 0 && (
+                <p className="text-[11px] text-[#FB7185]">
+                  Error: {aiDraftState.preview.validationErrors.join(' · ')}
+                </p>
+              )}
+              {aiDraftState.preview.warnings.length > 0 && (
+                <p className="text-[11px] text-[#FBBF24]">
+                  Peringatan: {aiDraftState.preview.warnings.join(' · ')}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="flex items-center gap-2 text-[11px] text-[#F1F5F9]">
+                  <input
+                    type="checkbox"
+                    checked={aiDraftApproved}
+                    onChange={(e) => setAiDraftApproved(e.target.checked)}
+                    className="accent-[#10B981]"
+                  />
+                  <span>Saya telah meninjau trigger, kondisi, dan aksi (termasuk aksi berisiko)</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiDraftState(null);
+                      setAiDraftApproved(false);
+                    }}
+                    className="rounded border border-[#1E293B] px-2.5 py-1 text-[11px] text-[#94A3B8]"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!aiDraftApproved}
+                    onClick={handleApplyAiDraftToEditor}
+                    className="rounded bg-[#10B981] px-3 py-1 text-[11px] font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
+                  >
+                    Muat ke Editor Visual
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Live Visual Flow Canvas Preview */}
+        <div className="mt-4 rounded-xl border border-[#1E293B] bg-[#070B12] p-4 space-y-3">
+          <div className="flex items-center justify-between text-[11px] font-mono text-[#94A3B8]">
+            <span>VISUAL WORKFLOW GRAPH PREVIEW</span>
+            <span>
+              Priority #{priority} · Retries {maxRetries} · Timeout {(timeoutMs / 1000).toFixed(1)}s
+            </span>
+          </div>
+          <div className="flex flex-col lg:flex-row lg:items-center gap-3 overflow-x-auto pb-1">
+            <div className="shrink-0 rounded-lg border border-[#06B6D4]/50 bg-[#0E1523] px-3 py-2 text-xs">
+              <p className="font-mono text-[10px] text-[#22D3EE]">TRIGGER</p>
+              <p className="font-semibold text-[#F1F5F9]">{trigger}</p>
+              {trigger === 'SCHEDULE_TICK' && (
+                <p className="font-mono text-[10px] text-[#94A3B8]">
+                  Setiap {scheduleIntervalMinutes} menit
+                </p>
+              )}
+            </div>
+            <ArrowRight className="hidden lg:block h-4 w-4 text-[#64748B] shrink-0" />
+            <ArrowDown className="lg:hidden h-4 w-4 text-[#64748B]" />
+
+            <div className="shrink-0 rounded-lg border border-[#F59E0B]/45 bg-[#0E1523] px-3 py-2 text-xs">
+              <p className="font-mono text-[10px] text-[#FBBF24]">
+                IF ({conditionLogic === 'ANY' ? 'MATCH ANY' : 'MATCH ALL'})
+              </p>
+              <p className="text-[#F1F5F9]">
+                {conditions.length === 0
+                  ? 'Semua event lolos'
+                  : conditions.map((c) => `${c.field} ${c.operator} "${c.value}"`).join(' · ')}
+              </p>
+            </div>
+            <ArrowRight className="hidden lg:block h-4 w-4 text-[#64748B] shrink-0" />
+            <ArrowDown className="lg:hidden h-4 w-4 text-[#64748B]" />
+
+            <div className="flex flex-wrap gap-2">
+              <div className="rounded-lg border border-[#10B981]/50 bg-[#10B981]/10 px-3 py-2 text-xs">
+                <p className="font-mono text-[10px] text-[#34D399]">THEN ({actions.length})</p>
+                <p className="font-mono text-[11px] text-[#F1F5F9]">
+                  {actions.map((a) => a.type).join(' → ')}
+                </p>
+              </div>
+              {branches.map((br) => (
+                <div
+                  key={br.id}
+                  className="rounded-lg border border-[#06B6D4]/45 bg-[#06B6D4]/10 px-3 py-2 text-xs"
+                >
+                  <p className="font-mono text-[10px] text-[#22D3EE]">
+                    ELSE IF: {br.label} ({br.conditions.length})
+                  </p>
+                  <p className="font-mono text-[11px] text-[#F1F5F9]">
+                    {br.actions.map((a) => a.type).join(' → ') || 'No actions'}
+                  </p>
+                </div>
+              ))}
+              {elseActions.length > 0 && (
+                <div className="rounded-lg border border-[#64748B]/50 bg-[#131D2E] px-3 py-2 text-xs">
+                  <p className="font-mono text-[10px] text-[#94A3B8]">
+                    ELSE ({elseActions.length})
+                  </p>
+                  <p className="font-mono text-[11px] text-[#F1F5F9]">
+                    {elseActions.map((a) => a.type).join(' → ')}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         {(errorMsg || noticeMsg) && (
@@ -384,12 +781,75 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
               </div>
             </div>
 
-            {/* Conditions */}
+            {/* Priority, Retry, Timeout & Scheduler */}
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] text-[#94A3B8]">Prioritas (1-100)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={priority}
+                  onChange={(e) => setPriority(Number(e.target.value) || 10)}
+                  className="mt-1 w-full rounded border border-[#1E293B] bg-[#070B12] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#94A3B8]">Max Retry (0-3)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={3}
+                  value={maxRetries}
+                  onChange={(e) => setMaxRetries(Number(e.target.value) || 0)}
+                  className="mt-1 w-full rounded border border-[#1E293B] bg-[#070B12] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#94A3B8]">Timeout (ms)</label>
+                <input
+                  type="number"
+                  min={500}
+                  max={60000}
+                  value={timeoutMs}
+                  onChange={(e) => setTimeoutMs(Number(e.target.value) || 12000)}
+                  className="mt-1 w-full rounded border border-[#1E293B] bg-[#070B12] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                />
+              </div>
+            </div>
+
+            {trigger === 'SCHEDULE_TICK' && (
+              <div>
+                <label className="block text-[11px] text-[#94A3B8]">
+                  Interval Jadwal Otomatis (menit)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={scheduleIntervalMinutes}
+                  onChange={(e) => setScheduleIntervalMinutes(Number(e.target.value) || 15)}
+                  className="mt-1 w-full rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                />
+              </div>
+            )}
+
+            {/* Primary Conditions */}
             <div className="space-y-2 border-t border-[#1E293B] pt-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#F1F5F9]">
-                  Conditions ({conditions.length})
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-[#F1F5F9]">
+                    IF Conditions ({conditions.length})
+                  </span>
+                  <select
+                    value={conditionLogic}
+                    onChange={(e) => setConditionLogic(e.target.value as AutomationConditionLogic)}
+                    className="rounded border border-[#1E293B] bg-[#070B12] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]"
+                  >
+                    <option value="ALL">ALL (AND)</option>
+                    <option value="ANY">ANY (OR)</option>
+                  </select>
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -401,7 +861,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                   className="inline-flex items-center gap-1 text-xs text-[#34D399]"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Tambah Kondisi</span>
+                  <span>Kondisi</span>
                 </button>
               </div>
               {conditions.map((cond, idx) => (
@@ -465,10 +925,10 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
               ))}
             </div>
 
-            {/* Actions */}
+            {/* Primary Actions */}
             <div className="space-y-2 border-t border-[#1E293B] pt-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#F1F5F9]">Actions ({actions.length})</span>
+                <span className="text-xs font-semibold text-[#F1F5F9]">THEN Actions ({actions.length})</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -480,7 +940,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                   className="inline-flex items-center gap-1 text-xs text-[#34D399]"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Tambah Aksi</span>
+                  <span>Aksi</span>
                 </button>
               </div>
               {actions.map((act, idx) => (
@@ -536,7 +996,11 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                             prev.map((a, i) => (i === idx ? { ...a, target: e.target.value } : a))
                           )
                         }
-                        placeholder="Target (kosongkan = pengirim / owner)"
+                        placeholder={
+                          act.type === 'RUN_PLUGIN'
+                            ? 'Nama command plugin (mis: greeter)'
+                            : 'Target (kosongkan = pengirim / owner)'
+                        }
                         className="w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 font-mono text-[11px] text-[#F1F5F9]"
                       />
                       <input
@@ -556,6 +1020,173 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
               ))}
             </div>
 
+            {/* ELSE-IF Branches */}
+            <div className="space-y-2 border-t border-[#1E293B] pt-3">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#22D3EE]">
+                  <GitBranch className="h-3.5 w-3.5" />
+                  <span>ELSE-IF Branches ({branches.length})</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBranches((prev) => [
+                      ...prev,
+                      {
+                        id: `br_${Date.now().toString(36)}`,
+                        label: `Cabang ${prev.length + 1}`,
+                        conditionLogic: 'ALL',
+                        conditions: [{ field: 'keyword', operator: 'contains', value: '' }],
+                        actions: [{ type: 'CREATE_NOTIFICATION', template: '{pengirim}: {pesan}' }],
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 text-xs text-[#22D3EE]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Cabang</span>
+                </button>
+              </div>
+              {branches.map((br, bIdx) => (
+                <div key={br.id} className="space-y-2 rounded-lg border border-[#06B6D4]/30 bg-[#070B12] p-2.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value={br.label}
+                      onChange={(e) =>
+                        setBranches((prev) =>
+                          prev.map((item, i) => (i === bIdx ? { ...item, label: e.target.value } : item))
+                        )
+                      }
+                      className="flex-1 rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[#F1F5F9]"
+                      placeholder="Label cabang"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setBranches((prev) => prev.filter((_, i) => i !== bIdx))}
+                      className="text-[#FB7185]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-12 gap-1">
+                    <input
+                      type="text"
+                      value={br.conditions[0]?.value ?? ''}
+                      onChange={(e) =>
+                        setBranches((prev) =>
+                          prev.map((item, i) =>
+                            i === bIdx
+                              ? {
+                                  ...item,
+                                  conditions: [
+                                    {
+                                      field: item.conditions[0]?.field ?? 'keyword',
+                                      operator: item.conditions[0]?.operator ?? 'contains',
+                                      value: e.target.value,
+                                    },
+                                  ],
+                                }
+                              : item
+                          )
+                        )
+                      }
+                      placeholder="Kata kunci kondisi cabang"
+                      className="col-span-6 rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 text-[#F1F5F9]"
+                    />
+                    <select
+                      value={br.actions[0]?.type ?? 'CREATE_NOTIFICATION'}
+                      onChange={(e) =>
+                        setBranches((prev) =>
+                          prev.map((item, i) =>
+                            i === bIdx
+                              ? {
+                                  ...item,
+                                  actions: [
+                                    {
+                                      ...(item.actions[0] ?? { template: '' }),
+                                      type: e.target.value as AutomationAction['type'],
+                                    },
+                                  ],
+                                }
+                              : item
+                          )
+                        )
+                      }
+                      className="col-span-6 rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1 font-mono text-[#F1F5F9]"
+                    >
+                      {ACTION_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* ELSE Fallback */}
+            <div className="space-y-2 border-t border-[#1E293B] pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#94A3B8]">
+                  ELSE Fallback ({elseActions.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setElseActions((prev) => [
+                      ...prev,
+                      { type: 'CREATE_NOTIFICATION', template: 'Fallback: {pengirim}' },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 text-xs text-[#94A3B8] hover:text-[#F1F5F9]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Else</span>
+                </button>
+              </div>
+              {elseActions.map((act, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                  <select
+                    value={act.type}
+                    onChange={(e) =>
+                      setElseActions((prev) =>
+                        prev.map((a, i) =>
+                          i === idx ? { ...a, type: e.target.value as AutomationAction['type'] } : a
+                        )
+                      )
+                    }
+                    className="col-span-5 rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 font-mono text-[11px] text-[#F1F5F9]"
+                  >
+                    {ACTION_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={act.template ?? ''}
+                    onChange={(e) =>
+                      setElseActions((prev) =>
+                        prev.map((a, i) => (i === idx ? { ...a, template: e.target.value } : a))
+                      )
+                    }
+                    placeholder="Template fallback..."
+                    className="col-span-6 rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[11px] text-[#F1F5F9]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setElseActions((prev) => prev.filter((_, i) => i !== idx))}
+                    className="col-span-1 text-[#FB7185]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
             <div className="flex gap-2">
               {editingId && (
                 <button
@@ -568,7 +1199,7 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
               )}
               <button
                 type="submit"
-                disabled={busy || actions.length === 0}
+                disabled={busy || (actions.length === 0 && branches.length === 0)}
                 className="flex-1 rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
               >
                 {editingId ? 'Simpan Perubahan' : 'Simpan Workflow'}
@@ -630,7 +1261,9 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
               >
                 <p className="font-semibold">
                   Dry-Run "{dryRunResult.workflowName}":{' '}
-                  {dryRunResult.matched ? 'MATCHED' : 'DID NOT MATCH CONDITIONS'}
+                  {dryRunResult.matched
+                    ? `MATCHED (${dryRunResult.branchTaken ?? 'IF_PRIMARY'})`
+                    : 'DID NOT MATCH CONDITIONS'}
                 </p>
                 {dryRunResult.actionPreviews.length > 0 && (
                   <ul className="mt-1 list-disc pl-4 font-mono text-[11px]">
@@ -661,6 +1294,10 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                         </span>
                         <span className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-0.5 font-mono text-[10px] text-[#22D3EE]">
                           {wf.trigger}
+                        </span>
+                        <span className="rounded border border-[#1E293B] bg-[#0E1523] px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8]">
+                          P{wf.priority ?? 10}
+                          {(wf.branches?.length ?? 0) > 0 ? ` · +${wf.branches!.length} br` : ''}
                         </span>
                         <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
                           {wf.executionCount}x run
@@ -731,16 +1368,20 @@ export const AutomationStudioView: React.FC<AutomationStudioViewProps> = ({ lang
                         log.status === 'SUCCESS'
                           ? 'border-[#10B981]/40 text-[#34D399]'
                           : log.status === 'FAILED'
-                          ? 'border-[#F43F5E]/40 text-[#FB7185]'
-                          : 'border-[#F59E0B]/40 text-[#FBBF24]'
+                            ? 'border-[#F43F5E]/40 text-[#FB7185]'
+                            : 'border-[#F59E0B]/40 text-[#FBBF24]'
                       }`}
                     >
                       {log.status}
                     </span>
                     <span className="font-medium text-[#F1F5F9]">{log.workflowName}</span>
+                    {log.branchTaken && (
+                      <span className="font-mono text-[10px] text-[#22D3EE]">{log.branchTaken}</span>
+                    )}
                     <span className="text-[#94A3B8] truncate">{log.detail}</span>
                   </div>
                   <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
+                    {log.durationMs ? `${log.durationMs}ms · ` : ''}
                     {formatIndonesianTimeOnly(log.timestampMs)}
                   </span>
                 </div>

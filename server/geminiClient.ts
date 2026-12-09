@@ -345,6 +345,8 @@ export async function generateGeminiContextualTextWithMetrics(params: {
   apiKey?: string | null;
   timeoutMs?: number;
   useStreaming?: boolean;
+  responseMimeType?: string;
+  responseSchema?: Record<string, unknown>;
   clientOverride?: GoogleGenAI;
 }): Promise<{ text: string; metrics: GeminiCallMetrics }> {
   const resolveStartMs = Date.now();
@@ -372,7 +374,7 @@ export async function generateGeminiContextualTextWithMetrics(params: {
 
   const model = resolved.model || DEFAULT_GEMINI_TEXT_MODEL;
   const timeoutMs = Math.max(100, Math.min(60_000, params.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS));
-  const useStreaming = Boolean(params.useStreaming);
+  const useStreaming = Boolean(params.useStreaming) && !params.responseSchema;
   const thinkingLevel = resolveOptimalGeminiThinkingLevel(model);
 
   const maxAttempts = 2;
@@ -387,21 +389,20 @@ export async function generateGeminiContextualTextWithMetrics(params: {
 
       if (useStreaming && typeof ai.models.generateContentStream === 'function') {
         text = await runWithAbortTimeout(timeoutMs, async (signal) => {
-          const requestConfig: {
-            systemInstruction: string;
-            abortSignal: AbortSignal;
-            thinkingConfig?: { thinkingLevel: ThinkingLevel };
-          } = {
+          const requestConfig: Record<string, unknown> = {
             systemInstruction: params.systemInstruction,
             abortSignal: signal,
           };
           if (thinkingLevel) {
             requestConfig.thinkingConfig = { thinkingLevel };
           }
+          if (params.responseMimeType) {
+            requestConfig.responseMimeType = params.responseMimeType;
+          }
           const stream = await ai.models.generateContentStream({
             model,
             contents: params.contents,
-            config: requestConfig,
+            config: requestConfig as Record<string, never>,
           });
           const chunks: string[] = [];
           for await (const chunk of stream) {
@@ -420,21 +421,23 @@ export async function generateGeminiContextualTextWithMetrics(params: {
         });
       } else {
         text = await runWithAbortTimeout(timeoutMs, async (signal) => {
-          const requestConfig: {
-            systemInstruction: string;
-            abortSignal: AbortSignal;
-            thinkingConfig?: { thinkingLevel: ThinkingLevel };
-          } = {
+          const requestConfig: Record<string, unknown> = {
             systemInstruction: params.systemInstruction,
             abortSignal: signal,
           };
           if (thinkingLevel) {
             requestConfig.thinkingConfig = { thinkingLevel };
           }
+          if (params.responseMimeType) {
+            requestConfig.responseMimeType = params.responseMimeType;
+          }
+          if (params.responseSchema) {
+            requestConfig.responseSchema = params.responseSchema;
+          }
           const response = await ai.models.generateContent({
             model,
             contents: params.contents,
-            config: requestConfig,
+            config: requestConfig as Record<string, never>,
           });
           return (response.text ?? '').trim();
         });

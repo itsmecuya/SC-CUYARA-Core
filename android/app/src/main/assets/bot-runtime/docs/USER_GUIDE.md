@@ -109,8 +109,16 @@ Menu **Personal Tools** di sidebar berisi tiga fitur produktivitas pribadi yang 
   - Cara cepat di WhatsApp: **Reply** pesan atau media apa pun (teks, link, kontak vCard, gambar, video, dokumen, audio, voice note, atau stiker) lalu ketik `#save [kategori | catatan #tag]`.
   - Cari arsip di WhatsApp: `#vault list`, `#vault cari <kata>`, `#vault fav <id>`, `#vault stats`.
   - Kelola lewat Dashboard: cari, filter berdasarkan tipe/kategori/tag/pengirim/tanggal/favorit, unduh file media asli, ekspor JSON, dan pantau kapasitas storage lokal.
-- **Private Chat Forwarder** *(Studio -> Private Chat Forwarder)*:
-  - Meneruskan otomatis chat pribadi 1-on-1 masuk beserta media aslinya (mengabaikan grup, story, status, dan pesan bot sendiri) ke satu atau beberapa tujuan dengan format `[ PENERUSAN CHAT PRIBADI ]` dan waktu asli zona `Asia/Jakarta`.
+- **Private Chat Forwarder & Multi-Destination Routing** *(Studio -> Private Chat Forwarder / Control Routing)*:
+  - Meneruskan otomatis chat pribadi 1-on-1 masuk beserta media aslinya (mengabaikan grup, story, status, dan pesan bot sendiri) ke satu atau beberapa tujuan (`extraTargets` dengan deduplikasi otomatis) dengan format `[ PENERUSAN CHAT PRIBADI ]` dan waktu asli zona `Asia/Jakarta`.
+- **Visual Automation Studio & AI Workflow Draft** *(Studio -> Automation)*:
+  - Bangun workflow kondisional nyata (`IF` -> cabang `ELSE-IF` -> fallback `ELSE`) dengan prioritas, retry, timeout, scheduler, serta ekspor/impor JSON.
+  - Gunakan **AI Workflow Draft Generator** untuk menyusun draf workflow dari deskripsi bahasa alami (perlu tinjau & centang persetujuan sebelum dimuat ke editor dalam keadaan nonaktif/aman).
+- **Runtime Self-Healing, Unified Telemetry & Plugin Rollback** *(System Control / Plugins)*:
+  - Pantau skor kesehatan runtime, event-loop lag, isolasi crash-loop per akun, aliran `CoreTelemetryBus`, serta unduh laporan diagnostik JSON bersih (tanpa PIN/token/kredensial WhatsApp).
+  - Plugin pihak ketiga berjalan di sandbox least-privilege dengan batas timeout dan backup konfigurasi otomatis (mendukung rollback satu klik).
+- **Remote Control LAN Terproteksi Scope & Device Pairing** *(System Control -> Keamanan / `#dasbor`)*:
+  - Terbitkan token LAN dengan scope `READ_ONLY`, `OPERATOR`, atau `ADMIN_LAN`, atau buat **Kode Pairing Perangkat 6 karakter** untuk menautkan perangkat LAN baru secara aman lengkap dengan audit log aktivitas dan rate limit.
 
 ---
 

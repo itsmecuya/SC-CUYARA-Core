@@ -9,9 +9,11 @@ import vm from 'node:vm';
 import { resolveSafeSubpath, type ConfigManager } from './configManager.ts';
 import type { StructuredBotLogger } from './logger.ts';
 import { isAndroidEmbeddedRuntime } from './nativeCommandRunner.ts';
+import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
   AutoReadStoryConfig,
   PluginCategory,
+  PluginConfigBackupSnapshot,
   PluginHistoryEntry,
   PluginRegistrySnapshot,
   PluginRuntimeRecord,
@@ -587,6 +589,8 @@ export interface PluginHostRuntimeCallbacks {
     coreVersion: string;
   };
   sendMessage?: (targetJid: string, text: string) => Promise<void>;
+  telemetryBus?: CoreTelemetryBus;
+  botId?: string;
 }
 
 type ExternalCommandHandler = (ctx: ExternalCommandContext) => Promise<string | void> | string | void;
@@ -670,6 +674,7 @@ export class OpenPluginHost {
   private readonly storageRootDir: string;
   private readonly pluginDataRootDir: string;
   private readonly registryPath: string;
+  private readonly backupsPath: string;
   private readonly pluginsDir: string;
   private readonly configManager: ConfigManager;
   private readonly logger: StructuredBotLogger;
@@ -677,7 +682,18 @@ export class OpenPluginHost {
 
   private overrides: PersistedRegistryState['overrides'] = {};
   private history: PluginHistoryEntry[] = [];
+  private configBackups: PluginConfigBackupSnapshot[] = [];
   private records = new Map<string, PluginRuntimeRecord>();
+  private pluginMetrics = new Map<
+    string,
+    {
+      execCount: number;
+      timeoutCount: number;
+      totalDurationMs: number;
+      maxDurationMs: number;
+      lastExecutedAtMs: number | null;
+    }
+  >();
   private externalCommands = new Map<string, { pluginId: string; handler: ExternalCommandHandler }>();
   private externalHooks = new Map<string, Array<{ pluginId: string; handler: ExternalEventHandler }>>();
   private pluginDisposers = new Map<string, PluginDisposer[]>();
@@ -698,6 +714,7 @@ export class OpenPluginHost {
     this.pluginDataRootDir = resolveSafeSubpath(resolvedRoot, 'plugin-storage');
     fs.mkdirSync(this.pluginDataRootDir, { recursive: true });
     this.registryPath = resolveSafeSubpath(resolvedRoot, 'plugins-registry.json');
+    this.backupsPath = resolveSafeSubpath(resolvedRoot, 'plugin-config-backups.json');
     this.pluginsDir = path.resolve(pluginsDir);
     this.configManager = configManager;
     this.logger = logger;
@@ -709,6 +726,26 @@ export class OpenPluginHost {
     this.runtimeCallbacks = callbacks;
   }
 
+  private emitPluginTelemetry(
+    severity: 'INFO' | 'WARN' | 'ERROR',
+    eventType: string,
+    pluginId: string,
+    message: string,
+    outcome: 'SUCCESS' | 'FAILED' | 'BLOCKED' | 'INFO' = 'INFO',
+    metadata?: Record<string, unknown>
+  ): void {
+    this.runtimeCallbacks.telemetryBus?.emit({
+      source: 'PLUGIN',
+      category: 'PLUGIN_SANDBOX',
+      eventType,
+      severity,
+      botId: this.runtimeCallbacks.botId,
+      outcome,
+      message,
+      metadata: { pluginId, ...(metadata ?? {}) },
+    });
+  }
+
   private runExclusive<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.lifecycleQueue.then(fn, fn);
     this.lifecycleQueue = next.catch(() => undefined);
@@ -718,15 +755,26 @@ export class OpenPluginHost {
   private loadPersisted(): void {
     if (!fs.existsSync(this.registryPath)) {
       this.savePersisted();
-      return;
+    } else {
+      try {
+        const raw = JSON.parse(fs.readFileSync(this.registryPath, 'utf8')) as Partial<PersistedRegistryState>;
+        this.overrides = raw.overrides && typeof raw.overrides === 'object' ? raw.overrides : {};
+        this.history = Array.isArray(raw.history) ? raw.history.slice(0, 150) : [];
+      } catch {
+        this.overrides = {};
+        this.history = [];
+      }
     }
-    try {
-      const raw = JSON.parse(fs.readFileSync(this.registryPath, 'utf8')) as Partial<PersistedRegistryState>;
-      this.overrides = raw.overrides && typeof raw.overrides === 'object' ? raw.overrides : {};
-      this.history = Array.isArray(raw.history) ? raw.history.slice(0, 150) : [];
-    } catch {
-      this.overrides = {};
-      this.history = [];
+
+    if (fs.existsSync(this.backupsPath)) {
+      try {
+        const rawBackups = JSON.parse(fs.readFileSync(this.backupsPath, 'utf8')) as unknown;
+        this.configBackups = Array.isArray(rawBackups)
+          ? (rawBackups as PluginConfigBackupSnapshot[]).slice(0, 50)
+          : [];
+      } catch {
+        this.configBackups = [];
+      }
     }
   }
 
@@ -739,6 +787,10 @@ export class OpenPluginHost {
       'utf8'
     );
     fs.renameSync(tmp, this.registryPath);
+
+    const tmpBackups = `${this.backupsPath}.tmp`;
+    fs.writeFileSync(tmpBackups, JSON.stringify(this.configBackups.slice(0, 50), null, 2), 'utf8');
+    fs.renameSync(tmpBackups, this.backupsPath);
   }
 
   async shutdown(): Promise<void> {
@@ -1147,7 +1199,8 @@ export class OpenPluginHost {
     };
 
     const hasPermission = (perm: string) => {
-      if (permissions.length === 0 || permissions.includes('*')) return true;
+      if (permissions.includes('*') || permissions.includes('all')) return true;
+      if (permissions.length === 0) return false;
       const accepted = PERM_ALIASES[perm] ?? [perm];
       return accepted.some((candidate) => permissions.includes(candidate));
     };
@@ -1155,6 +1208,22 @@ export class OpenPluginHost {
     const registerHookInternal = (eventName: string, handler: ExternalEventHandler) => {
       if (typeof handler !== 'function') {
         throw new Error(`Handler event "${eventName}" di plugin "${id}" harus berupa function.`);
+      }
+      if (
+        permissions.length === 0 ||
+        (!hasPermission('messages:read') &&
+          !hasPermission('events:subscribe') &&
+          !hasPermission('commands:register'))
+      ) {
+        this.emitPluginTelemetry(
+          'WARN',
+          'PLUGIN_PERMISSION_DENIED',
+          id,
+          `Plugin "${id}" ditolak saat mendaftarkan event "${eventName}" (izin kurang).`,
+          'BLOCKED',
+          { eventName }
+        );
+        throw new Error(`Plugin "${id}" tidak memiliki izin events:subscribe atau messages:read.`);
       }
       const keys = normalizeEventAliases(eventName);
       for (const k of keys) {
@@ -1172,6 +1241,19 @@ export class OpenPluginHost {
           else this.externalHooks.set(k, next);
         }
       };
+    };
+
+    const assertStoragePermission = () => {
+      if (!hasPermission('storage:plugin')) {
+        this.emitPluginTelemetry(
+          'WARN',
+          'PLUGIN_PERMISSION_DENIED',
+          id,
+          `Plugin "${id}" ditolak mengakses storage:plugin.`,
+          'BLOCKED'
+        );
+        throw new Error(`Plugin "${id}" membutuhkan permission "storage:plugin" di manifest.json.`);
+      }
     };
 
     const sandboxApi = {
@@ -1212,6 +1294,14 @@ export class OpenPluginHost {
           throw new Error(`Handler command "${clean}" di plugin "${id}" harus berupa function.`);
         }
         if (!hasPermission('commands:register')) {
+          this.emitPluginTelemetry(
+            'WARN',
+            'PLUGIN_PERMISSION_DENIED',
+            id,
+            `Plugin "${id}" ditolak mendaftarkan command "#${clean}" tanpa izin commands:register.`,
+            'BLOCKED',
+            { command: clean }
+          );
           throw new Error(`Plugin "${id}" tidak memiliki izin commands:register.`);
         }
         if (PROTECTED_CORE_COMMANDS.has(clean)) {
@@ -1239,10 +1329,12 @@ export class OpenPluginHost {
       },
       storage: {
         getDataDir: () => {
+          assertStoragePermission();
           fs.mkdirSync(pluginStorageDir, { recursive: true });
           return pluginStorageDir;
         },
         readJson: <T = unknown>(fileName: string, fallback: T): T => {
+          assertStoragePermission();
           fs.mkdirSync(pluginStorageDir, { recursive: true });
           const target = resolveSafeSubpath(pluginStorageDir, fileName);
           if (!fs.existsSync(target)) return fallback;
@@ -1253,12 +1345,19 @@ export class OpenPluginHost {
           }
         },
         writeJson: (fileName: string, data: unknown) => {
+          assertStoragePermission();
           fs.mkdirSync(pluginStorageDir, { recursive: true });
           const target = resolveSafeSubpath(pluginStorageDir, fileName);
           fs.writeFileSync(target, JSON.stringify(data, null, 2), 'utf8');
         },
       },
       getBotStatus: () => {
+        if (
+          permissions.length === 0 ||
+          (!hasPermission('status:read') && !hasPermission('commands:register'))
+        ) {
+          throw new Error(`Plugin "${id}" tidak memiliki izin status:read.`);
+        }
         if (this.runtimeCallbacks.getBotStatus) {
           return this.runtimeCallbacks.getBotStatus();
         }
@@ -1270,6 +1369,13 @@ export class OpenPluginHost {
       },
       sendMessage: async (targetJid: string, text: string) => {
         if (!hasPermission('messages:send')) {
+          this.emitPluginTelemetry(
+            'WARN',
+            'PLUGIN_PERMISSION_DENIED',
+            id,
+            `Plugin "${id}" ditolak memanggil sendMessage tanpa izin messages:send.`,
+            'BLOCKED'
+          );
           throw new Error(`Plugin "${id}" membutuhkan permission "messages:send" di manifest.json.`);
         }
         if (!this.runtimeCallbacks.sendMessage) {
@@ -1508,6 +1614,76 @@ export class OpenPluginHost {
     }
   }
 
+  private computeCompatibilityIssues(rec: PluginRuntimeRecord): string[] {
+    const issues: string[] = [];
+    if (compareSemver(CUYARA_CORE_VERSION, rec.minCuyaraVersion) < 0) {
+      issues.push(`Membutuhkan CUYARA Core >= v${rec.minCuyaraVersion}`);
+    }
+    for (const depId of rec.dependencies) {
+      const dep = this.records.get(depId);
+      if (!dep) {
+        issues.push(`Dependency "${depId}" tidak ditemukan`);
+      } else if (dep.status === 'ERROR' || dep.status === 'INCOMPATIBLE') {
+        issues.push(`Dependency "${depId}" berstatus ${dep.status}`);
+      }
+    }
+    if (!rec.isBuiltIn && rec.permissions.length === 0) {
+      issues.push('Manifest permissions kosong (sandbox fail-closed memblokir API istimewa)');
+    }
+    if (rec.status === 'INCOMPATIBLE' && rec.lastError && !issues.includes(rec.lastError)) {
+      issues.push(rec.lastError);
+    }
+    return issues;
+  }
+
+  private getExecutionTimeoutMs(rec: PluginRuntimeRecord): number {
+    const raw = Number(rec.config?.executionTimeoutMs);
+    if (Number.isFinite(raw) && raw >= 200) {
+      return Math.min(60_000, Math.max(200, Math.floor(raw)));
+    }
+    return 8000;
+  }
+
+  private recordPluginMetric(pluginId: string, durationMs: number, timedOut = false): void {
+    const cur = this.pluginMetrics.get(pluginId) ?? {
+      execCount: 0,
+      timeoutCount: 0,
+      totalDurationMs: 0,
+      maxDurationMs: 0,
+      lastExecutedAtMs: null,
+    };
+    cur.execCount += 1;
+    if (timedOut) cur.timeoutCount += 1;
+    cur.totalDurationMs += Math.max(0, durationMs);
+    cur.maxDurationMs = Math.max(cur.maxDurationMs, Math.max(0, durationMs));
+    cur.lastExecutedAtMs = Date.now();
+    this.pluginMetrics.set(pluginId, cur);
+  }
+
+  private async withPluginTimeout<T>(
+    fn: () => Promise<T> | T,
+    timeoutMs: number,
+    pluginId: string,
+    opLabel: string
+  ): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        Promise.resolve().then(fn),
+        new Promise<T>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              new Error(`PLUGIN_TIMEOUT:${pluginId}:${opLabel} melebihi batas ${timeoutMs}ms`)
+            );
+          }, timeoutMs);
+          if (typeof timer.unref === 'function') timer.unref();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   getSnapshot(): PluginRegistrySnapshot {
     const cfg = this.configManager.get();
     const list: PluginRuntimeRecord[] = [];
@@ -1520,6 +1696,8 @@ export class OpenPluginHost {
         }
       }
       const { configFlagKey: _omit, ...publicRec } = rec;
+      const metric = this.pluginMetrics.get(rec.id);
+      const issues = this.computeCompatibilityIssues(rec);
       list.push({
         ...publicRec,
         dependencies: [...rec.dependencies],
@@ -1527,13 +1705,108 @@ export class OpenPluginHost {
         permissions: [...rec.permissions],
         config: { ...rec.config },
         recentLogs: [...(this.pluginLogs.get(rec.id) ?? [])],
+        execCount: metric?.execCount ?? 0,
+        timeoutCount: metric?.timeoutCount ?? 0,
+        avgDurationMs:
+          metric && metric.execCount > 0 ? Math.round(metric.totalDurationMs / metric.execCount) : 0,
+        maxDurationMs: metric?.maxDurationMs ?? 0,
+        lastExecutedAtMs: metric?.lastExecutedAtMs ?? null,
+        executionTimeoutMs: this.getExecutionTimeoutMs(rec),
+        permissionsEnforced: true,
+        compatibilityOk: issues.length === 0,
+        compatibilityIssues: issues,
       });
     }
     return {
       coreVersion: CUYARA_CORE_VERSION,
       plugins: list,
       history: this.history.map((h) => ({ ...h })),
+      configBackups: this.configBackups.slice(0, 30).map((b) => ({
+        ...b,
+        config: { ...b.config },
+      })),
     };
+  }
+
+  listConfigBackups(pluginId?: string): PluginConfigBackupSnapshot[] {
+    const items = pluginId
+      ? this.configBackups.filter((b) => b.pluginId === pluginId)
+      : this.configBackups;
+    return items.map((b) => ({ ...b, config: { ...b.config } }));
+  }
+
+  createConfigBackup(pluginId: string, reason = 'Manual snapshot'): PluginConfigBackupSnapshot {
+    const rec = this.records.get(pluginId);
+    if (!rec) throw new Error(`Plugin "${pluginId}" tidak ditemukan.`);
+    const snap: PluginConfigBackupSnapshot = {
+      id: `pcb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      pluginId: rec.id,
+      pluginName: rec.name,
+      version: rec.version,
+      reason: String(reason || 'Manual snapshot').slice(0, 120),
+      createdAtMs: Date.now(),
+      config: JSON.parse(JSON.stringify(rec.config ?? {})) as Record<string, unknown>,
+    };
+    this.configBackups = [snap, ...this.configBackups].slice(0, 50);
+    this.savePersisted();
+    return { ...snap, config: { ...snap.config } };
+  }
+
+  async rollbackPluginConfig(backupId: string): Promise<PluginRegistrySnapshot> {
+    return this.runExclusive(async () => {
+      const target = this.configBackups.find((b) => b.id === backupId);
+      if (!target) {
+        throw new Error(`Backup konfigurasi plugin "${backupId}" tidak ditemukan.`);
+      }
+      const rec = this.records.get(target.pluginId);
+      if (!rec) {
+        throw new Error(`Plugin "${target.pluginId}" tidak terdaftar lagi.`);
+      }
+
+      // Preserve current config as a rollback-point backup before restoring
+      const preRollback: PluginConfigBackupSnapshot = {
+        id: `pcb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        pluginId: rec.id,
+        pluginName: rec.name,
+        version: rec.version,
+        reason: `Pre-rollback safety snapshot (${target.id})`,
+        createdAtMs: Date.now(),
+        config: JSON.parse(JSON.stringify(rec.config ?? {})) as Record<string, unknown>,
+      };
+
+      rec.config = JSON.parse(JSON.stringify(target.config ?? {})) as Record<string, unknown>;
+      this.overrides[rec.id] = {
+        ...(this.overrides[rec.id] ?? {}),
+        config: { ...rec.config },
+      };
+
+      if (!rec.isBuiltIn && rec.sourcePath && rec.pluginSourceType !== 'SINGLE_FILE') {
+        try {
+          const cfgFile = resolveSafeSubpath(this.pluginsDir, path.join(rec.id, 'config.json'));
+          fs.writeFileSync(cfgFile, JSON.stringify(rec.config, null, 2), 'utf8');
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      this.configBackups = [preRollback, ...this.configBackups].slice(0, 50);
+      this.pushHistory(
+        rec.id,
+        'CONFIG_ROLLBACK',
+        `Config plugin "${rec.name}" dipulihkan dari snapshot ${target.id} (${target.reason}).`
+      );
+      this.savePersisted();
+      this.logger.push('SUCCESS', 'PLUGIN', `Rollback config plugin "${rec.id}" selesai.`);
+      this.emitPluginTelemetry(
+        'INFO',
+        'PLUGIN_CONFIG_ROLLBACK',
+        rec.id,
+        `Config plugin "${rec.name}" di-rollback ke snapshot ${target.id}.`,
+        'SUCCESS',
+        { backupId: target.id }
+      );
+      return this.getSnapshot();
+    });
   }
 
   async setPluginEnabled(pluginId: string, enabled: boolean): Promise<PluginRegistrySnapshot> {
@@ -1618,6 +1891,18 @@ export class OpenPluginHost {
     return this.runExclusive(async () => {
       const rec = this.records.get(pluginId);
       if (!rec) throw new Error(`Plugin "${pluginId}" tidak ditemukan.`);
+      // Auto-snapshot existing config before applying changes
+      const autoBackup: PluginConfigBackupSnapshot = {
+        id: `pcb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        pluginId: rec.id,
+        pluginName: rec.name,
+        version: rec.version,
+        reason: 'Auto backup sebelum update config',
+        createdAtMs: Date.now(),
+        config: JSON.parse(JSON.stringify(rec.config ?? {})) as Record<string, unknown>,
+      };
+      this.configBackups = [autoBackup, ...this.configBackups].slice(0, 50);
+
       rec.config = { ...rec.config, ...nextConfig };
       this.overrides[pluginId] = {
         ...(this.overrides[pluginId] ?? {}),
@@ -1633,8 +1918,16 @@ export class OpenPluginHost {
         }
       }
 
-      this.pushHistory(pluginId, 'CONFIG_CHANGED', `Konfigurasi plugin "${rec.name}" diperbarui.`);
+      this.pushHistory(pluginId, 'CONFIG_CHANGED', `Konfigurasi plugin "${rec.name}" diperbarui (backup ${autoBackup.id} disimpan).`);
       this.savePersisted();
+      this.emitPluginTelemetry(
+        'INFO',
+        'PLUGIN_CONFIG_UPDATED',
+        pluginId,
+        `Config plugin "${rec.name}" diperbarui.`,
+        'SUCCESS',
+        { backupId: autoBackup.id }
+      );
       return this.getSnapshot();
     });
   }
@@ -1871,12 +2164,21 @@ export class OpenPluginHost {
       };
     }
 
+    const timeoutMs = this.getExecutionTimeoutMs(rec);
+    const startedAtMs = Date.now();
     try {
-      const result = await entry.handler(ctx);
+      const result = await this.withPluginTimeout(
+        () => entry.handler(ctx),
+        timeoutMs,
+        entry.pluginId,
+        `#${clean}`
+      );
+      const durationMs = Date.now() - startedAtMs;
+      this.recordPluginMetric(entry.pluginId, durationMs, false);
       this.logger.push(
         'SUCCESS',
         'PLUGIN',
-        `Command plugin #${cmdName} (${entry.pluginId}) selesai dijalankan.`
+        `Command plugin #${cmdName} (${entry.pluginId}) selesai dijalankan (${durationMs}ms).`
       );
       return {
         handled: true,
@@ -1884,13 +2186,28 @@ export class OpenPluginHost {
         output: typeof result === 'string' ? result : 'Perintah plugin dijalankan.',
       };
     } catch (err) {
+      const durationMs = Date.now() - startedAtMs;
       const errMsg = err instanceof Error ? err.message : 'Plugin runtime error';
+      const isTimeout = errMsg.startsWith('PLUGIN_TIMEOUT:');
+      this.recordPluginMetric(entry.pluginId, durationMs, isTimeout);
       rec.errorCount += 1;
       rec.lastError = errMsg;
       rec.status = 'ERROR';
-      this.pushHistory(entry.pluginId, 'ERROR', `Error saat eksekusi command #${cmdName}: ${errMsg}`);
+      this.pushHistory(
+        entry.pluginId,
+        isTimeout ? 'TIMEOUT' : 'ERROR',
+        `${isTimeout ? 'Timeout' : 'Error'} saat eksekusi command #${cmdName} (${durationMs}ms): ${errMsg}`
+      );
       this.savePersisted();
       this.logger.push('ERROR', 'PLUGIN', `Plugin "${entry.pluginId}" error (#${cmdName}): ${errMsg}`);
+      this.emitPluginTelemetry(
+        'ERROR',
+        isTimeout ? 'PLUGIN_COMMAND_TIMEOUT' : 'PLUGIN_COMMAND_ERROR',
+        entry.pluginId,
+        `Plugin "${entry.pluginId}" gagal pada command #${cmdName}: ${errMsg}`,
+        'FAILED',
+        { command: cmdName, durationMs, isTimeout }
+      );
       return {
         handled: true,
         ok: false,
@@ -1905,13 +2222,35 @@ export class OpenPluginHost {
     for (const item of listeners) {
       const rec = this.records.get(item.pluginId);
       if (!rec || !rec.enabled || rec.status !== 'ACTIVE') continue;
+      const timeoutMs = this.getExecutionTimeoutMs(rec);
+      const startedAtMs = Date.now();
       try {
-        await item.handler(payload);
+        await this.withPluginTimeout(
+          () => item.handler(payload),
+          timeoutMs,
+          item.pluginId,
+          `hook:${clean}`
+        );
+        this.recordPluginMetric(item.pluginId, Date.now() - startedAtMs, false);
       } catch (err) {
+        const durationMs = Date.now() - startedAtMs;
         const errMsg = err instanceof Error ? err.message : 'Hook error';
+        const isTimeout = errMsg.startsWith('PLUGIN_TIMEOUT:');
+        this.recordPluginMetric(item.pluginId, durationMs, isTimeout);
         rec.errorCount += 1;
         rec.lastError = errMsg;
+        if (isTimeout) {
+          this.pushHistory(item.pluginId, 'TIMEOUT', `Timeout hook "${eventName}" (${durationMs}ms): ${errMsg}`);
+        }
         this.logger.push('ERROR', 'PLUGIN', `Hook "${eventName}" di plugin "${item.pluginId}" error: ${errMsg}`);
+        this.emitPluginTelemetry(
+          'WARN',
+          isTimeout ? 'PLUGIN_HOOK_TIMEOUT' : 'PLUGIN_HOOK_ERROR',
+          item.pluginId,
+          `Hook "${eventName}" di plugin "${item.pluginId}" error: ${errMsg}`,
+          'FAILED',
+          { eventName, durationMs, isTimeout }
+        );
       }
     }
   }

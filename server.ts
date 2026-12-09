@@ -179,6 +179,8 @@ export async function startCuyaraServer(options?: {
       localUrl,
       activeTokenCount: lanTokens.countActiveTokens(),
       tokens: lanTokens.listTokens(),
+      pairings: lanTokens.listPairingChallenges(),
+      auditLogs: lanTokens.listAuditLogs(80),
       publicExposureBlocked: true,
       ownerLockConfigured: ownerSecurity.isConfigured(),
     };
@@ -190,6 +192,28 @@ export async function startCuyaraServer(options?: {
     head: Buffer,
     fromLanServer: boolean
   ) => void = () => {};
+
+  const emitLanTelemetry = (
+    eventType: string,
+    message: string,
+    severity: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL' = 'INFO',
+    outcome: 'SUCCESS' | 'FAILED' | 'BLOCKED' | 'INFO' = 'INFO',
+    botId?: string
+  ) => {
+    try {
+      multiBotManager.getTelemetryBus().emit({
+        source: 'REMOTE_LAN',
+        category: 'LAN_DASHBOARD',
+        eventType,
+        severity,
+        outcome,
+        botId,
+        message,
+      });
+    } catch {
+      // Ignore telemetry failures
+    }
+  };
 
   const lanDashboard: LanDashboardController = {
     getStatus: () => buildLanStatus(),
@@ -210,6 +234,23 @@ export async function startCuyaraServer(options?: {
       const srv = http.createServer((req, res) => {
         (req as unknown as { __cuyaraIsLanServer?: boolean }).__cuyaraIsLanServer = true;
         if (!isPrivateLanIp(req.socket?.remoteAddress)) {
+          lanTokens.recordAudit({
+            tokenId: 'none',
+            tokenLabel: 'non-private-ip',
+            scope: 'READ_ONLY',
+            clientIp: String(req.socket?.remoteAddress ?? 'unknown'),
+            method: String(req.method ?? 'GET'),
+            path: String(req.url ?? '/').slice(0, 120),
+            allowed: false,
+            statusCode: 403,
+            detail: 'Blocked non-RFC1918 LAN request',
+          });
+          emitLanTelemetry(
+            'LAN_NON_PRIVATE_BLOCKED',
+            `Akses non-LAN diblokir (${String(req.socket?.remoteAddress ?? 'unknown')})`,
+            'WARN',
+            'BLOCKED'
+          );
           res.writeHead(403, { 'Content-Type': 'application/json' });
           res.end(
             JSON.stringify({
@@ -248,6 +289,7 @@ export async function startCuyaraServer(options?: {
       lanServer = srv;
       lanBoundPort = actualPort;
       console.log(`[CUYARA] Local Web Dashboard (#DASBOR) listening on LAN port ${actualPort} (private LAN only)`);
+      emitLanTelemetry('LAN_SERVER_STARTED', `LAN Dashboard aktif di port ${actualPort}.`, 'INFO', 'SUCCESS');
       return buildLanStatus();
     },
     stop: async () => {
@@ -260,6 +302,7 @@ export async function startCuyaraServer(options?: {
           current.close(() => resolve());
         });
       }
+      emitLanTelemetry('LAN_SERVER_STOPPED', 'LAN Dashboard dihentikan.', 'INFO', 'INFO');
       return buildLanStatus();
     },
     issueAccess: async (opts) => {
@@ -273,9 +316,18 @@ export async function startCuyaraServer(options?: {
         label: opts?.label,
         ttlMinutes: opts?.ttlMinutes,
         botId: opts?.botId,
+        scope: opts?.scope,
+        pairingId: opts?.pairingId,
       });
       const hostForUrl = status.primaryIp || '127.0.0.1';
       const botParam = opts?.botId && opts.botId !== 'default' ? `&botId=${encodeURIComponent(opts.botId)}` : '';
+      emitLanTelemetry(
+        'LAN_TOKEN_ISSUED',
+        `Token LAN diterbitkan (${record.label} · ${record.scope}).`,
+        'INFO',
+        'SUCCESS',
+        opts?.botId
+      );
       return {
         token,
         record,
@@ -286,10 +338,87 @@ export async function startCuyaraServer(options?: {
         expiresAtMs: record.expiresAtMs,
       };
     },
-    revokeToken: (tokenId: string) => lanTokens.revokeToken(tokenId),
-    revokeAllTokens: () => lanTokens.revokeAllTokens(),
+    revokeToken: (tokenId: string) => {
+      const ok = lanTokens.revokeToken(tokenId);
+      if (ok) emitLanTelemetry('LAN_TOKEN_REVOKED', `Token LAN ${tokenId} dicabut.`, 'WARN', 'SUCCESS');
+      return ok;
+    },
+    revokeAllTokens: () => {
+      const count = lanTokens.revokeAllTokens();
+      if (count > 0) emitLanTelemetry('LAN_TOKENS_REVOKED_ALL', `${count} token LAN aktif dicabut.`, 'WARN', 'SUCCESS');
+      return count;
+    },
     verifyToken: (rawToken: string, clientIp?: string | null) =>
       lanTokens.verifyToken(rawToken, clientIp),
+    listPairings: () => lanTokens.listPairingChallenges(),
+    createPairing: async (opts) => {
+      const shouldAutoStart = opts?.autoStart !== false;
+      if (shouldAutoStart && (!lanServer || lanBoundPort <= 0)) {
+        await lanDashboard.start();
+      }
+      const pairing = lanTokens.createPairingChallenge({
+        deviceLabel: opts?.deviceLabel,
+        scope: opts?.scope,
+        botId: opts?.botId,
+        ttlMinutes: opts?.ttlMinutes,
+      });
+      emitLanTelemetry(
+        'LAN_PAIRING_CREATED',
+        `Pairing LAN dibuat untuk "${pairing.deviceLabel}" (${pairing.scope}).`,
+        'INFO',
+        'SUCCESS',
+        opts?.botId
+      );
+      return { pairing, status: buildLanStatus() };
+    },
+    claimPairing: async (input) => {
+      if (!lanServer || lanBoundPort <= 0) {
+        await lanDashboard.start();
+      }
+      const status = buildLanStatus();
+      const activePort = status.running ? status.port : primaryBoundPort;
+      const claimed = lanTokens.claimPairingChallenge(input);
+      const hostForUrl = status.primaryIp || '127.0.0.1';
+      const botParam =
+        claimed.record.botId && claimed.record.botId !== 'default'
+          ? `&botId=${encodeURIComponent(claimed.record.botId)}`
+          : '';
+      lanTokens.recordAudit({
+        tokenId: claimed.record.id,
+        tokenLabel: claimed.record.label,
+        scope: claimed.record.scope,
+        clientIp: String(input.clientIp ?? 'lan'),
+        method: 'POST',
+        path: '/dashboard/lan/pairings/claim',
+        allowed: true,
+        statusCode: 200,
+        detail: `Pairing disetujui untuk ${claimed.pairing.deviceLabel}`,
+      });
+      emitLanTelemetry(
+        'LAN_PAIRING_CLAIMED',
+        `Perangkat LAN "${claimed.pairing.deviceLabel}" selesai pairing (${claimed.record.scope}).`,
+        'INFO',
+        'SUCCESS',
+        claimed.record.botId
+      );
+      return {
+        ...claimed,
+        url: `http://${hostForUrl}:${activePort}/?dt=${encodeURIComponent(claimed.token)}${botParam}`,
+        localUrl: `http://127.0.0.1:${activePort}/?dt=${encodeURIComponent(claimed.token)}${botParam}`,
+        lanIps: status.lanIps,
+        port: activePort,
+        expiresAtMs: claimed.record.expiresAtMs,
+      };
+    },
+    revokePairing: (pairingId: string) => {
+      const ok = lanTokens.revokePairingChallenge(pairingId);
+      if (ok) emitLanTelemetry('LAN_PAIRING_REVOKED', `Pairing LAN ${pairingId} dicabut.`, 'WARN', 'SUCCESS');
+      return ok;
+    },
+    checkRateLimit: (key: string, maxRequests?: number, windowMs?: number) =>
+      lanTokens.checkRateLimit(key, maxRequests, windowMs),
+    recordAudit: (entry) => lanTokens.recordAudit(entry),
+    listAuditLogs: (limit?: number) => lanTokens.listAuditLogs(limit),
   };
 
   multiBotManager.setLanDashboardController(lanDashboard);
@@ -340,6 +469,9 @@ export async function startCuyaraServer(options?: {
       client.send(JSON.stringify({ type: 'bots', data: scopedSnap }));
     }
   });
+  const unsubTelemetry = multiBotManager.getTelemetryBus().subscribe((event) => {
+    broadcast({ type: 'telemetry_event', data: event, botId: event.botId }, event.botId);
+  });
 
   const heartbeatInterval = setInterval(() => {
     for (const [client, meta] of wsClients.entries()) {
@@ -375,6 +507,9 @@ export async function startCuyaraServer(options?: {
 
     const initialContactsPage = targetRt.queryContactsPaginated({ limit: 50, offset: 0 });
     const initialMediaPage = targetRt.queryCapturedMediaPaginated({ limit: 50, offset: 0 });
+    const initialTelemetry = multiBotManager
+      .getTelemetryBus()
+      .query({ botId: activeBotId, limit: 60 }).events;
 
     ws.send(
       JSON.stringify({
@@ -390,6 +525,7 @@ export async function startCuyaraServer(options?: {
           media: initialMediaPage.items,
           mediaTotal: initialMediaPage.total,
           botsSnapshot,
+          telemetryEvents: initialTelemetry,
         },
       })
     );
@@ -635,6 +771,7 @@ export async function startCuyaraServer(options?: {
     unsubQr();
     unsubLogs();
     unsubMulti();
+    unsubTelemetry();
     if (!bootstrapHooksInstalled) {
       process.off('uncaughtException', onUncaughtException);
       process.off('unhandledRejection', onUnhandledRejection);
@@ -677,6 +814,7 @@ export async function startCuyaraServer(options?: {
         unsubQr();
         unsubLogs();
         unsubMulti();
+        unsubTelemetry();
         if (!bootstrapHooksInstalled) {
           process.off('uncaughtException', onUncaughtException);
           process.off('unhandledRejection', onUnhandledRejection);

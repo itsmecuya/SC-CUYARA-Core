@@ -206,4 +206,31 @@
 - Verified live Express + Vite dev server (`http://127.0.0.1:3000`) via headless Chromium Playwright across all **14 Control Center areas** (Dashboard, Beginner Guided Mode, Advanced Technical Drawer, Runtime Monitor, Analytics, WhatsApp Account Manager, QR & Pairing Code UI, Plugin & Automation Center, Activity Monitor, Terminal & Command Execution `#status`, Logs, Error & Recovery, Settings, Encrypted Configuration Migration), responsive `390x844` check (`horizontalOverflow=false`), and live API checks (`#menu`, AES-256-GCM migration export/preview).
 - Audited Android build prerequisites in container: Gradle Debug/Release compilation, `apksigner`, and 16 KB ELF alignment are **BLOCKED** inside the current sandbox due to missing JDK, Android SDK, `android/gradlew`, and `cuyara-core` keystore, and must be executed in GitHub Actions or local Android Studio/SDK environment.
 
+---
+
+## Master Roadmap Completion — All 6 Core Modules & Unified Telemetry Bus
+
+### 1. `CORE-INTELLIGENCE-01` & `CoreTelemetryBus`
+- Implemented centralized `CoreTelemetryBus` (`server/telemetryEventBus.ts`) with automatic secret redaction (API keys, PINs, tokens, creds), source/severity filtering (`/api/system/telemetry`), and real-time `/ws/bot` broadcast.
+- Implemented `RuntimeIntelligenceService` (`server/runtimeIntelligence.ts`) tracking event-loop lag, CPU/RAM/storage, API P95 latency, crash-loop protection with exponential backoff + manual override, per-account recovery isolation (`accountIsolation`), watchdog auto-healing, and credential-free diagnostic JSON reports (`excludesCredentials: true`), surfaced in `SystemControlView.tsx`.
+
+### 2. `CORE-AUTOMATION-INTELLIGENCE-01`
+- Extended `server/automationEngine.ts` and `src/components/AutomationStudioView.tsx` to execute multi-branch `IF` -> `ELSE-IF` -> `ELSE` visual workflows with priority ordering, retry + timeout recovery, persistent scheduler ticks, execution history, and `MERGE`/`REPLACE` workflow JSON import/export.
+
+### 3. `CORE-WHATSAPP-INTELLIGENCE-01`
+- Extended `server/forwardingRouter.ts`, `server/multiBotManager.ts`, `ControlRoutingView.tsx`, and `MultiBotView.tsx` with per-account connection history tracking, account health scoring, and multi-destination forwarding (`extraTargets`) with target deduplication and delivery counters.
+
+### 4. `CORE-PLUGIN-SECURITY-01`
+- Extended `server/openPluginHost.ts` and `PluginEcosystemView.tsx` with fail-closed least-privilege permission enforcement, per-plugin execution timeout guards (`executionTimeoutMs`) + latency/timeout metrics, dependency & version compatibility diagnostics, and automatic/manual config backups with `rollbackPluginConfig()`.
+
+### 5. `CORE-REMOTE-CONTROL-01`
+- Extended `server/localSecurityManager.ts`, `server.ts`, `server/apiController.ts`, and `LocalSecurityLanPanel.tsx` with RBAC token scopes (`READ_ONLY`, `OPERATOR`, `ADMIN_LAN`), single-use 6-character device pairing challenges (`/api/dashboard/lan/pairings*`), per-IP/token 120 req/min rate limiting (`429 LAN_RATE_LIMITED`), and persistent remote audit logging (`/api/dashboard/lan/audit`).
+
+### 6. `CORE-AI-ASSISTANT-01`
+- Extended `server/geminiClient.ts`, `server/aiSettingsManager.ts`, `server/whatsappRuntime.ts`, `AutomationStudioView.tsx`, and `QrPdfAiToolsView.tsx` with 8 `AiAssistMode` options (`DRAFT_REPLY`, `SUMMARIZE`, `SUGGEST_WORKFLOW`, `WHATSAPP_QA`, `TROUBLESHOOT`, `DIAGNOSE`, `ACTIVITY_ANALYSIS`, `PLUGIN_ASSIST`) backed by strictly sanitized diagnostics/telemetry/plugin summaries (never leaking WA credentials, PINs, tokens, or API keys), plus structured **AI Workflow Draft Generation** (`POST /api/bot/ai/workflow-draft`) with strict validation (`validateWorkflowDraft`), risky-action warnings, mandatory review confirmation, and disabled-by-default (`enabled: false`) editor loading.
+
+### 7. Full Verification
+- Verified `npm run lint` (`0` errors), `npm run build` (`vite build` `2470` modules), `npm run bundle:android-assets` (`server-bundle.cjs` `16.88 MB` + `project.zip` `99` entries / `5480.3 KB`), and **`npx tsx --test --test-concurrency=1 src/core/*.test.ts server/*.test.ts` (`265/265 PASS`, `0` failed, `0` skipped)**.
+
+
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   BotLanguage,
   PluginCategory,
+  PluginConfigBackupSnapshot,
   PluginRegistrySnapshot,
   PluginRuntimeRecord,
   PluginStoreCategory,
@@ -104,6 +105,7 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
 
   const [editingPlugin, setEditingPlugin] = useState<PluginRuntimeRecord | null>(null);
   const [configJsonDraft, setConfigJsonDraft] = useState('{}');
+  const [editingPluginBackups, setEditingPluginBackups] = useState<PluginConfigBackupSnapshot[]>([]);
   const [readmeModal, setReadmeModal] = useState<{ title: string; body: string } | null>(null);
   const [devGuideText, setDevGuideText] = useState<string>('');
 
@@ -230,6 +232,15 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
     }
   };
 
+  const loadEditingPluginBackups = useCallback(async (pluginId: string) => {
+    try {
+      const res = await controlApiClient.listPluginConfigBackups(pluginId);
+      setEditingPluginBackups(res.backups ?? []);
+    } catch {
+      setEditingPluginBackups([]);
+    }
+  }, []);
+
   const handleSavePluginConfig = async () => {
     if (!editingPlugin) return;
     setBusyId(editingPlugin.id);
@@ -242,9 +253,49 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
       const next = await controlApiClient.updatePluginConfig(editingPlugin.id, parsed);
       setSnapshot(next);
       setEditingPlugin(null);
-      setNoticeMsg(`Config ${editingPlugin.name} diperbarui.`);
+      setNoticeMsg(`Config ${editingPlugin.name} diperbarui (backup otomatis dibuat).`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Config JSON tidak valid.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreatePluginSnapshot = async () => {
+    if (!editingPlugin) return;
+    setBusyId(editingPlugin.id);
+    setErrorMsg(null);
+    try {
+      const res = await controlApiClient.createPluginConfigBackup(
+        editingPlugin.id,
+        'Manual snapshot dari Dashboard'
+      );
+      setSnapshot(res.snapshot);
+      await loadEditingPluginBackups(editingPlugin.id);
+      setNoticeMsg(`Snapshot config "${editingPlugin.name}" dibuat.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat snapshot config.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRollbackPluginBackup = async (backupId: string) => {
+    if (!editingPlugin) return;
+    setBusyId(editingPlugin.id);
+    setErrorMsg(null);
+    try {
+      const next = await controlApiClient.rollbackPluginConfig(editingPlugin.id, backupId);
+      setSnapshot(next);
+      const updated = next.plugins.find((p) => p.id === editingPlugin.id);
+      if (updated) {
+        setEditingPlugin(updated);
+        setConfigJsonDraft(JSON.stringify(updated.config ?? {}, null, 2));
+      }
+      await loadEditingPluginBackups(editingPlugin.id);
+      setNoticeMsg(`Config "${editingPlugin.name}" berhasil rollback ke snapshot.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal rollback config plugin.');
     } finally {
       setBusyId(null);
     }
@@ -686,7 +737,36 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                         {plugin.dependencies.length > 0 && (
                           <span className="font-mono">Deps: {plugin.dependencies.join(', ')}</span>
                         )}
+                        <span className="font-mono text-[#F1F5F9]">
+                          Sandbox: {plugin.execCount ?? 0} exec · {plugin.timeoutCount ?? 0} timeout · avg {plugin.avgDurationMs ?? 0}ms (limit {plugin.executionTimeoutMs ?? 8000}ms)
+                        </span>
                       </div>
+
+                      {plugin.permissions && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="font-mono text-[10px] text-[#94A3B8]">Permissions:</span>
+                          {plugin.permissions.length === 0 ? (
+                            <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#FB7185]">
+                              NONE (FAIL-CLOSED)
+                            </span>
+                          ) : (
+                            plugin.permissions.map((perm) => (
+                              <span
+                                key={`${plugin.id}-${perm}`}
+                                className="rounded border border-[#1E293B] bg-[#0E1523] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]"
+                              >
+                                {perm}
+                              </span>
+                            ))
+                          )}
+                        </div>
+                      )}
+
+                      {plugin.compatibilityOk === false && plugin.compatibilityIssues && plugin.compatibilityIssues.length > 0 && (
+                        <div className="rounded border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 py-1.5 font-mono text-[11px] text-[#FBBF24]">
+                          Compatibility Diagnostic: {plugin.compatibilityIssues.join(' · ')}
+                        </div>
+                      )}
 
                       {plugin.lastError && (
                         <div className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/10 px-2.5 py-1.5 font-mono text-[11px] text-[#FB7185]">
@@ -721,6 +801,7 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                         onClick={() => {
                           setEditingPlugin(plugin);
                           setConfigJsonDraft(JSON.stringify(plugin.config ?? {}, null, 2));
+                          void loadEditingPluginBackups(plugin.id);
                         }}
                         className="inline-flex items-center gap-1 rounded-md border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 text-xs text-[#F1F5F9] hover:border-[#06B6D4]/50"
                       >
@@ -778,26 +859,38 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
 
           {/* Config Editor Drawer */}
           {editingPlugin && (
-            <section className="rounded-xl border border-[#10B981]/50 bg-[#0E1523] p-5">
+            <section className="rounded-xl border border-[#10B981]/50 bg-[#0E1523] p-5 space-y-4">
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#1E293B]">
                 <h3 className="font-display text-base font-bold text-[#F1F5F9]">
                   Edit Config JSON · {editingPlugin.name} ({editingPlugin.id})
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setEditingPlugin(null)}
-                  className="text-xs text-[#94A3B8] hover:text-[#F1F5F9]"
-                >
-                  {language === 'id' ? 'Tutup' : 'Close'}
-                </button>
+                <div className="flex items-center gap-2">
+                  {userRole === 'ADMIN' && (
+                    <button
+                      type="button"
+                      disabled={busyId === editingPlugin.id}
+                      onClick={() => void handleCreatePluginSnapshot()}
+                      className="rounded-md border border-[#06B6D4]/45 bg-[#06B6D4]/10 px-2.5 py-1 text-[11px] font-semibold text-[#22D3EE] disabled:opacity-50"
+                    >
+                      + Create Snapshot
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setEditingPlugin(null)}
+                    className="text-xs text-[#94A3B8] hover:text-[#F1F5F9]"
+                  >
+                    {language === 'id' ? 'Tutup' : 'Close'}
+                  </button>
+                </div>
               </div>
               <textarea
                 rows={7}
                 value={configJsonDraft}
                 onChange={(e) => setConfigJsonDraft(e.target.value)}
-                className="mt-3 w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-3 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
+                className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-3 font-mono text-xs text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
               />
-              <div className="mt-3 flex justify-end gap-2">
+              <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingPlugin(null)}
@@ -807,12 +900,47 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === editingPlugin.id}
+                  disabled={busyId === editingPlugin.id || userRole !== 'ADMIN'}
                   onClick={() => void handleSavePluginConfig()}
-                  className="rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
+                  className="rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
                 >
                   {language === 'id' ? 'Simpan Config Plugin' : 'Save Plugin Config'}
                 </button>
+              </div>
+
+              <div className="border-t border-[#1E293B] pt-3 space-y-2">
+                <p className="text-xs font-semibold text-[#F1F5F9]">
+                  Backup Snapshot & Rollback Config ({editingPluginBackups.length})
+                </p>
+                {editingPluginBackups.length === 0 ? (
+                  <p className="text-[11px] text-[#94A3B8]">
+                    Belum ada snapshot tersimpan untuk plugin ini. Perubahan config akan otomatis membuat snapshot sebelum disimpan.
+                  </p>
+                ) : (
+                  <div className="max-h-40 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12] px-3 text-xs">
+                    {editingPluginBackups.map((bk) => (
+                      <div key={bk.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <div className="min-w-0">
+                          <span className="font-mono text-[10px] text-[#22D3EE]">{bk.id}</span>{' '}
+                          <span className="text-[#F1F5F9]">{bk.reason}</span>{' '}
+                          <span className="font-mono text-[10px] text-[#94A3B8]">
+                            ({formatIndonesianTimeOnly(bk.createdAtMs)})
+                          </span>
+                        </div>
+                        {userRole === 'ADMIN' && (
+                          <button
+                            type="button"
+                            disabled={busyId === editingPlugin.id}
+                            onClick={() => void handleRollbackPluginBackup(bk.id)}
+                            className="rounded border border-[#F59E0B]/45 bg-[#F59E0B]/10 px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/20 disabled:opacity-50"
+                          >
+                            Rollback
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
           )}

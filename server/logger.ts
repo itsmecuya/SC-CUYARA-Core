@@ -2,7 +2,7 @@ import type { BotLogCategory, BotLogEntry, BotLogSeverity } from './types.ts';
 
 const SENSITIVE_PATTERNS: RegExp[] = [
   /(noiseKey|signedIdentityKey|signedPreKey|advSecretKey|pairingKey|pairingCode|pairing_code|privateKey|encKey|macKey|auth_info|creds\.json|me\.id)(["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi,
-  /(bearer|token|secret|password|apikey|api_key|x-goog-api-key|session_key)\s*[:=]\s*\S+/gi,
+  /(bearer|token|secret|password|apikey|api_key|x-goog-api-key|session_key|ownerPin|recoveryCode|pin)\s*[:=]\s*\S+/gi,
 ];
 
 const BEARER_SPACE_PATTERN = /\b(bearer)\s+\S+/gi;

@@ -18,6 +18,7 @@ import {
   type ResolvedGeminiConfig,
 } from './geminiClient.ts';
 import type {
+  AiAssistMode,
   AiProviderId,
   AiProviderPublicSettings,
   AiProviderTestResult,
@@ -549,6 +550,8 @@ export class AiSettingsManager {
     promptText: string;
     resolvedApiKey?: string | null;
     useStreaming?: boolean;
+    responseMimeType?: string;
+    responseSchema?: Record<string, unknown>;
   }): Promise<{ model: string; output: string; metrics?: GeminiCallMetrics }> {
     const { providerId, systemInstruction, promptText } = params;
     const entry = this.state.providers[providerId];
@@ -574,8 +577,10 @@ export class AiSettingsManager {
           apiKey,
           model,
           systemInstruction,
-          contents: promptText.slice(0, 4000),
+          contents: promptText.slice(0, 6000),
           useStreaming: params.useStreaming ?? false,
+          responseMimeType: params.responseMimeType,
+          responseSchema: params.responseSchema,
         });
         this.setHealth('gemini', 'ready', null);
         return { model, output: res.text, metrics: res.metrics };
@@ -599,20 +604,24 @@ export class AiSettingsManager {
       throw new Error('Base URL wajib diisi untuk provider AI Custom OpenAI-compatible.');
     }
     const safeEndpoint = await validateSafeWebhookUrl(endpoint);
+    const requestPayload: Record<string, unknown> = {
+      model: entry.model || DEFAULT_MODELS[providerId],
+      messages: [
+        { role: 'system', content: systemInstruction },
+        { role: 'user', content: promptText.slice(0, 6000) },
+      ],
+      temperature: params.responseMimeType === 'application/json' ? 0.2 : 0.4,
+    };
+    if (params.responseMimeType === 'application/json' && (providerId === 'openai' || providerId === 'openrouter')) {
+      requestPayload.response_format = { type: 'json_object' };
+    }
     const res = await fetch(safeEndpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model: entry.model || DEFAULT_MODELS[providerId],
-        messages: [
-          { role: 'system', content: systemInstruction },
-          { role: 'user', content: promptText.slice(0, 4000) },
-        ],
-        temperature: 0.4,
-      }),
+      body: JSON.stringify(requestPayload),
       signal: AbortSignal.timeout(20_000),
     });
 
@@ -682,9 +691,10 @@ export class AiSettingsManager {
   }
 
   async generateAssist(input: {
-    mode: 'DRAFT_REPLY' | 'SUMMARIZE' | 'SUGGEST_WORKFLOW' | 'WHATSAPP_QA';
+    mode: AiAssistMode;
     promptText: string;
     language?: 'id' | 'en';
+    sanitizedContext?: string;
   }): Promise<{
     configured: boolean;
     provider: AiProviderId;
@@ -737,13 +747,25 @@ export class AiSettingsManager {
           ? `Ringkas teks atau log pesan WhatsApp berikut secara singkat, jelas, dan netral dalam ${langLabel}.`
           : input.mode === 'WHATSAPP_QA'
             ? `${this.state.systemPrompt}\nJawab pertanyaan WhatsApp ini dengan ringkas, akurat, dan ramah dalam ${langLabel}.`
-            : `Buat draf balasan chat WhatsApp yang sopan, singkat, dan siap pakai dalam ${langLabel} (boleh sertakan variabel {pengirim} atau {jam}).`;
+            : input.mode === 'TROUBLESHOOT'
+              ? `Kamu adalah engineer diagnostik runtime CUYARA Core. Analisis gejala dan snapshot sistem tersanitasi berikut, lalu berikan langkah perbaikan konkret & aman dalam ${langLabel}. Jangan pernah meminta kredensial, PIN, atau API key.`
+              : input.mode === 'DIAGNOSE'
+                ? `Kamu adalah auditor kesehatan runtime CUYARA Core. Evaluasi metrik kesehatan, antrean, crash-loop protection, dan konektivitas WhatsApp tersanitasi dalam ${langLabel} dalam format ringkas dan actionable.`
+                : input.mode === 'ACTIVITY_ANALYSIS'
+                  ? `Analisis pola aktivitas, peristiwa telemetri, dan trafik pesan bot CUYARA Core secara objektif dalam ${langLabel} berdasarkan ringkasan tersanitasi berikut.`
+                  : input.mode === 'PLUGIN_ASSIST'
+                    ? `Kamu adalah arsitek keamanan plugin CUYARA Core. Bantu analisis izin (least-privilege), timeout, kompatibilitas, dan perbaikan konfigurasi plugin dalam ${langLabel} secara aman.`
+                    : `Buat draf balasan chat WhatsApp yang sopan, singkat, dan siap pakai dalam ${langLabel} (boleh sertakan variabel {pengirim} atau {jam}).`;
+
+    const combinedPrompt = input.sanitizedContext
+      ? `${input.promptText.trim()}\n\n--- SANITIZED SYSTEM CONTEXT ---\n${input.sanitizedContext}`
+      : input.promptText;
 
     try {
       const res = await this.callProvider({
         providerId: provider,
         systemInstruction,
-        promptText: input.promptText,
+        promptText: combinedPrompt,
         resolvedApiKey,
         useStreaming: provider === 'gemini' && input.mode === 'WHATSAPP_QA',
       });
@@ -774,5 +796,55 @@ export class AiSettingsManager {
         ...(geminiStatus ? { geminiStatus } : {}),
       });
     }
+  }
+
+  async generateStructuredJson(input: {
+    systemInstruction: string;
+    promptText: string;
+    responseSchema?: Record<string, unknown>;
+  }): Promise<{
+    configured: boolean;
+    provider: AiProviderId;
+    model: string;
+    output: string;
+  }> {
+    const provider = this.state.activeProvider;
+    const entry = this.state.providers[provider];
+    if (!this.state.enabled) {
+      return {
+        configured: false,
+        provider,
+        model: entry.model,
+        output: '',
+      };
+    }
+    let resolvedApiKey: string | null = null;
+    try {
+      resolvedApiKey = this.resolveDecryptedKey(provider);
+    } catch {
+      resolvedApiKey = null;
+    }
+    if (!resolvedApiKey) {
+      return {
+        configured: false,
+        provider,
+        model: entry.model,
+        output: '',
+      };
+    }
+    const res = await this.callProvider({
+      providerId: provider,
+      systemInstruction: input.systemInstruction,
+      promptText: input.promptText,
+      resolvedApiKey,
+      responseMimeType: 'application/json',
+      responseSchema: input.responseSchema,
+    });
+    return {
+      configured: true,
+      provider,
+      model: res.model,
+      output: res.output,
+    };
   }
 }
