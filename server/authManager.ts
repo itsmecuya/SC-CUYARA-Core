@@ -259,7 +259,8 @@ export class AuthSessionManager {
               // Non-fatal backup heal
             }
           }
-          if (!fs.existsSync(this.getMetaPath())) {
+          const existingMeta = this.readSessionMeta();
+          if (!existingMeta || !existingMeta.registered) {
             this.writeSessionMeta({
               registered: true,
               meId: parsed.meId,
@@ -492,15 +493,27 @@ export class AuthSessionManager {
             registered?: unknown;
             me?: { id?: unknown };
             account?: unknown;
+            signalIdentities?: unknown;
           };
-          const incomingRegistered =
-            memCreds?.registered === true &&
-            typeof memCreds?.me?.id === 'string' &&
-            memCreds.me.id.trim().length > 0;
-          const incomingHasIdentity =
-            incomingRegistered ||
-            Boolean(typeof memCreds?.me?.id === 'string' && memCreds.me.id.trim().length > 0) ||
-            Boolean(memCreds?.account && typeof memCreds.account === 'object');
+          const memMeId =
+            typeof memCreds?.me?.id === 'string' && memCreds.me.id.trim().length > 0
+              ? memCreds.me.id.trim()
+              : null;
+          const memHasAccount = Boolean(
+            memCreds?.account &&
+              typeof memCreds.account === 'object' &&
+              !Array.isArray(memCreds.account)
+          );
+          const memHasSignals =
+            Array.isArray(memCreds?.signalIdentities) && memCreds.signalIdentities.length > 0;
+          const incomingRegistered = Boolean(
+            memMeId && (memCreds?.registered === true || memHasAccount || memHasSignals)
+          );
+          if (incomingRegistered && memCreds.registered !== true) {
+            // Baileys QR configureSuccessfulPairing does not set creds.registered=true; normalize it once paired.
+            (state.creds as unknown as { registered: boolean }).registered = true;
+          }
+          const incomingHasIdentity = incomingRegistered || memHasAccount || memHasSignals;
 
           if (fs.existsSync(credsPath)) {
             try {
@@ -642,6 +655,52 @@ export class AuthSessionManager {
       return true;
     }
     return false;
+  }
+
+  ensureOpenSessionMarkedRegistered(meIdHint?: string | null): void {
+    const credsPath = this.getCredsPath();
+    if (!fs.existsSync(credsPath)) return;
+    try {
+      const raw = fs.readFileSync(credsPath, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+      const existingMe =
+        parsed.me && typeof parsed.me === 'object' && !Array.isArray(parsed.me)
+          ? (parsed.me as Record<string, unknown>)
+          : null;
+      const existingMeId =
+        existingMe && typeof existingMe.id === 'string' && existingMe.id.trim()
+          ? existingMe.id.trim()
+          : null;
+      const cleanHint = typeof meIdHint === 'string' && meIdHint.trim() ? meIdHint.trim() : null;
+      if (!existingMeId && !cleanHint) return;
+      if (!existingMeId && cleanHint) {
+        parsed.me = { ...(existingMe ?? {}), id: cleanHint };
+      }
+      const needsWrite =
+        parsed.registered !== true || !existingMeId || !fs.existsSync(this.getBackupPath());
+      if (!needsWrite) {
+        const meta = this.readSessionMeta();
+        if (meta?.registered) return;
+      }
+      parsed.registered = true;
+      const updatedRaw = JSON.stringify(parsed, null, 2);
+      atomicWriteFileWithFsync(credsPath, updatedRaw);
+      atomicWriteFileWithFsync(this.getBackupPath(), updatedRaw);
+      const now = Date.now();
+      this.lastAuthSaveAtMs = now;
+      if (this.backupRecoveryStatus === 'NONE') {
+        this.backupRecoveryStatus = 'STANDBY';
+      }
+      this.writeSessionMeta({
+        registered: true,
+        meId: existingMeId || cleanHint,
+        rawCreds: updatedRaw,
+        backupUpdatedAtMs: now,
+      });
+    } catch {
+      // Non-fatal normalization
+    }
   }
 
   clearAllAuthFiles(): void {

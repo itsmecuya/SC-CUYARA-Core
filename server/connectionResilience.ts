@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DisconnectReason } from '@whiskeysockets/baileys';
 import type {
+  AuthSessionStatus,
   BotConnectionState,
   BotDesiredState,
   BotRuntimeLifecycleState,
@@ -26,6 +27,7 @@ export function parseAuthCredsJson(raw: string): ParsedCredsCheck {
       registered?: unknown;
       me?: { id?: unknown };
       account?: unknown;
+      signalIdentities?: unknown;
     };
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { valid: false, registered: false, meId: null, hasAccountIdentity: false };
@@ -37,12 +39,19 @@ export function parseAuthCredsJson(raw: string): ParsedCredsCheck {
     const hasAccount = Boolean(
       parsed.account && typeof parsed.account === 'object' && !Array.isArray(parsed.account)
     );
-    const registered = parsed.registered === true && Boolean(meId);
+    const hasSignalIdentities =
+      Array.isArray(parsed.signalIdentities) && parsed.signalIdentities.length > 0;
+    // Note: Baileys 7.0.2 QR pairing (configureSuccessfulPairing) saves `me`, `account`, and `signalIdentities`
+    // WITHOUT setting `creds.registered = true` (only Pairing Code sets `creds.registered = true`).
+    // Unconfirmed Pairing Code temp state sets `me: { id, name: '~' }` BEFORE `account`/`signalIdentities` arrive.
+    const registered = Boolean(
+      meId && (parsed.registered === true || hasAccount || hasSignalIdentities)
+    );
     return {
       valid: true,
       registered,
       meId,
-      hasAccountIdentity: Boolean(meId || hasAccount),
+      hasAccountIdentity: Boolean(registered || hasAccount || hasSignalIdentities),
     };
   } catch {
     return { valid: false, registered: false, meId: null, hasAccountIdentity: false };
@@ -154,8 +163,8 @@ export function computeResilientReconnectDelayMs(options: {
   }
   const safeAttempt = Math.max(1, Math.floor(options.attempt || 1));
   if (options.isOffline) {
-    const offlineScheduleMs = [30_000, 45_000, 60_000];
-    return offlineScheduleMs[Math.min(offlineScheduleMs.length - 1, safeAttempt - 1)] ?? 60_000;
+    const offlineScheduleMs = [5_000, 10_000, 15_000, 20_000, 30_000];
+    return offlineScheduleMs[Math.min(offlineScheduleMs.length - 1, safeAttempt - 1)] ?? 30_000;
   }
 
   // Smooth escalation: 2s -> 4s -> 8s -> 15s -> 30s -> 45s -> 60s max (+ bounded ±15% jitter)
@@ -198,6 +207,35 @@ export function resolveConnectionSessionState(input: {
     return 'UNREGISTERED';
   }
   return 'NONE';
+}
+
+export function resolveAuthSessionStatus(input: {
+  connectionState: BotConnectionState;
+  runtimeState: BotRuntimeLifecycleState;
+  hasRegisteredCreds: boolean;
+  hasCredsFile: boolean;
+  reconnectRecoveryStatus?: string;
+}): AuthSessionStatus {
+  if (input.connectionState === 'LOGGED_OUT') {
+    return 'AUTH_SESSION_INVALID';
+  }
+  if (
+    (input.hasRegisteredCreds || input.hasCredsFile) &&
+    (input.reconnectRecoveryStatus === 'RESTORING_SESSION' ||
+      input.connectionState === 'RECONNECTING' ||
+      input.connectionState === 'CONNECTING' ||
+      input.runtimeState === 'STARTING' ||
+      input.runtimeState === 'RECONNECTING')
+  ) {
+    return 'AUTH_SESSION_RESTORING';
+  }
+  if (input.hasRegisteredCreds) {
+    return 'AUTH_SESSION_VALID';
+  }
+  if (input.hasCredsFile) {
+    return 'AUTH_SESSION_PRESENT';
+  }
+  return 'AUTH_SESSION_MISSING';
 }
 
 export function resolveUnifiedConnectionState(input: {

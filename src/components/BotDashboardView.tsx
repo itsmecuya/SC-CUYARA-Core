@@ -37,6 +37,10 @@ import type { BackgroundReliabilityStatus } from '../core/reliabilityBridge';
 import type { LocalRuntimeStatusPayload } from '../core/apiBase';
 import { UI_COPY } from '../core/i18n';
 import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
+import {
+  hasPersistedBotSession,
+  resolveAuthSessionDisplay,
+} from '../core/authSessionViewModel';
 import { AppMark } from './AppMark';
 import { BotConnectionStateBadge, PulseStatusDot } from './StatusPrimitives';
 import type { SystemControlTab } from './SystemControlView';
@@ -77,6 +81,7 @@ import {
 
 interface BotDashboardViewProps {
   info: BotRuntimeInfo;
+  infoHydrated?: boolean;
   config: AutoReadStoryConfig;
   logs: BotLogEntry[];
   busy: boolean;
@@ -125,6 +130,7 @@ interface BotDashboardViewProps {
 
 export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
   info,
+  infoHydrated = true,
   config,
   logs,
   busy,
@@ -260,10 +266,32 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
   const enabledPluginsCount = plugins.filter((p) => p.enabled).length;
   const erroredPlugins = plugins.filter((p) => Boolean(p.lastError));
 
+  const hasSavedSession = hasPersistedBotSession(info);
+  const authSessionDisplay = resolveAuthSessionDisplay({
+    info,
+    hydrated: infoHydrated,
+    language: lang,
+  });
+  const safeStats = info?.stats ?? {
+    storiesRead: 0,
+    storiesLiked: 0,
+    mediaDownloaded: 0,
+    viewOnceCaptured: 0,
+    callsRejected: 0,
+    groupKicks: 0,
+    storiesPosted: 0,
+    messagesIn: 0,
+    messagesOut: 0,
+  };
+  const safeEmojis = Array.isArray(config?.emojis) ? config.emojis : [];
+  const safeBlackList = Array.isArray(config?.blackList) ? config.blackList : [];
+  const safeWhiteList = Array.isArray(config?.whiteList) ? config.whiteList : [];
+  const safeLogs = Array.isArray(logs) ? logs : [];
+
   const showDisconnectNotice =
     preferences.notifyDisconnect &&
     !info.isMock &&
-    info.sessionExists &&
+    hasSavedSession &&
     (info.connectionState === 'DISCONNECTED' ||
       info.connectionState === 'ERROR' ||
       info.connectionState === 'RECONNECTING' ||
@@ -273,7 +301,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
 
   const cardPadding = preferences.compactDensity ? 'p-4 sm:p-5' : 'p-6 sm:p-7';
 
-  const recentLogs = logs.slice(0, 6);
+  const recentLogs = safeLogs.slice(0, 6);
 
   const featureSummary = [
     { label: 'Auto Read Status', active: config.autoReadStatus },
@@ -307,7 +335,19 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
         onAction: onRestartLocalRuntime ?? (() => onOpenSystemControlTab?.('recovery')),
       };
     }
-    if (!info.sessionExists || info.connectionState === 'LOGGED_OUT') {
+    if (!infoHydrated && !info.isMock) {
+      return {
+        tone: 'emerald' as const,
+        stepLabel: isId ? 'Sinkronisasi Status' : 'Syncing State',
+        title: isId ? 'Memeriksa status sesi WhatsApp…' : 'Checking WhatsApp session status…',
+        desc: isId
+          ? 'Membaca status koneksi dan penyimpanan auth session dari runtime lokal.'
+          : 'Reading connection and auth session state from the local runtime.',
+        actionLabel: isId ? 'Muat Ulang Status' : 'Refresh Status',
+        onAction: onReconnect,
+      };
+    }
+    if (!hasSavedSession || info.connectionState === 'LOGGED_OUT') {
       return {
         tone: 'warning' as const,
         stepLabel: isId ? 'Langkah 1 · Tautkan Akun' : 'Step 1 · Link Account',
@@ -716,7 +756,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                       <p className="font-semibold text-[#22D3EE] tabular-nums">
                         {analyticsSnapshot
                           ? `${analyticsSnapshot.messagesIn}in/${analyticsSnapshot.storiesRead}st`
-                          : `${info.stats.messagesIn ?? 0}in/${info.stats.storiesRead}st`}
+                          : `${safeStats.messagesIn ?? 0}in/${safeStats.storiesRead}st`}
                       </p>
                     </div>
                     <div className="rounded-lg border border-[#1E293B] bg-[#0E1523]/80 px-2.5 py-1.5">
@@ -852,7 +892,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
               >
                 <Play className="h-4 w-4" aria-hidden="true" />
                 <span>
-                  {!info.sessionExists && info.connectionState === 'DISCONNECTED'
+                  {infoHydrated && !hasSavedSession && info.connectionState === 'DISCONNECTED'
                     ? lang === 'id'
                       ? 'Start Bot (Tautkan WA)'
                       : 'Start Bot (Link WA)'
@@ -862,7 +902,11 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
 
               <button
                 type="button"
-                disabled={busy || info.connectionState === 'DISCONNECTED'}
+                disabled={
+                  busy ||
+                  (info.connectionState === 'DISCONNECTED' &&
+                    info.unifiedConnectionState !== 'SESSION_RESTORING')
+                }
                 onClick={onStop}
                 className="cuyara-btn-interactive inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#1E293B] bg-[#131D2E] px-4 py-2 text-xs font-semibold text-[#F1F5F9] hover:border-[#F43F5E]/60 disabled:opacity-45 whitespace-nowrap"
               >
@@ -921,14 +965,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
               </div>
               <div className="flex items-center justify-between gap-3 py-2.5">
                 <dt className="text-[#94A3B8]">{copy.dashboard.sessionStatusLabel}</dt>
-                <dd
-                  className={`font-medium text-right ${
-                    info.sessionExists ? 'text-[#34D399]' : 'text-[#FBBF24]'
-                  }`}
-                >
-                  {info.sessionExists
-                    ? copy.dashboard.sessionPresent
-                    : copy.dashboard.sessionMissing}
+                <dd className={`text-right ${authSessionDisplay.toneClass}`}>
+                  {authSessionDisplay.label}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-2.5">
@@ -945,7 +983,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                   {liveUptimeMs > 0
                     ? `${Math.floor(liveUptimeMs / 60000)}m ${Math.floor((liveUptimeMs % 60000) / 1000)}s`
                     : '0m 0s'}{' '}
-                  · {info.stats.messagesIn ?? 0} / {info.stats.messagesOut ?? 0}
+                  · {safeStats.messagesIn ?? 0} / {safeStats.messagesOut ?? 0}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-2.5">
@@ -1122,7 +1160,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
               <Eye className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
             </div>
             <p className="mt-2.5 font-display text-2xl font-bold tabular-nums text-[#F1F5F9]">
-              {info.stats.storiesRead}
+              {safeStats.storiesRead}
             </p>
             <p className="mt-1 text-xs text-[#94A3B8]">
               {config.autoReadStatus ? 'ON · Siap membaca status' : 'OFF · Dinonaktifkan'}
@@ -1135,10 +1173,10 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
               <Heart className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
             </div>
             <p className="mt-2.5 font-display text-2xl font-bold tabular-nums text-[#F1F5F9]">
-              {info.stats.storiesLiked}
+              {safeStats.storiesLiked}
             </p>
             <p className="mt-1 truncate text-xs text-[#94A3B8]">
-              Emoji: {config.emojis.length > 0 ? config.emojis.join(' ') : '-'}
+              Emoji: {safeEmojis.length > 0 ? safeEmojis.join(' ') : '-'}
             </p>
           </div>
 
@@ -1148,10 +1186,10 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
               <Download className="h-4 w-4 text-[#34D399]" aria-hidden="true" />
             </div>
             <p className="mt-2.5 font-display text-2xl font-bold tabular-nums text-[#F1F5F9]">
-              {info.stats.mediaDownloaded + info.stats.viewOnceCaptured}
+              {safeStats.mediaDownloaded + safeStats.viewOnceCaptured}
             </p>
             <p className="mt-1 text-xs text-[#94A3B8]">
-              {info.stats.mediaDownloaded} story · {info.stats.viewOnceCaptured} view-once
+              {safeStats.mediaDownloaded} story · {safeStats.viewOnceCaptured} view-once
             </p>
           </div>
 
@@ -1161,14 +1199,14 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
               <PhoneOff className="h-4 w-4 text-[#FBBF24]" aria-hidden="true" />
             </div>
             <p className="mt-2.5 font-display text-2xl font-bold tabular-nums text-[#F1F5F9]">
-              {info.stats.callsRejected +
-                info.stats.groupKicks +
-                (info.stats.deletedCaptured ?? 0) +
-                (info.stats.editedCaptured ?? 0)}
+              {safeStats.callsRejected +
+                safeStats.groupKicks +
+                (safeStats.deletedCaptured ?? 0) +
+                (safeStats.editedCaptured ?? 0)}
             </p>
             <p className="mt-1 text-xs text-[#94A3B8]">
-              {info.stats.callsRejected} call · {info.stats.deletedCaptured ?? 0} del ·{' '}
-              {info.stats.editedCaptured ?? 0} edit · {info.stats.stickersCreated ?? 0} stiker
+              {safeStats.callsRejected} call · {safeStats.deletedCaptured ?? 0} del ·{' '}
+              {safeStats.editedCaptured ?? 0} edit · {safeStats.stickersCreated ?? 0} stiker
             </p>
           </div>
         </div>
@@ -1193,7 +1231,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
           },
           {
             label: 'Blacklist & Whitelist',
-            desc: `${config.blackList.length} black · ${config.whiteList.length} white`,
+            desc: `${safeBlackList.length} black · ${safeWhiteList.length} white`,
             icon: ShieldBan,
             onClick: () => onNavigate('lists'),
             primary: false,
@@ -1305,8 +1343,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
         </div>
 
         {(() => {
-          const sessionPersisted = Boolean(info.sessionPersisted ?? info.sessionExists);
-          const sessionRegistered = Boolean(info.sessionRegistered ?? info.sessionExists);
+          const sessionPersisted = hasSavedSession;
+          const sessionRegistered = Boolean(info.sessionRegistered ?? hasSavedSession);
           const authReadable = info.authStorageReadable !== false;
           const lastAuthSave = info.lastAuthSaveAtMs
             ? formatIndonesianDateTime(info.lastAuthSaveAtMs)
@@ -1330,7 +1368,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
           const autoStartEnabled = Boolean(
             localRuntimeStatus?.autoStartEnabled ??
               info.autoStartEnabled ??
-              ((info.sessionExists || info.sessionPersisted) && info.desiredState !== 'STOPPED')
+              (hasSavedSession && info.desiredState !== 'STOPPED' && !info.stoppedByUser)
           );
           const bootRecoveryStatus =
             localRuntimeStatus?.bootRecoveryStatus || info.bootRecoveryStatus || 'IDLE';
@@ -1345,9 +1383,9 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
             (info.lastRecoveryCause ? `${info.lastRecoveryCause} · OK` : '-');
           const notif = info.notificationDeliveryStatus;
           const notifSummary = notif
-            ? `${notif.status}${
+            ? `${notif.status ?? 'IDLE'}${
                 notif.recoveryCause ? ` (${notif.recoveryCause})` : ''
-              } · Owner: ${notif.ownerStatus.status} (${notif.ownerStatus.targetMasked}) · Dev: ${notif.developerStatus.status} (${notif.developerStatus.targetMasked})`
+              } · Owner: ${notif.ownerStatus?.status ?? '-'} (${notif.ownerStatus?.targetMasked ?? '-'}) · Dev: ${notif.developerStatus?.status ?? '-'} (${notif.developerStatus?.targetMasked ?? '-'})`
             : 'IDLE';
 
           const rows: Array<{
@@ -1527,8 +1565,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                 onClick={() => onNavigate('lists')}
                 className="font-mono text-[#94A3B8] hover:text-[#10B981] text-right transition-colors"
               >
-                {config.blackList.length} black · {config.whiteList.length} white ·{' '}
-                <span className="text-[#FBBF24]">{(config.priorityNumbers ?? []).length} prioritas</span>
+                {safeBlackList.length} black · {safeWhiteList.length} white ·{' '}
+                <span className="text-[#FBBF24]">{(config?.priorityNumbers ?? []).length} prioritas</span>
               </button>
             </div>
             <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
@@ -1676,7 +1714,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
             };
 
             const fwd = readinessData.forwarder;
-            const fwdActiveDest = fwd ? fwd.destinations.filter((d) => d.enabled).length : 0;
+            const fwdDestinations = Array.isArray(fwd?.destinations) ? fwd.destinations : [];
+            const fwdActiveDest = fwdDestinations.filter((d) => d.enabled).length;
             const fwdBadge: ReadinessBadge = info.isMock
               ? 'Unsupported'
               : !fwd
@@ -1716,10 +1755,10 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
               : 'Needs Configuration';
 
             const remSnap = readinessData.reminders;
-            const remActive = remSnap
-              ? remSnap.reminders.filter((r) => r.status !== 'COMPLETED').length
-              : 0;
-            const remTodoOpen = remSnap ? remSnap.todos.filter((t) => !t.completed).length : 0;
+            const remList = Array.isArray(remSnap?.reminders) ? remSnap.reminders : [];
+            const todoList = Array.isArray(remSnap?.todos) ? remSnap.todos : [];
+            const remActive = remList.filter((r) => r.status !== 'COMPLETED').length;
+            const remTodoOpen = todoList.filter((t) => !t.completed).length;
 
             const vaultSnap = readinessData.vault;
 
@@ -1760,7 +1799,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                 badge: info.isMock ? 'Unsupported' : 'Available',
                 detail: info.isMock
                   ? 'Memerlukan runtime Node.js'
-                  : `${vaultSnap?.stats.totalItems ?? 0} item tersimpan lokal · tanpa API key`,
+                  : `${vaultSnap?.stats?.totalItems ?? 0} item tersimpan lokal · tanpa API key`,
                 target: 'personal-vault',
               },
               {

@@ -351,6 +351,11 @@ class AndroidBotBridgeHost(
                         put("sessionExists", hasSaved)
                         put("sessionPersisted", hasSaved)
                         put("sessionRegistered", hasSaved)
+                        put(
+                            "authSessionStatus",
+                            if (hasSaved) "AUTH_SESSION_VALID" else "AUTH_SESSION_MISSING"
+                        )
+                        put("autoStartEnabled", hasSaved)
                         put("sessionDirectory", storage.authDir.absolutePath)
                         put("lastQrData", JSONObject.NULL)
                         put("lastPairingCode", JSONObject.NULL)

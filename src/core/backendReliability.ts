@@ -826,12 +826,18 @@ export class BackendReliabilityController {
         isFatalError: true,
       });
     } else if (state === 'STOPPED') {
-      this.markUnavailable({
-        endpoint: '/runtime/android-node',
-        category: 'BACKEND_DISCONNECTED',
-        message: 'Runtime Node.js lokal Android sedang berhenti.',
-        isFatalError: false,
-      });
+      const bootElapsedMs = this.bootStartedAtMs ? Date.now() - this.bootStartedAtMs : 0;
+      const withinInitialWarmup = !this.readyAtMs && !status.lastError && bootElapsedMs < 6000;
+      if (withinInitialWarmup) {
+        this.markStarting(status.startedAtMs);
+      } else {
+        this.markUnavailable({
+          endpoint: '/runtime/android-node',
+          category: 'BACKEND_DISCONNECTED',
+          message: status.lastError || 'Runtime Node.js lokal Android sedang berhenti.',
+          isFatalError: false,
+        });
+      }
     }
   }
 
@@ -890,12 +896,23 @@ export class BackendReliabilityController {
             return lastRes;
           }
           if (localState === 'STOPPED') {
+            if (!localStatus.lastError && attempt < 4 && Date.now() < deadline) {
+              this.markStarting();
+              const remaining = deadline - Date.now();
+              if (remaining > 0) {
+                const waitMs = Math.min(remaining, computeBackoffDelayMs(attempt, 250, 800));
+                await new Promise((r) => setTimeout(r, waitMs));
+                attempt += 1;
+                continue;
+              }
+            }
             lastRes = {
               ok: false,
               ready: false,
               lifecycleState: 'UNAVAILABLE',
               errorCategory: 'BACKEND_DISCONNECTED',
-              errorMessage: 'Runtime Node.js lokal Android sedang berhenti.',
+              errorMessage:
+                localStatus.lastError || 'Runtime Node.js lokal Android sedang berhenti.',
             };
             this.markUnavailable({
               endpoint: '/api/health',

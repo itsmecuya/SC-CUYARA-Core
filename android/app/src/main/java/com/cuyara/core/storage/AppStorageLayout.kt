@@ -68,8 +68,10 @@ class AppStorageLayout(context: Context) {
             val registered = obj.optBoolean("registered", false)
             val meObj = obj.optJSONObject("me")
             val hasMeId = meObj != null && meObj.optString("id", "").isNotBlank()
-            val hasIdentity = obj.has("noiseKey") && obj.has("signedIdentityKey")
-            registered || hasMeId || hasIdentity
+            val hasAccount = obj.optJSONObject("account") != null
+            val sigIds = obj.optJSONArray("signalIdentities")
+            val hasSignalIdentities = sigIds != null && sigIds.length() > 0
+            hasMeId && (registered || hasAccount || hasSignalIdentities)
         } catch (_: Throwable) {
             false
         }

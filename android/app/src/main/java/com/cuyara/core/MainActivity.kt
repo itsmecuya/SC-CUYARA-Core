@@ -61,6 +61,9 @@ class MainActivity : AppCompatActivity() {
     private var serviceBound = false
 
     @Volatile
+    private var serviceBindFailed = false
+
+    @Volatile
     private var loadedEntryUrl: String? = null
 
     private val serviceListener: (LocalNodeRuntimeEngine.State, Int, String?) -> Unit =
@@ -99,6 +102,7 @@ class MainActivity : AppCompatActivity() {
             val fgService = localBinder.getService()
             boundService = fgService
             serviceBound = true
+            serviceBindFailed = false
             fgService.addStatusListener(serviceListener)
             fgService.syncActiveNetworkNow("service_bound_resume", force = false)
             if (::systemBridge.isInitialized) {
@@ -217,9 +221,17 @@ class MainActivity : AppCompatActivity() {
             onGetLocalRuntimeStatusJson = {
                 val service = boundService
                 service?.getLocalRuntimeStatusJson() ?: JSONObject().apply {
-                    put("state", LocalNodeRuntimeEngine.State.STOPPED.name)
+                    val pendingState = if (serviceBindFailed) {
+                        LocalNodeRuntimeEngine.State.ERROR.name
+                    } else {
+                        LocalNodeRuntimeEngine.State.STARTING.name
+                    }
+                    put("state", pendingState)
                     put("port", 0)
                     put("localUrl", "")
+                    if (serviceBindFailed) {
+                        put("lastError", "Gagal mengikat service runtime lokal CUYARA Core.")
+                    }
                 }
             },
             onRestartLocalRuntime = { boundService?.restartLocalRuntime() }
@@ -311,8 +323,16 @@ class MainActivity : AppCompatActivity() {
     private fun bindToBotService() {
         val intent = Intent(this, BotForegroundService::class.java)
         try {
-            bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+            val bound = bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+            if (!bound) {
+                serviceBindFailed = true
+                if (loadedEntryUrl == null) {
+                    loadedEntryUrl = BotWebViewClient.APP_ENTRY_URL
+                    webView.loadUrl(BotWebViewClient.APP_ENTRY_URL)
+                }
+            }
         } catch (_: Throwable) {
+            serviceBindFailed = true
             loadedEntryUrl = BotWebViewClient.APP_ENTRY_URL
             webView.loadUrl(BotWebViewClient.APP_ENTRY_URL)
         }

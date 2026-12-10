@@ -9,6 +9,10 @@ import {
   validateWhatsAppPhoneInput,
 } from '../core/botBridge';
 import { UI_COPY } from '../core/i18n';
+import {
+  hasPersistedBotSession,
+  resolveAuthSessionDisplay,
+} from '../core/authSessionViewModel';
 import { BotConnectionStateBadge, ScannableQrSvg } from './StatusPrimitives';
 import {
   QrCode,
@@ -31,6 +35,7 @@ import {
 
 interface PairingSessionViewProps {
   info: BotRuntimeInfo;
+  infoHydrated?: boolean;
   config: AutoReadStoryConfig;
   qrData: string | null;
   busy: boolean;
@@ -51,6 +56,7 @@ interface PairingSessionViewProps {
 
 export const PairingSessionView: React.FC<PairingSessionViewProps> = ({
   info,
+  infoHydrated = true,
   config,
   qrData,
   busy,
@@ -81,6 +87,13 @@ export const PairingSessionView: React.FC<PairingSessionViewProps> = ({
   const qrTabRef = useRef<HTMLButtonElement | null>(null);
   const codeTabRef = useRef<HTMLButtonElement | null>(null);
   const requestLockRef = useRef(false);
+
+  const hasSavedSession = hasPersistedBotSession(info);
+  const authSessionDisplay = resolveAuthSessionDisplay({
+    info,
+    hydrated: infoHydrated,
+    language: lang,
+  });
 
   const pairingMode = controlledPairingMode ?? internalPairingMode;
   const phoneInput = controlledPhoneNumber ?? internalPhoneInput;
@@ -672,7 +685,7 @@ export const PairingSessionView: React.FC<PairingSessionViewProps> = ({
                   disabled={
                     busy ||
                     isRequestingCode ||
-                    (info.connectionState === 'PAIRING_CODE_REQUIRED' && !info.sessionExists)
+                    (info.connectionState === 'PAIRING_CODE_REQUIRED' && !hasSavedSession)
                   }
                   onClick={onReconnect}
                   className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3.5 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#06B6D4]/60 disabled:opacity-45"
@@ -785,10 +798,8 @@ export const PairingSessionView: React.FC<PairingSessionViewProps> = ({
               </div>
               <div className="flex items-center justify-between gap-3 py-2.5">
                 <dt className="text-[#94A3B8]">{copy.dashboard.sessionStatusLabel}</dt>
-                <dd className={info.sessionExists ? 'font-medium text-[#34D399]' : 'text-[#FBBF24]'}>
-                  {info.sessionExists
-                    ? copy.dashboard.sessionPresent
-                    : copy.dashboard.sessionMissing}
+                <dd className={authSessionDisplay.toneClass}>
+                  {authSessionDisplay.label}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-2.5">
@@ -821,7 +832,11 @@ export const PairingSessionView: React.FC<PairingSessionViewProps> = ({
           <div className="flex flex-wrap items-center gap-2 border-t border-[#1E293B] pt-4">
             <button
               type="button"
-              disabled={busy || info.connectionState === 'DISCONNECTED'}
+              disabled={
+                busy ||
+                (info.connectionState === 'DISCONNECTED' &&
+                  info.unifiedConnectionState !== 'SESSION_RESTORING')
+              }
               onClick={onStop}
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3.5 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#94A3B8] disabled:opacity-45"
             >

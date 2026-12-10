@@ -50,6 +50,11 @@ import {
   type BackendReliabilitySnapshot,
 } from './core/backendReliability';
 import {
+  hasPersistedBotSession,
+  resolveAuthSessionDisplay,
+  shouldDisplayBackendStatusBanner,
+} from './core/authSessionViewModel';
+import {
   loadCorePreferences,
   resetCorePreferences,
   saveCorePreferences,
@@ -311,6 +316,11 @@ export default function App() {
   } | null>(null);
 
   const [busy, setBusy] = useState(false);
+  const [infoHydrated, setInfoHydrated] = useState<boolean>(() => isMock);
+  const [actionFeedback, setActionFeedback] = useState<{
+    tone: 'error' | 'info' | 'success';
+    message: string;
+  } | null>(null);
   const [activeSection, setActiveSection] = useState<NavSectionId>('dashboard');
   const [qrToolsInitialTab, setQrToolsInitialTab] = useState<
     'qr' | 'pdf' | 'sticker-audio' | 'group' | 'ai' | undefined
@@ -715,15 +725,17 @@ export default function App() {
         nextAnalytics,
         nextPluginRegistry,
       ] = await Promise.all([
-        bridge.getBotConfig(),
-        bridge.getBotInfo(),
-        bridge.getContactsPage
+        bridge.getBotConfig().catch(() => null),
+        bridge.getBotInfo().catch(() => null),
+        (bridge.getContactsPage
           ? bridge.getContactsPage({ limit: 100, offset: 0 }).then((r) => r.items)
-          : bridge.getContacts(),
-        bridge.getCapturedMediaPage
+          : bridge.getContacts()
+        ).catch(() => null),
+        (bridge.getCapturedMediaPage
           ? bridge.getCapturedMediaPage({ limit: 30, offset: 0 }).then((r) => r.items)
-          : bridge.getCapturedMedia(),
-        bridge.getLogs ? bridge.getLogs() : Promise.resolve(null),
+          : bridge.getCapturedMedia()
+        ).catch(() => null),
+        bridge.getLogs ? bridge.getLogs().catch(() => null) : Promise.resolve(null),
         bridge.getPlugins ? bridge.getPlugins().catch(() => null) : Promise.resolve(null),
         !isMock && bridge instanceof WebBackendBotBridge
           ? controlApiClient.getSystemMonitor().catch(() => null)
@@ -739,11 +751,20 @@ export default function App() {
       if (activeBotIdRef.current !== targetBotId) {
         return;
       }
-      setConfig(nextConfig);
-      setInfo(nextInfo);
-      setQrData(nextInfo.lastQrData);
-      setContacts(Array.isArray(nextContacts) ? nextContacts : []);
-      setCapturedMedia(Array.isArray(nextMedia) ? nextMedia : []);
+      if (nextConfig) {
+        setConfig(nextConfig);
+      }
+      if (nextInfo) {
+        setInfo(nextInfo);
+        setInfoHydrated(true);
+        setQrData(nextInfo.lastQrData ?? null);
+      }
+      if (Array.isArray(nextContacts)) {
+        setContacts(nextContacts);
+      }
+      if (Array.isArray(nextMedia)) {
+        setCapturedMedia(nextMedia);
+      }
       if (nextPlugins) {
         setPlugins(nextPlugins);
       }
@@ -756,7 +777,7 @@ export default function App() {
       if (nextPluginRegistry) {
         setPluginRegistry(nextPluginRegistry);
       }
-      if (nextLogs) {
+      if (Array.isArray(nextLogs)) {
         setLogs(
           nextLogs.slice(0, logRetentionLimitRef.current).map((entry) => ({
             ...entry,
@@ -768,7 +789,7 @@ export default function App() {
       if (err instanceof StaleBotContextError) {
         return;
       }
-      // Newly registered accounts with 0 bots will switch to the Multi-Bot screen
+      // Keep last valid state on transient fetch error
     }
   }, [bridge, isMock]);
 
@@ -931,7 +952,10 @@ export default function App() {
     });
 
     const unsubStatus = bridge.receiveConnectionStatus((_status, nextInfo) => {
-      if (mounted) setInfo(nextInfo);
+      if (mounted) {
+        setInfo(nextInfo);
+        setInfoHydrated(true);
+      }
     });
 
     const unsubLog = bridge.receiveBotLog((entry) => {
@@ -1045,6 +1069,7 @@ export default function App() {
   }, [info.connectionState, info.sessionExists, info.connectedPhone, activeSection, config.sensorNomor, config.language]);
 
   const handleStart = async () => {
+    setActionFeedback(null);
     setBusy(true);
     try {
       let latestInfo = info;
@@ -1052,24 +1077,57 @@ export default function App() {
       try {
         latestInfo = await bridge.getBotInfo();
         setInfo(latestInfo);
+        setInfoHydrated(true);
         probeSucceeded = true;
       } catch {
         probeSucceeded = false;
       }
 
-      const hostUpper = String(localRuntimeStatus?.state ?? '').toUpperCase();
+      const freshLocalStatus = getLocalRuntimeStatus();
+      if (freshLocalStatus) {
+        setLocalRuntimeStatus(freshLocalStatus);
+      }
+      const hostUpper = String(freshLocalStatus?.state ?? localRuntimeStatus?.state ?? '').toUpperCase();
       const runtimeWarmingUp =
         hostUpper === 'EXTRACTING' || hostUpper === 'STARTING' || hostUpper === 'RESTARTING';
-      if (!probeSucceeded || runtimeWarmingUp || (!isMock && !backendReachable)) {
+      const currentlyReachable = isMock || backendReliability.getSnapshot().reachable;
+
+      if (!probeSucceeded || runtimeWarmingUp || !currentlyReachable) {
         await handleRetryBackendConnection();
-        return;
+        if (!isMock && !backendReliability.getSnapshot().reachable) {
+          setActionFeedback({
+            tone: 'error',
+            message:
+              config.language === 'id'
+                ? 'Backend Node.js lokal belum siap merespons. Mohon tunggu sebentar lalu coba tekan Start Bot lagi.'
+                : 'Local Node.js backend is not ready yet. Please wait a moment and tap Start Bot again.',
+          });
+          return;
+        }
+        try {
+          latestInfo = await bridge.getBotInfo();
+          setInfo(latestInfo);
+          setInfoHydrated(true);
+        } catch (err) {
+          setActionFeedback({
+            tone: 'error',
+            message:
+              err instanceof Error
+                ? err.message
+                : config.language === 'id'
+                  ? 'Gagal membaca status sesi bot.'
+                  : 'Failed to read bot session status.',
+          });
+          return;
+        }
       }
 
-      const hasSession = Boolean(latestInfo.sessionExists || latestInfo.sessionPersisted);
+      const hasSession = hasPersistedBotSession(latestInfo);
       if (
         !hasSession ||
         latestInfo.connectionState === 'LOGGED_OUT' ||
-        latestInfo.unifiedConnectionState === 'SESSION_INVALID'
+        latestInfo.unifiedConnectionState === 'SESSION_INVALID' ||
+        latestInfo.authSessionStatus === 'AUTH_SESSION_INVALID'
       ) {
         setPairingSuccessNotice(null);
         setPairingRedirectNotice(
@@ -1081,14 +1139,25 @@ export default function App() {
         return;
       }
 
-      await bridge.startBot();
+      const next = await bridge.startBot();
+      setInfo(next);
+      setInfoHydrated(true);
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : config.language === 'id'
+            ? 'Gagal menjalankan bot WhatsApp.'
+            : 'Failed to start WhatsApp bot.';
+      setActionFeedback({ tone: 'error', message: msg });
     } finally {
       setBusy(false);
     }
   };
 
   const handleRequestQr = async (isRefresh = false) => {
+    setActionFeedback(null);
     setBusy(true);
     try {
       if (bridge.requestQrPairing) {
@@ -1097,16 +1166,38 @@ export default function App() {
         await bridge.startBot();
       }
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : config.language === 'id'
+            ? 'Gagal meminta QR Code.'
+            : 'Failed to request QR Code.';
+      setActionFeedback({ tone: 'error', message: msg });
+      throw err;
     } finally {
       setBusy(false);
     }
   };
 
   const handleStop = async () => {
+    setActionFeedback(null);
     setBusy(true);
     try {
-      await bridge.stopBot();
+      const next = await bridge.stopBot();
+      setInfo(next);
+      setInfoHydrated(true);
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+    } catch (err) {
+      setActionFeedback({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : config.language === 'id'
+              ? 'Gagal menghentikan bot.'
+              : 'Failed to stop bot.',
+      });
     } finally {
       setBusy(false);
     }
@@ -1132,30 +1223,66 @@ export default function App() {
   };
 
   const handleReconnect = async () => {
+    setActionFeedback(null);
     setBusy(true);
     try {
-      await bridge.reconnectBot();
+      const next = await bridge.reconnectBot();
+      setInfo(next);
+      setInfoHydrated(true);
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+    } catch (err) {
+      setActionFeedback({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : config.language === 'id'
+              ? 'Gagal melakukan reconnect bot.'
+              : 'Failed to reconnect bot.',
+      });
     } finally {
       setBusy(false);
     }
   };
 
   const handleRequestPairingCode = async (phoneNumber: string) => {
+    setActionFeedback(null);
     setBusy(true);
     try {
       await bridge.requestPairingCode(phoneNumber);
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : config.language === 'id'
+            ? 'Gagal meminta Pairing Code.'
+            : 'Failed to request Pairing Code.';
+      setActionFeedback({ tone: 'error', message: msg });
+      throw err;
     } finally {
       setBusy(false);
     }
   };
 
   const handleDeleteSession = async () => {
+    setActionFeedback(null);
     setBusy(true);
     try {
-      await bridge.deleteSession();
+      const next = await bridge.deleteSession();
+      setInfo(next);
+      setInfoHydrated(true);
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+    } catch (err) {
+      setActionFeedback({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : config.language === 'id'
+              ? 'Gagal menghapus sesi WhatsApp.'
+              : 'Failed to delete WhatsApp session.',
+      });
     } finally {
       setBusy(false);
     }
@@ -2008,16 +2135,19 @@ export default function App() {
                   </strong>
                 </span>
                 <span className="hidden sm:inline text-[#1E293B]">|</span>
-                <span className="text-[#94A3B8]">
-                  {copy.dashboard.sessionStatusLabel}:{' '}
-                  <strong
-                    className={info.sessionExists ? 'font-medium text-[#34D399]' : 'text-[#FBBF24]'}
-                  >
-                    {info.sessionExists
-                      ? copy.dashboard.sessionPresent
-                      : copy.dashboard.sessionMissing}
-                  </strong>
-                </span>
+                {(() => {
+                  const authDisplay = resolveAuthSessionDisplay({
+                    info,
+                    hydrated: infoHydrated,
+                    language: lang,
+                  });
+                  return (
+                    <span className="text-[#94A3B8]">
+                      {copy.dashboard.sessionStatusLabel}:{' '}
+                      <strong className={authDisplay.toneClass}>{authDisplay.label}</strong>
+                    </span>
+                  );
+                })()}
               </div>
             </div>
 
@@ -2027,7 +2157,8 @@ export default function App() {
                 disabled={
                   busy ||
                   info.connectionState === 'CONNECTED' ||
-                  info.connectionState === 'CONNECTING'
+                  info.connectionState === 'CONNECTING' ||
+                  info.unifiedConnectionState === 'SESSION_RESTORING'
                 }
                 onClick={() => void handleStart()}
                 className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#10B981]/40 bg-[#10B981]/12 px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#34D399] hover:border-[#10B981] hover:bg-[#10B981]/20 disabled:opacity-45"
@@ -2038,7 +2169,11 @@ export default function App() {
 
               <button
                 type="button"
-                disabled={busy || info.connectionState === 'DISCONNECTED'}
+                disabled={
+                  busy ||
+                  (info.connectionState === 'DISCONNECTED' &&
+                    info.unifiedConnectionState !== 'SESSION_RESTORING')
+                }
                 onClick={requestStopWithConfirmation}
                 className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#F1F5F9] hover:border-[#F43F5E]/60 disabled:opacity-45"
               >
@@ -2057,6 +2192,28 @@ export default function App() {
               </button>
             </div>
           </div>
+          {actionFeedback && (
+            <div
+              role="alert"
+              className={`mx-auto mt-2.5 flex max-w-7xl items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                actionFeedback.tone === 'error'
+                  ? 'border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FB7185]'
+                  : actionFeedback.tone === 'success'
+                    ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                    : 'border-[#06B6D4]/45 bg-[#06B6D4]/10 text-[#22D3EE]'
+              }`}
+            >
+              <span className="min-w-0 break-words">{actionFeedback.message}</span>
+              <button
+                type="button"
+                onClick={() => setActionFeedback(null)}
+                aria-label="Tutup pesan"
+                className="shrink-0 rounded p-0.5 hover:bg-white/10"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Public Release Update Warning Banner */}
@@ -2087,11 +2244,13 @@ export default function App() {
         )}
 
         {/* Backend Lifecycle / Unreachable Banner */}
-        {!info.isMock &&
-          (!backendReachable ||
-            reliabilitySnap.lifecycleState === 'STARTING' ||
-            reliabilitySnap.lifecycleState === 'RESTARTING' ||
-            reliabilitySnap.lifecycleState === 'ERROR') &&
+        {shouldDisplayBackendStatusBanner({
+          isMock: info.isMock,
+          hydrated: infoHydrated,
+          backendReachable,
+          reliabilitySnap,
+          localRuntimeStatus,
+        }) &&
           (() => {
             const isStarting = reliabilitySnap.lifecycleState === 'STARTING';
             const isRestarting = reliabilitySnap.lifecycleState === 'RESTARTING';
@@ -2199,38 +2358,41 @@ export default function App() {
               transition={{ duration: prefersReducedMotion ? 0.05 : 0.16, ease: [0.16, 1, 0.3, 1] }}
             >
               {activeSection === 'dashboard' && (
-                <BotDashboardView
-                  info={info}
-                  config={config}
-                  logs={logs}
-                  busy={busy}
-                  backendReachable={backendReachable}
-                  wsConnected={!info.isMock && wsConnected}
-                  localRuntimeStatus={localRuntimeStatus}
-                  systemMonitor={systemMonitor}
-                  analyticsSnapshot={analyticsSnapshot}
-                  pluginSnapshot={pluginRegistry}
-                  preferences={corePrefs}
-                  onChangeExperienceMode={(mode) => handleUpdateCorePrefs({ experienceMode: mode })}
-                  onOpenTechnicalDrawer={handleOpenTechnicalDrawer}
-                  onOpenSystemControlTab={handleOpenSystemControlTab}
-                  onRestartLocalRuntime={
-                    isLocalEmbeddedAndroidMode() ? handleRestartLocalRuntime : undefined
-                  }
-                  onStart={() => void handleStart()}
-                  onStop={requestStopWithConfirmation}
-                  onReconnect={() => void handleReconnect()}
-                  pairingSuccessNotice={pairingSuccessNotice}
-                  onDismissPairingSuccessNotice={() => setPairingSuccessNotice(null)}
-                  releaseStatus={releaseStatus}
-                  reliabilityStatus={reliabilityStatus}
-                  onOpenWelcome={() => setWelcomeOpen(true)}
-                  onOpenBackgroundSetup={() => {
-                    setReliabilityStatus(reliabilityAdapter.getStatus());
-                    setReliabilityOpen(true);
-                  }}
-                  onNavigate={(section) => setActiveSection(section)}
-                />
+                <ErrorBoundary resetKey={activeBotId}>
+                  <BotDashboardView
+                    info={info}
+                    infoHydrated={infoHydrated}
+                    config={config}
+                    logs={logs}
+                    busy={busy}
+                    backendReachable={backendReachable}
+                    wsConnected={!info.isMock && wsConnected}
+                    localRuntimeStatus={localRuntimeStatus}
+                    systemMonitor={systemMonitor}
+                    analyticsSnapshot={analyticsSnapshot}
+                    pluginSnapshot={pluginRegistry}
+                    preferences={corePrefs}
+                    onChangeExperienceMode={(mode) => handleUpdateCorePrefs({ experienceMode: mode })}
+                    onOpenTechnicalDrawer={handleOpenTechnicalDrawer}
+                    onOpenSystemControlTab={handleOpenSystemControlTab}
+                    onRestartLocalRuntime={
+                      isLocalEmbeddedAndroidMode() ? handleRestartLocalRuntime : undefined
+                    }
+                    onStart={() => void handleStart()}
+                    onStop={requestStopWithConfirmation}
+                    onReconnect={() => void handleReconnect()}
+                    pairingSuccessNotice={pairingSuccessNotice}
+                    onDismissPairingSuccessNotice={() => setPairingSuccessNotice(null)}
+                    releaseStatus={releaseStatus}
+                    reliabilityStatus={reliabilityStatus}
+                    onOpenWelcome={() => setWelcomeOpen(true)}
+                    onOpenBackgroundSetup={() => {
+                      setReliabilityStatus(reliabilityAdapter.getStatus());
+                      setReliabilityOpen(true);
+                    }}
+                    onNavigate={(section) => setActiveSection(section)}
+                  />
+                </ErrorBoundary>
               )}
 
               {activeSection === 'bots' && (
@@ -2251,6 +2413,7 @@ export default function App() {
                 <PairingSessionView
                   key={activeBotId}
                   info={info}
+                  infoHydrated={infoHydrated}
                   config={config}
                   qrData={qrData}
                   busy={busy}

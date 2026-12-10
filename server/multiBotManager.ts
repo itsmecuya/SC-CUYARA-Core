@@ -1306,7 +1306,13 @@ export class MultiBotManager {
         const iso = intelSnap.accountIsolation?.[rec.id];
         if (iso?.locked) continue;
         if (iso?.cooldownUntilMs && now < iso.cooldownUntilMs) continue;
-        if (info.connectionState === 'NETWORK_OFFLINE' || info.connectionState === 'DISCONNECTED') {
+        if (
+          info.connectionState === 'NETWORK_OFFLINE' ||
+          info.connectionState === 'DISCONNECTED' ||
+          (info.connectionState === 'RECONNECTING' &&
+            !rt.getActiveSocket() &&
+            !info.nextRetryAtMs)
+        ) {
           await rt.recoverAfterNetworkChange().catch(() => undefined);
           continue;
         }

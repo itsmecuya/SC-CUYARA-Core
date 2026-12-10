@@ -90,6 +90,10 @@ class BotForegroundService : Service() {
     private var lastAlertedFailureState: String? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            syncActiveNetworkNow("network_available", force = false)
+        }
+
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             val isValidated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -202,7 +206,8 @@ class BotForegroundService : Service() {
         }
 
         setManualStopFlag(false)
-        if (storageLayout.hasSavedAuthSession()) {
+        val lifecyclePrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!lifecyclePrefs.contains(KEY_DESIRED_RUNNING) && storageLayout.hasSavedAuthSession()) {
             setDesiredRunningFlag(true)
         }
 
@@ -257,7 +262,11 @@ class BotForegroundService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Keep KEY_MANUAL_STOP untouched when user swipes app from recents so service/boot recovery keeps running
-        if (!isManualStopFlagSet() && storageLayout.hasSavedAuthSession()) {
+        val lifecyclePrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!lifecyclePrefs.contains(KEY_DESIRED_RUNNING) &&
+            !isManualStopFlagSet() &&
+            storageLayout.hasSavedAuthSession()
+        ) {
             setDesiredRunningFlag(true)
         }
         super.onTaskRemoved(rootIntent)
@@ -300,7 +309,8 @@ class BotForegroundService : Service() {
         base.put("bootRecoveryStatus", prefs.getString(KEY_BOOT_RECOVERY_STATUS, "IDLE") ?: "IDLE")
         val bootAtMs = prefs.getLong(KEY_BOOT_RECOVERY_AT_MS, 0L)
         base.put("bootRecoveryAtMs", if (bootAtMs > 0L) bootAtMs else JSONObject.NULL)
-        base.put("autoStartEnabled", !isManualStopFlagSet() && hasSavedSession)
+        val desiredRunning = prefs.getBoolean(KEY_DESIRED_RUNNING, hasSavedSession)
+        base.put("autoStartEnabled", !isManualStopFlagSet() && hasSavedSession && desiredRunning)
         return base
     }
 
@@ -568,6 +578,7 @@ class BotForegroundService : Service() {
             watchdogFuture = telemetryScheduler.scheduleWithFixedDelay(
                 {
                     if (!isForegroundActive || isManualStopFlagSet()) return@scheduleWithFixedDelay
+                    syncActiveNetworkNow("watchdog_network_sync", force = false)
                     runtimeEngine?.evaluateHealthWatchdogTick()
                     pollLocalBotStatusAlerts()
                 },
@@ -602,13 +613,18 @@ class BotForegroundService : Service() {
                 val info = json.optJSONObject("info") ?: json
                 val unified = info.optString("unifiedConnectionState", "")
                 val connState = info.optString("connectionState", "")
-                val sessionRegistered = info.optBoolean("sessionRegistered", false)
+                val autoStartEnabled = info.optBoolean("autoStartEnabled", false)
+                val stoppedByUser = info.optBoolean("stoppedByUser", false)
+                val desiredState = info.optString("desiredState", "")
                 val lastRecoveredAtMs = info.optLong("lastRecoveredAtMs", 0L)
                 val lastRecoveryCause = info.optString("lastRecoveryCause", "")
 
-                if (sessionRegistered) {
-                    setDesiredRunningFlag(true)
+                val shouldAutoStart = if (info.has("autoStartEnabled")) {
+                    autoStartEnabled && !stoppedByUser
+                } else {
+                    desiredState == "STARTED" && !stoppedByUser
                 }
+                setDesiredRunningFlag(shouldAutoStart)
 
                 if (unified == "CONNECTED") {
                     lastAlertedFailureState = null
