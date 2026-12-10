@@ -82,6 +82,12 @@ class BotForegroundService : Service() {
     private var pendingRecoveryFuture: java.util.concurrent.ScheduledFuture<*>? = null
     @Volatile
     private var recoveryEpoch = 0L
+    @Volatile
+    private var sawEngineRestart = false
+    @Volatile
+    private var lastAlertRecoveryAtMs = 0L
+    @Volatile
+    private var lastAlertedFailureState: String? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
@@ -185,6 +191,7 @@ class BotForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_SERVICE) {
             setManualStopFlag(true)
+            setDesiredRunningFlag(false)
             stopServiceGracefully(startId)
             return START_NOT_STICKY
         }
@@ -195,6 +202,9 @@ class BotForegroundService : Service() {
         }
 
         setManualStopFlag(false)
+        if (storageLayout.hasSavedAuthSession()) {
+            setDesiredRunningFlag(true)
+        }
 
         val incomingBootReason = intent?.getStringExtra(EXTRA_BOOT_REASON)?.trim()?.takeIf { it.isNotEmpty() }
         val bootStatusSnapshot = if (intent?.action == ACTION_BOOT_RESUME || incomingBootReason != null) {
@@ -243,6 +253,14 @@ class BotForegroundService : Service() {
         postTimeoutInfoNotification()
         stopSelf(startId)
         super.onTimeout(startId, fgsType)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep KEY_MANUAL_STOP untouched when user swipes app from recents so service/boot recovery keeps running
+        if (!isManualStopFlagSet() && storageLayout.hasSavedAuthSession()) {
+            setDesiredRunningFlag(true)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -307,6 +325,11 @@ class BotForegroundService : Service() {
         port: Int,
         errMsg: String?
     ) {
+        if (state == LocalNodeRuntimeEngine.State.RESTARTING || state == LocalNodeRuntimeEngine.State.ERROR) {
+            if (storageLayout.hasSavedAuthSession() && !isManualStopFlagSet()) {
+                sawEngineRestart = true
+            }
+        }
         val text = when (state) {
             LocalNodeRuntimeEngine.State.EXTRACTING -> "Mengekstrak aset runtime lokal CUYARA Core..."
             LocalNodeRuntimeEngine.State.STARTING -> "Menjalankan Node.js & WhatsApp host CUYARA Core..."
@@ -325,6 +348,14 @@ class BotForegroundService : Service() {
         }
         if (state == LocalNodeRuntimeEngine.State.LISTENING && port > 0 && !isManualStopFlagSet()) {
             syncActiveNetworkNow("engine_listening_sync", force = true)
+            if (sawEngineRestart && storageLayout.hasSavedAuthSession()) {
+                sawEngineRestart = false
+                postCoreAlertNotification(
+                    notifId = ALERT_RUNTIME_RECOVERED_ID,
+                    title = "Runtime CUYARA Core Dipulihkan",
+                    message = "Host Node.js lokal pulih otomatis dan sedang menyinkronkan sesi WhatsApp Anda."
+                )
+            }
         }
     }
 
@@ -520,6 +551,17 @@ class BotForegroundService : Service() {
         }
     }
 
+    private fun setDesiredRunningFlag(desired: Boolean) {
+        try {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_DESIRED_RUNNING, desired)
+                .commit()
+        } catch (_: Throwable) {
+            // Non-fatal
+        }
+    }
+
     private fun startRuntimeHealthWatchdog() {
         if (watchdogFuture != null && watchdogFuture?.isCancelled == false) return
         try {
@@ -527,6 +569,7 @@ class BotForegroundService : Service() {
                 {
                     if (!isForegroundActive || isManualStopFlagSet()) return@scheduleWithFixedDelay
                     runtimeEngine?.evaluateHealthWatchdogTick()
+                    pollLocalBotStatusAlerts()
                 },
                 20L,
                 15L,
@@ -534,6 +577,83 @@ class BotForegroundService : Service() {
             )
         } catch (_: Throwable) {
             watchdogFuture = null
+        }
+    }
+
+    private fun pollLocalBotStatusAlerts() {
+        val engine = runtimeEngine ?: return
+        val port = engine.boundPort
+        if (engine.currentState != LocalNodeRuntimeEngine.State.LISTENING || port <= 0) return
+        val token = localAuthToken
+        ioExecutor.execute {
+            if (!isForegroundActive || isManualStopFlagSet()) return@execute
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL("http://127.0.0.1:$port/api/bot/info")
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 2000
+                    readTimeout = 3000
+                    setRequestProperty("x-cuyara-local-token", token)
+                }
+                if (conn.responseCode !in 200..299) return@execute
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(body)
+                val info = json.optJSONObject("info") ?: json
+                val unified = info.optString("unifiedConnectionState", "")
+                val connState = info.optString("connectionState", "")
+                val sessionRegistered = info.optBoolean("sessionRegistered", false)
+                val lastRecoveredAtMs = info.optLong("lastRecoveredAtMs", 0L)
+                val lastRecoveryCause = info.optString("lastRecoveryCause", "")
+
+                if (sessionRegistered) {
+                    setDesiredRunningFlag(true)
+                }
+
+                if (unified == "CONNECTED") {
+                    lastAlertedFailureState = null
+                    if (lastRecoveredAtMs > 0L && lastRecoveredAtMs > lastAlertRecoveryAtMs && lastRecoveryCause.isNotEmpty()) {
+                        if (lastAlertRecoveryAtMs == 0L) {
+                            lastAlertRecoveryAtMs = lastRecoveredAtMs
+                            postCoreAlertNotification(
+                                notifId = ALERT_BOT_ONLINE_RESTORED_ID,
+                                title = "CUYARA Core Online Kembali",
+                                message = "WhatsApp tersambung kembali ($lastRecoveryCause) menggunakan sesi sebelumnya."
+                            )
+                        } else {
+                            lastAlertRecoveryAtMs = lastRecoveredAtMs
+                            postCoreAlertNotification(
+                                notifId = ALERT_BOT_ONLINE_RESTORED_ID,
+                                title = "CUYARA Core Online Kembali",
+                                message = "WhatsApp tersambung kembali ($lastRecoveryCause) menggunakan sesi sebelumnya."
+                            )
+                        }
+                    }
+                } else if (unified == "SESSION_INVALID" || connState == "LOGGED_OUT") {
+                    setDesiredRunningFlag(false)
+                    if (lastAlertedFailureState != "SESSION_INVALID") {
+                        lastAlertedFailureState = "SESSION_INVALID"
+                        postCoreAlertNotification(
+                            notifId = ALERT_SESSION_INVALID_ID,
+                            title = "Sesi WhatsApp Keluar (401)",
+                            message = "Perangkat keluar dari WhatsApp. Buka CUYARA Core untuk menautkan ulang."
+                        )
+                    }
+                } else if (unified == "RECOVERY_FAILED") {
+                    if (lastAlertedFailureState != "RECOVERY_FAILED") {
+                        lastAlertedFailureState = "RECOVERY_FAILED"
+                        postCoreAlertNotification(
+                            notifId = ALERT_RECOVERY_FAILED_ID,
+                            title = "Pemulihan WhatsApp Terhambat",
+                            message = "Bot gagal menyambung ulang. Buka CUYARA Core untuk mengecek diagnosa jaringan/sesi."
+                        )
+                    }
+                }
+            } catch (_: Throwable) {
+                // Non-fatal watchdog status read error
+            } finally {
+                conn?.disconnect()
+            }
         }
     }
 
@@ -735,6 +855,7 @@ class BotForegroundService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
             val channel = NotificationChannel(
                 getString(R.string.notification_channel_id),
                 getString(R.string.notification_channel_name),
@@ -742,8 +863,34 @@ class BotForegroundService : Service() {
             ).apply {
                 description = "Status layanan host bot WhatsApp lokal CUYARA Core"
             }
-            val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(channel)
+
+            val alertsChannel = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "CUYARA Core Pemulihan",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifikasi status koneksi & pemulihan sesi CUYARA Core"
+            }
+            nm.createNotificationChannel(alertsChannel)
+        }
+    }
+
+    private fun postCoreAlertNotification(notifId: Int, title: String, message: String) {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        val alert = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(createLaunchAppPendingIntent())
+            .setAutoCancel(true)
+            .build()
+        try {
+            nm.notify(notifId, alert)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS denied on Android 13+
         }
     }
 
@@ -810,6 +957,7 @@ class BotForegroundService : Service() {
     companion object {
         const val PREFS_NAME = "cuyara_core_service_lifecycle"
         const val KEY_MANUAL_STOP = "manual_stop"
+        const val KEY_DESIRED_RUNNING = "desired_running"
         const val KEY_BOOT_RECOVERY_STATUS = "boot_recovery_status"
         const val KEY_BOOT_RECOVERY_AT_MS = "boot_recovery_at_ms"
         const val KEY_LAST_BOOT_REASON = "last_boot_reason"
@@ -819,7 +967,12 @@ class BotForegroundService : Service() {
         const val ACTION_SYNC_NETWORK = "com.cuyara.core.action.SYNC_NETWORK"
         const val ACTION_STOP_SERVICE = "com.cuyara.core.action.STOP_SERVICE"
         const val EXTRA_BOOT_REASON = "extra_boot_reason"
+        private const val ALERT_CHANNEL_ID = "cuyara_core_alerts"
         private const val NOTIFICATION_ID = 5101
         private const val TIMEOUT_NOTIFICATION_ID = 5102
+        private const val ALERT_BOT_ONLINE_RESTORED_ID = 5111
+        private const val ALERT_RUNTIME_RECOVERED_ID = 5112
+        private const val ALERT_SESSION_INVALID_ID = 5113
+        private const val ALERT_RECOVERY_FAILED_ID = 5114
     }
 }

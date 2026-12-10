@@ -408,22 +408,50 @@ export class ConnectionNotifier {
     recoveryCause: RecoveryCauseLabel;
     offlineDurationMs?: number | null;
   }): string {
-    const botNumberLabel = params.phoneDigits
+    const maskedPhone = params.phoneDigits
       ? maskPhoneNumber(params.phoneDigits, params.sensorNomor)
       : 'Tidak diketahui';
+    const accountLine =
+      params.accountLabel && params.accountLabel !== maskedPhone
+        ? `${params.accountLabel} / ${maskedPhone}`
+        : maskedPhone;
 
     return [
-      '[ CUYARA CORE — BOT ONLINE ]',
+      '[CUYARA CORE — BOT ONLINE]',
       '',
-      'Status       : CONNECTED',
-      `Account      : ${params.accountLabel || 'WhatsApp Account'}`,
-      `Nomor Bot    : ${botNumberLabel}`,
-      `Waktu        : ${formatLocalConnectionTimestamp(params.timestampMs)}`,
-      `Pemulihan    : ${params.recoveryCause}`,
-      `Gangguan     : ${formatOfflineDurationLabel(params.offlineDurationMs)}`,
-      'Runtime      : ONLINE',
+      'Status: CONNECTED',
+      `Account: ${accountLine}`,
+      'Connection: RESTORED',
+      'Runtime: RUNNING',
+      'Network: ONLINE',
+      `Waktu: ${formatLocalConnectionTimestamp(params.timestampMs)}`,
       '',
-      'Bot telah berhasil terhubung kembali dan siap menerima perintah.',
+      'Bot berhasil terhubung kembali menggunakan sesi sebelumnya.',
+    ].join('\n');
+  }
+
+  buildPhase6StatusNotice(params: {
+    statusLabel: 'CONNECTED' | 'RECONNECTED';
+    botLabel: string;
+    phoneDigits: string;
+    sensorNomor: boolean;
+    timestampMs: number;
+    locationLabel: string;
+  }): string {
+    const maskedBotNumber = params.phoneDigits
+      ? maskPhoneNumber(params.phoneDigits, params.sensorNomor)
+      : params.botLabel || 'Bot Utama';
+    return [
+      '╭━━━〔 🤖 *CUYARA CORE ASSISTANT* 〕━━━╮',
+      '',
+      `🟢 *STATUS:* ${params.statusLabel}`,
+      `📱 *ID BOT:* ${maskedBotNumber}`,
+      `🆔 *ID INSTALASI:* ${this.installationId}`,
+      '📦 *VERSI:* CUYARA Core v1.0.0',
+      `🕒 *WAKTU:* ${formatLocalConnectionTimestamp(params.timestampMs)}`,
+      `📍 *LOKASI:* ${sanitizeLocationLabel(params.locationLabel)}`,
+      '',
+      '✨ *CUYARA CORE - @ITSME.CUYA*',
     ].join('\n');
   }
 
@@ -541,6 +569,7 @@ export class ConnectionNotifier {
       }
     }
 
+    const wasConnectedBefore = this.state.hasConnectedBefore;
     if (!this.state.hasConnectedBefore) {
       this.state.hasConnectedBefore = true;
       this.saveState();
@@ -548,6 +577,45 @@ export class ConnectionNotifier {
 
     const recoveryCause = params.isInitialPairing ? null : (params.recoveryCause ?? null);
     if (!recoveryCause) {
+      const nowPhase6 = this.nowFn();
+      const cooldownMs = 6 * 60 * 60 * 1000;
+      const lastNotifyAt = this.state.lastOwnerNotifyAtMs;
+      if (lastNotifyAt !== null && nowPhase6 - lastNotifyAt < cooldownMs) {
+        return this.getLastDeliveryStatus();
+      }
+      try {
+        if (params.isSocketActive()) {
+          const locationLabel = params.getDeviceLocationLabel
+            ? params.getDeviceLocationLabel()
+            : 'Lokasi tidak tersedia';
+          const statusLabel: 'CONNECTED' | 'RECONNECTED' = wasConnectedBefore
+            ? 'RECONNECTED'
+            : 'CONNECTED';
+          const phase6Msg = this.buildPhase6StatusNotice({
+            statusLabel,
+            botLabel: params.botLabel,
+            phoneDigits,
+            sensorNomor: params.sensorNomor,
+            timestampMs: nowPhase6,
+            locationLabel,
+          });
+          const res = await this.sendWithBoundedRetry(
+            sock,
+            OWNER_CONNECT_NOTIFY_JID,
+            phase6Msg,
+            params.isSocketActive
+          );
+          if (res.ok) {
+            this.state.lastOwnerNotifyAtMs = this.nowFn();
+            this.saveState();
+          }
+        }
+      } catch (err) {
+        const reason = sanitizeLogText(
+          err instanceof Error ? err.message : 'Gagal mengirim status koneksi owner'
+        ).slice(0, 180);
+        this.logger.push('WARN', 'CONNECTION', `Notifikasi status koneksi owner gagal: ${reason}`);
+      }
       return this.getLastDeliveryStatus();
     }
 

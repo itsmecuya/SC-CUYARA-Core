@@ -226,7 +226,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
     info.connectionState === 'QR_REQUIRED' ||
     info.connectionState === 'PAIRING_CODE_REQUIRED' ||
     info.connectionState === 'RECONNECTING' ||
-    info.connectionState === 'NETWORK_OFFLINE';
+    info.connectionState === 'NETWORK_OFFLINE' ||
+    info.unifiedConnectionState === 'SESSION_RESTORING';
 
   const activeBotLabel = info.botLabel || 'Bot Utama';
   const botOperational = Boolean(
@@ -344,11 +345,20 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
         onAction: onReconnect,
       };
     }
-    if (info.connectionState === 'RECONNECTING' || info.connectionState === 'CONNECTING') {
+    if (
+      info.unifiedConnectionState === 'SESSION_RESTORING' ||
+      info.connectionState === 'RECONNECTING' ||
+      info.connectionState === 'CONNECTING'
+    ) {
+      const restoringSession = info.unifiedConnectionState === 'SESSION_RESTORING';
       return {
         tone: 'emerald' as const,
         stepLabel: isId ? 'Pemulihan Otomatis' : 'Automatic Recovery',
-        title: isId
+        title: restoringSession
+          ? isId
+            ? 'Memulihkan sesi WhatsApp tersimpan…'
+            : 'Restoring saved WhatsApp session…'
+          : isId
           ? 'Bot sedang menyambung ulang ke WhatsApp…'
           : 'Bot is auto-reconnecting to WhatsApp…',
         desc: isId
@@ -834,7 +844,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                 disabled={
                   busy ||
                   info.connectionState === 'CONNECTED' ||
-                  info.connectionState === 'CONNECTING'
+                  info.connectionState === 'CONNECTING' ||
+                  info.unifiedConnectionState === 'SESSION_RESTORING'
                 }
                 onClick={onStart}
                 className="cuyara-btn-interactive inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] shadow-[0_0_24px_rgba(16,185,129,0.28)] hover:bg-[#34D399] disabled:opacity-45 whitespace-nowrap"
@@ -886,6 +897,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                   language={lang}
                   sessionExists={info.sessionExists}
                   runtimeState={info.runtimeState}
+                  unifiedConnectionState={info.unifiedConnectionState}
                 />
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#F1F5F9]">
@@ -1343,6 +1355,22 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
             value: string;
             tone?: 'emerald' | 'amber' | 'rose' | 'cyan' | 'neutral';
           }> = [
+            {
+              label: 'Unified connection state',
+              value: info.unifiedConnectionState ?? info.connectionState,
+              tone:
+                info.unifiedConnectionState === 'CONNECTED'
+                  ? 'emerald'
+                  : info.unifiedConnectionState === 'SESSION_INVALID' ||
+                      info.unifiedConnectionState === 'RECOVERY_FAILED'
+                    ? 'rose'
+                    : info.unifiedConnectionState === 'SESSION_RESTORING' ||
+                        info.unifiedConnectionState === 'RECONNECTING'
+                      ? 'cyan'
+                      : info.unifiedConnectionState === 'NETWORK_OFFLINE'
+                        ? 'amber'
+                        : 'neutral',
+            },
             {
               label: 'Session persisted',
               value: sessionPersisted ? 'YES' : 'NO',

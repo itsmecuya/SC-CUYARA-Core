@@ -23,6 +23,7 @@ import {
   classifyBaileysDisconnect,
   computeResilientReconnectDelayMs,
   getKernelBootId,
+  isNetworkErrorText,
   normalizeConnectionNetworkState,
   resolveConnectionSessionState,
   resolveUnifiedConnectionState,
@@ -908,6 +909,7 @@ export class WhatsAppBotRuntime {
     }
 
     if (hasSavedAtBoot && !this.stoppedByUser && this.desiredState === 'STARTED') {
+      this.reconnectRecoveryStatus = 'RESTORING_SESSION';
       if (isRebootDetected) {
         this.pendingStartupRecoveryCause = 'Device Reboot';
         this.pendingDisconnectAtForRecoveryMs =
@@ -1566,7 +1568,7 @@ export class WhatsAppBotRuntime {
         bootRecoveryStatus?: string;
         sessionEverConnected?: boolean;
       };
-      const stopped =
+      let stopped =
         typeof parsed.stoppedByUser === 'boolean' ? parsed.stoppedByUser : defaultStopped;
       const desired: BotDesiredState =
         parsed.desiredState === 'STARTED' || parsed.desiredState === 'STOPPED'
@@ -1574,6 +1576,10 @@ export class WhatsAppBotRuntime {
           : stopped
             ? 'STOPPED'
             : 'STARTED';
+      // Self-heal historical bug where shutdown() wrote stoppedByUser=true while desiredState remained STARTED
+      if (hasRegistered && desired === 'STARTED' && stopped) {
+        stopped = false;
+      }
       return {
         stoppedByUser: stopped,
         desiredState: desired,
@@ -4844,14 +4850,20 @@ export class WhatsAppBotRuntime {
       return;
     }
     if (this.connectionState === 'CONNECTED') {
-      this.persistStoppedByUser(false);
-      this.logger.push('INFO', 'CONNECTION', 'Socket bot sudah aktif terhubung.');
-      return;
+      const wsObj = (this.activeSocket as unknown as { ws?: { isOpen?: boolean } } | null)?.ws;
+      if (this.activeSocket && wsObj?.isOpen !== false) {
+        this.persistStoppedByUser(false);
+        this.logger.push('INFO', 'CONNECTION', 'Socket bot sudah aktif terhubung.');
+        return;
+      }
     }
     if (this.connectionState === 'CONNECTING' && this.activeSocket) {
       this.persistStoppedByUser(false);
       this.logger.push('INFO', 'CONNECTION', 'Handshake WhatsApp sedang berlangsung; tidak memutus socket aktif.');
       return;
+    }
+    if (!this.authManager.isRegisteredSession()) {
+      this.authManager.restoreCredsFromBackupIfNeeded();
     }
     if (!this.authManager.isRegisteredSession()) {
       this.runtimeState = 'STOPPED';
@@ -4866,7 +4878,14 @@ export class WhatsAppBotRuntime {
       );
       return;
     }
-    if (this.connectionState === 'NETWORK_OFFLINE' || this.networkOnline === false) {
+    const lastReason = this.lastReconnectReason || this.lastDisconnectReason || '';
+    if (
+      this.connectionState === 'NETWORK_OFFLINE' ||
+      this.networkOnline === false ||
+      this.connectionState === 'ERROR' ||
+      this.connectionState === 'DISCONNECTED' ||
+      isNetworkErrorText(lastReason)
+    ) {
       this.persistStoppedByUser(false);
       const onlineNow = await this.networkConnectivityProbe().catch(() => false);
       if (!onlineNow) {
@@ -4877,8 +4896,9 @@ export class WhatsAppBotRuntime {
         this.lastError = null;
         this.lastReconnectReason = 'Menunggu internet aktif kembali';
         this.recoveryResult = 'WAITING_NETWORK';
+        this.persistLifecycleSnapshot();
         this.emitStatusUpdate();
-        const probeDelayMs = this.computeReconnectDelayMs(Math.max(1, this.reconnectAttempts), false, true);
+        const probeDelayMs = this.computeReconnectDelayMs(Math.max(1, this.reconnectAttempts + 1), false, true);
         this.scheduleReconnectAttempt(probeDelayMs, this.socketEpoch);
         this.logger.push(
           'INFO',
@@ -4888,7 +4908,7 @@ export class WhatsAppBotRuntime {
         return;
       }
       this.networkOnline = true;
-      this.networkTransport = 'PROBE_ONLINE';
+      this.networkTransport = this.networkTransport === 'NONE' || this.networkTransport === 'UNKNOWN' ? 'PROBE_ONLINE' : this.networkTransport;
     }
     if (this.connectionState === 'RECONNECTING') {
       this.persistStoppedByUser(false);
@@ -5488,14 +5508,18 @@ export class WhatsAppBotRuntime {
 
   async shutdown(): Promise<void> {
     this.runtimeShuttingDown = true;
-    this.stoppedByUser = true;
+    // CRITICAL: NEVER set stoppedByUser = true during process/app shutdown!
+    // Otherwise app restart or Android reboot treats the bot as manually stopped and skips auto-recovery.
     if (this.schedulerTicker) {
       clearTimeout(this.schedulerTicker);
       this.schedulerTicker = null;
     }
     await this.drainBackgroundQueues(1500);
+    await this.flushPendingCredsSave();
+    await this.authManager.flushWrites();
     this.flushPendingPersistence();
     await this.closeCurrentSocket('Server shutting down');
+    await this.flushPendingCredsSave();
     await this.authManager.flushWrites();
     await this.openPluginHost.shutdown();
   }
@@ -5524,15 +5548,30 @@ export class WhatsAppBotRuntime {
       if (this.runtimeShuttingDown) {
         return;
       }
+      if (
+        (intent === 'AUTO' || intent === 'RECONNECT') &&
+        this.activeSocket &&
+        (this.connectionState === 'CONNECTED' || this.connectionState === 'CONNECTING')
+      ) {
+        const wsObj = (this.activeSocket as unknown as { ws?: { isOpen?: boolean } }).ws;
+        if (wsObj?.isOpen !== false) {
+          this.persistStoppedByUser(false);
+          return;
+        }
+      }
+
       this.persistStoppedByUser(false);
 
       if (
         (intent === 'AUTO' || intent === 'RECONNECT') &&
-        this.networkOnline === false &&
+        (this.networkOnline === false ||
+          this.connectionState === 'NETWORK_OFFLINE' ||
+          this.reconnectRecoveryStatus === 'WAITING_NETWORK') &&
         this.authManager.isRegisteredSession()
       ) {
         const probeOk = await this.networkConnectivityProbe().catch(() => false);
         if (!probeOk) {
+          this.networkOnline = false;
           this.runtimeState = 'RECONNECTING';
           this.connectionState = 'NETWORK_OFFLINE';
           this.detailedState = 'disconnected';
@@ -5540,6 +5579,7 @@ export class WhatsAppBotRuntime {
           this.lastError = null;
           this.lastReconnectReason = 'Menunggu internet aktif kembali';
           this.recoveryResult = 'WAITING_NETWORK';
+          this.persistLifecycleSnapshot();
           this.emitStatusUpdate();
           const probeDelayMs = this.computeReconnectDelayMs(
             Math.max(1, this.reconnectAttempts + 1),
@@ -5566,6 +5606,11 @@ export class WhatsAppBotRuntime {
         this.detailedState = 'waiting_qr';
       } else {
         this.detailedState = 'initializing';
+      }
+      const restoringExisting =
+        (intent === 'AUTO' || intent === 'RECONNECT') && this.authManager.isRegisteredSession();
+      if (restoringExisting) {
+        this.reconnectRecoveryStatus = 'RESTORING_SESSION';
       }
       this.runtimeState = intent === 'RECONNECT' ? 'RECONNECTING' : 'STARTING';
       this.connectionState = intent === 'RECONNECT' ? 'RECONNECTING' : 'CONNECTING';
@@ -5705,6 +5750,9 @@ export class WhatsAppBotRuntime {
         try {
           await saveCreds();
           const registeredNow = this.authManager.isRegisteredSession();
+          if (registeredNow && (this.stoppedByUser || this.desiredState !== 'STARTED') && !this.runtimeShuttingDown) {
+            this.persistLifecycleState(false, 'STARTED');
+          }
           if (intent === 'PAIRING_CODE' || registeredNow) {
             this.pushPairingDiag(
               'INFO',
@@ -6190,7 +6238,14 @@ export class WhatsAppBotRuntime {
     this.currentRetryDelayMs = null;
     this.nextRetryAtMs = null;
 
-    const wasInitialPairing = this.currentSocketInitialPairing || !this.sessionEverConnected;
+    const isPostDisconnectReconnect =
+      this.sameProcessDisconnectObserved &&
+      this.authManager.isRegisteredSession() &&
+      intent !== 'QR' &&
+      intent !== 'QR_REFRESH' &&
+      intent !== 'PAIRING_CODE';
+    const wasInitialPairing =
+      !isPostDisconnectReconnect && (this.currentSocketInitialPairing || !this.sessionEverConnected);
     this.currentSocketInitialPairing = false;
     this.sessionEverConnected = true;
 

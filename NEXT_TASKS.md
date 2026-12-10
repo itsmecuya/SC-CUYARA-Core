@@ -21,9 +21,9 @@
 
 3. **Run Android CI / Gradle Verification**:
    - Trigger GitHub Actions workflow `.github/workflows/ci-build.yml` (`main` push or `workflow_dispatch` with `require_release_signing: true`).
-   - Confirm Kotlin compilation (`BotForegroundService.kt`, `MainActivity.kt`, `AndroidBotBridgeHost.kt`, `AndroidNativeMediaBridge.kt`), Debug/Release APK packaging, `apksigner` SHA-256 match, `arm64-v8a` ABI, and 16 KB ELF page alignment pass cleanly.
+   - Confirm Kotlin compilation (`BootCompletedReceiver.kt`, `BotForegroundService.kt`, `AppStorageLayout.kt`, `AndroidBotBridgeHost.kt`, `MainActivity.kt`), Debug/Release APK packaging, `apksigner` SHA-256 match, `arm64-v8a` ABI, and 16 KB ELF page alignment pass cleanly.
 
-4. **Physical Android Device Connection Resilience & Printer QA (`DEVICE_TEST_PLAN.md`)**:
+4. **Physical Android Device Session Persistence & Recovery QA (`DEVICE_TEST_PLAN.md`)**:
    - Side-by-side install `com.cuyara.core` alongside `com.cuyara.lite` (confirm zero conflicts and zero shared sessions/storage).
-   - Execute **Scenarios A–K** in `DEVICE_TEST_PLAN.md`: brief & prolonged offline recovery without re-pairing, Wi-Fi ↔ Cellular seamless switch, Start Bot during reconnect, app restart `.bak` heal, `440`/`401`/`515` codes, Doze soak, Multi-Bot isolation, and physical Bluetooth SPP / LAN thermal printing.
-   - Approve and push tag `v1.0.0` only after physical device QA passes.
+   - Execute **Test A (Internet OFF/ON)**, **Test B (HP Restart)**, and Scenarios C–K in `DEVICE_TEST_PLAN.md`, confirming `[CUYARA CORE — BOT ONLINE]` delivery to Owner & `628172300004` without re-pairing or `connection terminated` errors.
+   - Approve and push stable release tag (`v1.0.0`) only after physical device QA passes so `.github/workflows/ci-build.yml` publishes the signed Release APK and syncs `docs/distribution/README.md`, `docs/distribution/CHANGELOG.md`, and `docs/distribution/assets/**` to `itsmecuya/CUYARA-Core`.

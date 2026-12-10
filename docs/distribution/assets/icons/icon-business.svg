@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Business Center Icon">
+  <rect width="64" height="64" rx="16" fill="#0E1523" stroke="#10B981" stroke-width="2"/>
+  <path d="M16 26l4-10h24l4 10" fill="none" stroke="#34D399" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M18 26v22h28V26" fill="none" stroke="#06B6D4" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M27 48V36h10v12" fill="none" stroke="#10B981" stroke-width="2.4" stroke-linejoin="round"/>
+</svg>

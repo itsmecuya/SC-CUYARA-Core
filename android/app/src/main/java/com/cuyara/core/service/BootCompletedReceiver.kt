@@ -26,7 +26,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
         val isBootEvent =
             action == Intent.ACTION_BOOT_COMPLETED ||
                 action == ACTION_QUICKBOOT_POWERON ||
-                action == ACTION_HTC_QUICKBOOT_POWERON
+                action == ACTION_HTC_QUICKBOOT_POWERON ||
+                action == Intent.ACTION_USER_UNLOCKED
         val isPackageReplace = action == Intent.ACTION_MY_PACKAGE_REPLACED
         val isBootOrReplace = isBootEvent || isPackageReplace
         val isTimeOrZoneChange =
@@ -56,8 +57,22 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
         val prefs = context.getSharedPreferences(BotForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
         val manuallyStopped = prefs.getBoolean(BotForegroundService.KEY_MANUAL_STOP, !hasSavedSession)
+        val desiredRunning = prefs.getBoolean(BotForegroundService.KEY_DESIRED_RUNNING, hasSavedSession)
         val nowMs = System.currentTimeMillis()
-        val bootReason = if (isPackageReplace) "app_updated_restart" else "boot_completed"
+        val bootReason = when (action) {
+            Intent.ACTION_MY_PACKAGE_REPLACED -> "app_updated_restart"
+            Intent.ACTION_USER_UNLOCKED -> "user_unlocked_boot"
+            else -> "boot_completed"
+        }
+
+        if (action == Intent.ACTION_USER_UNLOCKED) {
+            val prevStatus = prefs.getString(BotForegroundService.KEY_BOOT_RECOVERY_STATUS, "") ?: ""
+            val prevAtMs = prefs.getLong(BotForegroundService.KEY_BOOT_RECOVERY_AT_MS, 0L)
+            val bootStartedRecently = (nowMs - prevAtMs) in 0L..120_000L
+            if (bootStartedRecently && prevStatus == "SERVICE_STARTED_AFTER_BOOT") {
+                return
+            }
+        }
 
         if (!hasSavedSession) {
             prefs.edit()
@@ -68,7 +83,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
             return
         }
 
-        if (manuallyStopped) {
+        if (manuallyStopped || !desiredRunning) {
             prefs.edit()
                 .putString(BotForegroundService.KEY_BOOT_RECOVERY_STATUS, "SKIPPED_MANUAL_STOP")
                 .putLong(BotForegroundService.KEY_BOOT_RECOVERY_AT_MS, nowMs)

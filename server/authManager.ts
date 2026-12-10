@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BufferJSON, useMultiFileAuthState } from '@whiskeysockets/baileys';
@@ -7,6 +8,7 @@ import {
   getKernelBootId,
   parseAuthCredsJson,
 } from './connectionResilience.ts';
+import { maskPhoneNumber, normalizePhoneDigits } from './logger.ts';
 
 export interface AuthStateHandle {
   state: Awaited<ReturnType<typeof useMultiFileAuthState>>['state'];
@@ -15,6 +17,18 @@ export interface AuthStateHandle {
 }
 
 export type BackupRecoveryStatus = 'NONE' | 'STANDBY' | 'RESTORED_FROM_BACKUP' | 'CORRUPT';
+
+export interface SessionMetaRecord {
+  schemaVersion: 2;
+  namespace: string;
+  registered: boolean;
+  meIdMasked: string | null;
+  credsSha256: string | null;
+  keysFilesCount: number;
+  savedAtMs: number;
+  backupUpdatedAtMs: number | null;
+  lastValidatedAtMs: number;
+}
 
 export interface AuthStorageDiagnostics {
   sessionPersisted: boolean;
@@ -28,6 +42,17 @@ export interface AuthStorageDiagnostics {
 
 function fixBaileysKeyFileName(file: string): string {
   return file.replace(/\//g, '__').replace(/\\/g, '__').replace(/:/g, '-');
+}
+
+function maskMeId(rawMeId: string | null | undefined): string | null {
+  if (!rawMeId) return null;
+  const digits = normalizePhoneDigits(rawMeId.split(':')[0] ?? rawMeId.split('@')[0] ?? '');
+  if (!digits) return 'masked';
+  return maskPhoneNumber(digits, true);
+}
+
+function sha256Hex(raw: string): string {
+  return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
 }
 
 export class AuthSessionManager {
@@ -64,8 +89,96 @@ export class AuthSessionManager {
     return path.join(this.sessionDir, 'creds.json.bak');
   }
 
+  private getMetaPath(): string {
+    return path.join(this.sessionDir, 'session-meta.json');
+  }
+
   getSessionDirectory(): string {
     return this.sessionDir;
+  }
+
+  private countKeyJsonFiles(): number {
+    try {
+      const files = fs.readdirSync(this.sessionDir);
+      return files.filter(
+        (f) => f.endsWith('.json') && f !== 'creds.json' && f !== 'session-meta.json'
+      ).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  readSessionMeta(): SessionMetaRecord | null {
+    const metaPath = this.getMetaPath();
+    if (!fs.existsSync(metaPath)) return null;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as Partial<SessionMetaRecord>;
+      if (!parsed || typeof parsed !== 'object') return null;
+      return {
+        schemaVersion: 2,
+        namespace: typeof parsed.namespace === 'string' ? parsed.namespace : this.namespace,
+        registered: Boolean(parsed.registered),
+        meIdMasked: typeof parsed.meIdMasked === 'string' ? parsed.meIdMasked : null,
+        credsSha256: typeof parsed.credsSha256 === 'string' ? parsed.credsSha256 : null,
+        keysFilesCount:
+          typeof parsed.keysFilesCount === 'number' && Number.isFinite(parsed.keysFilesCount)
+            ? parsed.keysFilesCount
+            : 0,
+        savedAtMs:
+          typeof parsed.savedAtMs === 'number' && Number.isFinite(parsed.savedAtMs)
+            ? parsed.savedAtMs
+            : Date.now(),
+        backupUpdatedAtMs:
+          typeof parsed.backupUpdatedAtMs === 'number' && Number.isFinite(parsed.backupUpdatedAtMs)
+            ? parsed.backupUpdatedAtMs
+            : null,
+        lastValidatedAtMs:
+          typeof parsed.lastValidatedAtMs === 'number' && Number.isFinite(parsed.lastValidatedAtMs)
+            ? parsed.lastValidatedAtMs
+            : Date.now(),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private writeSessionMeta(input: {
+    registered: boolean;
+    meId?: string | null;
+    rawCreds?: string | null;
+    backupUpdatedAtMs?: number | null;
+  }): void {
+    try {
+      const prev = this.readSessionMeta();
+      const now = Date.now();
+      const meta: SessionMetaRecord = {
+        schemaVersion: 2,
+        namespace: this.namespace,
+        registered: input.registered,
+        meIdMasked: input.meId ? maskMeId(input.meId) : prev?.meIdMasked ?? null,
+        credsSha256: input.rawCreds ? sha256Hex(input.rawCreds) : prev?.credsSha256 ?? null,
+        keysFilesCount: this.countKeyJsonFiles(),
+        savedAtMs: now,
+        backupUpdatedAtMs:
+          input.backupUpdatedAtMs !== undefined
+            ? input.backupUpdatedAtMs
+            : prev?.backupUpdatedAtMs ?? null,
+        lastValidatedAtMs: now,
+      };
+      atomicWriteFileWithFsync(this.getMetaPath(), JSON.stringify(meta, null, 2));
+    } catch {
+      // Non-fatal metadata write
+    }
+  }
+
+  private quarantineCorruptCredsFile(credsPath: string): void {
+    try {
+      if (!fs.existsSync(credsPath)) return;
+      const quarantinePath = path.join(this.sessionDir, `creds.json.corrupt.${Date.now()}`);
+      fs.renameSync(credsPath, quarantinePath);
+    } catch {
+      // Non-fatal quarantine fallback
+    }
   }
 
   /**
@@ -108,8 +221,15 @@ export class AuthSessionManager {
         }
       }
       atomicWriteFileWithFsync(this.getBackupPath(), rawLegacy);
+      const now = Date.now();
       this.backupRecoveryStatus = 'STANDBY';
-      this.lastAuthSaveAtMs = Date.now();
+      this.lastAuthSaveAtMs = now;
+      this.writeSessionMeta({
+        registered: true,
+        meId: parsedLegacy.meId,
+        rawCreds: rawLegacy,
+        backupUpdatedAtMs: now,
+      });
     } catch {
       // Non-fatal legacy Core migration fallback
     }
@@ -119,56 +239,74 @@ export class AuthSessionManager {
     const credsPath = this.getCredsPath();
     const bakPath = this.getBackupPath();
 
-    if (fs.existsSync(credsPath)) {
+    let primaryExists = fs.existsSync(credsPath);
+    let primaryValid = false;
+    let primaryRegistered = false;
+
+    if (primaryExists) {
       try {
         const raw = fs.readFileSync(credsPath, 'utf8');
         const parsed = parseAuthCredsJson(raw);
-        if (parsed.valid) {
-          if (parsed.registered) {
-            if (!fs.existsSync(bakPath)) {
-              try {
-                atomicWriteFileWithFsync(bakPath, raw);
-              } catch {
-                // Non-fatal backup heal
-              }
+        primaryValid = parsed.valid;
+        primaryRegistered = parsed.registered;
+        if (parsed.valid && parsed.registered) {
+          let backupWrittenAt: number | undefined;
+          if (!fs.existsSync(bakPath)) {
+            try {
+              atomicWriteFileWithFsync(bakPath, raw);
+              backupWrittenAt = Date.now();
+            } catch {
+              // Non-fatal backup heal
             }
-            if (this.backupRecoveryStatus === 'NONE') {
-              this.backupRecoveryStatus = 'STANDBY';
-            }
+          }
+          if (!fs.existsSync(this.getMetaPath())) {
+            this.writeSessionMeta({
+              registered: true,
+              meId: parsed.meId,
+              rawCreds: raw,
+              backupUpdatedAtMs: backupWrittenAt ?? Date.now(),
+            });
+          }
+          if (this.backupRecoveryStatus === 'NONE') {
+            this.backupRecoveryStatus = 'STANDBY';
           }
           return false;
         }
       } catch {
-        // Fall through to restore from backup
+        primaryValid = false;
+        primaryRegistered = false;
       }
     }
 
-    if (!fs.existsSync(bakPath)) {
-      if (fs.existsSync(credsPath)) {
-        try {
-          const raw = fs.readFileSync(credsPath, 'utf8');
-          if (!parseAuthCredsJson(raw).valid) {
-            this.backupRecoveryStatus = 'CORRUPT';
+    if (fs.existsSync(bakPath)) {
+      try {
+        const bakRaw = fs.readFileSync(bakPath, 'utf8');
+        const bakParsed = parseAuthCredsJson(bakRaw);
+        if (bakParsed.valid && bakParsed.registered && (!primaryExists || !primaryValid || !primaryRegistered)) {
+          if (primaryExists && !primaryValid) {
+            this.quarantineCorruptCredsFile(credsPath);
           }
-        } catch {
+          atomicWriteFileWithFsync(credsPath, bakRaw);
+          const now = Date.now();
+          this.backupRecoveryStatus = 'RESTORED_FROM_BACKUP';
+          this.lastAuthSaveAtMs = now;
+          this.writeSessionMeta({
+            registered: true,
+            meId: bakParsed.meId,
+            rawCreds: bakRaw,
+            backupUpdatedAtMs: now,
+          });
+          return true;
+        }
+      } catch {
+        if (!primaryValid) {
           this.backupRecoveryStatus = 'CORRUPT';
         }
       }
-      return false;
-    }
-
-    try {
-      const bakRaw = fs.readFileSync(bakPath, 'utf8');
-      const bakParsed = parseAuthCredsJson(bakRaw);
-      if (bakParsed.valid && bakParsed.registered) {
-        atomicWriteFileWithFsync(credsPath, bakRaw);
-        this.backupRecoveryStatus = 'RESTORED_FROM_BACKUP';
-        this.lastAuthSaveAtMs = Date.now();
-        return true;
-      }
-    } catch {
+    } else if (primaryExists && !primaryValid) {
       this.backupRecoveryStatus = 'CORRUPT';
     }
+
     return false;
   }
 
@@ -379,6 +517,16 @@ export class AuthSessionManager {
                 return;
               }
             }
+          } else if (fs.existsSync(bakPath) && !incomingRegistered) {
+            try {
+              const bakParsed = parseAuthCredsJson(fs.readFileSync(bakPath, 'utf8'));
+              if (bakParsed.registered) {
+                this.restoreCredsFromBackupIfNeeded();
+                return;
+              }
+            } catch {
+              // Fall through
+            }
           }
 
           const serialized = JSON.stringify(state.creds, BufferJSON.replacer, 2);
@@ -389,12 +537,25 @@ export class AuthSessionManager {
           }
 
           atomicWriteFileWithFsync(credsPath, serialized);
-          this.lastAuthSaveAtMs = Date.now();
+          const now = Date.now();
+          this.lastAuthSaveAtMs = now;
           if (parsedSerialized.registered) {
             atomicWriteFileWithFsync(bakPath, serialized);
             if (this.backupRecoveryStatus === 'NONE') {
               this.backupRecoveryStatus = 'STANDBY';
             }
+            this.writeSessionMeta({
+              registered: true,
+              meId: parsedSerialized.meId,
+              rawCreds: serialized,
+              backupUpdatedAtMs: now,
+            });
+          } else {
+            this.writeSessionMeta({
+              registered: false,
+              meId: parsedSerialized.meId,
+              rawCreds: serialized,
+            });
           }
         });
       this.saveWriteChain = runSave;
@@ -433,6 +594,9 @@ export class AuthSessionManager {
               }
             }
             this.lastAuthSaveAtMs = Date.now();
+            if (this.isRegisteredSession()) {
+              this.writeSessionMeta({ registered: true });
+            }
           });
         this.saveWriteChain = runKeyWrite;
         return runKeyWrite;
@@ -454,6 +618,7 @@ export class AuthSessionManager {
     if (this.restoreCredsFromBackupIfNeeded()) {
       return false;
     }
+    const meta = this.readSessionMeta();
     const credsPath = this.getCredsPath();
     if (!fs.existsSync(credsPath)) return false;
     let raw = '';
@@ -467,8 +632,12 @@ export class AuthSessionManager {
     if (parsed.valid && (parsed.registered || parsed.hasAccountIdentity)) {
       return false;
     }
+    if (meta?.registered) {
+      // Metadata confirms a registered session previously existed; do not blindly nuke session keys/files.
+      return false;
+    }
     if (!parsed.valid || !parsed.registered) {
-      // Safe to clear half-finished unregistered pairing artifact when no account identity or registered backup exists.
+      // Safe to clear half-finished unregistered pairing artifact when no account identity, registered meta, or registered backup exists.
       this.clearAllAuthFiles();
       return true;
     }

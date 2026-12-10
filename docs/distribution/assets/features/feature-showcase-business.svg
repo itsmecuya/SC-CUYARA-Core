@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 260" width="1120" height="260" role="img" aria-label="Business Center POS and Inventory Showcase">
+  <defs>
+    <linearGradient id="featBizBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070B12"/>
+      <stop offset="100%" stop-color="#0E1523"/>
+    </linearGradient>
+    <linearGradient id="featBizGlow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+  <rect width="1120" height="260" rx="18" fill="url(#featBizBg)" stroke="#1E293B" stroke-width="2"/>
+  <rect x="0" y="0" width="6" height="260" rx="3" fill="url(#featBizGlow)"/>
+
+  <text x="36" y="44" font-family="'Consolas', monospace" font-size="12" font-weight="700" fill="#22D3EE">MODUL 02 · ALL-IN-ONE BUSINESS CENTER</text>
+  <text x="36" y="76" font-family="'Segoe UI', sans-serif" font-size="24" font-weight="800" fill="#F8FAFC">Kasir POS, Inventori Multi-Toko, Toko WhatsApp &amp; Laba Rugi</text>
+
+  <g transform="translate(36,102)">
+    <rect width="244" height="126" rx="14" fill="#131D2E" stroke="#06B6D4" stroke-opacity="0.45"/>
+    <text x="18" y="34" font-family="'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#22D3EE">POS Kasir &amp; Antrean Offline</text>
+    <text x="18" y="60" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">Scan SKU/barcode, grosir,</text>
+    <text x="18" y="80" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">diskon/promo, split payment,</text>
+    <text x="18" y="100" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">shift kasir, &amp; antrean offline.</text>
+  </g>
+
+  <g transform="translate(298,102)">
+    <rect width="244" height="126" rx="14" fill="#131D2E" stroke="#10B981" stroke-opacity="0.45"/>
+    <text x="18" y="34" font-family="'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#34D399">Katalog HPP &amp; Multi-Toko</text>
+    <text x="18" y="60" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">Kelola banyak cabang toko,</text>
+    <text x="18" y="80" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">transfer stok antar toko, CSV</text>
+    <text x="18" y="100" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">impor/ekspor, &amp; nota supplier.</text>
+  </g>
+
+  <g transform="translate(560,102)">
+    <rect width="250" height="126" rx="14" fill="#131D2E" stroke="#06B6D4" stroke-opacity="0.45"/>
+    <text x="18" y="34" font-family="'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#22D3EE">WhatsApp Commerce</text>
+    <text x="18" y="60" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">Pelanggan pesan langsung via</text>
+    <text x="18" y="80" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">#katalog, #keranjang, #checkout,</text>
+    <text x="18" y="100" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">&amp; owner cek #omzet / #bisnis.</text>
+  </g>
+
+  <g transform="translate(828,102)">
+    <rect width="256" height="126" rx="14" fill="#131D2E" stroke="#10B981" stroke-opacity="0.45"/>
+    <text x="18" y="34" font-family="'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#34D399">Laba Rugi, CRM &amp; Backup</text>
+    <text x="18" y="60" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">Laporan omzet vs HPP vs biaya,</text>
+    <text x="18" y="80" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">segmentasi CRM &amp; reseller, plus</text>
+    <text x="18" y="100" font-family="'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">backup &amp; restore data JSON.</text>
+  </g>
+</svg>

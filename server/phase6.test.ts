@@ -527,7 +527,7 @@ test('ConnectionNotifier sends single deduped welcome without fake QRIS, attache
         logger,
         nowFn: () => nowMs,
       });
-      const resolvedQris = defaultNotifier.resolveAuthenticQrisMedia();
+      const resolvedQris = await defaultNotifier.resolveAuthenticQrisMediaAsync();
       assert.ok(resolvedQris);
       assert.equal(resolvedQris.source, 'OWNER_BUNDLED');
       assert.equal(resolvedQris.mimeType, 'image/jpeg');

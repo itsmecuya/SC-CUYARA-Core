@@ -344,6 +344,7 @@ export const PairingSessionView: React.FC<PairingSessionViewProps> = ({
               language={lang}
               sessionExists={info.sessionExists}
               runtimeState={info.runtimeState}
+              unifiedConnectionState={info.unifiedConnectionState}
             />
           </div>
 

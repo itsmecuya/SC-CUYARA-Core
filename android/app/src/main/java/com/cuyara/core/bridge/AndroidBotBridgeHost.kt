@@ -338,15 +338,19 @@ class AndroidBotBridgeHost(
                 }
 
                 "getBotInfo" -> {
+                    val hasSaved = storage.hasSavedAuthSession()
                     val info = JSONObject().apply {
                         put("isMock", false)
                         put("runtimeLabel", "CUYARA Core Android Native Host")
                         put("sourceRepository", "https://github.com/itsmecuya/CUYARA-Core")
                         put("connectionState", "DISCONNECTED")
+                        put("unifiedConnectionState", if (hasSaved) "SESSION_RESTORING" else "DISCONNECTED")
                         put("connectedPhone", JSONObject.NULL)
                         put("connectedName", JSONObject.NULL)
                         put("connectedJid", JSONObject.NULL)
-                        put("sessionExists", storage.hasSavedAuthSession())
+                        put("sessionExists", hasSaved)
+                        put("sessionPersisted", hasSaved)
+                        put("sessionRegistered", hasSaved)
                         put("sessionDirectory", storage.authDir.absolutePath)
                         put("lastQrData", JSONObject.NULL)
                         put("lastPairingCode", JSONObject.NULL)

@@ -436,15 +436,20 @@ jobs:
             exit 1
           fi
 
+          NOTES_SOURCE="docs/distribution/CHANGELOG.md"
+          if [[ ! -f "$NOTES_SOURCE" ]] || ! grep -qF "## [$TAG]" "$NOTES_SOURCE"; then
+            NOTES_SOURCE="CHANGELOG.md"
+          fi
+
           awk -v heading="## [$TAG]" '
             index($0, heading) == 1 { found=1; print; next }
             found && /^## \[/ { exit }
             found { print }
             END { if (!found) exit 2 }
-          ' CHANGELOG.md > release-notes.md
+          ' "$NOTES_SOURCE" > release-notes.md
 
           test -s release-notes.md
-          echo "Validated: $APK_NAME"
+          echo "Validated: $APK_NAME (notes from $NOTES_SOURCE)"
 
       - name: Publish stable release
         env:
@@ -481,7 +486,7 @@ jobs:
 
           echo "Published: https://github.com/$RELEASE_REPOSITORY/releases/tag/$TAG"
 
-      - name: Sync public README and SVG assets (non-fatal)
+      - name: Sync public README, Changelog, and visual assets (non-fatal)
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.CUYARA_CORE_RELEASE_TOKEN }}
@@ -501,10 +506,16 @@ jobs:
             if [[ ! -f "$src" ]]; then
               return 0
             fi
-            local content_b64
-            content_b64=$(base64 -w 0 < "$src")
+            local local_sha=""
+            local_sha=$(git hash-object "$src" 2>/dev/null || true)
             local current_sha=""
             current_sha=$(gh api "repos/${RELEASE_REPOSITORY}/contents/${dest}?ref=main" --jq '.sha' 2>/dev/null || true)
+            if [[ -n "$local_sha" && -n "$current_sha" && "$local_sha" == "$current_sha" ]]; then
+              echo "Unchanged ${dest}, skipping."
+              return 0
+            fi
+            local content_b64
+            content_b64=$(base64 -w 0 < "$src")
             if [[ -n "$current_sha" ]]; then
               gh api --method PUT "repos/${RELEASE_REPOSITORY}/contents/${dest}" \
                 -f message="docs: sync ${dest} for CUYARA Core ${TAG}" \
@@ -521,7 +532,9 @@ jobs:
           }
 
           sync_file "docs/distribution/README.md" "README.md"
-          for svg in docs/distribution/assets/*.svg; do
-            [[ -f "$svg" ]] || continue
-            sync_file "$svg" "assets/$(basename "$svg")"
-          done
+          sync_file "docs/distribution/CHANGELOG.md" "CHANGELOG.md"
+          while IFS= read -r asset; do
+            [[ -f "$asset" ]] || continue
+            rel="${asset#docs/distribution/}"
+            sync_file "$asset" "$rel"
+          done < <(find docs/distribution/assets -type f \( -name "*.svg" -o -name "*.png" -o -name "*.jpg" -o -name "*.webp" \) | sort)

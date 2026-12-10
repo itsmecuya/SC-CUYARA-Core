@@ -1066,7 +1066,11 @@ export default function App() {
       }
 
       const hasSession = Boolean(latestInfo.sessionExists || latestInfo.sessionPersisted);
-      if (!hasSession || latestInfo.connectionState === 'LOGGED_OUT') {
+      if (
+        !hasSession ||
+        latestInfo.connectionState === 'LOGGED_OUT' ||
+        latestInfo.unifiedConnectionState === 'SESSION_INVALID'
+      ) {
         setPairingSuccessNotice(null);
         setPairingRedirectNotice(
           config.language === 'id'
@@ -1277,7 +1281,8 @@ export default function App() {
     info.connectionState === 'QR_REQUIRED' ||
     info.connectionState === 'PAIRING_CODE_REQUIRED' ||
     info.connectionState === 'RECONNECTING' ||
-    info.connectionState === 'NETWORK_OFFLINE';
+    info.connectionState === 'NETWORK_OFFLINE' ||
+    info.unifiedConnectionState === 'SESSION_RESTORING';
 
   const getNavPulse = (
     id: NavSectionId
@@ -1755,6 +1760,7 @@ export default function App() {
                 language={lang}
                 sessionExists={info.sessionExists}
                 runtimeState={info.runtimeState}
+                unifiedConnectionState={info.unifiedConnectionState}
               />
             </div>
 

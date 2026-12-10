@@ -59,6 +59,19 @@ export function getKernelBootId(): string {
   return '';
 }
 
+export function fsyncDirectorySafe(dirPath: string): void {
+  try {
+    const dirFd = fs.openSync(dirPath, 'r');
+    try {
+      fs.fsyncSync(dirFd);
+    } finally {
+      fs.closeSync(dirFd);
+    }
+  } catch {
+    // Non-fatal on filesystems or platforms that do not allow directory fsync
+  }
+}
+
 export function atomicWriteFileWithFsync(targetPath: string, content: string): void {
   const dir = path.dirname(targetPath);
   fs.mkdirSync(dir, { recursive: true });
@@ -82,6 +95,12 @@ export function atomicWriteFileWithFsync(targetPath: string, content: string): v
   }
   fs.closeSync(fd);
   fs.renameSync(tmpPath, targetPath);
+  try {
+    fs.chmodSync(targetPath, 0o600);
+  } catch {
+    // Ignore chmod error on constrained mounts
+  }
+  fsyncDirectorySafe(dir);
 }
 
 export type DisconnectClassification =
@@ -203,6 +222,9 @@ export function resolveUnifiedConnectionState(input: {
   ) {
     return 'NETWORK_OFFLINE';
   }
+  if (input.reconnectRecoveryStatus === 'RESTORING_SESSION') {
+    return 'SESSION_RESTORING';
+  }
   if (input.connectionState === 'RECONNECTING') {
     return 'RECONNECTING';
   }
@@ -220,7 +242,7 @@ export function resolveUnifiedConnectionState(input: {
     return 'ERROR';
   }
   if (input.desiredState === 'STARTED' && input.runtimeState === 'STARTING') {
-    return 'STARTING';
+    return input.sessionState === 'VALID' ? 'SESSION_RESTORING' : 'STARTING';
   }
   return 'STOPPED';
 }

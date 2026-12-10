@@ -1,7 +1,11 @@
 import React, { useMemo } from 'react';
 import QRCode from 'qrcode';
 import type { AccountConnectionState } from '../core/types';
-import type { BotConnectionState, BotLanguage } from '../core/autoReadStoryTypes';
+import type {
+  BotConnectionState,
+  BotLanguage,
+  UnifiedConnectionState,
+} from '../core/autoReadStoryTypes';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -119,8 +123,37 @@ export const BotConnectionStateBadge: React.FC<{
   language?: BotLanguage;
   sessionExists?: boolean;
   runtimeState?: string;
-}> = ({ state, isMock, language = 'id', sessionExists, runtimeState }) => {
+  unifiedConnectionState?: UnifiedConnectionState;
+}> = ({ state, isMock, language = 'id', sessionExists, runtimeState, unifiedConnectionState }) => {
   const mockSuffix = isMock ? ' (Mock)' : '';
+
+  if (
+    unifiedConnectionState === 'SESSION_RESTORING' &&
+    state !== 'CONNECTED' &&
+    state !== 'NETWORK_OFFLINE' &&
+    state !== 'LOGGED_OUT'
+  ) {
+    return (
+      <span className="inline-flex items-center gap-2 text-xs font-medium text-[#22D3EE]">
+        <PulseStatusDot active tone="cyan" />
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+        <span>
+          {language === 'id' ? 'Memulihkan sesi tersimpan' : 'Restoring saved session'}
+          {mockSuffix}
+        </span>
+      </span>
+    );
+  }
+
+  if (unifiedConnectionState === 'RECOVERY_FAILED' && state !== 'CONNECTED') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#FB7185]">
+        <PulseStatusDot tone="error" />
+        <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{language === 'id' ? 'Pemulihan terhambat' : 'Recovery failed'}</span>
+      </span>
+    );
+  }
 
   switch (state) {
     case 'CONNECTED': {

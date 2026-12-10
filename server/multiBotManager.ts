@@ -3,6 +3,7 @@ import path from 'node:path';
 import { AiSettingsManager } from './aiSettingsManager.ts';
 import { registerGlobalGeminiConfigResolver } from './geminiClient.ts';
 import { DEFAULT_SERVER_CONFIG, resolveSafeSubpath } from './configManager.ts';
+import { atomicWriteFileWithFsync } from './connectionResilience.ts';
 import { maskPhoneNumber, StructuredBotLogger } from './logger.ts';
 import { PaymentManager } from './paymentManager.ts';
 import { PluginStoreManager } from './pluginStore.ts';
@@ -302,9 +303,7 @@ export class MultiBotManager {
   }
 
   private writeJsonAtomic(filePath: string, data: unknown): void {
-    const tmp = `${filePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-    fs.renameSync(tmp, filePath);
+    atomicWriteFileWithFsync(filePath, JSON.stringify(data, null, 2));
   }
 
   private loadRegistry(): void {
@@ -1304,10 +1303,14 @@ export class MultiBotManager {
         if (!rt || rt.wasManuallyStopped() || !rt.hasSavedRegisteredSession()) continue;
         if (rt.getDesiredState() !== 'STARTED') continue;
         const info = rt.getInfo();
-        if (info.connectionState !== 'ERROR') continue;
         const iso = intelSnap.accountIsolation?.[rec.id];
         if (iso?.locked) continue;
         if (iso?.cooldownUntilMs && now < iso.cooldownUntilMs) continue;
+        if (info.connectionState === 'NETWORK_OFFLINE' || info.connectionState === 'DISCONNECTED') {
+          await rt.recoverAfterNetworkChange().catch(() => undefined);
+          continue;
+        }
+        if (info.connectionState !== 'ERROR') continue;
         await this.runtimeIntelligence.executeRecovery({
           action: 'RECONNECT_WA',
           botId: rec.id,

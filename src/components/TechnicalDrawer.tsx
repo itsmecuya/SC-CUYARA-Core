@@ -268,10 +268,14 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                   tone={
                     botInfo.connectionState === 'CONNECTED'
                       ? 'emerald'
-                      : botInfo.connectionState === 'NETWORK_OFFLINE' ||
+                      : botInfo.unifiedConnectionState === 'SESSION_RESTORING' ||
+                          botInfo.connectionState === 'NETWORK_OFFLINE' ||
                           botInfo.connectionState === 'RECONNECTING'
                         ? 'cyan'
-                        : 'warning'
+                        : botInfo.unifiedConnectionState === 'SESSION_INVALID' ||
+                            botInfo.unifiedConnectionState === 'RECOVERY_FAILED'
+                          ? 'error'
+                          : 'warning'
                   }
                 />
                 <CoreStatTile

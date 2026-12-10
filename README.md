@@ -3,6 +3,8 @@
 On-device Android WhatsApp automation platform &amp; All-in-One Business Center (`com.cuyara.core`, `arm64-v8a`) built with React 19 + TypeScript + Tailwind CSS, Node.js/Express + WebSocket + `@whiskeysockets/baileys` 7.0.2, and a native Kotlin Android host (`BotForegroundService`, Javet `6.0.4`, FFmpegKit `8.1.9`, Bluetooth Classic SPP &amp; TCP 9100 ESC/POS bridge).
 
 > **Strict Separation Policy:** `CUYARA Core` (`com.cuyara.core`, repos `itsmecuya/SC-CUYARA-Core` / `itsmecuya/CUYARA-Core`) is completely isolated from `CUYARA Lite` (`com.cuyara.lite`). Never share signing keystores, WhatsApp `auth_info_baileys` sessions, or user credentials between Core and Lite.
+>
+> **Public Distribution Staging (`itsmecuya/CUYARA-Core`):** User-facing documentation, screenshots, and Obsidian Emerald Core visual assets live in [`docs/distribution/README.md`](docs/distribution/README.md) (`docs/distribution/assets/` and [`docs/distribution/CHANGELOG.md`](docs/distribution/CHANGELOG.md)), synced automatically on stable release tags via `.github/workflows/ci-build.yml`.
 
 ---
 

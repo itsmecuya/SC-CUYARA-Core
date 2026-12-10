@@ -318,6 +318,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val currentService = boundService
+        if (currentService == null || !currentService.isForegroundActive) {
+            ensureForegroundServiceStarted()
+            if (!serviceBound) {
+                bindToBotService()
+            }
+        } else {
+            currentService.syncActiveNetworkNow("notification_resume", force = true)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         webView.onResume()

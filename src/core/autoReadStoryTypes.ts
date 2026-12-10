@@ -27,6 +27,7 @@ export type ConnectionSessionState =
 export type UnifiedConnectionState =
   | 'STOPPED'
   | 'STARTING'
+  | 'SESSION_RESTORING'
   | 'NETWORK_OFFLINE'
   | 'CONNECTING'
   | 'CONNECTED'
@@ -108,6 +109,7 @@ export type CommandTriggerMode = 'PREFIX_OPTIONAL' | 'PREFIX_REQUIRED';
 
 export type ReconnectRecoveryStatus =
   | 'IDLE'
+  | 'RESTORING_SESSION'
   | 'RECONNECTING'
   | 'WAITING_NETWORK'
   | 'RECOVERED'

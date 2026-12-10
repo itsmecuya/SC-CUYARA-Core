@@ -75,20 +75,57 @@ class AppStorageLayout(context: Context) {
         }
     }
 
+    private fun isSessionMetaRegistered(authFolder: File): Boolean {
+        val metaFile = File(authFolder, "session-meta.json")
+        if (!metaFile.exists() || !metaFile.isFile || metaFile.length() <= 2L) return false
+        return try {
+            val obj = org.json.JSONObject(metaFile.readText(Charsets.UTF_8))
+            obj.optBoolean("registered", false) &&
+                (File(authFolder, "creds.json").exists() || File(authFolder, "creds.json.bak").exists())
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun hasValidCredsPair(authFolder: File): Boolean {
         return isCredsFilePopulated(File(authFolder, "creds.json")) ||
-            isCredsFilePopulated(File(authFolder, "creds.json.bak"))
+            isCredsFilePopulated(File(authFolder, "creds.json.bak")) ||
+            isSessionMetaRegistered(authFolder)
     }
 
     fun hasSavedAuthSession(): Boolean {
         if (hasValidCredsPair(authDir)) return true
         if (hasValidCredsPair(File(botDataDir, "auth_info_baileys"))) return true
-        val botsDir = File(botDataDir, "bots")
-        if (botsDir.exists() && botsDir.isDirectory) {
-            val children = botsDir.listFiles() ?: emptyArray()
-            for (child in children) {
+
+        val sessionsDir = File(botDataDir, "sessions")
+        if (sessionsDir.exists() && sessionsDir.isDirectory) {
+            for (child in sessionsDir.listFiles() ?: emptyArray()) {
                 if (child.isDirectory && hasValidCredsPair(File(child, "auth_info_baileys"))) {
                     return true
+                }
+            }
+        }
+
+        val botsDir = File(botDataDir, "bots")
+        if (botsDir.exists() && botsDir.isDirectory) {
+            for (child in botsDir.listFiles() ?: emptyArray()) {
+                if (child.isDirectory && hasValidCredsPair(File(child, "auth_info_baileys"))) {
+                    return true
+                }
+            }
+        }
+
+        val usersDir = File(botDataDir, "users")
+        if (usersDir.exists() && usersDir.isDirectory) {
+            for (userDir in usersDir.listFiles() ?: emptyArray()) {
+                if (!userDir.isDirectory) continue
+                val userBots = File(userDir, "bots")
+                if (userBots.exists() && userBots.isDirectory) {
+                    for (botDir in userBots.listFiles() ?: emptyArray()) {
+                        if (botDir.isDirectory && hasValidCredsPair(File(botDir, "auth_info_baileys"))) {
+                            return true
+                        }
+                    }
                 }
             }
         }
@@ -105,6 +142,16 @@ class AppStorageLayout(context: Context) {
         val embeddedAuth = File(botDataDir, "auth_info_baileys")
         if (embeddedAuth.exists()) {
             allOk = allOk && embeddedAuth.deleteRecursively()
+        }
+
+        val sessionsDir = File(botDataDir, "sessions")
+        if (sessionsDir.exists() && sessionsDir.isDirectory) {
+            for (child in sessionsDir.listFiles() ?: emptyArray()) {
+                val nsAuth = File(child, "auth_info_baileys")
+                if (nsAuth.exists()) {
+                    allOk = allOk && nsAuth.deleteRecursively()
+                }
+            }
         }
         return allOk
     }

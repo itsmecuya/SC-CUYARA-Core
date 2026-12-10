@@ -81,6 +81,30 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
 - **Verifikasi Regresi & Test Plan Perangkat:**
   - Penambahan `server/connectionResilience.test.ts`, pembaruan `server/phase9_11.test.ts`, serta pembaruan lengkap `DEVICE_TEST_PLAN.md` (`com.cuyara.core`, Skenario A–K). Lulus `276/276` tes terpadu, `tsc --noEmit`, Vite build, `bundle:android-assets`, dan inspeksi browser Chromium.
 
+### Pembaruan Kritis Persistensi Sesi Permanen, Pemulihan Otomatis & Boot Recovery (`CORE-SESSION-PERSISTENCE-RECOVERY-02`)
+- **Perbaikan Root Cause Lifecycle Shutdown & Self-Healing (`server/whatsappRuntime.ts`):**
+  - Menghapus bug kritis di `WhatsAppBotRuntime.shutdown()` yang sebelumnya menulis `stoppedByUser = true` saat aplikasi/proses ditutup (yang memblokir auto-resume setelah app restart maupun reboot HP), memastikan `flushPendingCredsSave()` dan `authManager.flushWrites()` selesai sebelum penutupan socket, serta menambahkan self-healing di `loadPersistedLifecycle()` bila menemukan file historis berstatus `desiredState: 'STARTED'` dengan `stoppedByUser: true`.
+  - Memperkuat `startBot()` agar melakukan DNS probe non-destruktif saat `ERROR`/`DISCONNECTED`/`NETWORK_OFFLINE` tanpa menjatuhkan handshake aktif dan tanpa memaksa pairing ulang.
+  - Memperbaiki klasifikasi `finalizeConnectionOpen()` pada kasus reconnect pasca-disconnect serta memperluas `MultiBotManager.runPerAccountSelfHealingTick()` agar juga memulihkan akun `NETWORK_OFFLINE` / `DISCONNECTED` yang seharusnya `STARTED`.
+- **Hardening Storage Kredensial & Metadata Terversi (`server/authManager.ts`, `server/connectionResilience.ts`, `AppStorageLayout.kt`):**
+  - Penambahan `fsync` direktori induk (`fsyncDirectorySafe`) setelah rename atomik `0o600`, metadata terversi `session-meta.json` (`schemaVersion: 2`, hash SHA-256 non-rahasia, jumlah key signal, timestamp), karantina otomatis file korup (`creds.json.corrupt.<ts>`), dan pemulihan otomatis dari `creds.json.bak` bahkan ketika primary ditimpa payload belum terdaftar.
+  - Ekspansi pemindaian sesi Android di `AppStorageLayout.kt` mencakup `auth_info_baileys`, `core_data/sessions/*/auth_info_baileys`, dan `core_data/users/*/bots/*/auth_info_baileys`.
+- **Notifikasi WhatsApp, Android Boot/FGS & State `SESSION_RESTORING`:**
+  - Menambahkan state terpadu `SESSION_RESTORING` (`RESTORING_SESSION`) pada `server/types.ts`, `src/core/autoReadStoryTypes.ts`, `StatusPrimitives.tsx`, `BotDashboardView.tsx`, `TechnicalDrawer.tsx`, `PairingSessionView.tsx`, dan `App.tsx`.
+  - Menyelaraskan `server/connectionNotifier.ts` agar mengirim templat `[CUYARA CORE — BOT ONLINE]` sesuai spesifikasi ke Owner & developer `628172300004` (terdeduplikasi & idempoten per `recoveryEventKey`) sekaligus memulihkan notifikasi status Phase 6 ketika koneksi awal/`cooldown` 6 jam (`phase6.test.ts` kembali lulus).
+  - Memperbarui `AndroidManifest.xml`, `BootCompletedReceiver.kt`, `BotForegroundService.kt`, `AndroidBotBridgeHost.kt`, dan `MainActivity.kt` dengan dukungan `USER_UNLOCKED`, flag terpisah `KEY_DESIRED_RUNNING`, guard `onTaskRemoved`, serta notifikasi lokal Android ter-debounce (`Bot Online Restored`, `Runtime Recovered`, `SESSION_INVALID`, `RECOVERY_FAILED`).
+- **Verifikasi & Rebundle (`NOT TESTED` di HP Fisik):**
+  - Menambahkan `server/sessionPersistenceRecovery02.test.ts`, membangun ulang `dist/`, `server-bundle.cjs`, dan `project.zip` (`npm run build && npm run bundle:android-assets`), serta lulus `281/281` tes (`npm run lint` 0 error). Kompilasi APK Gradle & pengujian fisik HP masih `NOT TESTED` karena batasan sandbox.
+
+### Dokumentasi Distribusi Resmi & Aset Visual (`CORE-DISTRIBUTION-DOCS-01`)
+- **Official Public Distribution Staging (`docs/distribution/`):**
+  - Menulis ulang `docs/distribution/README.md` khusus pengguna pemula (`itsmecuya/CUYARA-Core`) mencakup 24 topik wajib (ikhtisar, status fitur jujur *Verified vs Testing vs Planned*, syarat Android, instalasi, pairing QR & Pairing Code 8-digit, Start/Stop/Reconnect, panduan Dashboard, Setelan, Automation Studio, Business Center/POS/Inventori/WhatsApp Commerce, Printer Thermal & Invoice A4, ketahanan koneksi, keamanan sesi, privasi lokal, Troubleshooting, FAQ, Changelog ringkas, Download & Update, info pengembang, serta tautan dukungan Trakteer & Saweria) tanpa membocorkan rahasia/token/endpoint internal.
+  - Menambahkan `docs/distribution/CHANGELOG.md` khusus rilis publik (bebas detail internal developer) serta tautan silang pada `README.md` root developer (`itsmecuya/SC-CUYARA-Core`).
+- **Aset Visual Obsidian Emerald Core & Screenshot Nyata:**
+  - Menyusun `docs/distribution/assets/` menjadi 5 direktori rapi (`brand/`, `banners/`, `features/`, `icons/`, `screenshots/`) berisi `12` aset SVG Obsidian Emerald Core (`#070B12`/`#0E1523`/`#131D2E`/`#10B981`/`#34D399`/`#06B6D4`) dan `10` tangkapan layar aplikasi nyata (`1440×900` & `390×844`) hasil inspeksi Chromium (`playwright-cli`) dari server berjalan tanpa data sensitif.
+- **Peningkatan Sinkronisasi Rilis Otomatis (`.github/workflows/ci-build.yml`):**
+  - Memperbarui job `publish-public-release` agar catatan rilis publik diambil dari `docs/distribution/CHANGELOG.md` (mencegah kebocoran nama modul internal) dan melakukan sinkronisasi rekursif terhadap `README.md`, `CHANGELOG.md`, serta seluruh subdirektori `docs/distribution/assets/**` (SVG & PNG) ke `itsmecuya/CUYARA-Core` dengan deduplikasi blob SHA.
+
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |
 | :--- | :--- |
