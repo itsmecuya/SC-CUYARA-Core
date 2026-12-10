@@ -196,6 +196,16 @@ class BotForegroundService : Service() {
 
         setManualStopFlag(false)
 
+        val incomingBootReason = intent?.getStringExtra(EXTRA_BOOT_REASON)?.trim()?.takeIf { it.isNotEmpty() }
+        val bootStatusSnapshot = if (intent?.action == ACTION_BOOT_RESUME || incomingBootReason != null) {
+            "SERVICE_STARTED_AFTER_BOOT"
+        } else {
+            readBootRecoveryStatus()
+        }
+        if (intent?.action == ACTION_BOOT_RESUME || incomingBootReason != null) {
+            recordBootRecoveryStatus("SERVICE_STARTED_AFTER_BOOT", incomingBootReason ?: "boot_completed")
+        }
+
         val notification = buildStatusNotification("Menyiapkan runtime lokal CUYARA Core...")
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -214,9 +224,12 @@ class BotForegroundService : Service() {
         }
 
         if (foregroundStarted) {
-            runtimeEngine?.start()
+            runtimeEngine?.start(incomingBootReason, bootStatusSnapshot)
             startBatteryTelemetryLoop()
             startRuntimeHealthWatchdog()
+            if (intent?.action == ACTION_SYNC_NETWORK) {
+                syncActiveNetworkNow("intent_sync_network", force = true)
+            }
         }
         return START_STICKY
     }
@@ -253,13 +266,24 @@ class BotForegroundService : Service() {
     }
 
     fun getLocalRuntimeStatusJson(): JSONObject {
-        return runtimeEngine?.buildStatusJson() ?: JSONObject().apply {
+        val base = runtimeEngine?.buildStatusJson() ?: JSONObject().apply {
             put("state", LocalNodeRuntimeEngine.State.STOPPED.name)
             put("port", 0)
             put("localUrl", "")
             put("lastError", JSONObject.NULL)
             put("runtimeEngine", "Javet 6.0.4 (Node.js arm64-v8a)")
         }
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val hasSavedSession = try {
+            storageLayout.hasSavedAuthSession()
+        } catch (_: Throwable) {
+            false
+        }
+        base.put("bootRecoveryStatus", prefs.getString(KEY_BOOT_RECOVERY_STATUS, "IDLE") ?: "IDLE")
+        val bootAtMs = prefs.getLong(KEY_BOOT_RECOVERY_AT_MS, 0L)
+        base.put("bootRecoveryAtMs", if (bootAtMs > 0L) bootAtMs else JSONObject.NULL)
+        base.put("autoStartEnabled", !isManualStopFlagSet() && hasSavedSession)
+        return base
     }
 
     fun restartLocalRuntime(reason: String = "manual_bridge_request") {
@@ -300,12 +324,57 @@ class BotForegroundService : Service() {
             }
         }
         if (state == LocalNodeRuntimeEngine.State.LISTENING && port > 0 && !isManualStopFlagSet()) {
-            val isOnlineNow = !validatedNetworks.isEmpty()
-            val transportNow = if (isOnlineNow) (lastReportedTransportSignature ?: "ONLINE") else "NONE"
+            syncActiveNetworkNow("engine_listening_sync", force = true)
+        }
+    }
+
+    fun syncActiveNetworkNow(reason: String = "manual_sync", force: Boolean = false) {
+        if (isManualStopFlagSet()) return
+        val cm = connectivityManager ?: (getSystemService(ConnectivityManager::class.java)?.also {
+            connectivityManager = it
+        }) ?: return
+
+        val prevOnline = lastKnownOnlineState
+        val prevTransport = lastReportedTransportSignature
+        var isOnlineNow = false
+        var transportNow = "NONE"
+
+        try {
+            val activeNet = cm.activeNetwork
+            val activeCaps = if (activeNet != null) cm.getNetworkCapabilities(activeNet) else null
+            if (activeNet != null && activeCaps != null &&
+                activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) {
+                val validated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                } else {
+                    true
+                }
+                if (validated) {
+                    isOnlineNow = true
+                    transportNow = buildTransportSignature(activeCaps)
+                    validatedNetworks[activeNet.toString()] = transportNow
+                } else {
+                    validatedNetworks.remove(activeNet.toString())
+                }
+            }
+            if (!isOnlineNow && !validatedNetworks.isEmpty()) {
+                validatedNetworks.clear()
+            }
+        } catch (_: Throwable) {
+            isOnlineNow = !validatedNetworks.isEmpty()
+            transportNow = if (isOnlineNow) (prevTransport ?: "ONLINE") else "NONE"
+        }
+
+        lastKnownOnlineState = isOnlineNow
+        lastReportedTransportSignature = if (isOnlineNow) transportNow else null
+
+        val changed = prevOnline != isOnlineNow || (isOnlineNow && prevTransport != transportNow)
+        if (force || changed) {
             scheduleDebouncedNetworkState(
                 online = isOnlineNow,
                 transport = transportNow,
-                reason = "engine_listening_sync",
+                reason = reason,
                 delayMs = 250L
             )
         }
@@ -414,9 +483,31 @@ class BotForegroundService : Service() {
             getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_MANUAL_STOP, stopped)
-                .apply()
+                .commit()
         } catch (_: Throwable) {
             // Non-fatal
+        }
+    }
+
+    private fun recordBootRecoveryStatus(status: String, reason: String) {
+        try {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_BOOT_RECOVERY_STATUS, status)
+                .putLong(KEY_BOOT_RECOVERY_AT_MS, System.currentTimeMillis())
+                .putString(KEY_LAST_BOOT_REASON, reason)
+                .commit()
+        } catch (_: Throwable) {
+            // Non-fatal
+        }
+    }
+
+    private fun readBootRecoveryStatus(): String {
+        return try {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_BOOT_RECOVERY_STATUS, "IDLE") ?: "IDLE"
+        } catch (_: Throwable) {
+            "IDLE"
         }
     }
 
@@ -719,9 +810,15 @@ class BotForegroundService : Service() {
     companion object {
         const val PREFS_NAME = "cuyara_core_service_lifecycle"
         const val KEY_MANUAL_STOP = "manual_stop"
+        const val KEY_BOOT_RECOVERY_STATUS = "boot_recovery_status"
+        const val KEY_BOOT_RECOVERY_AT_MS = "boot_recovery_at_ms"
+        const val KEY_LAST_BOOT_REASON = "last_boot_reason"
         const val ACTION_START_STANDBY = "com.cuyara.core.action.START_STANDBY"
         const val ACTION_START_RUNTIME = "com.cuyara.core.action.START_RUNTIME"
+        const val ACTION_BOOT_RESUME = "com.cuyara.core.action.BOOT_RESUME"
+        const val ACTION_SYNC_NETWORK = "com.cuyara.core.action.SYNC_NETWORK"
         const val ACTION_STOP_SERVICE = "com.cuyara.core.action.STOP_SERVICE"
+        const val EXTRA_BOOT_REASON = "extra_boot_reason"
         private const val NOTIFICATION_ID = 5101
         private const val TIMEOUT_NOTIFICATION_ID = 5102
     }

@@ -46,6 +46,13 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
 }) => {
   const isId = language === 'id';
   const [savingConfig, setSavingConfig] = useState(false);
+  const [ownerNotifyNumberDraft, setOwnerNotifyNumberDraft] = useState(
+    config.reconnectNotifyOwnerNumber ?? ''
+  );
+  const [developerNotifyNumberDraft, setDeveloperNotifyNumberDraft] = useState(
+    config.reconnectNotifyDeveloperNumber ?? '628172300004'
+  );
+  const [notifySavedMsg, setNotifySavedMsg] = useState<string | null>(null);
 
   const applyBackendPatch = async (patch: Partial<AutoReadStoryConfig>) => {
     setSavingConfig(true);
@@ -54,6 +61,21 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
     } finally {
       setSavingConfig(false);
     }
+  };
+
+  const handleSaveReconnectTargets = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotifySavedMsg(null);
+    await applyBackendPatch({
+      reconnectNotifyOwnerNumber: ownerNotifyNumberDraft.replace(/\D/g, ''),
+      reconnectNotifyDeveloperNumber:
+        developerNotifyNumberDraft.replace(/\D/g, '') || '628172300004',
+    });
+    setNotifySavedMsg(
+      isId
+        ? 'Target notifikasi reconnect berhasil disimpan.'
+        : 'Reconnect notification targets saved.'
+    );
   };
 
   return (
@@ -333,6 +355,133 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
               </option>
             </select>
           </div>
+        </div>
+      </CoreCard>
+
+      {/* 2B. WhatsApp Reconnect Online Notifications (Owner & Developer) */}
+      <CoreCard>
+        <div data-testid="reconnect-notifications-settings" className="space-y-4">
+          <CoreSectionHeader
+            title={
+              isId
+                ? 'Notifikasi WhatsApp Bot Online (Pemulihan Otomatis)'
+                : 'WhatsApp Bot Online Reconnect Notifications'
+            }
+            subtitle={
+              isId
+                ? 'Kirim laporan status CONNECTED otomatis ke Owner dan Developer setelah pemulihan dari offline, App Restart, atau Device Reboot (tidak dikirim saat pairing awal).'
+                : 'Automatically notify Owner and Developer on WhatsApp when the bot recovers from offline, App Restart, or Device Reboot (never during initial pairing).'
+            }
+            action={
+              notifySavedMsg ? (
+                <CoreStatusTag tone="emerald" label={notifySavedMsg} />
+              ) : undefined
+            }
+          />
+
+          <form onSubmit={(e) => void handleSaveReconnectTargets(e)} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2.5 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="text-xs font-semibold text-[#F1F5F9]">
+                    {isId ? 'Aktifkan Notifikasi Owner' : 'Notify Owner'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={config.reconnectNotifyOwnerEnabled !== false}
+                    onChange={(e) =>
+                      void applyBackendPatch({
+                        reconnectNotifyOwnerEnabled: e.target.checked,
+                      })
+                    }
+                    className="accent-[#10B981]"
+                  />
+                </label>
+                <div>
+                  <label
+                    htmlFor="cuyara-reconnect-owner-number"
+                    className="mb-1 block text-[11px] font-medium text-[#94A3B8]"
+                  >
+                    {isId
+                      ? 'Nomor WhatsApp Owner (kosong = nomor bot / tujuan penerusan)'
+                      : 'Owner WhatsApp Number (blank = bot self-chat / forward target)'}
+                  </label>
+                  <input
+                    id="cuyara-reconnect-owner-number"
+                    type="text"
+                    inputMode="numeric"
+                    value={ownerNotifyNumberDraft}
+                    onChange={(e) => setOwnerNotifyNumberDraft(e.target.value)}
+                    placeholder="628xxxxxxxxxx"
+                    className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-mono text-xs text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#10B981] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2.5 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="text-xs font-semibold text-[#F1F5F9]">
+                    {isId ? 'Aktifkan Notifikasi Developer' : 'Notify Developer'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={config.reconnectNotifyDeveloperEnabled !== false}
+                    onChange={(e) =>
+                      void applyBackendPatch({
+                        reconnectNotifyDeveloperEnabled: e.target.checked,
+                      })
+                    }
+                    className="accent-[#10B981]"
+                  />
+                </label>
+                <div>
+                  <label
+                    htmlFor="cuyara-reconnect-dev-number"
+                    className="mb-1 block text-[11px] font-medium text-[#94A3B8]"
+                  >
+                    {isId
+                      ? 'Nomor WhatsApp Developer (default: 628172300004)'
+                      : 'Developer WhatsApp Number (default: 628172300004)'}
+                  </label>
+                  <input
+                    id="cuyara-reconnect-dev-number"
+                    type="text"
+                    inputMode="numeric"
+                    value={developerNotifyNumberDraft}
+                    onChange={(e) => setDeveloperNotifyNumberDraft(e.target.value)}
+                    placeholder="628172300004"
+                    className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-mono text-xs text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#10B981] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <CoreActionButton type="submit" variant="primary" disabled={savingConfig}>
+                {savingConfig
+                  ? isId
+                    ? 'Menyimpan...'
+                    : 'Saving...'
+                  : isId
+                  ? 'Simpan Target Notifikasi Reconnect'
+                  : 'Save Reconnect Notification Targets'}
+              </CoreActionButton>
+              <CoreActionButton
+                type="button"
+                variant="ghost"
+                disabled={savingConfig}
+                onClick={() => {
+                  setDeveloperNotifyNumberDraft('628172300004');
+                  void applyBackendPatch({
+                    reconnectNotifyDeveloperEnabled: true,
+                    reconnectNotifyDeveloperNumber: '628172300004',
+                  });
+                }}
+              >
+                {isId ? 'Reset Nomor Developer (628172300004)' : 'Reset Developer Default'}
+              </CoreActionButton>
+            </div>
+          </form>
         </div>
       </CoreCard>
 

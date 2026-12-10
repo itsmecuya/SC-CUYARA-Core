@@ -111,7 +111,23 @@ class LocalNodeRuntimeEngine(
     @Volatile
     private var consecutiveRapidCrashes: Int = 0
 
-    fun start() {
+    @Volatile
+    private var initialBootReason: String = "android_service_start"
+
+    @Volatile
+    private var bootRecoveryStatus: String = "IDLE"
+
+    fun setBootContext(bootReason: String?, recoveryStatus: String?) {
+        if (!bootReason.isNullOrBlank()) {
+            initialBootReason = sanitizeMessage(bootReason, "android_service_start")
+        }
+        if (!recoveryStatus.isNullOrBlank()) {
+            bootRecoveryStatus = sanitizeMessage(recoveryStatus, "IDLE")
+        }
+    }
+
+    fun start(bootReason: String? = null, recoveryStatus: String? = null) {
+        setBootContext(bootReason, recoveryStatus)
         val prevThreadToWait: Thread?
         synchronized(this) {
             val existing = workerThread
@@ -439,7 +455,8 @@ class LocalNodeRuntimeEngine(
                         webDir = extracted.webDir,
                         dataDir = storage.botDataDir,
                         tempDir = storage.nodeTempDir,
-                        token = localAuthToken
+                        token = localAuthToken,
+                        isRecoveryBoot = isRecoveryBoot
                     )
                     nodeRuntime.getExecutor(envBootstrapJs).executeVoid()
 
@@ -637,8 +654,14 @@ class LocalNodeRuntimeEngine(
         webDir: File,
         dataDir: File,
         tempDir: File,
-        token: String
+        token: String,
+        isRecoveryBoot: Boolean
     ): String {
+        val effectiveBootReason = if (!isRecoveryBoot) {
+            initialBootReason
+        } else {
+            lastRestartReason ?: initialBootReason
+        }
         val envPairs = JSONObject().apply {
             put("TMPDIR", tempDir.absolutePath)
             put("TEMP", tempDir.absolutePath)
@@ -655,7 +678,8 @@ class LocalNodeRuntimeEngine(
             put("CUYARA_STATIC_DIST_DIR", webDir.absolutePath)
             put("CUYARA_LOCAL_RPC_TOKEN", token)
             put("CUYARA_RUNTIME_INSTANCE_ID", instanceId)
-            put("CUYARA_BOOT_REASON", lastRestartReason ?: "android_service_start")
+            put("CUYARA_BOOT_REASON", effectiveBootReason)
+            put("CUYARA_BOOT_RECOVERY_STATUS", bootRecoveryStatus)
             if (keystoreMasterKeyBase64.isNotBlank()) {
                 put("CUYARA_KEYSTORE_MASTER_KEY", keystoreMasterKeyBase64)
             }

@@ -192,6 +192,9 @@ export interface LocalRuntimeStatusPayload {
   restartReason?: string | null;
   warningCount?: number;
   lastWarningMessage?: string | null;
+  bootRecoveryStatus?: string | null;
+  bootRecoveryAtMs?: number | null;
+  autoStartEnabled?: boolean;
 }
 
 export function onLocalRuntimeStatusChange(
@@ -228,6 +231,11 @@ export function updateLocalRuntimeStatusFromEvent(
     warningCount: typeof status.warningCount === 'number' ? status.warningCount : 0,
     lastWarningMessage:
       typeof status.lastWarningMessage === 'string' ? status.lastWarningMessage : null,
+    bootRecoveryStatus:
+      typeof status.bootRecoveryStatus === 'string' ? status.bootRecoveryStatus : null,
+    bootRecoveryAtMs: typeof status.bootRecoveryAtMs === 'number' ? status.bootRecoveryAtMs : null,
+    autoStartEnabled:
+      typeof status.autoStartEnabled === 'boolean' ? status.autoStartEnabled : undefined,
   };
 
   if (

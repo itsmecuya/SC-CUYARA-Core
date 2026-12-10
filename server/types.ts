@@ -219,6 +219,10 @@ export interface AutoReadStoryConfig {
   commandCaseInsensitive?: boolean;
   privacySettings?: WhatsAppPrivacySettings;
   downloadFolder?: string;
+  reconnectNotifyOwnerEnabled?: boolean;
+  reconnectNotifyOwnerNumber?: string;
+  reconnectNotifyDeveloperEnabled?: boolean;
+  reconnectNotifyDeveloperNumber?: string;
 }
 
 export interface BotLogEntry {
@@ -401,6 +405,19 @@ export interface BotRuntimeInfo {
   connectedName: string | null;
   connectedJid: string | null;
   sessionExists: boolean;
+  sessionPersisted?: boolean;
+  sessionRegistered?: boolean;
+  authStorageReadable?: boolean;
+  authStorageWritable?: boolean;
+  authFilesCount?: number;
+  lastAuthSaveAtMs?: number | null;
+  backupRecoveryStatus?: 'NONE' | 'STANDBY' | 'RESTORED_FROM_BACKUP' | 'CORRUPT';
+  lastSuccessfulConnectionAtMs?: number | null;
+  lastDisconnectReason?: string | null;
+  autoStartEnabled?: boolean;
+  bootRecoveryStatus?: string;
+  lastRecoveryCause?: 'Auto Reconnect' | 'App Restart' | 'Device Reboot' | null;
+  notificationDeliveryStatus?: ReconnectNotificationDeliveryStatus;
   sessionDirectory: string;
   lastQrData: string | null;
   lastPairingCode: string | null;
@@ -427,6 +444,27 @@ export interface BotRuntimeInfo {
     onlinePrivacy: WhatsAppOnlinePrivacyAudience;
   };
   connectionHistory?: ConnectionHistoryEvent[];
+}
+
+export interface ReconnectNotificationRecipientResult {
+  role: 'OWNER' | 'DEVELOPER';
+  targetMasked: string;
+  enabled: boolean;
+  status: 'IDLE' | 'SENT' | 'SKIPPED' | 'FAILED';
+  attempts: number;
+  sentAtMs: number | null;
+  error: string | null;
+}
+
+export interface ReconnectNotificationDeliveryStatus {
+  status: 'IDLE' | 'SENT' | 'PARTIAL' | 'FAILED' | 'SKIPPED';
+  lastAttemptAtMs: number | null;
+  lastSuccessAtMs: number | null;
+  recoveryCause: 'Auto Reconnect' | 'App Restart' | 'Device Reboot' | null;
+  recoveryEventKey: string | null;
+  ownerStatus: ReconnectNotificationRecipientResult;
+  developerStatus: ReconnectNotificationRecipientResult;
+  lastError: string | null;
 }
 
 export interface CommandExecutionResult {

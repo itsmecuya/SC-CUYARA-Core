@@ -36,7 +36,7 @@ import {
 import type { BackgroundReliabilityStatus } from '../core/reliabilityBridge';
 import type { LocalRuntimeStatusPayload } from '../core/apiBase';
 import { UI_COPY } from '../core/i18n';
-import { formatIndonesianTimeOnly } from '../core/timeFormat';
+import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
 import { AppMark } from './AppMark';
 import { BotConnectionStateBadge, PulseStatusDot } from './StatusPrimitives';
 import type { SystemControlTab } from './SystemControlView';
@@ -1259,6 +1259,199 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
             </button>
           );
         })}
+      </motion.section>
+
+      {/* Session Persistence, Recovery & Notification Diagnostics Panel */}
+      <motion.section
+        {...fadeUp(0.1)}
+        data-testid="connection-diagnostics-panel"
+        className="rounded-2xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] pb-3.5">
+          <div>
+            <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
+              {isId
+                ? 'Diagnostik Sesi, Pemulihan Otomatis & Notifikasi Reconnect'
+                : 'Session Persistence, Auto-Recovery & Reconnect Notification Diagnostics'}
+            </h3>
+            <p className="text-xs text-[#94A3B8]">
+              {isId
+                ? 'Status real-time penyimpanan kredensial, pemulihan jaringan/boot Android, dan pengiriman notifikasi WA (tanpa menampilkan rahasia/token).'
+                : 'Live credential persistence status, Android network/boot recovery state, and WA reconnect delivery telemetry (credentials redacted).'}
+            </p>
+          </div>
+          {onOpenSystemControlTab && (
+            <button
+              type="button"
+              onClick={() => onOpenSystemControlTab('settings')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-xs font-medium text-[#22D3EE] hover:border-[#10B981]/50 hover:text-[#34D399]"
+            >
+              <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isId ? 'Atur Notifikasi Reconnect' : 'Reconnect Notifications'}</span>
+            </button>
+          )}
+        </div>
+
+        {(() => {
+          const sessionPersisted = Boolean(info.sessionPersisted ?? info.sessionExists);
+          const sessionRegistered = Boolean(info.sessionRegistered ?? info.sessionExists);
+          const authReadable = info.authStorageReadable !== false;
+          const lastAuthSave = info.lastAuthSaveAtMs
+            ? formatIndonesianDateTime(info.lastAuthSaveAtMs)
+            : isId
+            ? 'Belum tercatat'
+            : 'Not recorded';
+          const lastSuccessConn =
+            info.lastSuccessfulConnectionAtMs || info.connectedSinceMs
+              ? formatIndonesianDateTime(
+                  (info.lastSuccessfulConnectionAtMs ?? info.connectedSinceMs) as number
+                )
+              : '-';
+          const lastDisconnectReason =
+            info.lastDisconnectReason || info.lastReconnectReason || '-';
+          const networkStatusLabel = info.networkState
+            ? `${info.networkState}${info.networkTransport && info.networkTransport !== 'NONE' ? ` (${info.networkTransport})` : ''}`
+            : info.networkOnline === false
+            ? 'OFFLINE'
+            : 'UNKNOWN';
+          const runtimeStatusLabel = `${runtimeLifecycleLabel} · ${info.runtimeState ?? info.connectionState}`;
+          const autoStartEnabled = Boolean(
+            localRuntimeStatus?.autoStartEnabled ??
+              info.autoStartEnabled ??
+              ((info.sessionExists || info.sessionPersisted) && info.desiredState !== 'STOPPED')
+          );
+          const bootRecoveryStatus =
+            localRuntimeStatus?.bootRecoveryStatus || info.bootRecoveryStatus || 'IDLE';
+          const nextRetryLabel =
+            info.nextRetryAtMs && info.nextRetryAtMs > 0
+              ? formatIndonesianTimeOnly(info.nextRetryAtMs)
+              : info.currentRetryDelayMs
+              ? `${Math.round(info.currentRetryDelayMs / 1000)}s`
+              : '-';
+          const lastRecoveryResult =
+            info.recoveryResult ||
+            (info.lastRecoveryCause ? `${info.lastRecoveryCause} · OK` : '-');
+          const notif = info.notificationDeliveryStatus;
+          const notifSummary = notif
+            ? `${notif.status}${
+                notif.recoveryCause ? ` (${notif.recoveryCause})` : ''
+              } · Owner: ${notif.ownerStatus.status} (${notif.ownerStatus.targetMasked}) · Dev: ${notif.developerStatus.status} (${notif.developerStatus.targetMasked})`
+            : 'IDLE';
+
+          const rows: Array<{
+            label: string;
+            value: string;
+            tone?: 'emerald' | 'amber' | 'rose' | 'cyan' | 'neutral';
+          }> = [
+            {
+              label: 'Session persisted',
+              value: sessionPersisted ? 'YES' : 'NO',
+              tone: sessionPersisted ? 'emerald' : 'amber',
+            },
+            {
+              label: 'Session registered',
+              value: sessionRegistered ? 'YES' : 'NO',
+              tone: sessionRegistered ? 'emerald' : 'amber',
+            },
+            {
+              label: 'Auth storage readable',
+              value: authReadable
+                ? `YES${typeof info.authFilesCount === 'number' ? ` (${info.authFilesCount} files)` : ''}`
+                : 'NO',
+              tone: authReadable ? 'emerald' : 'rose',
+            },
+            {
+              label: 'Last auth save timestamp',
+              value: lastAuthSave,
+              tone: 'neutral',
+            },
+            {
+              label: 'Last successful connection',
+              value: lastSuccessConn,
+              tone: 'neutral',
+            },
+            {
+              label: 'Last disconnect reason',
+              value: lastDisconnectReason,
+              tone: lastDisconnectReason !== '-' ? 'amber' : 'neutral',
+            },
+            {
+              label: 'Network status',
+              value: networkStatusLabel,
+              tone: networkStatusLabel.startsWith('OFFLINE') ? 'rose' : 'cyan',
+            },
+            {
+              label: 'Runtime status',
+              value: runtimeStatusLabel,
+              tone: backendReachable ? 'emerald' : 'amber',
+            },
+            {
+              label: 'Auto-start enabled',
+              value: autoStartEnabled ? 'YES' : 'NO',
+              tone: autoStartEnabled ? 'emerald' : 'neutral',
+            },
+            {
+              label: 'Boot recovery status',
+              value: bootRecoveryStatus,
+              tone: bootRecoveryStatus.includes('RESTRICTED') ? 'amber' : 'cyan',
+            },
+            {
+              label: 'Reconnect attempts',
+              value: String(info.reconnectAttempts ?? 0),
+              tone: (info.reconnectAttempts ?? 0) > 0 ? 'amber' : 'neutral',
+            },
+            {
+              label: 'Next retry',
+              value: nextRetryLabel,
+              tone: 'neutral',
+            },
+            {
+              label: 'Last recovery result',
+              value: lastRecoveryResult,
+              tone: 'neutral',
+            },
+            {
+              label: 'Notification delivery status',
+              value: notifSummary,
+              tone:
+                notif?.status === 'SENT'
+                  ? 'emerald'
+                  : notif?.status === 'FAILED'
+                  ? 'rose'
+                  : notif?.status === 'PARTIAL'
+                  ? 'amber'
+                  : 'neutral',
+            },
+          ];
+
+          const toneClass = (tone?: 'emerald' | 'amber' | 'rose' | 'cyan' | 'neutral') => {
+            if (tone === 'emerald') return 'text-[#34D399]';
+            if (tone === 'amber') return 'text-[#FBBF24]';
+            if (tone === 'rose') return 'text-[#FB7185]';
+            if (tone === 'cyan') return 'text-[#22D3EE]';
+            return 'text-[#F1F5F9]';
+          };
+
+          return (
+            <dl className="grid grid-cols-1 gap-x-6 divide-y divide-[#1E293B]/70 border-y border-[#1E293B]/70 md:grid-cols-2">
+              {rows.map((row) => (
+                <div
+                  key={row.label}
+                  className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                >
+                  <dt className="text-[#94A3B8] shrink-0">{row.label}</dt>
+                  <dd
+                    className={`font-mono text-right break-words min-w-0 tabular-nums font-medium ${toneClass(
+                      row.tone
+                    )}`}
+                  >
+                    {row.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          );
+        })()}
       </motion.section>
 
       {/* Dual Section: Active Features + Recent Logs */}

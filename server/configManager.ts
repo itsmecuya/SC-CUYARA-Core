@@ -85,6 +85,10 @@ export const DEFAULT_SERVER_CONFIG: AutoReadStoryConfig = {
   commandCaseInsensitive: true,
   privacySettings: { ...DEFAULT_PRIVACY_SETTINGS },
   downloadFolder: 'status_media',
+  reconnectNotifyOwnerEnabled: true,
+  reconnectNotifyOwnerNumber: '',
+  reconnectNotifyDeveloperEnabled: true,
+  reconnectNotifyDeveloperNumber: '628172300004',
 };
 
 export function sanitizeForwardTargetJid(raw: string): string {
@@ -258,6 +262,25 @@ export class ConfigManager {
         base.privacySettings ?? DEFAULT_PRIVACY_SETTINGS
       ),
       downloadFolder: safeFolder,
+      reconnectNotifyOwnerEnabled:
+        typeof raw.reconnectNotifyOwnerEnabled === 'boolean'
+          ? raw.reconnectNotifyOwnerEnabled
+          : (base.reconnectNotifyOwnerEnabled ?? true),
+      reconnectNotifyOwnerNumber:
+        typeof raw.reconnectNotifyOwnerNumber === 'string'
+          ? normalizePhoneDigits(raw.reconnectNotifyOwnerNumber).slice(0, 16)
+          : (base.reconnectNotifyOwnerNumber ?? ''),
+      reconnectNotifyDeveloperEnabled:
+        typeof raw.reconnectNotifyDeveloperEnabled === 'boolean'
+          ? raw.reconnectNotifyDeveloperEnabled
+          : (base.reconnectNotifyDeveloperEnabled ?? true),
+      reconnectNotifyDeveloperNumber: (() => {
+        if (typeof raw.reconnectNotifyDeveloperNumber === 'string') {
+          const digits = normalizePhoneDigits(raw.reconnectNotifyDeveloperNumber).slice(0, 16);
+          return digits || '628172300004';
+        }
+        return base.reconnectNotifyDeveloperNumber || '628172300004';
+      })(),
     };
   }
 

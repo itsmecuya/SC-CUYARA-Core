@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
             boundService = fgService
             serviceBound = true
             fgService.addStatusListener(serviceListener)
+            fgService.syncActiveNetworkNow("service_bound_resume", force = false)
             if (::systemBridge.isInitialized) {
                 systemBridge.dispatchLocalRuntimeToWeb(fgService.getLocalRuntimeStatusJson().toString())
             }
@@ -326,6 +327,8 @@ class MainActivity : AppCompatActivity() {
             if (!serviceBound) {
                 bindToBotService()
             }
+        } else {
+            currentService.syncActiveNetworkNow("activity_resume", force = false)
         }
         if (::systemBridge.isInitialized) {
             val snapshot = boundService?.getLocalRuntimeStatusJson()
@@ -437,11 +440,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun ensureForegroundServiceStarted(): Boolean {
-        val intent = Intent(this, BotForegroundService::class.java).apply {
-            action = BotForegroundService.ACTION_START_RUNTIME
+        val bootReasonExtra = intent?.getStringExtra(BotForegroundService.EXTRA_BOOT_REASON)
+        val serviceIntent = Intent(this, BotForegroundService::class.java).apply {
+            action = if (!bootReasonExtra.isNullOrBlank()) {
+                BotForegroundService.ACTION_BOOT_RESUME
+            } else {
+                BotForegroundService.ACTION_START_RUNTIME
+            }
+            if (!bootReasonExtra.isNullOrBlank()) {
+                putExtra(BotForegroundService.EXTRA_BOOT_REASON, bootReasonExtra)
+            }
         }
         return try {
-            ContextCompat.startForegroundService(this, intent)
+            ContextCompat.startForegroundService(this, serviceIntent)
             true
         } catch (err: Throwable) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&

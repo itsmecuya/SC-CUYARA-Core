@@ -787,16 +787,22 @@ export async function startCuyaraServer(options?: {
     }
   }, 5000);
 
-  if (isAndroidLocal && process.env.CUYARA_ANDROID_AUTO_RESUME !== '0') {
-    void multiBotManager.autoResumeEnabledBots().catch((err) => {
-      supervisor.recordNonFatalWarning('autoResumeEnabledBots', err);
-    });
-  }
-
   try {
     getAndroidHost()?.notifyServerListening?.(boundPort);
   } catch {
     // Non-fatal
+  }
+
+  if (isAndroidLocal && process.env.CUYARA_ANDROID_AUTO_RESUME !== '0') {
+    const resumeTimer = setTimeout(() => {
+      if (closingPromise) return;
+      void multiBotManager.autoResumeEnabledBots().catch((err) => {
+        supervisor.recordNonFatalWarning('autoResumeEnabledBots', err);
+      });
+    }, 350);
+    if (typeof (resumeTimer as { unref?: () => void }).unref === 'function') {
+      (resumeTimer as { unref: () => void }).unref();
+    }
   }
 
   let closingPromise: Promise<void> | null = null;

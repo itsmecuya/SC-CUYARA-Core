@@ -59,11 +59,40 @@ class AppStorageLayout(context: Context) {
         }
     }
 
+    private fun isCredsFilePopulated(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() <= 2L) return false
+        return try {
+            val raw = file.readText(Charsets.UTF_8).trim()
+            if (raw.isEmpty()) return false
+            val obj = org.json.JSONObject(raw)
+            val registered = obj.optBoolean("registered", false)
+            val meObj = obj.optJSONObject("me")
+            val hasMeId = meObj != null && meObj.optString("id", "").isNotBlank()
+            val hasIdentity = obj.has("noiseKey") && obj.has("signedIdentityKey")
+            registered || hasMeId || hasIdentity
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun hasValidCredsPair(authFolder: File): Boolean {
+        return isCredsFilePopulated(File(authFolder, "creds.json")) ||
+            isCredsFilePopulated(File(authFolder, "creds.json.bak"))
+    }
+
     fun hasSavedAuthSession(): Boolean {
-        val legacyCreds = File(authDir, "creds.json")
-        if (legacyCreds.exists() && legacyCreds.length() > 0L) return true
-        val embeddedDefaultCreds = File(botDataDir, "auth_info_baileys/creds.json")
-        return embeddedDefaultCreds.exists() && embeddedDefaultCreds.length() > 0L
+        if (hasValidCredsPair(authDir)) return true
+        if (hasValidCredsPair(File(botDataDir, "auth_info_baileys"))) return true
+        val botsDir = File(botDataDir, "bots")
+        if (botsDir.exists() && botsDir.isDirectory) {
+            val children = botsDir.listFiles() ?: emptyArray()
+            for (child in children) {
+                if (child.isDirectory && hasValidCredsPair(File(child, "auth_info_baileys"))) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     fun deleteAuthSession(): Boolean {

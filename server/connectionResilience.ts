@@ -14,46 +14,73 @@ export interface ParsedCredsCheck {
   valid: boolean;
   registered: boolean;
   meId: string | null;
+  hasAccountIdentity?: boolean;
 }
 
 export function parseAuthCredsJson(raw: string): ParsedCredsCheck {
   if (!raw || raw.trim().length < 2) {
-    return { valid: false, registered: false, meId: null };
+    return { valid: false, registered: false, meId: null, hasAccountIdentity: false };
   }
   try {
     const parsed = JSON.parse(raw) as {
       registered?: unknown;
       me?: { id?: unknown };
+      account?: unknown;
     };
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { valid: false, registered: false, meId: null };
+      return { valid: false, registered: false, meId: null, hasAccountIdentity: false };
     }
     const meId =
       parsed.me && typeof parsed.me.id === 'string' && parsed.me.id.trim().length > 0
         ? parsed.me.id.trim()
         : null;
+    const hasAccount = Boolean(
+      parsed.account && typeof parsed.account === 'object' && !Array.isArray(parsed.account)
+    );
     const registered = parsed.registered === true && Boolean(meId);
     return {
       valid: true,
       registered,
       meId,
+      hasAccountIdentity: Boolean(meId || hasAccount),
     };
   } catch {
-    return { valid: false, registered: false, meId: null };
+    return { valid: false, registered: false, meId: null, hasAccountIdentity: false };
   }
+}
+
+export function getKernelBootId(): string {
+  try {
+    const raw = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+    if (raw) return raw;
+  } catch {
+    // Non-Linux or restricted procfs environment
+  }
+  return '';
 }
 
 export function atomicWriteFileWithFsync(targetPath: string, content: string): void {
   const dir = path.dirname(targetPath);
   fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${targetPath}.tmp.${process.pid}.${Date.now()}`;
+  const tmpPath = `${targetPath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
   const fd = fs.openSync(tmpPath, 'w', 0o600);
   try {
     fs.writeFileSync(fd, content, 'utf8');
     fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+  } catch (err) {
+    try {
+      fs.closeSync(fd);
+    } catch {
+      // Ignore close error
+    }
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // Ignore cleanup error
+    }
+    throw err;
   }
+  fs.closeSync(fd);
   fs.renameSync(tmpPath, targetPath);
 }
 
@@ -65,7 +92,7 @@ export type DisconnectClassification =
   | 'TRANSIENT_SOCKET';
 
 const NETWORK_ERROR_REGEX =
-  /enotfound|eai_again|enetunreach|enetdown|ehostunreach|econnrefused|etimedout|epipe|network is unreachable|socket hang up|fetch failed|getaddrinfo|internet|offline|dns/i;
+  /enotfound|eai_again|enetunreach|enetdown|ehostunreach|econnrefused|econnreset|econnaborted|etimedout|epipe|timed out|connection terminated|connection failure|connection lost|connection closed|stream errored|websocket|network is unreachable|socket hang up|fetch failed|getaddrinfo|internet|offline|dns|\b408\b|\b428\b|\b502\b|\b503\b|\b504\b/i;
 
 export function isNetworkErrorText(message: string | undefined | null): boolean {
   if (!message) return false;

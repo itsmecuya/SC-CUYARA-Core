@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.cuyara.core.MainActivity
 import com.cuyara.core.R
+import com.cuyara.core.storage.AppStorageLayout
 
 /**
  * Restarts CUYARA Core BotForegroundService after device reboot or app update unless the user
@@ -22,12 +23,15 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
-        val isBootOrReplace =
+        val isBootEvent =
             action == Intent.ACTION_BOOT_COMPLETED ||
-            action == Intent.ACTION_MY_PACKAGE_REPLACED
+                action == ACTION_QUICKBOOT_POWERON ||
+                action == ACTION_HTC_QUICKBOOT_POWERON
+        val isPackageReplace = action == Intent.ACTION_MY_PACKAGE_REPLACED
+        val isBootOrReplace = isBootEvent || isPackageReplace
         val isTimeOrZoneChange =
             action == Intent.ACTION_TIME_CHANGED ||
-            action == Intent.ACTION_TIMEZONE_CHANGED
+                action == Intent.ACTION_TIMEZONE_CHANGED
 
         if (!isBootOrReplace && !isTimeOrZoneChange) {
             return
@@ -43,34 +47,76 @@ class BootCompletedReceiver : BroadcastReceiver() {
             return
         }
 
+        val storageLayout = AppStorageLayout(context)
+        val hasSavedSession = try {
+            storageLayout.hasSavedAuthSession()
+        } catch (_: Throwable) {
+            false
+        }
+
         val prefs = context.getSharedPreferences(BotForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
-        val manuallyStopped = prefs.getBoolean(BotForegroundService.KEY_MANUAL_STOP, true)
-        if (manuallyStopped) {
+        val manuallyStopped = prefs.getBoolean(BotForegroundService.KEY_MANUAL_STOP, !hasSavedSession)
+        val nowMs = System.currentTimeMillis()
+        val bootReason = if (isPackageReplace) "app_updated_restart" else "boot_completed"
+
+        if (!hasSavedSession) {
+            prefs.edit()
+                .putString(BotForegroundService.KEY_BOOT_RECOVERY_STATUS, "SKIPPED_NO_SAVED_SESSION")
+                .putLong(BotForegroundService.KEY_BOOT_RECOVERY_AT_MS, nowMs)
+                .putString(BotForegroundService.KEY_LAST_BOOT_REASON, bootReason)
+                .commit()
             return
         }
 
-        val serviceIntent = Intent(context, BotForegroundService::class.java)
+        if (manuallyStopped) {
+            prefs.edit()
+                .putString(BotForegroundService.KEY_BOOT_RECOVERY_STATUS, "SKIPPED_MANUAL_STOP")
+                .putLong(BotForegroundService.KEY_BOOT_RECOVERY_AT_MS, nowMs)
+                .putString(BotForegroundService.KEY_LAST_BOOT_REASON, bootReason)
+                .commit()
+            return
+        }
+
+        val serviceIntent = Intent(context, BotForegroundService::class.java).apply {
+            this.action = BotForegroundService.ACTION_BOOT_RESUME
+            putExtra(BotForegroundService.EXTRA_BOOT_REASON, bootReason)
+        }
+
         try {
             ContextCompat.startForegroundService(context, serviceIntent)
+            prefs.edit()
+                .putString(BotForegroundService.KEY_BOOT_RECOVERY_STATUS, "SERVICE_STARTED_AFTER_BOOT")
+                .putLong(BotForegroundService.KEY_BOOT_RECOVERY_AT_MS, nowMs)
+                .putString(BotForegroundService.KEY_LAST_BOOT_REASON, bootReason)
+                .commit()
         } catch (_: Throwable) {
-            postResumeFallbackNotification(context)
+            prefs.edit()
+                .putString(
+                    BotForegroundService.KEY_BOOT_RECOVERY_STATUS,
+                    "BACKGROUND_RESTRICTED_NOTIFICATION_POSTED"
+                )
+                .putLong(BotForegroundService.KEY_BOOT_RECOVERY_AT_MS, nowMs)
+                .putString(BotForegroundService.KEY_LAST_BOOT_REASON, bootReason)
+                .commit()
+            postResumeFallbackNotification(context, bootReason)
         }
     }
 
-    private fun postResumeFallbackNotification(context: Context) {
+    private fun postResumeFallbackNotification(context: Context, bootReason: String) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         val channelId = "cuyara_core_alerts"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
                 channelId,
                 "CUYARA Core Pemulihan",
-                NotificationManager.IMPORTANCE_DEFAULT
+                NotificationManager.IMPORTANCE_HIGH
             )
             nm.createNotificationChannel(ch)
         }
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(BotForegroundService.EXTRA_BOOT_REASON, bootReason)
         }
         val pi = PendingIntent.getActivity(
             context,
@@ -81,8 +127,9 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
         val notif = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Lanjutkan Bot CUYARA Core")
-            .setContentText("HP baru selesai menyala. Ketuk untuk mengaktifkan ulang runtime WhatsApp CUYARA Core.")
+            .setContentTitle("Pulihkan Sesi WhatsApp CUYARA Core")
+            .setContentText("HP baru dinyalakan. Ketuk untuk menyalakan kembali bot CUYARA Core secara otomatis.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
@@ -92,5 +139,10 @@ class BootCompletedReceiver : BroadcastReceiver() {
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS not granted
         }
+    }
+
+    companion object {
+        private const val ACTION_QUICKBOOT_POWERON = "android.intent.action.QUICKBOOT_POWERON"
+        private const val ACTION_HTC_QUICKBOOT_POWERON = "com.htc.intent.action.QUICKBOOT_POWERON"
     }
 }

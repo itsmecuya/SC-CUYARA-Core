@@ -22,6 +22,7 @@ import {
   atomicWriteFileWithFsync,
   classifyBaileysDisconnect,
   computeResilientReconnectDelayMs,
+  getKernelBootId,
   normalizeConnectionNetworkState,
   resolveConnectionSessionState,
   resolveUnifiedConnectionState,
@@ -45,7 +46,11 @@ import {
   type MigrationPluginConfigs,
   type MigrationSectionId,
 } from './configMigration.ts';
-import { ConnectionNotifier, sanitizeLocationLabel } from './connectionNotifier.ts';
+import {
+  ConnectionNotifier,
+  sanitizeLocationLabel,
+  type RecoveryCauseLabel,
+} from './connectionNotifier.ts';
 import { ContactManager } from './contactManager.ts';
 import {
   BackupManager,
@@ -727,6 +732,15 @@ export class WhatsAppBotRuntime {
   private lastReconnectReason: string | null = null;
   private lastDisconnectedAtMs: number | null = null;
   private lastRecoveredAtMs: number | null = null;
+  private lastSuccessfulConnectionAtMs: number | null = null;
+  private lastDisconnectReason: string | null = null;
+  private bootRecoveryStatus = 'IDLE';
+  private lastRecoveryCause: RecoveryCauseLabel | null = null;
+  private pendingStartupRecoveryCause: 'App Restart' | 'Device Reboot' | null = null;
+  private sameProcessDisconnectObserved = false;
+  private sessionEverConnected = false;
+  private currentSocketInitialPairing = false;
+  private pendingDisconnectAtForRecoveryMs: number | null = null;
   private slowHandlersCount = 0;
   private privacyRemoteState: WhatsAppPrivacyStatusSnapshot['remoteServerSettings'] = {
     lastSeen: null,
@@ -865,6 +879,50 @@ export class WhatsAppBotRuntime {
     const persistedLifecycle = this.loadPersistedLifecycle();
     this.stoppedByUser = persistedLifecycle.stoppedByUser;
     this.desiredState = persistedLifecycle.desiredState;
+    this.lastSuccessfulConnectionAtMs = persistedLifecycle.lastSuccessfulConnectionAtMs;
+    this.lastDisconnectedAtMs = persistedLifecycle.lastDisconnectedAtMs;
+    this.lastDisconnectReason = persistedLifecycle.lastDisconnectReason;
+    this.recoveryResult = persistedLifecycle.lastRecoveryResult;
+    const hasSavedAtBoot = this.authManager.isRegisteredSession();
+    this.sessionEverConnected = persistedLifecycle.sessionEverConnected || hasSavedAtBoot;
+
+    const currentBootId = getKernelBootId();
+    const envBootReason = String(process.env.CUYARA_BOOT_REASON ?? '').trim().toLowerCase();
+    const envBootStatus = String(process.env.CUYARA_BOOT_RECOVERY_STATUS ?? '').trim();
+    const isRebootDetected =
+      envBootReason.includes('boot') ||
+      (Boolean(currentBootId) &&
+        Boolean(persistedLifecycle.bootId) &&
+        persistedLifecycle.bootId !== currentBootId);
+
+    if (isRebootDetected) {
+      this.bootRecoveryStatus =
+        envBootStatus ||
+        (hasSavedAtBoot && !this.stoppedByUser && this.desiredState === 'STARTED'
+          ? 'BOOT_RECOVERY_ACTIVE'
+          : 'BOOT_SKIPPED_STOPPED');
+    } else if (envBootStatus) {
+      this.bootRecoveryStatus = envBootStatus;
+    } else {
+      this.bootRecoveryStatus = persistedLifecycle.bootRecoveryStatus || 'IDLE';
+    }
+
+    if (hasSavedAtBoot && !this.stoppedByUser && this.desiredState === 'STARTED') {
+      if (isRebootDetected) {
+        this.pendingStartupRecoveryCause = 'Device Reboot';
+        this.pendingDisconnectAtForRecoveryMs =
+          this.lastDisconnectedAtMs ?? this.lastSuccessfulConnectionAtMs ?? null;
+      } else if (
+        persistedLifecycle.sessionEverConnected ||
+        persistedLifecycle.lastSuccessfulConnectionAtMs !== null ||
+        persistedLifecycle.lastDisconnectedAtMs !== null
+      ) {
+        this.pendingStartupRecoveryCause = 'App Restart';
+        this.pendingDisconnectAtForRecoveryMs =
+          this.lastDisconnectedAtMs ?? this.lastSuccessfulConnectionAtMs ?? null;
+      }
+    }
+
     this.runtimeState = 'STOPPED';
     this.templateProfileBroadcast = new TemplateProfileBroadcastManager(
       this.storageRootDir,
@@ -1469,18 +1527,44 @@ export class WhatsAppBotRuntime {
     return this.authManager.isRegisteredSession();
   }
 
-  private loadPersistedLifecycle(): { stoppedByUser: boolean; desiredState: BotDesiredState } {
-    const defaultStopped = !this.authManager.isRegisteredSession();
+  private loadPersistedLifecycle(): {
+    stoppedByUser: boolean;
+    desiredState: BotDesiredState;
+    bootId: string;
+    lastSuccessfulConnectionAtMs: number | null;
+    lastDisconnectedAtMs: number | null;
+    lastDisconnectReason: string | null;
+    lastRecoveryResult: string | null;
+    bootRecoveryStatus: string;
+    sessionEverConnected: boolean;
+  } {
+    const hasRegistered = this.authManager.isRegisteredSession();
+    const defaultStopped = !hasRegistered;
+    const emptyDefaults = {
+      stoppedByUser: defaultStopped,
+      desiredState: (defaultStopped ? 'STOPPED' : 'STARTED') as BotDesiredState,
+      bootId: '',
+      lastSuccessfulConnectionAtMs: null,
+      lastDisconnectedAtMs: null,
+      lastDisconnectReason: null,
+      lastRecoveryResult: null,
+      bootRecoveryStatus: 'IDLE',
+      sessionEverConnected: hasRegistered,
+    };
     if (!fs.existsSync(this.lifecyclePath)) {
-      return {
-        stoppedByUser: defaultStopped,
-        desiredState: defaultStopped ? 'STOPPED' : 'STARTED',
-      };
+      return emptyDefaults;
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(this.lifecyclePath, 'utf8')) as {
         stoppedByUser?: boolean;
         desiredState?: BotDesiredState;
+        bootId?: string;
+        lastSuccessfulConnectionAtMs?: number | null;
+        lastDisconnectedAtMs?: number | null;
+        lastDisconnectReason?: string | null;
+        lastRecoveryResult?: string | null;
+        bootRecoveryStatus?: string;
+        sessionEverConnected?: boolean;
       };
       const stopped =
         typeof parsed.stoppedByUser === 'boolean' ? parsed.stoppedByUser : defaultStopped;
@@ -1490,23 +1574,50 @@ export class WhatsAppBotRuntime {
           : stopped
             ? 'STOPPED'
             : 'STARTED';
-      return { stoppedByUser: stopped, desiredState: desired };
-    } catch {
       return {
-        stoppedByUser: defaultStopped,
-        desiredState: defaultStopped ? 'STOPPED' : 'STARTED',
+        stoppedByUser: stopped,
+        desiredState: desired,
+        bootId: typeof parsed.bootId === 'string' ? parsed.bootId : '',
+        lastSuccessfulConnectionAtMs:
+          typeof parsed.lastSuccessfulConnectionAtMs === 'number' &&
+          Number.isFinite(parsed.lastSuccessfulConnectionAtMs)
+            ? parsed.lastSuccessfulConnectionAtMs
+            : null,
+        lastDisconnectedAtMs:
+          typeof parsed.lastDisconnectedAtMs === 'number' &&
+          Number.isFinite(parsed.lastDisconnectedAtMs)
+            ? parsed.lastDisconnectedAtMs
+            : null,
+        lastDisconnectReason:
+          typeof parsed.lastDisconnectReason === 'string' ? parsed.lastDisconnectReason : null,
+        lastRecoveryResult:
+          typeof parsed.lastRecoveryResult === 'string' ? parsed.lastRecoveryResult : null,
+        bootRecoveryStatus:
+          typeof parsed.bootRecoveryStatus === 'string' ? parsed.bootRecoveryStatus : 'IDLE',
+        sessionEverConnected: Boolean(parsed.sessionEverConnected) || hasRegistered,
       };
+    } catch {
+      return emptyDefaults;
     }
   }
 
-  private persistLifecycleState(stoppedByUser: boolean, desiredState: BotDesiredState): void {
-    this.stoppedByUser = stoppedByUser;
-    this.desiredState = desiredState;
+  private persistLifecycleSnapshot(): void {
     try {
       atomicWriteFileWithFsync(
         this.lifecyclePath,
         JSON.stringify(
-          { stoppedByUser, desiredState, updatedAtMs: Date.now() },
+          {
+            stoppedByUser: this.stoppedByUser,
+            desiredState: this.desiredState,
+            bootId: getKernelBootId() || undefined,
+            lastSuccessfulConnectionAtMs: this.lastSuccessfulConnectionAtMs,
+            lastDisconnectedAtMs: this.lastDisconnectedAtMs,
+            lastDisconnectReason: this.lastDisconnectReason,
+            lastRecoveryResult: this.recoveryResult,
+            bootRecoveryStatus: this.bootRecoveryStatus,
+            sessionEverConnected: this.sessionEverConnected,
+            updatedAtMs: Date.now(),
+          },
           null,
           2
         )
@@ -1514,6 +1625,12 @@ export class WhatsAppBotRuntime {
     } catch {
       // Non-fatal persistence failure
     }
+  }
+
+  private persistLifecycleState(stoppedByUser: boolean, desiredState: BotDesiredState): void {
+    this.stoppedByUser = stoppedByUser;
+    this.desiredState = desiredState;
+    this.persistLifecycleSnapshot();
   }
 
   private persistStoppedByUser(value: boolean): void {
@@ -1731,11 +1848,12 @@ export class WhatsAppBotRuntime {
       }
     }
     const privacyCfg = sanitizePrivacySettings(this.configManager.get().privacySettings);
-    const sessionExists = this.authManager.isRegisteredSession();
+    const authDiag = this.authManager.getStorageDiagnostics();
+    const sessionExists = authDiag.sessionRegistered;
     const sessionState: ConnectionSessionState = resolveConnectionSessionState({
       connectionState: this.connectionState,
       hasRegisteredCreds: sessionExists,
-      hasCredsFile: this.authManager.hasCredsFile(),
+      hasCredsFile: authDiag.sessionPersisted,
     });
     const networkState: ConnectionNetworkState = normalizeConnectionNetworkState(
       this.networkOnline,
@@ -1794,6 +1912,19 @@ export class WhatsAppBotRuntime {
       connectedName: this.connectedName,
       connectedJid: this.connectedJid,
       sessionExists,
+      sessionPersisted: authDiag.sessionPersisted,
+      sessionRegistered: authDiag.sessionRegistered,
+      authStorageReadable: authDiag.authStorageReadable,
+      authStorageWritable: authDiag.authStorageWritable,
+      authFilesCount: authDiag.authFilesCount,
+      lastAuthSaveAtMs: authDiag.lastAuthSaveAtMs,
+      backupRecoveryStatus: authDiag.backupRecoveryStatus,
+      lastSuccessfulConnectionAtMs: this.lastSuccessfulConnectionAtMs,
+      lastDisconnectReason: this.lastDisconnectReason || this.lastReconnectReason,
+      autoStartEnabled: this.botEnabled && this.desiredState === 'STARTED' && !this.stoppedByUser,
+      bootRecoveryStatus: this.bootRecoveryStatus,
+      lastRecoveryCause: this.lastRecoveryCause,
+      notificationDeliveryStatus: this.connectionNotifier.getLastDeliveryStatus(),
       sessionDirectory: this.authManager.getSessionDirectory(),
       lastQrData: this.lastQrData,
       lastPairingCode: this.lastPairingCode,
@@ -4722,18 +4853,6 @@ export class WhatsAppBotRuntime {
       this.logger.push('INFO', 'CONNECTION', 'Handshake WhatsApp sedang berlangsung; tidak memutus socket aktif.');
       return;
     }
-    if (this.connectionState === 'RECONNECTING') {
-      this.persistStoppedByUser(false);
-      if (this.activeSocket) {
-        this.logger.push('INFO', 'CONNECTION', 'Reconnect WhatsApp sedang berjalan.');
-        return;
-      }
-      // If waiting on a backoff timer without an active socket, promote to immediate reconnect cleanly.
-      this.clearTimers();
-      this.reconnectAttempts = 0;
-      await this.openSocket('RECONNECT');
-      return;
-    }
     if (!this.authManager.isRegisteredSession()) {
       this.runtimeState = 'STOPPED';
       this.connectionState = 'DISCONNECTED';
@@ -4770,6 +4889,18 @@ export class WhatsAppBotRuntime {
       }
       this.networkOnline = true;
       this.networkTransport = 'PROBE_ONLINE';
+    }
+    if (this.connectionState === 'RECONNECTING') {
+      this.persistStoppedByUser(false);
+      if (this.activeSocket) {
+        this.logger.push('INFO', 'CONNECTION', 'Reconnect WhatsApp sedang berjalan.');
+        return;
+      }
+      // If waiting on a backoff timer without an active socket while online, promote to immediate reconnect cleanly.
+      this.clearTimers();
+      this.reconnectAttempts = 0;
+      await this.openSocket('RECONNECT');
+      return;
     }
     this.reconnectAttempts = 0;
     await this.openSocket('AUTO');
@@ -5165,15 +5296,20 @@ export class WhatsAppBotRuntime {
         this.clearTimers();
       }
 
+      const offlineAtMs = Date.now();
       this.connectedSinceMs = null;
-      this.lastDisconnectedAtMs = Date.now();
+      this.lastDisconnectedAtMs = offlineAtMs;
+      this.pendingDisconnectAtForRecoveryMs = this.pendingDisconnectAtForRecoveryMs ?? offlineAtMs;
+      this.sameProcessDisconnectObserved = true;
       this.lastReconnectReason = input.reason || 'Jaringan perangkat offline';
+      this.lastDisconnectReason = this.lastReconnectReason;
       this.lastError = null;
       this.runtimeState = 'RECONNECTING';
       this.connectionState = 'NETWORK_OFFLINE';
       this.detailedState = 'disconnected';
       this.reconnectRecoveryStatus = 'WAITING_NETWORK';
       this.recoveryResult = 'WAITING_NETWORK';
+      this.persistLifecycleSnapshot();
       this.emitStatusUpdate();
       const probeDelayMs = this.computeReconnectDelayMs(Math.max(1, this.reconnectAttempts + 1), false, true);
       this.scheduleReconnectAttempt(probeDelayMs, this.socketEpoch);
@@ -5291,6 +5427,10 @@ export class WhatsAppBotRuntime {
   }
 
   async deleteSession(): Promise<void> {
+    this.sessionEverConnected = false;
+    this.sameProcessDisconnectObserved = false;
+    this.pendingStartupRecoveryCause = null;
+    this.pendingDisconnectAtForRecoveryMs = null;
     this.persistStoppedByUser(true);
     this.runtimeState = 'STOPPED';
     this.credsOwnerEpoch += 1;
@@ -5303,6 +5443,7 @@ export class WhatsAppBotRuntime {
       }
     }
     await this.closeCurrentSocket('Delete Session');
+    await this.authManager.flushWrites();
     this.authManager.clearAllAuthFiles();
     this.newsletterAutoFollow.resetForNewPairing();
     this.emitQrUpdate(null);
@@ -5330,6 +5471,11 @@ export class WhatsAppBotRuntime {
     this.contactManager.flushToDisk();
     this.geminiAutoReply.flushPendingSave();
     this.groupAutomation.flushChatBuffer();
+    if (this.connectedSinceMs || this.connectionState === 'CONNECTED') {
+      this.lastDisconnectedAtMs = Date.now();
+      this.lastDisconnectReason = 'Runtime process shutting down';
+    }
+    this.persistLifecycleSnapshot();
   }
 
   async drainBackgroundQueues(timeoutMs = 3000): Promise<void> {
@@ -5350,6 +5496,7 @@ export class WhatsAppBotRuntime {
     await this.drainBackgroundQueues(1500);
     this.flushPendingPersistence();
     await this.closeCurrentSocket('Server shutting down');
+    await this.authManager.flushWrites();
     await this.openPluginHost.shutdown();
   }
 
@@ -5503,6 +5650,14 @@ export class WhatsAppBotRuntime {
     this.authManager.acquireProcessLock();
     const epoch = ++this.socketEpoch;
     this.credsOwnerEpoch = epoch;
+    const isUnregisteredBeforeLoad = !this.authManager.isRegisteredSession();
+    this.currentSocketInitialPairing =
+      intent === 'QR' ||
+      intent === 'QR_REFRESH' ||
+      intent === 'PAIRING_CODE' ||
+      isUnregisteredBeforeLoad ||
+      !this.sessionEverConnected;
+
     const { state, saveCreds } = await this.authManager.loadMultiFileAuthState();
     const version = await this.resolveWaVersion();
 
@@ -5829,7 +5984,8 @@ export class WhatsAppBotRuntime {
       this.clearTimers();
       this.newsletterAutoFollow.abortPendingWait();
       this.connectedSinceMs = null;
-      this.lastDisconnectedAtMs = Date.now();
+      const closeAtMs = Date.now();
+      this.lastDisconnectedAtMs = closeAtMs;
       const statusCode = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
       const disconnectLabel = formatDisconnectReasonLabel(statusCode);
       const errorMessage =
@@ -5837,6 +5993,7 @@ export class WhatsAppBotRuntime {
         `Disconnect status=${String(statusCode ?? 'unknown')}`;
       this.lastReconnectReason =
         statusCode === DisconnectReason.restartRequired ? 'Restart required (515)' : errorMessage;
+      this.lastDisconnectReason = this.lastReconnectReason;
 
       this.pushPairingDiag(
         statusCode === DisconnectReason.restartRequired ? 'INFO' : 'WARN',
@@ -5848,6 +6005,7 @@ export class WhatsAppBotRuntime {
       if (this.stoppedByUser || this.runtimeShuttingDown) {
         this.reconnectRecoveryStatus = 'STOPPED';
         this.runtimeState = 'STOPPED';
+        this.persistLifecycleSnapshot();
         return;
       }
 
@@ -5858,6 +6016,10 @@ export class WhatsAppBotRuntime {
       });
 
       if (classification === 'LOGGED_OUT') {
+        this.sessionEverConnected = false;
+        this.sameProcessDisconnectObserved = false;
+        this.pendingStartupRecoveryCause = null;
+        this.pendingDisconnectAtForRecoveryMs = null;
         this.authManager.clearAllAuthFiles();
         this.newsletterAutoFollow.resetForNewPairing();
         this.emitQrUpdate(null);
@@ -5902,6 +6064,8 @@ export class WhatsAppBotRuntime {
             }
           });
         }
+        this.sameProcessDisconnectObserved = true;
+        this.pendingDisconnectAtForRecoveryMs = this.pendingDisconnectAtForRecoveryMs ?? closeAtMs;
         this.authManager.releaseProcessLock();
         this.reconnectRecoveryStatus = 'STOPPED';
         this.runtimeState = 'STOPPED';
@@ -5910,6 +6074,7 @@ export class WhatsAppBotRuntime {
         this.recoveryResult = 'SESSION_REPLACED';
         this.lastError =
           'Sesi WhatsApp digantikan oleh koneksi lain (440). Kredensial lokal tetap aman — tekan Reconnect jika ingin mengambil alih kembali.';
+        this.persistLifecycleSnapshot();
         this.emitStatusUpdate();
         this.logger.push('WARN', 'CONNECTION', this.lastError);
         return;
@@ -5919,7 +6084,9 @@ export class WhatsAppBotRuntime {
         if (isRestartRequired) {
           this.lastPairingCode = null;
         } else {
-          this.opsToolkit.recordDisconnect(Date.now());
+          this.opsToolkit.recordDisconnect(closeAtMs);
+          this.sameProcessDisconnectObserved = true;
+          this.pendingDisconnectAtForRecoveryMs = this.pendingDisconnectAtForRecoveryMs ?? closeAtMs;
         }
 
         // Dispose stale socket references cleanly before scheduling recovery so listeners never duplicate.
@@ -5957,6 +6124,7 @@ export class WhatsAppBotRuntime {
         this.detailedState = isOffline ? 'disconnected' : 'connecting';
         this.lastError = isRestartRequired || isOffline ? null : errorMessage;
         this.recoveryResult = isOffline ? 'WAITING_NETWORK' : 'RETRY_SCHEDULED';
+        this.persistLifecycleSnapshot();
         this.emitStatusUpdate();
         this.logger.push(
           'WARN',
@@ -5996,6 +6164,7 @@ export class WhatsAppBotRuntime {
       this.detailedState = 'error';
       this.qrStatus = 'failed';
       this.recoveryResult = 'FAILED';
+      this.persistLifecycleSnapshot();
       this.emitStatusUpdate();
       this.logger.push(
         'ERROR',
@@ -6016,13 +6185,45 @@ export class WhatsAppBotRuntime {
     this.connectedName = sock.user?.name || sock.user?.verifiedName || 'WhatsApp Device';
     const nowOpenMs = Date.now();
     this.connectedSinceMs = nowOpenMs;
+    this.lastSuccessfulConnectionAtMs = nowOpenMs;
     this.networkOnline = true;
     this.currentRetryDelayMs = null;
     this.nextRetryAtMs = null;
-    if (this.reconnectAttempts > 0 || this.lastDisconnectedAtMs !== null || intent === 'RECONNECT') {
+
+    const wasInitialPairing = this.currentSocketInitialPairing || !this.sessionEverConnected;
+    this.currentSocketInitialPairing = false;
+    this.sessionEverConnected = true;
+
+    let recoveryCause: RecoveryCauseLabel | null = null;
+    if (!wasInitialPairing) {
+      if (this.sameProcessDisconnectObserved || this.reconnectAttempts > 0 || intent === 'RECONNECT') {
+        recoveryCause = this.pendingStartupRecoveryCause ?? 'Auto Reconnect';
+      } else if (this.pendingStartupRecoveryCause) {
+        recoveryCause = this.pendingStartupRecoveryCause;
+      }
+    }
+
+    const offlineDurationMs =
+      recoveryCause && this.pendingDisconnectAtForRecoveryMs
+        ? Math.max(0, nowOpenMs - this.pendingDisconnectAtForRecoveryMs)
+        : null;
+
+    const recoveryEventKey = recoveryCause
+      ? `${this.runtimeInstanceId || 'rt'}:${epoch}:${this.pendingDisconnectAtForRecoveryMs || nowOpenMs}:${recoveryCause}`
+      : null;
+
+    this.pendingStartupRecoveryCause = null;
+    this.sameProcessDisconnectObserved = false;
+    this.pendingDisconnectAtForRecoveryMs = null;
+
+    if (recoveryCause) {
       this.reconnectRecoveryStatus = 'RECOVERED';
       this.lastRecoveredAtMs = nowOpenMs;
-      this.recoveryResult = 'RECOVERED';
+      this.lastRecoveryCause = recoveryCause;
+      this.recoveryResult = `RECOVERED (${recoveryCause})`;
+      if (recoveryCause === 'Device Reboot') {
+        this.bootRecoveryStatus = 'BOOT_RECOVERED';
+      }
     } else {
       this.reconnectRecoveryStatus = 'IDLE';
       this.recoveryResult = 'CONNECTED';
@@ -6037,12 +6238,13 @@ export class WhatsAppBotRuntime {
     this.connectionState = 'CONNECTED';
     this.detailedState = 'connected';
     this.operationalReadyAtMs = nowOpenMs;
+    this.persistLifecycleSnapshot();
     this.emitStatusUpdate();
 
     this.pushPairingDiag(
       'SUCCESS',
       'PAIRING_COMPLETION',
-      `Koneksi WhatsApp OPEN (intent=${intent}, sessionExists=${String(this.authManager.isRegisteredSession())}).`,
+      `Koneksi WhatsApp OPEN (intent=${intent}, sessionExists=${String(this.authManager.isRegisteredSession())}, recoveryCause=${String(recoveryCause ?? 'NONE')}).`,
       epoch
     );
 
@@ -6057,7 +6259,8 @@ export class WhatsAppBotRuntime {
     // so Express health checks, heartbeats, and incoming message handlers stay responsive.
     setImmediate(() => {
       if (!isStillOpen()) return;
-      const openPrivacyCfg = sanitizePrivacySettings(this.configManager.get().privacySettings);
+      const currentCfg = this.configManager.get();
+      const openPrivacyCfg = sanitizePrivacySettings(currentCfg.privacySettings);
       if (!openPrivacyCfg.markOnlineOnConnect && typeof sock.sendPresenceUpdate === 'function') {
         void Promise.resolve(sock.sendPresenceUpdate('unavailable')).catch(() => undefined);
       }
@@ -6084,16 +6287,34 @@ export class WhatsAppBotRuntime {
         this.connectionNotifier.handleConnectionOpen(sock, {
           isSocketActive: isStillOpen,
           botLabel: this.botLabel,
-          sensorNomor: this.configManager.get().sensorNomor,
+          sensorNomor: currentCfg.sensorNomor,
           getDeviceLocationLabel: () => this.getDeviceLocationLabel(),
+          recoveryCause,
+          recoveryEventKey,
+          offlineDurationMs,
+          isInitialPairing: wasInitialPairing,
+          notificationConfig: {
+            ownerEnabled: currentCfg.reconnectNotifyOwnerEnabled ?? true,
+            ownerNumber: currentCfg.reconnectNotifyOwnerNumber ?? '',
+            developerEnabled: currentCfg.reconnectNotifyDeveloperEnabled ?? true,
+            developerNumber: currentCfg.reconnectNotifyDeveloperNumber ?? '628172300004',
+            forwardTargetMode: currentCfg.forwardTargetMode,
+            forwardTargetJid: currentCfg.forwardTargetJid,
+          },
         })
-      ).catch((err) => {
-        this.logger.push(
-          'WARN',
-          'SYSTEM',
-          `Connection notifier post-connect error: ${sanitizeLogText(err instanceof Error ? err.message : 'Unknown')}`
-        );
-      });
+      )
+        .then(() => {
+          if (recoveryCause) {
+            this.emitStatusUpdate();
+          }
+        })
+        .catch((err) => {
+          this.logger.push(
+            'WARN',
+            'SYSTEM',
+            `Connection notifier post-connect error: ${sanitizeLogText(err instanceof Error ? err.message : 'Unknown')}`
+          );
+        });
       void this.flushPendingWhatsAppQueue().catch(() => undefined);
       const spikeAlert = this.opsToolkit.checkDisconnectSpike(Date.now());
       if (spikeAlert) {

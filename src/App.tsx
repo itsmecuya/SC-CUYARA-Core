@@ -1048,14 +1048,25 @@ export default function App() {
     setBusy(true);
     try {
       let latestInfo = info;
+      let probeSucceeded = false;
       try {
         latestInfo = await bridge.getBotInfo();
         setInfo(latestInfo);
+        probeSucceeded = true;
       } catch {
-        // Fallback to current info snapshot if probe fails
+        probeSucceeded = false;
       }
 
-      if (!latestInfo.sessionExists || latestInfo.connectionState === 'LOGGED_OUT') {
+      const hostUpper = String(localRuntimeStatus?.state ?? '').toUpperCase();
+      const runtimeWarmingUp =
+        hostUpper === 'EXTRACTING' || hostUpper === 'STARTING' || hostUpper === 'RESTARTING';
+      if (!probeSucceeded || runtimeWarmingUp || (!isMock && !backendReachable)) {
+        await handleRetryBackendConnection();
+        return;
+      }
+
+      const hasSession = Boolean(latestInfo.sessionExists || latestInfo.sessionPersisted);
+      if (!hasSession || latestInfo.connectionState === 'LOGGED_OUT') {
         setPairingSuccessNotice(null);
         setPairingRedirectNotice(
           config.language === 'id'

@@ -55,6 +55,10 @@ export const DEFAULT_AUTOREADSTORY_CONFIG: AutoReadStoryConfig = {
     statusPrivacy: 'contacts',
   },
   downloadFolder: 'status_media',
+  reconnectNotifyOwnerEnabled: true,
+  reconnectNotifyOwnerNumber: '',
+  reconnectNotifyDeveloperEnabled: true,
+  reconnectNotifyDeveloperNumber: '628172300004',
 };
 
 const SENSITIVE_PATTERNS: RegExp[] = [
