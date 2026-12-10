@@ -4854,7 +4854,12 @@ export class WhatsAppBotRuntime {
   private async resolveWaVersion(): Promise<WAVersion> {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
+      const timer = setTimeout(() => {
+        const timeoutErr = new Error('WA version lookup timed out after 3500ms');
+        timeoutErr.name = 'TimeoutError';
+        controller.abort(timeoutErr);
+      }, 3500);
+      if (typeof timer.unref === 'function') timer.unref();
       const res = await fetchLatestBaileysVersion({ signal: controller.signal });
       clearTimeout(timer);
       if (Array.isArray(res.version) && res.version.length === 3) {

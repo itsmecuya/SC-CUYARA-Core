@@ -641,6 +641,10 @@ export interface PluginRegistrySnapshot {
   plugins: PluginRuntimeRecord[];
   history: PluginHistoryEntry[];
   configBackups?: PluginConfigBackupSnapshot[];
+  initializationStatus?: 'IDLE' | 'INITIALIZING' | 'READY' | 'DEGRADED';
+  lastInitializedAtMs?: number | null;
+  initDurationMs?: number | null;
+  lastInitError?: string | null;
 }
 
 export interface PriorityContactEntry {

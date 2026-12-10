@@ -329036,7 +329036,11 @@ async function downloadSafeAudioFromUrl(rawUrl, maxBytes = MEDIA_MAX_INPUT_BYTES
   let currentUrl = await validateSafeExternalUrl(rawUrl, "URL Audio");
   for (let hops = 0; hops < 4; hops += 1) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), MEDIA_FETCH_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      const timeoutErr = new Error(`Audio download timed out after ${MEDIA_FETCH_TIMEOUT_MS}ms`);
+      timeoutErr.name = "TimeoutError";
+      controller.abort(timeoutErr);
+    }, MEDIA_FETCH_TIMEOUT_MS);
     let response;
     try {
       response = await fetch(currentUrl.toString(), {
@@ -329414,7 +329418,11 @@ async function downloadPublicTikTokVideo(rawUrl, options) {
   let cookieHeader = "";
   for (let hops = 0; hops < 7; hops += 1) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), MEDIA_FETCH_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      const timeoutErr = new Error(`TikTok page fetch timed out after ${MEDIA_FETCH_TIMEOUT_MS}ms`);
+      timeoutErr.name = "TimeoutError";
+      controller.abort(timeoutErr);
+    }, MEDIA_FETCH_TIMEOUT_MS);
     let response;
     try {
       response = await fetchFn(currentUrl.toString(), {
@@ -329513,7 +329521,11 @@ async function downloadPublicTikTokVideo(rawUrl, options) {
       const oembedEndpoint = `https://www.tiktok.com/oembed?url=${encodeURIComponent(currentUrl.toString())}`;
       await validateFn(oembedEndpoint, "TikTok oEmbed");
       const ctrl = new AbortController();
-      const t2 = setTimeout(() => ctrl.abort(), 5e3);
+      const t2 = setTimeout(() => {
+        const timeoutErr = new Error("TikTok oEmbed lookup timed out after 5000ms");
+        timeoutErr.name = "TimeoutError";
+        ctrl.abort(timeoutErr);
+      }, 5e3);
       try {
         const oeRes = await fetchFn(oembedEndpoint, {
           method: "GET",
@@ -329545,7 +329557,11 @@ async function downloadPublicTikTokVideo(rawUrl, options) {
     try {
       let mediaUrl = await validateFn(mediaCandidate, "Stream URL TikTok");
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), MEDIA_FETCH_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        const timeoutErr = new Error(`TikTok media stream download timed out after ${MEDIA_FETCH_TIMEOUT_MS}ms`);
+        timeoutErr.name = "TimeoutError";
+        controller.abort(timeoutErr);
+      }, MEDIA_FETCH_TIMEOUT_MS);
       try {
         let resp = null;
         for (let rHop = 0; rHop < 4; rHop += 1) {
@@ -338681,6 +338697,10 @@ var OpenPluginHost = class {
     this.pluginLogs = /* @__PURE__ */ new Map();
     this.lifecycleQueue = Promise.resolve();
     this.disposed = false;
+    this.initializationStatus = "IDLE";
+    this.lastInitializedAtMs = null;
+    this.initDurationMs = null;
+    this.lastInitError = null;
     const resolvedRoot = import_node_path12.default.resolve(storageRootDir);
     import_node_fs14.default.mkdirSync(resolvedRoot, { recursive: true });
     this.storageRootDir = resolvedRoot;
@@ -338807,7 +338827,27 @@ var OpenPluginHost = class {
     this.pluginDisposers.clear();
   }
   async initializeAll() {
-    return this.runExclusive(() => this.initializeAllInternal());
+    this.initializationStatus = "INITIALIZING";
+    const startedAtMs = Date.now();
+    try {
+      await this.runExclusive(() => this.initializeAllInternal());
+      if (!this.disposed) {
+        const hasErrorPlugin = Array.from(this.records.values()).some(
+          (r2) => r2.status === "ERROR" || r2.status === "INCOMPATIBLE"
+        );
+        this.initializationStatus = hasErrorPlugin ? "DEGRADED" : "READY";
+        this.lastInitializedAtMs = Date.now();
+        this.initDurationMs = Math.max(0, this.lastInitializedAtMs - startedAtMs);
+        this.lastInitError = null;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Plugin registry initialization error";
+      this.initializationStatus = "DEGRADED";
+      this.lastInitializedAtMs = Date.now();
+      this.initDurationMs = Math.max(0, this.lastInitializedAtMs - startedAtMs);
+      this.lastInitError = msg;
+      this.logger.push("ERROR", "PLUGIN", `Inisialisasi Plugin Registry mengalami gangguan terisolasi: ${msg}`);
+    }
   }
   async initializeAllInternal() {
     if (this.disposed) return;
@@ -339337,9 +339377,15 @@ var OpenPluginHost = class {
       rec.pluginFormat,
       rec.permissions
     );
+    const initTimeoutMs = this.getExecutionTimeoutMs(rec);
     try {
       if (validation.format === "CJS_LEGACY") {
-        await this.executeLegacyCjsPlugin(entryAbs, sourceCode, rec, sandboxApi);
+        await this.withPluginTimeout(
+          () => this.executeLegacyCjsPlugin(entryAbs, sourceCode, rec, sandboxApi),
+          initTimeoutMs,
+          id,
+          "init:cjs"
+        );
         this.logger.push(
           "WARN",
           "PLUGIN",
@@ -339347,14 +339393,24 @@ var OpenPluginHost = class {
         );
       } else {
         const moduleUrl = `${(0, import_node_url2.pathToFileURL)(entryAbs).href}?rev=${globalEsmImportSequence}`;
-        const mod = await import(moduleUrl);
+        const mod = await this.withPluginTimeout(
+          () => import(moduleUrl),
+          initTimeoutMs,
+          id,
+          "import:esm"
+        );
         if (typeof mod.default !== "function") {
           throw new Error("Entrypoint plugin wajib mengekspor default function initPlugin(api).");
         }
-        await mod.default(sandboxApi);
+        await this.withPluginTimeout(
+          () => Promise.resolve(mod.default(sandboxApi)),
+          initTimeoutMs,
+          id,
+          "init:esm"
+        );
       }
       for (const cb of onLoadCallbacks) {
-        await cb();
+        await this.withPluginTimeout(() => Promise.resolve(cb()), initTimeoutMs, id, "onLoad");
       }
       rec.status = "ACTIVE";
       rec.lastError = null;
@@ -339542,7 +339598,11 @@ var OpenPluginHost = class {
       configBackups: this.configBackups.slice(0, 30).map((b) => ({
         ...b,
         config: { ...b.config }
-      }))
+      })),
+      initializationStatus: this.initializationStatus,
+      lastInitializedAtMs: this.lastInitializedAtMs,
+      initDurationMs: this.initDurationMs,
+      lastInitError: this.lastInitError
     };
   }
   listConfigBackups(pluginId) {
@@ -368377,7 +368437,12 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
   async resolveWaVersion() {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
+      const timer = setTimeout(() => {
+        const timeoutErr = new Error("WA version lookup timed out after 3500ms");
+        timeoutErr.name = "TimeoutError";
+        controller.abort(timeoutErr);
+      }, 3500);
+      if (typeof timer.unref === "function") timer.unref();
       const res = await fetchLatestBaileysVersion({ signal: controller.signal });
       clearTimeout(timer);
       if (Array.isArray(res.version) && res.version.length === 3) {

@@ -698,7 +698,9 @@ export class PagedLoaderController<T, M> {
   cancel(): void {
     this.seq += 1;
     if (this.activeAbort) {
-      this.activeAbort.abort();
+      const cancelErr = new Error('Permintaan halaman kontak/media dibatalkan oleh pengguna atau perubahan filter.');
+      cancelErr.name = 'AbortError';
+      this.activeAbort.abort(cancelErr);
       this.activeAbort = null;
     }
     this.inFlightOffsets.clear();
@@ -733,7 +735,9 @@ export class PagedLoaderController<T, M> {
       timeoutMs > 0
         ? setTimeout(() => {
             timedOut = true;
-            controller.abort();
+            const timeoutErr = new Error(`Permintaan halaman awal melebihi batas waktu (${timeoutMs}ms).`);
+            timeoutErr.name = 'TimeoutError';
+            controller.abort(timeoutErr);
           }, timeoutMs)
         : null;
 
@@ -814,7 +818,9 @@ export class PagedLoaderController<T, M> {
       timeoutMs > 0
         ? setTimeout(() => {
             timedOut = true;
-            controller.abort();
+            const timeoutErr = new Error(`Permintaan halaman lanjutan melebihi batas waktu (${timeoutMs}ms).`);
+            timeoutErr.name = 'TimeoutError';
+            controller.abort(timeoutErr);
           }, timeoutMs)
         : null;
 

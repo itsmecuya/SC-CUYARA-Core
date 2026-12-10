@@ -711,6 +711,10 @@ export class OpenPluginHost {
   private pluginLogs = new Map<string, string[]>();
   private lifecycleQueue: Promise<unknown> = Promise.resolve();
   private disposed = false;
+  private initializationStatus: 'IDLE' | 'INITIALIZING' | 'READY' | 'DEGRADED' = 'IDLE';
+  private lastInitializedAtMs: number | null = null;
+  private initDurationMs: number | null = null;
+  private lastInitError: string | null = null;
 
   constructor(
     storageRootDir: string,
@@ -875,7 +879,27 @@ export class OpenPluginHost {
   }
 
   async initializeAll(): Promise<void> {
-    return this.runExclusive(() => this.initializeAllInternal());
+    this.initializationStatus = 'INITIALIZING';
+    const startedAtMs = Date.now();
+    try {
+      await this.runExclusive(() => this.initializeAllInternal());
+      if (!this.disposed) {
+        const hasErrorPlugin = Array.from(this.records.values()).some(
+          (r) => r.status === 'ERROR' || r.status === 'INCOMPATIBLE'
+        );
+        this.initializationStatus = hasErrorPlugin ? 'DEGRADED' : 'READY';
+        this.lastInitializedAtMs = Date.now();
+        this.initDurationMs = Math.max(0, this.lastInitializedAtMs - startedAtMs);
+        this.lastInitError = null;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Plugin registry initialization error';
+      this.initializationStatus = 'DEGRADED';
+      this.lastInitializedAtMs = Date.now();
+      this.initDurationMs = Math.max(0, this.lastInitializedAtMs - startedAtMs);
+      this.lastInitError = msg;
+      this.logger.push('ERROR', 'PLUGIN', `Inisialisasi Plugin Registry mengalami gangguan terisolasi: ${msg}`);
+    }
   }
 
   private async initializeAllInternal(): Promise<void> {
@@ -1493,9 +1517,15 @@ export class OpenPluginHost {
       rec.permissions
     );
 
+    const initTimeoutMs = this.getExecutionTimeoutMs(rec);
     try {
       if (validation.format === 'CJS_LEGACY') {
-        await this.executeLegacyCjsPlugin(entryAbs, sourceCode, rec, sandboxApi);
+        await this.withPluginTimeout(
+          () => this.executeLegacyCjsPlugin(entryAbs, sourceCode, rec, sandboxApi),
+          initTimeoutMs,
+          id,
+          'init:cjs'
+        );
         this.logger.push(
           'WARN',
           'PLUGIN',
@@ -1503,15 +1533,25 @@ export class OpenPluginHost {
         );
       } else {
         const moduleUrl = `${pathToFileURL(entryAbs).href}?rev=${globalEsmImportSequence}`;
-        const mod = (await import(moduleUrl)) as { default?: (api: unknown) => unknown };
+        const mod = (await this.withPluginTimeout(
+          () => import(moduleUrl) as Promise<{ default?: (api: unknown) => unknown }>,
+          initTimeoutMs,
+          id,
+          'import:esm'
+        ));
         if (typeof mod.default !== 'function') {
           throw new Error('Entrypoint plugin wajib mengekspor default function initPlugin(api).');
         }
-        await mod.default(sandboxApi);
+        await this.withPluginTimeout(
+          () => Promise.resolve(mod.default!(sandboxApi)),
+          initTimeoutMs,
+          id,
+          'init:esm'
+        );
       }
 
       for (const cb of onLoadCallbacks) {
-        await cb();
+        await this.withPluginTimeout(() => Promise.resolve(cb()), initTimeoutMs, id, 'onLoad');
       }
 
       rec.status = 'ACTIVE';
@@ -1738,6 +1778,10 @@ export class OpenPluginHost {
         ...b,
         config: { ...b.config },
       })),
+      initializationStatus: this.initializationStatus,
+      lastInitializedAtMs: this.lastInitializedAtMs,
+      initDurationMs: this.initDurationMs,
+      lastInitError: this.lastInitError,
     };
   }
 

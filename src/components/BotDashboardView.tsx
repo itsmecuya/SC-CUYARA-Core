@@ -44,6 +44,7 @@ import {
   resolveAuthSessionDisplay,
   shouldShowDisconnectAlertBanner,
 } from '../core/authSessionViewModel';
+import type { PluginRegistryLoadState } from '../core/backendReliability';
 import { AppMark } from './AppMark';
 import { BotConnectionStateBadge, PulseStatusDot } from './StatusPrimitives';
 import type { SystemControlTab } from './SystemControlView';
@@ -94,6 +95,8 @@ interface BotDashboardViewProps {
   systemMonitor?: SystemMonitorSnapshot | null;
   analyticsSnapshot?: AnalyticsSnapshot | null;
   pluginSnapshot?: PluginRegistrySnapshot | null;
+  pluginRegistryState?: PluginRegistryLoadState | null;
+  onRetryPluginRegistry?: () => void;
   preferences?: CoreUiPreferences;
   onChangeExperienceMode?: (mode: ExperienceMode) => void;
   onOpenTechnicalDrawer?: (tab?: TechnicalDrawerTab) => void;
@@ -143,6 +146,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
   systemMonitor = null,
   analyticsSnapshot = null,
   pluginSnapshot = null,
+  pluginRegistryState = null,
+  onRetryPluginRegistry,
   preferences = DEFAULT_CORE_PREFERENCES,
   onChangeExperienceMode,
   onOpenTechnicalDrawer,
@@ -183,6 +188,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
   React.useEffect(() => {
     if (info.isMock || !backendReachable) return;
     let active = true;
+    const controller = new AbortController();
     void Promise.all([
       controlApiClient.getPrivateForwarder().catch(() => null),
       controlApiClient.getPaymentSettings().catch(() => null),
@@ -190,11 +196,14 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
       controlApiClient.getPersonalReminders().catch(() => null),
       controlApiClient.getPersonalVault().catch(() => null),
     ]).then(([forwarder, payments, ai, reminders, vault]) => {
-      if (!active) return;
+      if (!active || controller.signal.aborted) return;
       setReadinessData({ forwarder, payments, ai, reminders, vault });
     });
     return () => {
       active = false;
+      const err = new Error('BotDashboardView unmounted');
+      err.name = 'AbortError';
+      controller.abort(err);
     };
   }, [info.isMock, info.botId, backendReachable]);
 
@@ -744,13 +753,54 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                       </p>
                     </div>
                     <div className="rounded-lg border border-[#1E293B] bg-[#0E1523]/80 px-2.5 py-1.5">
-                      <p className="text-[10px] text-[#94A3B8]">OpenPluginHost</p>
-                      <p className="font-semibold text-[#34D399] tabular-nums">
-                        {enabledPluginsCount}/{plugins.length} on
-                        {erroredPlugins.length > 0 ? (
-                          <span className="text-[#FB7185]"> · {erroredPlugins.length} err</span>
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="text-[10px] text-[#94A3B8]">OpenPluginHost</p>
+                        {pluginRegistryState?.status === 'ERROR' && onRetryPluginRegistry ? (
+                          <button
+                            type="button"
+                            onClick={onRetryPluginRegistry}
+                            className="text-[9px] text-[#22D3EE] underline hover:text-[#67E8F9]"
+                          >
+                            {isId ? 'Coba lagi' : 'Retry'}
+                          </button>
                         ) : null}
-                      </p>
+                      </div>
+                      {pluginRegistryState?.status === 'ERROR' && !pluginSnapshot ? (
+                        <p
+                          className="font-semibold text-[#FB7185] truncate"
+                          title={pluginRegistryState.errorMessage || undefined}
+                        >
+                          {isId ? 'Gagal dimuat' : 'Load error'}
+                        </p>
+                      ) : !pluginSnapshot &&
+                        !info.isMock &&
+                        (pluginRegistryState?.status === 'LOADING' ||
+                          pluginRegistryState?.status === 'IDLE') ? (
+                        <p className="font-semibold text-[#FBBF24]">
+                          {isId ? 'Memuat...' : 'Loading...'}
+                        </p>
+                      ) : (
+                        <p
+                          className={`font-semibold tabular-nums ${
+                            pluginRegistryState?.status === 'ERROR'
+                              ? 'text-[#FBBF24]'
+                              : 'text-[#34D399]'
+                          }`}
+                          title={
+                            pluginRegistryState?.status === 'ERROR'
+                              ? pluginRegistryState.errorMessage || undefined
+                              : undefined
+                          }
+                        >
+                          {enabledPluginsCount}/{plugins.length} on
+                          {erroredPlugins.length > 0 ? (
+                            <span className="text-[#FB7185]"> · {erroredPlugins.length} err</span>
+                          ) : null}
+                          {pluginRegistryState?.status === 'ERROR' ? (
+                            <span className="text-[#FB7185]"> · stale</span>
+                          ) : null}
+                        </p>
+                      )}
                     </div>
                     <div className="rounded-lg border border-[#1E293B] bg-[#0E1523]/80 px-2.5 py-1.5">
                       <p className="text-[10px] text-[#94A3B8]">Total Observed</p>

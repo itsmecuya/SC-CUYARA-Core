@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BotLanguage,
   PluginCategory,
@@ -10,6 +10,11 @@ import type {
   PluginStoreSnapshot,
 } from '../core/autoReadStoryTypes';
 import { controlApiClient } from '../core/controlApiClient';
+import {
+  createLifecycleAbortReason,
+  isLifecycleAbortError,
+  StaleBotContextError,
+} from '../core/backendReliability';
 import { formatIndonesianTimeOnly } from '../core/timeFormat';
 import {
   ArrowUpCircle,
@@ -124,28 +129,52 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
     warnings: string[];
   } | null>(null);
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+
   const loadData = useCallback(async () => {
     if (isMock) return;
+    loadAbortRef.current?.abort(
+      createLifecycleAbortReason('Superseded by newer PluginEcosystemView refresh')
+    );
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
     setLoading(true);
     setErrorMsg(null);
     try {
       const [reg, store, guide] = await Promise.all([
-        controlApiClient.getPluginRegistry(),
+        controlApiClient.getPluginRegistry({ signal: controller.signal }),
         controlApiClient.getPluginStoreSnapshot().catch(() => null),
         controlApiClient.getPluginGuideDoc().catch(() => ({ content: '' })),
       ]);
+      if (controller.signal.aborted) return;
       setSnapshot(reg);
       if (store) setStoreSnapshot(store);
       if (guide.content) setDevGuideText(guide.content);
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        isLifecycleAbortError(err) ||
+        err instanceof StaleBotContextError
+      ) {
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat registry plugin.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+      if (loadAbortRef.current === controller) {
+        loadAbortRef.current = null;
+      }
     }
   }, [isMock]);
 
   useEffect(() => {
     void loadData();
+    return () => {
+      loadAbortRef.current?.abort(createLifecycleAbortReason('PluginEcosystemView unmounted'));
+      loadAbortRef.current = null;
+    };
   }, [loadData]);
 
   const filteredPlugins = useMemo(() => {

@@ -769,7 +769,9 @@ export async function probeBackendHealth(
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    controller.abort();
+    const timeoutErr = new Error(`Health probe /api/health melebihi batas waktu (${timeoutMs}ms).`);
+    timeoutErr.name = 'TimeoutError';
+    controller.abort(timeoutErr);
   }, timeoutMs);
 
   try {

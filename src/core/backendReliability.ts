@@ -150,6 +150,95 @@ export class StaleBotContextError extends Error {
   }
 }
 
+export class RequestTimeoutAbortError extends Error {
+  readonly code = 'REQUEST_TIMEOUT';
+  readonly endpoint: string;
+  readonly timeoutMs: number;
+
+  constructor(endpoint: string, timeoutMs: number) {
+    const cleanPath = normalizeEndpointPath(endpoint) || endpoint;
+    super(`Permintaan ${cleanPath} melebihi batas waktu (${timeoutMs}ms).`);
+    this.name = 'TimeoutError';
+    this.endpoint = cleanPath;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+export class RequestLifecycleAbortError extends Error {
+  readonly code = 'LIFECYCLE_ABORTED';
+  readonly reason: string;
+
+  constructor(reason = 'Permintaan dibatalkan karena perubahan lifecycle.') {
+    super(reason);
+    this.name = 'AbortError';
+    this.reason = reason;
+  }
+}
+
+export function createTimeoutAbortReason(endpoint: string, timeoutMs: number): Error {
+  return new RequestTimeoutAbortError(endpoint, timeoutMs);
+}
+
+export function createLifecycleAbortReason(
+  reason = 'Permintaan dibatalkan karena perubahan lifecycle.'
+): Error {
+  return new RequestLifecycleAbortError(reason);
+}
+
+export function normalizeAbortReason(reason: unknown, fallbackMessage?: string): Error {
+  if (reason instanceof Error) {
+    if (reason.message.trim().toLowerCase() === 'signal is aborted without reason') {
+      return createLifecycleAbortReason(fallbackMessage);
+    }
+    return reason;
+  }
+  if (typeof reason === 'string' && reason.trim()) {
+    const clean = reason.trim();
+    if (clean.toLowerCase() === 'signal is aborted without reason') {
+      return createLifecycleAbortReason(fallbackMessage);
+    }
+    return createLifecycleAbortReason(clean);
+  }
+  return createLifecycleAbortReason(fallbackMessage);
+}
+
+export function isTimeoutAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  if (err instanceof RequestTimeoutAbortError) return true;
+  const name = String((err as { name?: unknown }).name ?? '');
+  const code = String((err as { code?: unknown }).code ?? '');
+  return name === 'TimeoutError' || code === 'REQUEST_TIMEOUT';
+}
+
+export function isLifecycleAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  if (isTimeoutAbortError(err)) return false;
+  if (err instanceof RequestLifecycleAbortError) return true;
+  const name = String((err as { name?: unknown }).name ?? '');
+  const code = String((err as { code?: unknown }).code ?? '');
+  return name === 'AbortError' || code === 'ABORT_ERR' || code === 'LIFECYCLE_ABORTED';
+}
+
+export type PluginRegistryLoadStatus = 'IDLE' | 'LOADING' | 'READY' | 'ERROR';
+
+export interface PluginRegistryLoadState {
+  status: PluginRegistryLoadStatus;
+  errorMessage: string | null;
+  lastAttemptAtMs: number | null;
+  lastLoadedAtMs: number | null;
+  retryCount: number;
+}
+
+export function createInitialPluginRegistryLoadState(): PluginRegistryLoadState {
+  return {
+    status: 'IDLE',
+    errorMessage: null,
+    lastAttemptAtMs: null,
+    lastLoadedAtMs: null,
+    retryCount: 0,
+  };
+}
+
 export function sanitizeDiagnosticText(input: unknown, maxLen = 260): string {
   const raw = String(input ?? '').trim();
   if (!raw) return '';
@@ -258,7 +347,9 @@ export function classifyApiFailure(input: ClassifyFailureInput): ClassifiedFailu
   const status = typeof input.httpStatus === 'number' ? input.httpStatus : null;
   const code = String(input.code ?? '').trim().toUpperCase();
   const domainHint = String(input.errorDomain ?? '').trim().toUpperCase();
-  const rawMsg = sanitizeDiagnosticText(input.message || '');
+  const sanitizedMsg = sanitizeDiagnosticText(input.message || '');
+  const rawMsg =
+    sanitizedMsg.toLowerCase() === 'signal is aborted without reason' ? '' : sanitizedMsg;
   const lowerMsg = rawMsg.toLowerCase();
   const localState = String(input.localRuntimeState ?? '').trim().toUpperCase();
 

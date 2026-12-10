@@ -4,6 +4,7 @@ import {
   getAuthHeaders,
   getLocalEmbeddedUnavailableError,
   getLocalRuntimeStatus,
+  getSessionToken,
   isLocalEmbeddedAndroidMode,
   isLocalEmbeddedRuntimeReady,
   notifyDashboardTokenInvalid,
@@ -22,9 +23,14 @@ import {
   classifyApiFailure,
   computeBackoffDelayMs,
   createCorrelationId,
+  createLifecycleAbortReason,
+  createTimeoutAbortReason,
   CuyaraClassifiedError,
   isGeminiOrAiEndpoint,
   isIdempotentRequest,
+  isLifecycleAbortError,
+  isTimeoutAbortError,
+  normalizeAbortReason,
   StaleBotContextError,
 } from './backendReliability';
 import type { GroupDirectoryEntry } from './groupIdentity';
@@ -214,6 +220,25 @@ let currentActiveBotId = 'default';
 let currentBotContextEpoch = 1;
 let activeBusinessRole: BusinessRole = 'OWNER';
 
+export interface ApiJsonRequestOptions extends RequestInit {
+  timeoutMs?: number;
+  maxAttempts?: number;
+  idempotent?: boolean;
+}
+
+interface InFlightControlGetEntry<T> {
+  dedupeKey: string;
+  scopedToBot: boolean;
+  requestBotId: string;
+  controller: AbortController;
+  promise: Promise<T>;
+  waiters: number;
+  settled: boolean;
+  cleanup: () => void;
+}
+
+const inFlightControlGets = new Map<string, InFlightControlGetEntry<unknown>>();
+
 export function setActiveBusinessRole(role: BusinessRole): void {
   activeBusinessRole = role;
 }
@@ -222,7 +247,18 @@ export function getActiveBusinessRole(): BusinessRole {
   return activeBusinessRole;
 }
 
-function resolveRequestTimeoutMs(url: string): number {
+function isAuxiliaryTelemetryEndpoint(pathOnly: string): boolean {
+  return (
+    pathOnly === '/api/bot/plugins/registry' ||
+    pathOnly === '/api/bot/monitor' ||
+    pathOnly === '/api/bot/analytics'
+  );
+}
+
+function resolveRequestTimeoutMs(url: string, explicitTimeoutMs?: number): number {
+  if (typeof explicitTimeoutMs === 'number' && Number.isFinite(explicitTimeoutMs) && explicitTimeoutMs > 0) {
+    return explicitTimeoutMs;
+  }
   const pathOnly = url.split('?')[0] ?? url;
   if (
     pathOnly === '/api/bot/pairing-code' ||
@@ -241,79 +277,185 @@ function resolveRequestTimeoutMs(url: string): number {
   ) {
     return 45_000;
   }
+  if (isAuxiliaryTelemetryEndpoint(pathOnly)) {
+    return 10_000;
+  }
   return 15_000;
+}
+
+function resolveMaxAttempts(url: string, allowRetry: boolean, explicitMaxAttempts?: number): number {
+  if (typeof explicitMaxAttempts === 'number' && Number.isFinite(explicitMaxAttempts) && explicitMaxAttempts >= 1) {
+    return Math.floor(explicitMaxAttempts);
+  }
+  if (!allowRetry) return 1;
+  const pathOnly = url.split('?')[0] ?? url;
+  if (isAuxiliaryTelemetryEndpoint(pathOnly)) {
+    return 2;
+  }
+  return 3;
 }
 
 function isBotScopedPath(url: string): boolean {
   return url.startsWith('/api/bot/') || url === '/api/bot';
 }
 
-async function apiJson<T>(url: string, init?: RequestInit, allowAuth401 = false): Promise<T> {
-  const isHealthCheck = url === '/api/health' || url.startsWith('/api/health?');
-  const method = String(init?.method ?? 'GET').toUpperCase();
-  const allowRetry = isIdempotentRequest(method, url);
-  const requestBotId = currentActiveBotId;
-  const requestEpoch = currentBotContextEpoch;
-  const scopedToBot = isBotScopedPath(url);
+function hasCustomHeaders(headers?: HeadersInit): boolean {
+  if (!headers) return false;
+  if (headers instanceof Headers) {
+    let count = 0;
+    headers.forEach(() => {
+      count += 1;
+    });
+    return count > 0;
+  }
+  if (Array.isArray(headers)) return headers.length > 0;
+  return Object.keys(headers).length > 0;
+}
 
-  if (!isHealthCheck) {
-    const snap = backendReliability.getSnapshot();
-    if (!snap.ready || (isLocalEmbeddedAndroidMode() && !isLocalEmbeddedRuntimeReady())) {
-      const readyRes = await backendReliability.waitForReady({ timeoutMs: 8_000 });
-      if (!readyRes.ok) {
-        const msg = isLocalEmbeddedAndroidMode()
-          ? getLocalEmbeddedUnavailableError().message
-          : readyRes.errorMessage || 'Backend Node.js belum siap menerima permintaan.';
-        throw new CuyaraClassifiedError({
-          message: msg,
-          domain: 'BACKEND',
-          category: readyRes.errorCategory ?? 'BACKEND_STARTING',
-          httpStatus: readyRes.httpStatus ?? null,
-          retryable: true,
-          endpoint: url,
-        });
-      }
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    throw normalizeAbortReason(signal.reason, 'Permintaan dibatalkan sebelum retry.');
+  }
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(normalizeAbortReason(signal?.reason, 'Permintaan dibatalkan saat menunggu retry.'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function awaitSharedControlGet<T>(
+  entry: InFlightControlGetEntry<T>,
+  externalSignal?: AbortSignal
+): Promise<T> {
+  if (externalSignal?.aborted) {
+    throw normalizeAbortReason(externalSignal.reason, 'Permintaan dibatalkan oleh pemanggil.');
+  }
+  entry.waiters += 1;
+  if (!externalSignal) {
+    try {
+      return await entry.promise;
+    } finally {
+      entry.waiters = Math.max(0, entry.waiters - 1);
+      entry.cleanup();
     }
   }
 
-  const maxAttempts = allowRetry ? 3 : 1;
-  const timeoutMs = resolveRequestTimeoutMs(url);
+  return await new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onExternalAbort = () => {
+      if (settled) return;
+      settled = true;
+      externalSignal.removeEventListener('abort', onExternalAbort);
+      entry.waiters = Math.max(0, entry.waiters - 1);
+      const abortErr = normalizeAbortReason(
+        externalSignal.reason,
+        'Permintaan dibatalkan karena perubahan lifecycle.'
+      );
+      if (entry.waiters <= 0 && !entry.controller.signal.aborted) {
+        entry.controller.abort(abortErr);
+      }
+      entry.cleanup();
+      reject(abortErr);
+    };
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    entry.promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        externalSignal.removeEventListener('abort', onExternalAbort);
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        entry.cleanup();
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        externalSignal.removeEventListener('abort', onExternalAbort);
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        entry.cleanup();
+        reject(err);
+      }
+    );
+  });
+}
+
+async function executeControlApiRequest<T>(params: {
+  url: string;
+  fetchInit: RequestInit;
+  allowAuth401: boolean;
+  requestBotId: string;
+  requestEpoch: number;
+  scopedToBot: boolean;
+  requestRole: BusinessRole;
+  timeoutMs: number;
+  maxAttempts: number;
+  allowRetry: boolean;
+  lifecycleSignal?: AbortSignal;
+}): Promise<T> {
+  const {
+    url,
+    fetchInit,
+    allowAuth401,
+    requestBotId,
+    requestEpoch,
+    scopedToBot,
+    requestRole,
+    timeoutMs,
+    maxAttempts,
+    allowRetry,
+    lifecycleSignal,
+  } = params;
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (lifecycleSignal?.aborted) {
+      throw normalizeAbortReason(lifecycleSignal.reason, 'Permintaan dibatalkan oleh pemanggil.');
+    }
     if (scopedToBot && requestEpoch !== currentBotContextEpoch) {
       throw new StaleBotContextError(requestBotId, currentActiveBotId);
     }
     const correlationId = createCorrelationId('ctrl');
-    const controller = new AbortController();
+    const attemptController = new AbortController();
     let timedOut = false;
-    const externalSignal = init?.signal;
 
-    const onExternalAbort = () => controller.abort();
-    if (externalSignal) {
-      if (externalSignal.aborted) {
-        const abortErr = new Error('Request aborted');
-        abortErr.name = 'AbortError';
-        throw abortErr;
+    const onLifecycleAbort = () => {
+      const reason = normalizeAbortReason(
+        lifecycleSignal?.reason,
+        'Permintaan dibatalkan karena perubahan lifecycle.'
+      );
+      attemptController.abort(reason);
+    };
+    if (lifecycleSignal) {
+      if (lifecycleSignal.aborted) {
+        throw normalizeAbortReason(
+          lifecycleSignal.reason,
+          'Permintaan dibatalkan karena perubahan lifecycle.'
+        );
       }
-      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      lifecycleSignal.addEventListener('abort', onLifecycleAbort, { once: true });
     }
 
     const timer = setTimeout(() => {
       timedOut = true;
-      controller.abort();
+      attemptController.abort(createTimeoutAbortReason(url, timeoutMs));
     }, timeoutMs);
 
     try {
       const res = await fetch(getApiUrl(url), {
-        ...init,
-        signal: controller.signal,
+        ...fetchInit,
+        signal: attemptController.signal,
         headers: {
           'Content-Type': 'application/json',
           'x-bot-id': requestBotId,
-          'x-business-role': activeBusinessRole,
+          'x-business-role': requestRole,
           'x-cuyara-request-id': correlationId,
           ...getAuthHeaders(),
-          ...(init?.headers ?? {}),
+          ...(fetchInit.headers ?? {}),
         },
       });
       const text = await res.text();
@@ -379,8 +521,8 @@ async function apiJson<T>(url: string, init?: RequestInit, allowAuth401 = false)
         }
 
         if (allowRetry && classified.retryable && attempt + 1 < maxAttempts) {
-          const delayMs = computeBackoffDelayMs(attempt, 350, 2200);
-          await new Promise((r) => setTimeout(r, delayMs));
+          const delayMs = computeBackoffDelayMs(attempt, 300, 1800);
+          await sleepWithAbort(delayMs, lifecycleSignal);
           continue;
         }
 
@@ -402,16 +544,33 @@ async function apiJson<T>(url: string, init?: RequestInit, allowAuth401 = false)
       if (err instanceof StaleBotContextError || err instanceof CuyaraClassifiedError) {
         throw err;
       }
-      if ((err as { name?: string })?.name === 'AbortError' && !timedOut) {
-        throw err;
+      if (scopedToBot && requestEpoch !== currentBotContextEpoch) {
+        throw new StaleBotContextError(requestBotId, currentActiveBotId);
+      }
+      const abortedByCaller =
+        !timedOut &&
+        (Boolean(lifecycleSignal?.aborted) ||
+          isLifecycleAbortError(attemptController.signal.reason) ||
+          isLifecycleAbortError(err));
+      if (abortedByCaller) {
+        throw normalizeAbortReason(
+          lifecycleSignal?.aborted ? lifecycleSignal.reason : err,
+          'Permintaan dibatalkan karena perubahan lifecycle.'
+        );
       }
 
-      const isNetworkErr = !timedOut && err instanceof TypeError;
+      const effectiveTimeout = timedOut || isTimeoutAbortError(attemptController.signal.reason) || isTimeoutAbortError(err);
+      const isNetworkErr = !effectiveTimeout && err instanceof TypeError;
+      const errMessage = effectiveTimeout
+        ? createTimeoutAbortReason(url, timeoutMs).message
+        : err instanceof Error
+          ? err.message
+          : undefined;
       const classified = classifyApiFailure({
         endpoint: url,
-        timedOut,
+        timedOut: effectiveTimeout,
         networkError: isNetworkErr,
-        message: err instanceof Error ? err.message : undefined,
+        message: errMessage,
         localRuntimeState: getLocalRuntimeStatus()?.state ?? null,
         correlationId,
       });
@@ -436,8 +595,8 @@ async function apiJson<T>(url: string, init?: RequestInit, allowAuth401 = false)
       }
 
       if (allowRetry && classified.retryable && attempt + 1 < maxAttempts) {
-        const delayMs = computeBackoffDelayMs(attempt, 350, 2200);
-        await new Promise((r) => setTimeout(r, delayMs));
+        const delayMs = computeBackoffDelayMs(attempt, 300, 1800);
+        await sleepWithAbort(delayMs, lifecycleSignal);
         continue;
       }
 
@@ -453,7 +612,7 @@ async function apiJson<T>(url: string, init?: RequestInit, allowAuth401 = false)
       });
     } finally {
       clearTimeout(timer);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
+      lifecycleSignal?.removeEventListener('abort', onLifecycleAbort);
     }
   }
 
@@ -465,9 +624,128 @@ async function apiJson<T>(url: string, init?: RequestInit, allowAuth401 = false)
   });
 }
 
+async function apiJson<T>(url: string, init?: ApiJsonRequestOptions, allowAuth401 = false): Promise<T> {
+  const {
+    timeoutMs: explicitTimeoutMs,
+    maxAttempts: explicitMaxAttempts,
+    idempotent: explicitIdempotent,
+    signal: externalSignal,
+    ...fetchInit
+  } = init ?? {};
+
+  if (externalSignal?.aborted) {
+    throw normalizeAbortReason(externalSignal.reason, 'Permintaan dibatalkan sebelum dikirim.');
+  }
+
+  const isHealthCheck = url === '/api/health' || url.startsWith('/api/health?');
+  const method = String(fetchInit.method ?? 'GET').toUpperCase();
+  const allowRetry = isIdempotentRequest(method, url, explicitIdempotent);
+  const requestBotId = currentActiveBotId;
+  const requestEpoch = currentBotContextEpoch;
+  const requestRole = activeBusinessRole;
+  const scopedToBot = isBotScopedPath(url);
+
+  if (!isHealthCheck) {
+    const snap = backendReliability.getSnapshot();
+    if (!snap.ready || (isLocalEmbeddedAndroidMode() && !isLocalEmbeddedRuntimeReady())) {
+      const readyRes = await backendReliability.waitForReady({ timeoutMs: 8_000 });
+      if (!readyRes.ok) {
+        const msg = isLocalEmbeddedAndroidMode()
+          ? getLocalEmbeddedUnavailableError().message
+          : readyRes.errorMessage || 'Backend Node.js belum siap menerima permintaan.';
+        throw new CuyaraClassifiedError({
+          message: msg,
+          domain: 'BACKEND',
+          category: readyRes.errorCategory ?? 'BACKEND_STARTING',
+          httpStatus: readyRes.httpStatus ?? null,
+          retryable: true,
+          endpoint: url,
+        });
+      }
+      if (externalSignal?.aborted) {
+        throw normalizeAbortReason(externalSignal.reason, 'Permintaan dibatalkan saat menunggu backend siap.');
+      }
+    }
+  }
+
+  const timeoutMs = resolveRequestTimeoutMs(url, explicitTimeoutMs);
+  const maxAttempts = resolveMaxAttempts(url, allowRetry, explicitMaxAttempts);
+
+  const canDeduplicateGet =
+    method === 'GET' &&
+    fetchInit.body === undefined &&
+    !hasCustomHeaders(fetchInit.headers) &&
+    !isHealthCheck;
+
+  if (canDeduplicateGet) {
+    const tokenKey = getSessionToken() ?? '';
+    const dedupeKey = `${requestBotId}::${requestEpoch}::${requestRole}::${tokenKey}::${timeoutMs}::${maxAttempts}::${allowAuth401 ? '1' : '0'}::${url}`;
+    const existing = inFlightControlGets.get(dedupeKey) as InFlightControlGetEntry<T> | undefined;
+    if (existing && !existing.settled && !existing.controller.signal.aborted) {
+      return awaitSharedControlGet(existing, externalSignal ?? undefined);
+    }
+
+    const sharedController = new AbortController();
+    const entry: InFlightControlGetEntry<T> = {
+      dedupeKey,
+      scopedToBot,
+      requestBotId,
+      controller: sharedController,
+      promise: Promise.resolve(undefined as unknown as T),
+      waiters: 0,
+      settled: false,
+      cleanup: () => {
+        if (entry.settled || (entry.waiters <= 0 && entry.controller.signal.aborted)) {
+          if (inFlightControlGets.get(dedupeKey) === entry) {
+            inFlightControlGets.delete(dedupeKey);
+          }
+        }
+      },
+    };
+    entry.promise = executeControlApiRequest<T>({
+      url,
+      fetchInit,
+      allowAuth401,
+      requestBotId,
+      requestEpoch,
+      scopedToBot,
+      requestRole,
+      timeoutMs,
+      maxAttempts,
+      allowRetry,
+      lifecycleSignal: sharedController.signal,
+    }).finally(() => {
+      entry.settled = true;
+      if (inFlightControlGets.get(dedupeKey) === entry) {
+        inFlightControlGets.delete(dedupeKey);
+      }
+    });
+    inFlightControlGets.set(dedupeKey, entry as InFlightControlGetEntry<unknown>);
+    return awaitSharedControlGet(entry, externalSignal ?? undefined);
+  }
+
+  return executeControlApiRequest<T>({
+    url,
+    fetchInit,
+    allowAuth401,
+    requestBotId,
+    requestEpoch,
+    scopedToBot,
+    requestRole,
+    timeoutMs,
+    maxAttempts,
+    allowRetry,
+    lifecycleSignal: externalSignal ?? undefined,
+  });
+}
+
 export const controlApiClient = {
   // Plugins Registry & Developer Center
-  getPluginRegistry: () => apiJson<PluginRegistrySnapshot>('/api/bot/plugins/registry'),
+  getPluginRegistry: (options?: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    maxAttempts?: number;
+  }) => apiJson<PluginRegistrySnapshot>('/api/bot/plugins/registry', options),
   reloadPluginRegistry: () =>
     apiJson<PluginRegistrySnapshot>('/api/bot/plugins/registry/reload', { method: 'POST' }),
   bulkTogglePlugins: (enabled: boolean) =>
@@ -1097,8 +1375,10 @@ export const controlApiClient = {
           : {}),
       }),
     }),
-  getAnalytics: () => apiJson<AnalyticsSnapshot>('/api/bot/analytics'),
-  getSystemMonitor: () => apiJson<SystemMonitorSnapshot>('/api/bot/monitor'),
+  getAnalytics: (options?: { signal?: AbortSignal; timeoutMs?: number; maxAttempts?: number }) =>
+    apiJson<AnalyticsSnapshot>('/api/bot/analytics', options),
+  getSystemMonitor: (options?: { signal?: AbortSignal; timeoutMs?: number; maxAttempts?: number }) =>
+    apiJson<SystemMonitorSnapshot>('/api/bot/monitor', options),
   getRuntimeIntelligence: () => apiJson<RuntimeIntelligenceSnapshot>('/api/system/intelligence'),
   getRuntimeDiagnosticReport: () =>
     apiJson<RuntimeIntelligenceDiagnosticReport>('/api/system/intelligence/report'),
@@ -1174,8 +1454,14 @@ export const controlApiClient = {
   setActiveBotContext: (botId: string) => {
     const next = (botId || 'default').trim() || 'default';
     if (next !== currentActiveBotId) {
+      const prevBotId = currentActiveBotId;
       currentActiveBotId = next;
       currentBotContextEpoch += 1;
+      for (const [key, entry] of inFlightControlGets.entries()) {
+        if (entry.scopedToBot && entry.requestBotId === prevBotId) {
+          inFlightControlGets.delete(key);
+        }
+      }
     }
   },
   getActiveBotContext: () => currentActiveBotId,

@@ -23,8 +23,9 @@
    - Trigger GitHub Actions workflow `.github/workflows/ci-build.yml` (`main` push or `workflow_dispatch` with `require_release_signing: true`).
    - Confirm Debug and signed Release APKs (`CUYARA.Core.v1.0.0.1.apk` + `.apk.sha256`) build cleanly, pass `apksigner` SHA-256 (`5C:60:50:9C:4D:B3:A5:2F:54:55:2B:06:E0:97:96:18:03:3A:05:DE:04:7D:6E:D2:E3:F4:16:37:7F:8C:52:DE`), ship `arm64-v8a` only, and pass 16 KB ELF page alignment.
 
-4. **Quick Post-Fix Physical Device Verification & Approved `v1.0.0` Public Tag**:
-   - Install the updated APK alongside `com.cuyara.lite` (confirm zero conflicts/shared data).
-   - Re-verify the updated **Stop Bot** behavior on device: press **Stop Bot** → confirm Dashboard shows zero disconnect/error banner at the top → close/reopen app → reboot phone → confirm bot remains `STOPPED` and Dashboard stays clean → press **Start Bot** → confirm saved session reconnects without re-pairing.
+4. **Physical Device Verification (First-Time Pairing + Stop Bot) & Approved `v1.0.0` Public Tag**:
+   - Install the updated APK cleanly alongside `com.cuyara.lite` (confirm zero conflicts/shared data).
+   - Verify **Fresh-Install First-Time Pairing**: press Start/QR/Pairing Code on first launch without ever needing manual **Reconnect**; confirm zero `[backend] backend_timeout ... /api/bot/plugins/registry : signal is aborted without reason` logs and confirm Plugin Registry shows actual loading/error/ready state on the Dashboard.
+   - Re-verify **Stop Bot** behavior on device: press **Stop Bot** → confirm Dashboard shows zero disconnect/error banner at the top → close/reopen app → reboot phone → confirm bot remains `STOPPED` and Dashboard stays clean → press **Start Bot** → confirm saved session reconnects without re-pairing.
    - Only after the above checks pass and you explicitly approve releasing, create & push tag `v1.0.0` so `.github/workflows/ci-build.yml` publishes `CUYARA.Core.v1.0.0.1.apk` + `.apk.sha256` and syncs `docs/distribution/README.md`, `docs/distribution/CHANGELOG.md`, and `docs/distribution/assets/**` to `itsmecuya/CUYARA-Core`.
 

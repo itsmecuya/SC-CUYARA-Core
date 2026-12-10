@@ -46,8 +46,12 @@ import {
 } from './core/apiBase';
 import {
   backendReliability,
+  createInitialPluginRegistryLoadState,
+  createLifecycleAbortReason,
+  isLifecycleAbortError,
   StaleBotContextError,
   type BackendReliabilitySnapshot,
+  type PluginRegistryLoadState,
 } from './core/backendReliability';
 import {
   hasPersistedBotSession,
@@ -298,6 +302,10 @@ export default function App() {
   const [systemMonitor, setSystemMonitor] = useState<SystemMonitorSnapshot | null>(null);
   const [analyticsSnapshot, setAnalyticsSnapshot] = useState<AnalyticsSnapshot | null>(null);
   const [pluginRegistry, setPluginRegistry] = useState<PluginRegistrySnapshot | null>(null);
+  const [pluginRegistryState, setPluginRegistryState] = useState<PluginRegistryLoadState>(() =>
+    createInitialPluginRegistryLoadState()
+  );
+  const pluginRegistryAbortRef = useRef<AbortController | null>(null);
   const [corePrefs, setCorePrefs] = useState<CoreUiPreferences>(() => loadCorePreferences());
   const logRetentionLimitRef = useRef<number>(corePrefs.logRetentionLimit);
   useEffect(() => {
@@ -712,43 +720,80 @@ export default function App() {
     };
   }, []);
 
-  const refreshBridgeState = useCallback(async () => {
+  const refreshPluginRegistry = useCallback(async () => {
+    if (isMock || !(bridge instanceof WebBackendBotBridge)) return;
+    const targetBotId = activeBotIdRef.current;
+    pluginRegistryAbortRef.current?.abort(
+      createLifecycleAbortReason('Superseded by newer Plugin Registry refresh')
+    );
+    const controller = new AbortController();
+    pluginRegistryAbortRef.current = controller;
+
+    setPluginRegistryState((prev) => ({
+      ...prev,
+      status: 'LOADING',
+      errorMessage: null,
+      lastAttemptAtMs: Date.now(),
+    }));
+
+    try {
+      const nextPluginRegistry = await controlApiClient.getPluginRegistry({
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || activeBotIdRef.current !== targetBotId) {
+        return;
+      }
+      const now = Date.now();
+      setPluginRegistry(nextPluginRegistry);
+      setPluginRegistryState({
+        status: 'READY',
+        errorMessage: null,
+        lastAttemptAtMs: now,
+        lastLoadedAtMs: now,
+        retryCount: 0,
+      });
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        isLifecycleAbortError(err) ||
+        err instanceof StaleBotContextError ||
+        activeBotIdRef.current !== targetBotId
+      ) {
+        return;
+      }
+      const now = Date.now();
+      const errMsg =
+        err instanceof Error ? err.message : 'Gagal memuat Plugin Registry dari server.';
+      setPluginRegistryState((prev) => ({
+        status: 'ERROR',
+        errorMessage: errMsg,
+        lastAttemptAtMs: now,
+        lastLoadedAtMs: prev.lastLoadedAtMs,
+        retryCount: prev.retryCount + 1,
+      }));
+    } finally {
+      if (pluginRegistryAbortRef.current === controller) {
+        pluginRegistryAbortRef.current = null;
+      }
+    }
+  }, [bridge, isMock]);
+
+  useEffect(() => {
+    return () => {
+      pluginRegistryAbortRef.current?.abort(createLifecycleAbortReason('App unmounted'));
+      pluginRegistryAbortRef.current = null;
+    };
+  }, []);
+
+  const refreshCoreBridgeState = useCallback(async () => {
     const targetBotId = activeBotIdRef.current;
     try {
-      const [
-        nextConfig,
-        nextInfo,
-        nextContacts,
-        nextMedia,
-        nextLogs,
-        nextPlugins,
-        nextMonitor,
-        nextAnalytics,
-        nextPluginRegistry,
-      ] = await Promise.all([
+      const [nextConfig, nextInfo, nextLogs, nextPlugins] = await Promise.all([
         bridge.getBotConfig().catch(() => null),
         bridge.getBotInfo().catch(() => null),
-        (bridge.getContactsPage
-          ? bridge.getContactsPage({ limit: 100, offset: 0 }).then((r) => r.items)
-          : bridge.getContacts()
-        ).catch(() => null),
-        (bridge.getCapturedMediaPage
-          ? bridge.getCapturedMediaPage({ limit: 30, offset: 0 }).then((r) => r.items)
-          : bridge.getCapturedMedia()
-        ).catch(() => null),
         bridge.getLogs ? bridge.getLogs().catch(() => null) : Promise.resolve(null),
         bridge.getPlugins ? bridge.getPlugins().catch(() => null) : Promise.resolve(null),
-        !isMock && bridge instanceof WebBackendBotBridge
-          ? controlApiClient.getSystemMonitor().catch(() => null)
-          : Promise.resolve(null),
-        !isMock && bridge instanceof WebBackendBotBridge
-          ? controlApiClient.getAnalytics().catch(() => null)
-          : Promise.resolve(null),
-        !isMock && bridge instanceof WebBackendBotBridge
-          ? controlApiClient.getPluginRegistry().catch(() => null)
-          : Promise.resolve(null),
       ]);
-      // Prevent older slow response from overwriting newly selected bot context
       if (activeBotIdRef.current !== targetBotId) {
         return;
       }
@@ -760,23 +805,8 @@ export default function App() {
         setInfoHydrated(true);
         setQrData(nextInfo.lastQrData ?? null);
       }
-      if (Array.isArray(nextContacts)) {
-        setContacts(nextContacts);
-      }
-      if (Array.isArray(nextMedia)) {
-        setCapturedMedia(nextMedia);
-      }
       if (nextPlugins) {
         setPlugins(nextPlugins);
-      }
-      if (nextMonitor) {
-        setSystemMonitor(nextMonitor);
-      }
-      if (nextAnalytics) {
-        setAnalyticsSnapshot(nextAnalytics);
-      }
-      if (nextPluginRegistry) {
-        setPluginRegistry(nextPluginRegistry);
       }
       if (Array.isArray(nextLogs)) {
         setLogs(
@@ -792,7 +822,50 @@ export default function App() {
       }
       // Keep last valid state on transient fetch error
     }
-  }, [bridge, isMock]);
+  }, [bridge]);
+
+  const refreshAuxiliaryState = useCallback(async () => {
+    const targetBotId = activeBotIdRef.current;
+    try {
+      const [contactsRes, mediaRes, monitorRes, analyticsRes] = await Promise.allSettled([
+        bridge.getContactsPage
+          ? bridge.getContactsPage({ limit: 100, offset: 0 }).then((r) => r.items)
+          : bridge.getContacts(),
+        bridge.getCapturedMediaPage
+          ? bridge.getCapturedMediaPage({ limit: 30, offset: 0 }).then((r) => r.items)
+          : bridge.getCapturedMedia(),
+        !isMock && bridge instanceof WebBackendBotBridge
+          ? controlApiClient.getSystemMonitor()
+          : Promise.resolve(null),
+        !isMock && bridge instanceof WebBackendBotBridge
+          ? controlApiClient.getAnalytics()
+          : Promise.resolve(null),
+      ]);
+      void refreshPluginRegistry();
+      if (activeBotIdRef.current !== targetBotId) {
+        return;
+      }
+      if (contactsRes.status === 'fulfilled' && Array.isArray(contactsRes.value)) {
+        setContacts(contactsRes.value);
+      }
+      if (mediaRes.status === 'fulfilled' && Array.isArray(mediaRes.value)) {
+        setCapturedMedia(mediaRes.value);
+      }
+      if (monitorRes.status === 'fulfilled' && monitorRes.value) {
+        setSystemMonitor(monitorRes.value);
+      }
+      if (analyticsRes.status === 'fulfilled' && analyticsRes.value) {
+        setAnalyticsSnapshot(analyticsRes.value);
+      }
+    } catch {
+      // Auxiliary telemetry and plugin registry errors never interrupt core runtime
+    }
+  }, [bridge, isMock, refreshPluginRegistry]);
+
+  const refreshBridgeState = useCallback(async () => {
+    await refreshCoreBridgeState();
+    void refreshAuxiliaryState();
+  }, [refreshAuxiliaryState, refreshCoreBridgeState]);
 
   const refreshMultiBots = useCallback(async () => {
     if (isMock || !(bridge instanceof WebBackendBotBridge)) return;
@@ -937,6 +1010,11 @@ export default function App() {
       if (changed) {
         setLogs([]);
         setQrData(null);
+        pluginRegistryAbortRef.current?.abort(
+          createLifecycleAbortReason('Switched active bot context')
+        );
+        setPluginRegistry(null);
+        setPluginRegistryState(createInitialPluginRegistryLoadState());
       }
       controlApiClient.setActiveBotContext(nextBotId);
       bridge.setActiveBotId(nextBotId);
@@ -1142,7 +1220,8 @@ export default function App() {
 
       await bridge.startBot();
       setInfoHydrated(true);
-      await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+      await Promise.all([refreshCoreBridgeState(), refreshMultiBots()]);
+      void refreshAuxiliaryState();
       const postStartInfo = await bridge.getBotInfo().catch(() => null);
       if (postStartInfo) {
         setInfo(postStartInfo);
@@ -1186,7 +1265,8 @@ export default function App() {
       } else {
         await bridge.startBot();
       }
-      await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+      await Promise.all([refreshCoreBridgeState(), refreshMultiBots()]);
+      void refreshAuxiliaryState();
     } catch (err) {
       const msg =
         err instanceof Error
@@ -1207,7 +1287,7 @@ export default function App() {
     try {
       await bridge.stopBot();
       setInfoHydrated(true);
-      await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+      await Promise.all([refreshCoreBridgeState(), refreshMultiBots()]);
     } catch (err) {
       setActionFeedback({
         tone: 'error',
@@ -1248,7 +1328,8 @@ export default function App() {
     try {
       await bridge.reconnectBot();
       setInfoHydrated(true);
-      await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+      await Promise.all([refreshCoreBridgeState(), refreshMultiBots()]);
+      void refreshAuxiliaryState();
     } catch (err) {
       setActionFeedback({
         tone: 'error',
@@ -1269,7 +1350,8 @@ export default function App() {
     setBusy(true);
     try {
       await bridge.requestPairingCode(phoneNumber);
-      await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+      await Promise.all([refreshCoreBridgeState(), refreshMultiBots()]);
+      void refreshAuxiliaryState();
     } catch (err) {
       const msg =
         err instanceof Error
@@ -1290,7 +1372,7 @@ export default function App() {
     try {
       await bridge.deleteSession();
       setInfoHydrated(true);
-      await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+      await Promise.all([refreshCoreBridgeState(), refreshMultiBots()]);
     } catch (err) {
       setActionFeedback({
         tone: 'error',
@@ -2387,6 +2469,8 @@ export default function App() {
                     systemMonitor={systemMonitor}
                     analyticsSnapshot={analyticsSnapshot}
                     pluginSnapshot={pluginRegistry}
+                    pluginRegistryState={pluginRegistryState}
+                    onRetryPluginRegistry={() => void refreshPluginRegistry()}
                     preferences={corePrefs}
                     onChangeExperienceMode={(mode) => handleUpdateCorePrefs({ experienceMode: mode })}
                     onOpenTechnicalDrawer={handleOpenTechnicalDrawer}

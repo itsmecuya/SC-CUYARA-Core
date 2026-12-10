@@ -371,7 +371,11 @@ export async function downloadSafeAudioFromUrl(
 
   for (let hops = 0; hops < 4; hops += 1) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), MEDIA_FETCH_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      const timeoutErr = new Error(`Audio download timed out after ${MEDIA_FETCH_TIMEOUT_MS}ms`);
+      timeoutErr.name = 'TimeoutError';
+      controller.abort(timeoutErr);
+    }, MEDIA_FETCH_TIMEOUT_MS);
     let response: Response;
     try {
       response = await fetch(currentUrl.toString(), {
@@ -882,7 +886,11 @@ export async function downloadPublicTikTokVideo(
 
   for (let hops = 0; hops < 7; hops += 1) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), MEDIA_FETCH_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      const timeoutErr = new Error(`TikTok page fetch timed out after ${MEDIA_FETCH_TIMEOUT_MS}ms`);
+      timeoutErr.name = 'TimeoutError';
+      controller.abort(timeoutErr);
+    }, MEDIA_FETCH_TIMEOUT_MS);
     let response: Response;
     try {
       response = await fetchFn(currentUrl.toString(), {
@@ -993,7 +1001,11 @@ export async function downloadPublicTikTokVideo(
       const oembedEndpoint = `https://www.tiktok.com/oembed?url=${encodeURIComponent(currentUrl.toString())}`;
       await validateFn(oembedEndpoint, 'TikTok oEmbed');
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 5000);
+      const t = setTimeout(() => {
+        const timeoutErr = new Error('TikTok oEmbed lookup timed out after 5000ms');
+        timeoutErr.name = 'TimeoutError';
+        ctrl.abort(timeoutErr);
+      }, 5000);
       try {
         const oeRes = await fetchFn(oembedEndpoint, {
           method: 'GET',
@@ -1028,7 +1040,11 @@ export async function downloadPublicTikTokVideo(
     try {
       let mediaUrl = await validateFn(mediaCandidate, 'Stream URL TikTok');
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), MEDIA_FETCH_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        const timeoutErr = new Error(`TikTok media stream download timed out after ${MEDIA_FETCH_TIMEOUT_MS}ms`);
+        timeoutErr.name = 'TimeoutError';
+        controller.abort(timeoutErr);
+      }, MEDIA_FETCH_TIMEOUT_MS);
       try {
         let resp: Response | null = null;
         for (let rHop = 0; rHop < 4; rHop += 1) {

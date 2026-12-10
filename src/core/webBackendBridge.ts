@@ -15,8 +15,12 @@ import {
   classifyApiFailure,
   computeBackoffDelayMs,
   createCorrelationId,
+  createTimeoutAbortReason,
   CuyaraClassifiedError,
   isIdempotentRequest,
+  isLifecycleAbortError,
+  isTimeoutAbortError,
+  normalizeAbortReason,
   StaleBotContextError,
   type BackendReliabilityController,
 } from './backendReliability';
@@ -94,6 +98,19 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
   private botContextEpoch = 1;
   private backendReachable = true;
   private wsConnected = false;
+  private readonly inFlightGets = new Map<
+    string,
+    {
+      dedupeKey: string;
+      botId: string;
+      botEpoch: number;
+      controller: AbortController;
+      promise: Promise<unknown>;
+      waiters: number;
+      settled: boolean;
+      cleanup: () => void;
+    }
+  >();
 
   constructor(options?: WebBackendBotBridgeOptions) {
     this.reliability = options?.reliability ?? backendReliability;
@@ -151,8 +168,14 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
   setActiveBotId(botId: string): void {
     const clean = (botId || 'default').trim() || 'default';
     if (clean === this.activeBotId) return;
+    const prevBotId = this.activeBotId;
     this.activeBotId = clean;
     this.botContextEpoch += 1;
+    for (const [key, entry] of this.inFlightGets.entries()) {
+      if (entry.botId === prevBotId) {
+        this.inFlightGets.delete(key);
+      }
+    }
     this.cachedLogs = [];
     this.wsConnectAttempt = 0;
     this.setWsConnected(false);
@@ -446,6 +469,13 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
 
   dispose(): void {
     this.disposed = true;
+    const disposeReason = normalizeAbortReason('WebBackendBotBridge disposed');
+    for (const [key, entry] of this.inFlightGets.entries()) {
+      if (!entry.controller.signal.aborted) {
+        entry.controller.abort(disposeReason);
+      }
+      this.inFlightGets.delete(key);
+    }
     this.setWsConnected(false);
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
@@ -469,50 +499,101 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
     return `${url}${sep}botId=${encodeURIComponent(botId)}`;
   }
 
-  private async requestJson<T>(
-    url: string,
-    init?: RequestInit & { timeoutMs?: number; idempotent?: boolean; skipReadinessGate?: boolean }
-  ): Promise<T> {
-    const requestBotId = this.activeBotId;
-    const requestEpoch = this.botContextEpoch;
-    const method = String(init?.method ?? 'GET').toUpperCase();
-    const allowRetry = isIdempotentRequest(method, url, init?.idempotent);
+  private async sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+      throw normalizeAbortReason(signal.reason, 'Permintaan dibatalkan sebelum retry.');
+    }
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(normalizeAbortReason(signal?.reason, 'Permintaan dibatalkan saat menunggu retry.'));
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
 
-    if (!init?.skipReadinessGate) {
-      const snap = this.reliability.getSnapshot();
-      if (!snap.ready || (isLocalEmbeddedAndroidMode() && !isLocalEmbeddedRuntimeReady())) {
-        const probe = await this.reliability.waitForReady({ timeoutMs: this.readinessWaitMs });
-        if (!probe.ok) {
-          const msg = isLocalEmbeddedAndroidMode()
-            ? getLocalEmbeddedUnavailableError().message
-            : probe.errorMessage || 'Backend Node.js belum siap menerima permintaan.';
-          throw new CuyaraClassifiedError({
-            message: msg,
-            domain: 'BACKEND',
-            category: probe.errorCategory ?? 'BACKEND_STARTING',
-            httpStatus: probe.httpStatus ?? null,
-            retryable: true,
-            endpoint: url,
-          });
-        }
+  private async awaitSharedGet<T>(
+    entry: {
+      dedupeKey: string;
+      controller: AbortController;
+      promise: Promise<unknown>;
+      waiters: number;
+      settled: boolean;
+      cleanup: () => void;
+    },
+    externalSignal?: AbortSignal
+  ): Promise<T> {
+    if (externalSignal?.aborted) {
+      throw normalizeAbortReason(externalSignal.reason, 'Permintaan dibatalkan oleh pemanggil.');
+    }
+    entry.waiters += 1;
+    if (!externalSignal) {
+      try {
+        return (await entry.promise) as T;
+      } finally {
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        entry.cleanup();
       }
     }
 
-    const {
-      timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
-      signal: externalSignal,
-      idempotent: _idempotent,
-      skipReadinessGate: _skipGate,
-      ...fetchInit
-    } = init ?? {};
+    return await new Promise<T>((resolve, reject) => {
+      let settled = false;
+      const onExternalAbort = () => {
+        if (settled) return;
+        settled = true;
+        externalSignal.removeEventListener('abort', onExternalAbort);
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        const abortErr = normalizeAbortReason(
+          externalSignal.reason,
+          'Permintaan dibatalkan karena perubahan lifecycle.'
+        );
+        if (entry.waiters <= 0 && !entry.controller.signal.aborted) {
+          entry.controller.abort(abortErr);
+        }
+        entry.cleanup();
+        reject(abortErr);
+      };
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      entry.promise.then(
+        (value) => {
+          if (settled) return;
+          settled = true;
+          externalSignal.removeEventListener('abort', onExternalAbort);
+          entry.waiters = Math.max(0, entry.waiters - 1);
+          entry.cleanup();
+          resolve(value as T);
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          externalSignal.removeEventListener('abort', onExternalAbort);
+          entry.waiters = Math.max(0, entry.waiters - 1);
+          entry.cleanup();
+          reject(err);
+        }
+      );
+    });
+  }
 
+  private async executeRequestAttempts<T>(params: {
+    url: string;
+    fetchInit: RequestInit;
+    requestBotId: string;
+    requestEpoch: number;
+    allowRetry: boolean;
+    timeoutMs: number;
+    lifecycleSignal?: AbortSignal;
+  }): Promise<T> {
+    const { url, fetchInit, requestBotId, requestEpoch, allowRetry, timeoutMs, lifecycleSignal } = params;
     const maxAttempts = allowRetry ? 1 + this.maxIdempotentRetries : 1;
 
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      if (externalSignal?.aborted) {
-        const abortErr = new Error('Request aborted');
-        abortErr.name = 'AbortError';
-        throw abortErr;
+      if (lifecycleSignal?.aborted) {
+        throw normalizeAbortReason(lifecycleSignal.reason, 'Permintaan dibatalkan oleh pemanggil.');
       }
       if (requestEpoch !== this.botContextEpoch || requestBotId !== this.activeBotId) {
         throw new StaleBotContextError(requestBotId, this.activeBotId);
@@ -522,16 +603,21 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
       const controller = new AbortController();
       let timedOut = false;
 
-      const onExternalAbort = () => {
-        controller.abort();
+      const onLifecycleAbort = () => {
+        controller.abort(
+          normalizeAbortReason(
+            lifecycleSignal?.reason,
+            'Permintaan dibatalkan karena perubahan lifecycle.'
+          )
+        );
       };
-      externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+      lifecycleSignal?.addEventListener('abort', onLifecycleAbort, { once: true });
 
       const timer =
         timeoutMs > 0
           ? setTimeout(() => {
               timedOut = true;
-              controller.abort();
+              controller.abort(createTimeoutAbortReason(url, timeoutMs));
             }, timeoutMs)
           : null;
 
@@ -601,7 +687,7 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
 
           if (allowRetry && classified.retryable && attempt + 1 < maxAttempts) {
             const backoffMs = computeBackoffDelayMs(attempt, 350, 2200);
-            await new Promise((r) => setTimeout(r, backoffMs));
+            await this.sleepWithAbort(backoffMs, lifecycleSignal);
             continue;
           }
 
@@ -623,16 +709,34 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
         if (err instanceof StaleBotContextError || err instanceof CuyaraClassifiedError) {
           throw err;
         }
-        if ((err as { name?: string })?.name === 'AbortError' && !timedOut) {
-          throw err;
+        if (requestEpoch !== this.botContextEpoch || requestBotId !== this.activeBotId) {
+          throw new StaleBotContextError(requestBotId, this.activeBotId);
+        }
+        const abortedByCaller =
+          !timedOut &&
+          (Boolean(lifecycleSignal?.aborted) ||
+            isLifecycleAbortError(controller.signal.reason) ||
+            isLifecycleAbortError(err));
+        if (abortedByCaller) {
+          throw normalizeAbortReason(
+            lifecycleSignal?.aborted ? lifecycleSignal.reason : err,
+            'Permintaan dibatalkan karena perubahan lifecycle.'
+          );
         }
 
-        const isNetworkErr = !timedOut && err instanceof TypeError;
+        const effectiveTimeout =
+          timedOut || isTimeoutAbortError(controller.signal.reason) || isTimeoutAbortError(err);
+        const isNetworkErr = !effectiveTimeout && err instanceof TypeError;
+        const errMessage = effectiveTimeout
+          ? createTimeoutAbortReason(url, timeoutMs).message
+          : err instanceof Error
+            ? err.message
+            : undefined;
         const classified = classifyApiFailure({
           endpoint: url,
-          timedOut,
+          timedOut: effectiveTimeout,
           networkError: isNetworkErr,
-          message: err instanceof Error ? err.message : undefined,
+          message: errMessage,
           localRuntimeState: getLocalRuntimeStatus()?.state ?? null,
           correlationId,
         });
@@ -658,7 +762,7 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
 
         if (allowRetry && classified.retryable && attempt + 1 < maxAttempts) {
           const backoffMs = computeBackoffDelayMs(attempt, 350, 2200);
-          await new Promise((r) => setTimeout(r, backoffMs));
+          await this.sleepWithAbort(backoffMs, lifecycleSignal);
           continue;
         }
 
@@ -674,7 +778,7 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
         });
       } finally {
         if (timer) clearTimeout(timer);
-        externalSignal?.removeEventListener('abort', onExternalAbort);
+        lifecycleSignal?.removeEventListener('abort', onLifecycleAbort);
       }
     }
 
@@ -683,6 +787,112 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
       domain: 'BACKEND',
       category: 'BACKEND_UNREACHABLE',
       endpoint: url,
+    });
+  }
+
+  private async requestJson<T>(
+    url: string,
+    init?: RequestInit & { timeoutMs?: number; idempotent?: boolean; skipReadinessGate?: boolean }
+  ): Promise<T> {
+    const {
+      timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+      signal: externalSignal,
+      idempotent: explicitIdempotent,
+      skipReadinessGate,
+      ...fetchInit
+    } = init ?? {};
+
+    if (externalSignal?.aborted) {
+      throw normalizeAbortReason(externalSignal.reason, 'Permintaan dibatalkan sebelum dikirim.');
+    }
+
+    const requestBotId = this.activeBotId;
+    const requestEpoch = this.botContextEpoch;
+    const method = String(fetchInit.method ?? 'GET').toUpperCase();
+    const allowRetry = isIdempotentRequest(method, url, explicitIdempotent);
+
+    if (!skipReadinessGate) {
+      const snap = this.reliability.getSnapshot();
+      if (!snap.ready || (isLocalEmbeddedAndroidMode() && !isLocalEmbeddedRuntimeReady())) {
+        const probe = await this.reliability.waitForReady({ timeoutMs: this.readinessWaitMs });
+        if (!probe.ok) {
+          const msg = isLocalEmbeddedAndroidMode()
+            ? getLocalEmbeddedUnavailableError().message
+            : probe.errorMessage || 'Backend Node.js belum siap menerima permintaan.';
+          throw new CuyaraClassifiedError({
+            message: msg,
+            domain: 'BACKEND',
+            category: probe.errorCategory ?? 'BACKEND_STARTING',
+            httpStatus: probe.httpStatus ?? null,
+            retryable: true,
+            endpoint: url,
+          });
+        }
+        if (externalSignal?.aborted) {
+          throw normalizeAbortReason(
+            externalSignal.reason,
+            'Permintaan dibatalkan saat menunggu backend siap.'
+          );
+        }
+      }
+    }
+
+    const canDeduplicateGet =
+      method === 'GET' &&
+      fetchInit.body === undefined &&
+      !fetchInit.headers;
+
+    if (canDeduplicateGet) {
+      const tokenKey = getSessionToken() ?? '';
+      const dedupeKey = `${requestBotId}::${requestEpoch}::${tokenKey}::${timeoutMs}::${url}`;
+      const existing = this.inFlightGets.get(dedupeKey);
+      if (existing && !existing.settled && !existing.controller.signal.aborted) {
+        return this.awaitSharedGet<T>(existing, externalSignal ?? undefined);
+      }
+
+      const sharedController = new AbortController();
+      const entry = {
+        dedupeKey,
+        botId: requestBotId,
+        botEpoch: requestEpoch,
+        controller: sharedController,
+        promise: Promise.resolve(undefined as unknown),
+        waiters: 0,
+        settled: false,
+        cleanup: () => {
+          if (entry.settled || (entry.waiters <= 0 && entry.controller.signal.aborted)) {
+            if (this.inFlightGets.get(dedupeKey) === entry) {
+              this.inFlightGets.delete(dedupeKey);
+            }
+          }
+        },
+      };
+      entry.promise = this.executeRequestAttempts<T>({
+        url,
+        fetchInit,
+        requestBotId,
+        requestEpoch,
+        allowRetry,
+        timeoutMs,
+        lifecycleSignal: sharedController.signal,
+      }).finally(() => {
+        entry.settled = true;
+        if (this.inFlightGets.get(dedupeKey) === entry) {
+          this.inFlightGets.delete(dedupeKey);
+        }
+      });
+      this.inFlightGets.set(dedupeKey, entry);
+      return this.awaitSharedGet<T>(entry, externalSignal ?? undefined);
+    }
+
+    return this.executeRequestAttempts<T>({
+      url,
+      fetchInit,
+      requestBotId,
+      requestEpoch,
+      allowRetry,
+      timeoutMs,
+      lifecycleSignal: externalSignal ?? undefined,
     });
   }
 
