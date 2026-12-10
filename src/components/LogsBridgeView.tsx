@@ -241,13 +241,17 @@ export const LogsBridgeView: React.FC<LogsBridgeViewProps> = ({
   const isSocketReconnecting =
     !info.isMock &&
     !wsConnected &&
-    (info.connectionState === 'RECONNECTING' || info.connectionState === 'CONNECTING');
+    (info.connectionState === 'RECONNECTING' ||
+      info.connectionState === 'CONNECTING' ||
+      info.connectionState === 'NETWORK_OFFLINE');
 
   const connectionTone =
     info.connectionState === 'CONNECTED'
       ? 'text-[#34D399] border-[#10B981]/40 bg-[#10B981]/10'
       : info.connectionState === 'ERROR' || info.connectionState === 'LOGGED_OUT'
       ? 'text-[#FB7185] border-[#F43F5E]/40 bg-[#F43F5E]/10'
+      : info.connectionState === 'NETWORK_OFFLINE'
+      ? 'text-[#22D3EE] border-[#06B6D4]/40 bg-[#06B6D4]/10'
       : info.connectionState === 'RECONNECTING' ||
         info.connectionState === 'CONNECTING' ||
         info.connectionState === 'QR_REQUIRED' ||
@@ -374,8 +378,8 @@ export const LogsBridgeView: React.FC<LogsBridgeViewProps> = ({
             <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2">
               <p className="text-[10px] text-[#94A3B8]">WA Reconnect Recovery</p>
               <p className="font-semibold text-[#F1F5F9]">
-                {info.reconnectRecoveryStatus ?? 'IDLE'} · {info.reconnectAttempts}/
-                {info.maxReconnectAttempts ?? 12}
+                {info.reconnectRecoveryStatus ?? 'IDLE'} · #{info.reconnectAttempts ?? 0}
+                {info.networkState ? ` (${info.networkState})` : ''}
               </p>
             </div>
             <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2">

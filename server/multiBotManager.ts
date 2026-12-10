@@ -15,7 +15,7 @@ import {
   LocalOwnerSecurityManager,
   type LanDashboardController,
 } from './localSecurityManager.ts';
-import { RuntimeIntelligenceService } from './runtimeIntelligence.ts';
+import { RuntimeIntelligenceService, classifyIncidentCause } from './runtimeIntelligence.ts';
 import { CoreTelemetryBus } from './telemetryEventBus.ts';
 import { UserAuthManager } from './userAuthManager.ts';
 import type {
@@ -454,11 +454,13 @@ export class MultiBotManager {
       if (prev !== info.connectionState) {
         this.lastBotStates.set(rec.id, info.connectionState);
         if (info.connectionState === 'ERROR') {
+          const cause = classifyIncidentCause(info.lastError || '', 'WHATSAPP');
           this.runtimeIntelligence.recordIncident({
             subsystem: 'WHATSAPP',
             botId: rec.id,
+            cause,
             message: info.lastError || `Koneksi akun "${rec.label}" mengalami error.`,
-            countTowardCrashLoop: true,
+            countTowardCrashLoop: cause !== 'NETWORK_LOSS',
           });
         }
       }
@@ -784,11 +786,13 @@ export class MultiBotManager {
       if (prev !== info.connectionState) {
         this.lastBotStates.set(rec.id, info.connectionState);
         if (info.connectionState === 'ERROR') {
+          const cause = classifyIncidentCause(info.lastError || '', 'WHATSAPP');
           this.runtimeIntelligence.recordIncident({
             subsystem: 'WHATSAPP',
             botId: rec.id,
+            cause,
             message: info.lastError || `Koneksi akun "${rec.label}" mengalami error.`,
-            countTowardCrashLoop: true,
+            countTowardCrashLoop: cause !== 'NETWORK_LOSS',
           });
         }
       }
@@ -1010,7 +1014,11 @@ export class MultiBotManager {
     const mapNormalizedState = (info: BotRuntimeInfo): MultiAccountNormalizedState => {
       if (info.connectionState === 'CONNECTED') return 'CONNECTED';
       if (info.connectionState === 'ERROR' || info.connectionState === 'LOGGED_OUT') return 'ERROR';
-      if (info.connectionState === 'RECONNECTING' || info.runtimeState === 'RECONNECTING') {
+      if (
+        info.connectionState === 'RECONNECTING' ||
+        info.connectionState === 'NETWORK_OFFLINE' ||
+        info.runtimeState === 'RECONNECTING'
+      ) {
         return 'RECOVERING';
       }
       if (
@@ -1040,7 +1048,7 @@ export class MultiBotManager {
       let accountScore = 100;
       if (!rec.enabled) accountScore -= 15;
       if (info.connectionState === 'ERROR' || info.connectionState === 'LOGGED_OUT') accountScore -= 40;
-      else if (info.connectionState === 'RECONNECTING') accountScore -= 15;
+      else if (info.connectionState === 'RECONNECTING' || info.connectionState === 'NETWORK_OFFLINE') accountScore -= 12;
       else if (info.connectionState !== 'CONNECTED') accountScore -= 10;
       if (accIsolation?.locked) accountScore -= 30;
       else if ((accIsolation?.attemptsInWindow ?? 0) > 0) {
@@ -1124,6 +1132,61 @@ export class MultiBotManager {
     return primaryResult;
   }
 
+  async notifyAllBotsNetworkState(input: {
+    online: boolean;
+    transport?: string;
+    reason?: string;
+  }): Promise<{
+    online: boolean;
+    transport: string;
+    reconnectedIds: string[];
+    healthyIds: string[];
+    offlineWaitIds: string[];
+    skippedIds: string[];
+  }> {
+    const online = Boolean(input.online);
+    const transport = String(input.transport || (online ? 'ONLINE' : 'NONE')).toUpperCase();
+    const reconnectedIds: string[] = [];
+    const healthyIds: string[] = [];
+    const offlineWaitIds: string[] = [];
+    const skippedIds: string[] = [];
+
+    for (const rec of this.registryRecords) {
+      const rt = this.runtimes.get(rec.id);
+      if (!rt || !rec.enabled) {
+        skippedIds.push(rec.id);
+        continue;
+      }
+      try {
+        const outcome = await rt.notifyNetworkState({
+          online,
+          transport,
+          reason: input.reason,
+        });
+        if (outcome === 'RECONNECTED') {
+          reconnectedIds.push(rec.id);
+        } else if (outcome === 'HEALTHY') {
+          healthyIds.push(rec.id);
+        } else if (outcome === 'OFFLINE_WAIT') {
+          offlineWaitIds.push(rec.id);
+        } else {
+          skippedIds.push(rec.id);
+        }
+      } catch {
+        skippedIds.push(rec.id);
+      }
+    }
+
+    return {
+      online,
+      transport,
+      reconnectedIds,
+      healthyIds,
+      offlineWaitIds,
+      skippedIds,
+    };
+  }
+
   async reconnectEnabledBots(): Promise<{
     reconnectedIds: string[];
     healthyIds: string[];
@@ -1139,7 +1202,14 @@ export class MultiBotManager {
         continue;
       }
       try {
-        const outcome = await rt.recoverAfterNetworkChange();
+        const outcome =
+          rt.getInfo().networkOnline === false
+            ? await rt.notifyNetworkState({
+                online: true,
+                transport: 'ONLINE',
+                reason: 'network_recovered_trigger',
+              })
+            : await rt.recoverAfterNetworkChange();
         if (outcome === 'RECONNECTED') {
           reconnectedIds.push(rec.id);
         } else if (outcome === 'HEALTHY') {
@@ -1167,8 +1237,13 @@ export class MultiBotManager {
       ) {
         continue;
       }
-      const state = rt.getInfo().connectionState;
-      if (state === 'CONNECTED' || state === 'CONNECTING') {
+      const info = rt.getInfo();
+      const state = info.connectionState;
+      if (
+        state === 'CONNECTED' ||
+        state === 'CONNECTING' ||
+        (state === 'NETWORK_OFFLINE' && info.networkOnline === false)
+      ) {
         continue;
       }
       try {

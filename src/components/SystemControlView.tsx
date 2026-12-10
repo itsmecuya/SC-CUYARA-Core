@@ -967,6 +967,8 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                       className={`mt-1 text-sm font-bold ${
                         info.reconnectRecoveryStatus === 'EXHAUSTED'
                           ? 'text-[#FB7185]'
+                          : info.reconnectRecoveryStatus === 'WAITING_NETWORK'
+                          ? 'text-[#22D3EE]'
                           : info.reconnectRecoveryStatus === 'RECONNECTING'
                           ? 'text-[#FBBF24]'
                           : info.reconnectRecoveryStatus === 'RECOVERED'
@@ -980,7 +982,8 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                   <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
                     <p className="text-[10px] text-[#94A3B8]">Reconnect Attempts</p>
                     <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
-                      {info.reconnectAttempts} / {info.maxReconnectAttempts ?? 12}
+                      #{info.reconnectAttempts ?? 0}
+                      {info.networkState ? ` · ${info.networkState}` : ''}
                     </p>
                   </div>
                   <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
@@ -1090,6 +1093,11 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                   <p className="text-[10px] text-[#94A3B8]">WhatsApp Accounts</p>
                   <p className="mt-1 text-sm font-bold text-[#34D399] tabular-nums">
                     {intelligence.subsystems.waConnectedAccounts}/{intelligence.subsystems.waTotalAccounts} online
+                    {(intelligence.subsystems.waOfflineAccounts ?? 0) > 0 && (
+                      <span className="ml-1.5 text-xs font-normal text-[#FBBF24]">
+                        ({intelligence.subsystems.waOfflineAccounts} net-wait)
+                      </span>
+                    )}
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">

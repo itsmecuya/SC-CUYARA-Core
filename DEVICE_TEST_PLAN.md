@@ -1,15 +1,16 @@
-# DEVICE_TEST_PLAN.md — Rencana Pengujian Perangkat Fisik (Redmi Note 8 Pro · Android 13)
+# DEVICE_TEST_PLAN.md — Rencana Pengujian Perangkat Fisik CUYARA Core (`com.cuyara.core`)
 
-**Perangkat Target Awal:** Xiaomi Redmi Note 8 Pro  
-**Chipset / ABI:** MediaTek Helio G90T (`arm64-v8a`)  
-**OS Target:** Android 13 (API 33 — Custom/Port ROM berbasis Android 13 atau MIUI/HyperOS port)  
-**Aplikasi:** CUYARA Lite (`com.cuyara.lite`)
+**Aplikasi:** CUYARA Core (`com.cuyara.core`, Debug: `com.cuyara.core.debug`)
+**Perangkat Target Awal:** Xiaomi Redmi Note 8 Pro (atau perangkat Android 8.0–16+)
+**Chipset / ABI:** MediaTek Helio G90T (`arm64-v8a`, 16 KB ELF aligned untuk Android 15+)
+**Tema UI:** Obsidian Emerald Core (`#070B12`)
+**Pemisahan Mutlak:** CUYARA Core terpisah penuh dari `com.cuyara.lite` (penyimpanan `core_bot/`, `core_data/`, `core_downloads/`, `.keystore_core_master.enc`, serta sesi WhatsApp terpisah).
 
-> **Status Saat Ini:** Belum dieksekusi di perangkat fisik. Seluruh skenario di bawah ini wajib dijalankan setelah APK debug berhasil di-build di Android Studio.
+> **Status Saat Ini:** Belum dieksekusi di perangkat Android fisik karena sandbox tidak memiliki JDK, Android SDK, maupun perangkat USB ADB. Seluruh logika konektivitas, ketahanan sesi, dan UI browser telah diverifikasi terpadu via `tsx --test` (`276/276 PASS`).
 
 ---
 
-## 1. Persiapan Perangkat Redmi Note 8 Pro Sebelum Pengujian
+## 1. Persiapan Perangkat Android Sebelum Pengujian
 
 1. Aktifkan **Developer Options** → aktifkan **USB Debugging**.
 2. Sambungkan perangkat ke PC via USB dan verifikasi arsitektur ABI perangkat:
@@ -18,50 +19,42 @@
    adb shell getprop ro.build.version.release
    adb shell getprop ro.build.version.sdk
    ```
-   Pastikan `arm64-v8a` muncul di daftar ABI utama dan SDK terbaca `33` (Android 13).
-3. Siapkan kabel USB stabil karena MediaTek Helio G90T kerap mengalami sleep USB jika layar mati tanpa mode *Stay awake* saat logging Logcat.
+   Pastikan `arm64-v8a` muncul di daftar ABI utama.
+3. Bila `com.cuyara.lite` juga terpasang pada perangkat uji yang sama, catat bahwa instalasi `com.cuyara.core` / `com.cuyara.core.debug` wajib berjalan **berdampingan tanpa konflik** (`INSTALL_FAILED_CONFLICTING_PROVIDER` = FAIL).
 
 ---
 
-## 2. Fase Uji A — Build Readiness & WebView UI (Tanpa Javet/Baileys — Tahap Saat Ini)
+## 2. Fase Uji A — Build Readiness, WebView UI & Isolasi Paket
 
 | ID Uji | Skenario Pengujian | Prosedur Uji | Kriteria Lulus |
 |---|---|---|---|
-| **RN8P-01** | Instalasi & Launch APK Debug | `adb install -r app-debug.apk` lalu buka `CUYARA Lite` | Aplikasi terbuka dengan tema gelap `#09090B` (tanpa white flash), `SplashGate` muncul lalu masuk ke Dashboard tanpa crash. |
-| **RN8P-02** | Runtime Permission `POST_NOTIFICATIONS` (API 33) | Tekan tombol `Aktifkan Notifikasi` pada modal onboarding wajib saat app pertama dibuka | Dialog izin Android 13 muncul; bila ditolak permanen, fallback membuka Setelan Notifikasi aplikasi dan status ter-update saat kembali ke app (`onResume`). |
-| **RN8P-03** | WebViewAssetLoader & Aset `./assets/` | Inspect via `chrome://inspect/#devices` | Semua file CSS/JS (`./assets/index-*.js`, `./assets/index-*.css`) berstatus HTTP 200 di `https://appassets.androidplatform.net/assets/web/`. |
-| **RN8P-04** | Jujur Mode Mock Preview | Cek banner di atas konten utama | Banner `MODE MOCK ADAPTER PREVIEW` tampil; tidak ada klaim terhubung WhatsApp nyata. |
-| **RN8P-05** | `WebChromeClient.onShowFileChooser` (`Post Story`) | Buka tab `Post Story` → `Foto`/`Video`/`Audio` → pilih file dari galeri | Pemilih dokumen Android 13 terbuka dan mengembalikan nama file ke preview UI. |
-| **RN8P-06** | Rotasi Layar & Predictive Back | Putar perangkat portrait ↔ landscape dan tekan tombol/gestur Back | Layout menyesuaikan tanpa crash; Back menavigasi atau menutup app secara bersih. |
-| **RN8P-07** | Keamanan Penyimpanan Internal & `allowBackup` | `adb shell run-as com.cuyara.lite.debug ls -la files` & `dumpsys package` | Folder `auth_info_baileys`, `bot`, `downloads` ada di `filesDir`; `ALLOW_BACKUP` bernilai false; `localStorage` kosong dari data sesi. |
-| **RN8P-08** | Gate Wajib Izin Latar Belakang (`SystemReliabilityBridge`) | Buka pertama kali setelah install fresh; uji tombol Autostart MIUI, Penghemat Baterai, & Izin Aplikasi | Modal onboarding tidak bisa ditutup sebelum Notifikasi + Baterai Unrestricted aktif dan Autostart dikonfirmasi; tombol `Selesai & Jalankan Aplikasi` terbuka setelah semua siap. |
+| **CORE-DEV-01** | Instalasi & Launch APK (`com.cuyara.core`) | `adb install -r CUYARA.Core.v1.0.0.1.apk` (berdampingan dengan `com.cuyara.lite` bila ada) | Aplikasi terbuka dengan tema **Obsidian Emerald Core (`#070B12`)** tanpa white flash; tidak mengganggu aplikasi atau sesi `com.cuyara.lite`. |
+| **CORE-DEV-02** | Runtime Permission Android 12–13+ | Uji permintaan `POST_NOTIFICATIONS`, `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN` (saat cetak Bluetooth) | Dialog izin sistem tampil tepat guna; kembali dari Settings memperbarui status secara real-time di `onResume`. |
+| **CORE-DEV-03** | WebViewAssetLoader & Aset `./assets/` | Inspect via `chrome://inspect/#devices` | Seluruh bundel JS/CSS dimuat lokal status 200 tanpa error MIME atau CSP. |
+| **CORE-DEV-04** | Penyimpanan Terisolasi & `allowBackup=false` | Cek struktur direktori internal aplikasi via ADB | Direktori `core_bot`, `core_data`, `core_downloads`, dan `auth_info_baileys` berada terpisah di internal storage `com.cuyara.core`; `allowBackup=false`. |
+| **CORE-DEV-05** | Gate Wajib Izin Latar Belakang | Buka pertama kali setelah fresh install; uji tombol Autostart, Battery Unrestricted, & Lock Recent Apps | Modal onboarding menjaga agar service latar belakang dikonfigurasi sebelum operasi 24 jam. |
 
 ---
 
-## 3. Fase Uji B — Pengujian Khusus MIUI / OEM Background Killer (MediaTek Helio G90T · Android 13)
+## 3. Fase Uji B — Ketahanan Koneksi & Pemulihan Otomatis (`CORE-CONNECTION-RESILIENCE-01`)
 
-Karena Redmi Note 8 Pro (terutama pada ROM MIUI/port Android 13) memiliki task-killer agresif, pengujian berikut wajib dijalankan saat `BotForegroundService` diaktifkan pada Fase 2 (setelah Javet & Baileys terpasang):
-
-1. **Uji Tanpa Pengecualian OEM (Baseline):**
-   - Jalankan `BotForegroundService`, matikan layar selama 15 menit, lalu cek via `adb shell dumpsys activity services com.cuyara.lite`. Catat apakah service dimatikan oleh *MIUI PowerKeeper*.
-2. **Uji Dengan Konfigurasi Pengguna yang Sah (Dokumentasi Panduan User):**
-   - **Autostart / Background Autostart:** *Settings → Apps → Manage apps → CUYARA Lite → Autostart = ON*.
-   - **Battery Saver:** *Battery saver → No restrictions*.
-   - **Lock Recent Apps:** Kunci kartu CUYARA Lite dengan ikon gembok di layar *Recent Apps*.
-   - Matikan layar selama 30–60 menit; verifikasi notifikasi foreground service tetap hidup dan heartbeat WebSocket tetap berjalan.
-3. **Uji Thermal & Performa MediaTek Helio G90T:**
-   - Pantau pemakaian RAM V8/Javet Node.js (`adb shell dumpsys meminfo com.cuyara.lite`) saat menjalankan 15 fitur `CUYARA Lite` + unduh media status. Target: tidak terjadi OOM kill saat RAM bebas terbatas.
+| Skenario | Kondisi Uji | Prosedur Pengujian Fisik | Kriteria Lulus Wajib |
+|---|---|---|---|
+| **Skenario A — Matikan Internet Singkat (< 1 Menit)** | WhatsApp `CONNECTED` dengan sesi valid. | Matikan Wi-Fi & Data Seluler selama 30 detik, lalu aktifkan kembali. | UI bertransisi ke status `NETWORK_OFFLINE` ("Menunggu jaringan · Sesi tersimpan"); saat internet menyala, `ConnectivityManager.NetworkCallback` mengirim sinyal online → bot tersambung otomatis (`RECOVERED`) **tanpa tekan Start Bot** dan **tanpa pairing ulang**. |
+| **Skenario B — Matikan Internet Lama (15–30 Menit / Airplane Mode)** | WhatsApp `CONNECTED`. | Aktifkan Airplane Mode selama 15–30 menit, pantau logcat & Inspector Drawer. | `reconnectRecoveryStatus` bertahan di `WAITING_NETWORK` tanpa mengunci akun (`NO EXHAUSTED LOCK`), tanpa menghapus `creds.json` / `creds.json.bak`. Setelah Airplane Mode dimatikan, koneksi pulih otomatis. |
+| **Skenario C — Perpindahan Wi-Fi ↔ Data Seluler** | WhatsApp aktif di Wi-Fi. | Matikan Wi-Fi sehingga perangkat berpindah ke Data Seluler (4G/5G), lalu balik ke Wi-Fi. | Deteksi transport berubah (`WIFI` ↔ `CELLULAR`), stale socket tertutup bersih, koneksi pulih otomatis dalam hitungan detik tanpa error fatal. |
+| **Skenario D — Start Bot Saat Offline / Sedang Reconnect** | Status `NETWORK_OFFLINE` atau `RECONNECTING`. | Pengguna menekan tombol **Start Bot** atau **Reconnect**. | Tidak memunculkan error `Connection Terminated` dan tidak memutus socket handshake yang sedang berjalan; UI menampilkan informasi tenang bahwa sesi aman & menunggu/menghubungkan. |
+| **Skenario E — Restart Aplikasi & Reboot Perangkat** | Sesi WhatsApp valid sudah paired. | Force-close app atau reboot HP Android (`BOOT_COMPLETED` / buka ulang app). | `creds.json` terbaca atomik, jika file utama korup otomatis dipulihkan dari `creds.json.bak`, dan bot otomatis melanjutkan koneksi tanpa scan QR ulang. |
+| **Skenario F — Koneksi Digantikan Sesi Lain (`440`) & Logout Nyata (`401`)** | 1) Buka sesi konflik / simulasikan `440`; 2) Tekan *Keluar / Unlink Device* dari WhatsApp HP utama (`401`). | Uji keduanya terpisah. | Kode `440`: kredensial lokal **tetap dipertahankan**, tidak spam reconnect loop. Kode `401 loggedOut`: baru di sini kredensial dihapus penuh agar user pairing ulang secara sah. |
+| **Skenario G — `515 restartRequired` Setelah Pairing** | Pairing QR atau Pairing Code 8-digit baru selesai. | Amati perilaku tepat setelah kode berhasil ditautkan. | `creds.json` + `.bak` tersimpan atomik terlebih dahulu, lalu socket restart cepat (~800ms) masuk ke `CONNECTED`. |
+| **Skenario H — App Background / Layar Mati / OEM Doze** | `BotForegroundService` aktif. | Matikan layar HP 30–60 menit; cek `adb shell dumpsys activity services com.cuyara.core`. | Notifikasi foreground service tetap tampil, heartbeat tidak mati, dan saat internet sempat putus-nyambung di layar mati bot otomatis pulih. |
+| **Skenario I — Media Non-Regresi Saat & Setelah Offline** | Fitur Auto Read Story, View Once, Sticker, Unduh Media. | Uji saat bot pulih kembali pasca offline. | Seluruh fitur media, download, dan PDF/AI kembali bekerja normal tanpa duplikasi pengiriman pesan. |
+| **Skenario J — Isolasi Multi-Bot Saat Pemulihan Jaringan** | 2 akun bot: Bot Utama aktif + Bot Kedua dinonaktifkan/terpisah. | Matikan lalu nyalakan internet. | Hanya akun berstatus `enabled` & `desiredState=STARTED` yang dipulihkan; akun yang dimatikan/stopped tetap `STOPPED` dan sesi tidak tercampur. |
+| **Skenario K — Printer Thermal 58/80mm & LAN TCP 9100** | Printer Bluetooth paired / Printer LAN aktif. | Cetak struk POS, uji putus printer → Retry, cetak ulang (`[REPRINT]`), dan ekspor A4 Invoice. | Bluetooth RFCOMM SPP & TCP port 9100 mencetak karakter bersih dengan QR Order tanpa mengubah stok/transaksi. |
 
 ---
 
-## 4. Fase Uji C — Regresi Kompatibilitas Lintas Versi (Android 14–17)
+## 4. Fase Uji C — Regresi Lintas Versi Android (API 26–36)
 
-Setelah lolos di Redmi Note 8 Pro (Android 13):
-1. **Android 14 (API 34):** Verifikasi `startForeground(..., FOREGROUND_SERVICE_TYPE_DATA_SYNC)` tanpa `MissingForegroundServiceTypeException`.
-2. **Android 15 (API 35) & 16 (API 36):**
-   - Verifikasi **16 KB page size** pada perangkat/emulator 16 KB (wajib Javet >= v4.1.4).
-   - Verifikasi tidak ada tabrakan UI dengan status bar/navigasi (Edge-to-Edge `WindowInsets`).
-   - Simulasikan `onTimeout` 6 jam `dataSync` (`adb shell am compat enable ...` / uji lifecycle timeout) untuk memastikan service berhenti bersih tanpa merusak `creds.json`.
-3. **Android 17 (API 37):**
-   - Verifikasi `System.load()` native `.so` read-only (`useLegacyPackaging = false`) tidak melempar `UnsatisfiedLinkError`.
-   - Verifikasi resizability layar lebar (`sw >= 600dp` / multi-window split screen di Android 17).
+1. **Android 14 (API 34):** Verifikasi `startForeground(..., FOREGROUND_SERVICE_TYPE_DATA_SYNC)` bebas `MissingForegroundServiceTypeException`.
+2. **Android 15–16 (API 35–36):** Verifikasi **16 KB ELF alignment**, edge-to-edge `WindowInsets`, dan transisi aman bila OS men-trigger service timeout `dataSync`.

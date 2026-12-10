@@ -7,7 +7,32 @@ export type BotConnectionState =
   | 'PAIRING_CODE_REQUIRED'
   | 'CONNECTED'
   | 'RECONNECTING'
+  | 'NETWORK_OFFLINE'
   | 'LOGGED_OUT'
+  | 'ERROR';
+
+export type ConnectionNetworkState =
+  | 'UNKNOWN'
+  | 'ONLINE_WIFI'
+  | 'ONLINE_CELLULAR'
+  | 'ONLINE_OTHER'
+  | 'OFFLINE';
+
+export type ConnectionSessionState =
+  | 'NONE'
+  | 'UNREGISTERED'
+  | 'VALID'
+  | 'INVALID_LOGGED_OUT';
+
+export type UnifiedConnectionState =
+  | 'STOPPED'
+  | 'STARTING'
+  | 'NETWORK_OFFLINE'
+  | 'CONNECTING'
+  | 'CONNECTED'
+  | 'RECONNECTING'
+  | 'SESSION_INVALID'
+  | 'RECOVERY_FAILED'
   | 'ERROR';
 
 export type BotDesiredState = 'STARTED' | 'STOPPED';
@@ -84,6 +109,7 @@ export type CommandTriggerMode = 'PREFIX_OPTIONAL' | 'PREFIX_REQUIRED';
 export type ReconnectRecoveryStatus =
   | 'IDLE'
   | 'RECONNECTING'
+  | 'WAITING_NETWORK'
   | 'RECOVERED'
   | 'EXHAUSTED'
   | 'STOPPED';
@@ -345,6 +371,11 @@ export interface BotRuntimeInfo {
   cuyaraCoreVersion?: string;
   sourceRepository: string;
   connectionState: BotConnectionState;
+  unifiedConnectionState?: UnifiedConnectionState;
+  sessionState?: ConnectionSessionState;
+  networkState?: ConnectionNetworkState;
+  networkOnline?: boolean | null;
+  networkTransport?: string | null;
   desiredState?: BotDesiredState;
   runtimeState?: BotRuntimeLifecycleState;
   botOperational?: boolean;
@@ -354,6 +385,9 @@ export interface BotRuntimeInfo {
   reconnectAttempts?: number;
   maxReconnectAttempts?: number;
   reconnectRecoveryStatus?: ReconnectRecoveryStatus;
+  currentRetryDelayMs?: number | null;
+  nextRetryAtMs?: number | null;
+  recoveryResult?: string | null;
   lastReconnectReason?: string | null;
   lastDisconnectedAtMs?: number | null;
   lastRecoveredAtMs?: number | null;
@@ -708,6 +742,7 @@ export interface RuntimeIntelligenceSnapshot {
     waTotalAccounts: number;
     waConnectedAccounts: number;
     waReconnectingAccounts: number;
+    waOfflineAccounts?: number;
     waErrorAccounts: number;
     pluginsTotal: number;
     pluginsEnabled: number;

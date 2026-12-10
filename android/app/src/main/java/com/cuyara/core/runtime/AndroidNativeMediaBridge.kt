@@ -223,15 +223,15 @@ class AndroidNativeMediaBridge(
             val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             if (!transparent) {
-                canvas.drawColor(Color.parseColor("#09090B"))
+                canvas.drawColor(Color.parseColor("#070B12"))
             }
 
             val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#141217")
+                color = Color.parseColor("#0E1523")
                 style = Paint.Style.FILL
             }
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#E92E9A")
+                color = Color.parseColor("#10B981")
                 style = Paint.Style.STROKE
                 strokeWidth = 6f * scale
             }
@@ -240,13 +240,13 @@ class AndroidNativeMediaBridge(
             canvas.drawRoundRect(cardRect, 42f * scale, 42f * scale, borderPaint)
 
             val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#E92E9A")
+                color = Color.parseColor("#10B981")
                 style = Paint.Style.FILL
             }
             canvas.drawCircle(116f * scale, 256f * scale, 52f * scale, accentPaint)
 
             val triPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#F6F2F6")
+                color = Color.parseColor("#F1F5F9")
                 style = Paint.Style.FILL
             }
             val triPath = Path().apply {
@@ -279,7 +279,7 @@ class AndroidNativeMediaBridge(
             }
 
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#F6F2F6")
+                color = Color.parseColor("#F1F5F9")
                 textSize = 24f * scale
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER

@@ -264,8 +264,15 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <CoreStatTile
                   label={isId ? 'Status Koneksi WA' : 'WA Connection State'}
-                  value={botInfo.connectionState}
-                  tone={botInfo.connectionState === 'CONNECTED' ? 'emerald' : 'warning'}
+                  value={botInfo.unifiedConnectionState ?? botInfo.connectionState}
+                  tone={
+                    botInfo.connectionState === 'CONNECTED'
+                      ? 'emerald'
+                      : botInfo.connectionState === 'NETWORK_OFFLINE' ||
+                          botInfo.connectionState === 'RECONNECTING'
+                        ? 'cyan'
+                        : 'warning'
+                  }
                 />
                 <CoreStatTile
                   label={isId ? 'Pemulihan Reconnect' : 'Reconnect Status'}
@@ -273,12 +280,15 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                   tone="cyan"
                 />
                 <CoreStatTile
-                  label={isId ? 'Percobaan Reconnect' : 'Reconnect Attempts'}
-                  value={`${botInfo.reconnectAttempts ?? 0} / ${botInfo.maxReconnectAttempts ?? 12}`}
+                  label={isId ? 'Percobaan & Jaringan' : 'Attempts & Network'}
+                  value={`#${botInfo.reconnectAttempts ?? 0} · ${botInfo.networkState ?? 'UNKNOWN'}`}
                 />
                 <CoreStatTile
-                  label={isId ? 'Mode Transport' : 'Transport Mode'}
-                  value={isMockMode ? 'Web Preview Mock' : 'Baileys Real Socket'}
+                  label={isId ? 'Status Sesi Auth' : 'Auth Session State'}
+                  value={
+                    botInfo.sessionState ?? (botInfo.sessionExists ? 'VALID' : 'NONE')
+                  }
+                  tone={botInfo.sessionExists ? 'emerald' : 'warning'}
                 />
               </div>
 
@@ -292,12 +302,41 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                     <dd className="text-[#F1F5F9]">{botInfo.botId ?? 'default'}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
+                    <dt className="text-[#94A3B8]">Transport Mode:</dt>
+                    <dd className="text-[#CBD5E1]">
+                      {isMockMode ? 'Web Preview Mock' : 'Baileys Real Socket'}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
                     <dt className="text-[#94A3B8]">Detailed State:</dt>
                     <dd className="text-[#22D3EE]">{botInfo.detailedState ?? botInfo.connectionState}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#94A3B8]">Session Present:</dt>
-                    <dd className="text-[#F1F5F9]">{botInfo.sessionExists ? 'Yes (Isolated Core)' : 'No'}</dd>
+                    <dd className="text-[#F1F5F9]">
+                      {botInfo.sessionExists
+                        ? `Yes (${botInfo.sessionState ?? 'VALID'} · Isolated Core)`
+                        : 'No'}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-[#94A3B8]">Network Online:</dt>
+                    <dd className="text-[#F1F5F9]">
+                      {botInfo.networkOnline === false
+                        ? 'false (OFFLINE)'
+                        : botInfo.networkOnline === true
+                          ? `true (${botInfo.networkTransport ?? 'ONLINE'})`
+                          : 'UNKNOWN'}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-[#94A3B8]">Recovery Backoff:</dt>
+                    <dd className="text-[#CBD5E1]">
+                      {typeof botInfo.currentRetryDelayMs === 'number'
+                        ? `${Math.round(botInfo.currentRetryDelayMs / 1000)}s`
+                        : '-'}
+                      {botInfo.recoveryResult ? ` · ${botInfo.recoveryResult}` : ''}
+                    </dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#94A3B8]">Last Reconnect Reason:</dt>

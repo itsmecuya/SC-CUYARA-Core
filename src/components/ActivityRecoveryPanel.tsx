@@ -435,7 +435,7 @@ export const ErrorRecoveryCenterSection: React.FC<ErrorRecoveryCenterSectionProp
           />
           <CoreStatTile
             label={isId ? 'Status Reconnect WA' : 'WA Reconnect Status'}
-            value={`${botInfo.reconnectRecoveryStatus ?? 'IDLE'} (${botInfo.reconnectAttempts ?? 0}/${botInfo.maxReconnectAttempts ?? 12})`}
+            value={`${botInfo.reconnectRecoveryStatus ?? 'IDLE'} (#${botInfo.reconnectAttempts ?? 0}${botInfo.networkState ? ` · ${botInfo.networkState}` : ''})`}
             tone="cyan"
           />
           <CoreStatTile

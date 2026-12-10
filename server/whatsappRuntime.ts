@@ -13,10 +13,19 @@ import makeWASocket, {
 import type { Boom } from '@hapi/boom';
 import { Type } from '@google/genai';
 import pino from 'pino';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AuthSessionManager } from './authManager.ts';
 import { AutomationEngine } from './automationEngine.ts';
+import {
+  atomicWriteFileWithFsync,
+  classifyBaileysDisconnect,
+  computeResilientReconnectDelayMs,
+  normalizeConnectionNetworkState,
+  resolveConnectionSessionState,
+  resolveUnifiedConnectionState,
+} from './connectionResilience.ts';
 import { CommandHandler, isKnownWhatsAppCommand } from './commandHandler.ts';
 import {
   ConfigManager,
@@ -169,6 +178,8 @@ import type {
   CommandExecutionResult,
   ConfigProfile,
   ConnectionHistoryEvent,
+  ConnectionNetworkState,
+  ConnectionSessionState,
   ContactMonitorEntry,
   PaginatedContactsQuery,
   PaginatedContactsResponse,
@@ -207,6 +218,7 @@ import type {
   SystemMonitorSnapshot,
   SystemReliabilityReport,
   ThermalState,
+  UnifiedConnectionState,
   WebhookDeliveryLog,
   WebhookEndpoint,
   WhatsAppPrivacySettings,
@@ -262,6 +274,7 @@ export interface WhatsAppBotRuntimeOptions {
   telemetryBus?: CoreTelemetryBus;
   getSanitizedDiagnosticReport?: () => RuntimeIntelligenceDiagnosticReport | null;
   socketHealthProbe?: (sock: WASocket) => Promise<boolean>;
+  networkConnectivityProbe?: () => Promise<boolean>;
   createSocket?: (config: Parameters<typeof makeWASocket>[0]) => WASocket;
   pairingHandshakeTimeoutMs?: number;
   pairingCodeRequestTimeoutMs?: number;
@@ -679,6 +692,7 @@ export class WhatsAppBotRuntime {
   private privacyLastSyncedAtMs: number | null = null;
   private privacyLastSyncError: string | null = null;
   private readonly socketHealthProbe: (sock: WASocket) => Promise<boolean>;
+  private readonly networkConnectivityProbe: () => Promise<boolean>;
   private readonly socketFactory: (config: Parameters<typeof makeWASocket>[0]) => WASocket;
   private readonly pairingHandshakeTimeoutMs: number;
   private readonly pairingCodeRequestTimeoutMs: number;
@@ -705,6 +719,11 @@ export class WhatsAppBotRuntime {
   private reconnectAttempts = 0;
   private readonly maxReconnectAttempts = 12;
   private reconnectRecoveryStatus: ReconnectRecoveryStatus = 'IDLE';
+  private networkOnline: boolean | null = null;
+  private networkTransport = 'UNKNOWN';
+  private currentRetryDelayMs: number | null = null;
+  private nextRetryAtMs: number | null = null;
+  private recoveryResult: string | null = null;
   private lastReconnectReason: string | null = null;
   private lastDisconnectedAtMs: number | null = null;
   private lastRecoveredAtMs: number | null = null;
@@ -831,6 +850,8 @@ export class WhatsAppBotRuntime {
     );
     this.socketHealthProbe =
       options?.socketHealthProbe ?? ((sock) => this.defaultSocketHealthProbe(sock));
+    this.networkConnectivityProbe =
+      options?.networkConnectivityProbe ?? (() => this.defaultNetworkConnectivityProbe());
     this.socketFactory = options?.createSocket ?? makeWASocket;
     this.pairingHandshakeTimeoutMs = Math.max(
       20,
@@ -1482,17 +1503,14 @@ export class WhatsAppBotRuntime {
     this.stoppedByUser = stoppedByUser;
     this.desiredState = desiredState;
     try {
-      const tmp = `${this.lifecyclePath}.tmp`;
-      fs.writeFileSync(
-        tmp,
+      atomicWriteFileWithFsync(
+        this.lifecyclePath,
         JSON.stringify(
           { stoppedByUser, desiredState, updatedAtMs: Date.now() },
           null,
           2
-        ),
-        'utf8'
+        )
       );
-      fs.renameSync(tmp, this.lifecyclePath);
     } catch {
       // Non-fatal persistence failure
     }
@@ -1530,12 +1548,36 @@ export class WhatsAppBotRuntime {
     );
   }
 
-  private computeReconnectDelayMs(attempt: number, isRestartRequired = false): number {
-    if (isRestartRequired) return 800;
-    const base = 2000 * Math.pow(1.5, Math.min(Math.max(0, attempt - 1), 8));
-    const clamped = Math.min(60_000, base);
-    const jitterFactor = 0.85 + Math.random() * 0.3;
-    return Math.max(1000, Math.min(60_000, Math.round(clamped * jitterFactor)));
+  private computeReconnectDelayMs(
+    attempt: number,
+    isRestartRequired = false,
+    isOffline = false
+  ): number {
+    return computeResilientReconnectDelayMs({
+      attempt,
+      isRestartRequired,
+      isOffline,
+    });
+  }
+
+  private async defaultNetworkConnectivityProbe(): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        dns.promises.lookup('web.whatsapp.com'),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('DNS probe timeout')), 2500);
+          if (typeof (timer as { unref?: () => void }).unref === 'function') {
+            (timer as { unref: () => void }).unref();
+          }
+        }),
+      ]);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   private async defaultSocketHealthProbe(sock: WASocket): Promise<boolean> {
@@ -1557,6 +1599,9 @@ export class WhatsAppBotRuntime {
         }),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('Health probe ping timeout')), 3500);
+          if (typeof (timer as { unref?: () => void }).unref === 'function') {
+            (timer as { unref: () => void }).unref();
+          }
         }),
       ]);
       return true;
@@ -1686,6 +1731,24 @@ export class WhatsAppBotRuntime {
       }
     }
     const privacyCfg = sanitizePrivacySettings(this.configManager.get().privacySettings);
+    const sessionExists = this.authManager.isRegisteredSession();
+    const sessionState: ConnectionSessionState = resolveConnectionSessionState({
+      connectionState: this.connectionState,
+      hasRegisteredCreds: sessionExists,
+      hasCredsFile: this.authManager.hasCredsFile(),
+    });
+    const networkState: ConnectionNetworkState = normalizeConnectionNetworkState(
+      this.networkOnline,
+      this.networkTransport
+    );
+    const unifiedConnectionState: UnifiedConnectionState = resolveUnifiedConnectionState({
+      connectionState: this.connectionState,
+      desiredState: this.desiredState,
+      runtimeState: this.runtimeState,
+      sessionState,
+      networkState,
+      reconnectRecoveryStatus: this.reconnectRecoveryStatus,
+    });
     return {
       botId: this.botId,
       botLabel: this.botLabel,
@@ -1697,6 +1760,11 @@ export class WhatsAppBotRuntime {
       cuyaraCoreVersion: CUYARA_CORE_VERSION,
       sourceRepository: CUYARA_SOURCE_REPO,
       connectionState: this.connectionState,
+      unifiedConnectionState,
+      sessionState,
+      networkState,
+      networkOnline: this.networkOnline,
+      networkTransport: this.networkTransport,
       desiredState: this.desiredState,
       runtimeState: this.runtimeState,
       botOperational:
@@ -1710,6 +1778,9 @@ export class WhatsAppBotRuntime {
       reconnectAttempts: this.reconnectAttempts,
       maxReconnectAttempts: this.maxReconnectAttempts,
       reconnectRecoveryStatus: this.reconnectRecoveryStatus,
+      currentRetryDelayMs: this.currentRetryDelayMs,
+      nextRetryAtMs: this.nextRetryAtMs,
+      recoveryResult: this.recoveryResult,
       lastReconnectReason: this.lastReconnectReason,
       lastDisconnectedAtMs: this.lastDisconnectedAtMs,
       lastRecoveredAtMs: this.lastRecoveredAtMs,
@@ -1722,7 +1793,7 @@ export class WhatsAppBotRuntime {
       connectedPhone: this.connectedPhone,
       connectedName: this.connectedName,
       connectedJid: this.connectedJid,
-      sessionExists: this.authManager.isRegisteredSession(),
+      sessionExists,
       sessionDirectory: this.authManager.getSessionDirectory(),
       lastQrData: this.lastQrData,
       lastPairingCode: this.lastPairingCode,
@@ -4495,6 +4566,40 @@ export class WhatsAppBotRuntime {
       clearTimeout(this.stableConnectionTimer);
       this.stableConnectionTimer = null;
     }
+    this.currentRetryDelayMs = null;
+    this.nextRetryAtMs = null;
+  }
+
+  private scheduleReconnectAttempt(
+    delayMs: number,
+    expectedEpoch?: number
+  ): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.runtimeShuttingDown || this.stoppedByUser || this.desiredState === 'STOPPED') {
+      this.currentRetryDelayMs = null;
+      this.nextRetryAtMs = null;
+      return;
+    }
+    this.currentRetryDelayMs = delayMs;
+    this.nextRetryAtMs = Date.now() + delayMs;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.currentRetryDelayMs = null;
+      this.nextRetryAtMs = null;
+      if (this.stoppedByUser || this.runtimeShuttingDown || this.desiredState === 'STOPPED') return;
+      if (expectedEpoch !== undefined && expectedEpoch !== this.socketEpoch) return;
+      void this.flushPendingCredsSave().then(() => {
+        if (this.stoppedByUser || this.runtimeShuttingDown || this.desiredState === 'STOPPED') return;
+        if (expectedEpoch !== undefined && expectedEpoch !== this.socketEpoch) return;
+        void this.openSocket('RECONNECT');
+      });
+    }, delayMs);
+    if (typeof (this.reconnectTimer as { unref?: () => void }).unref === 'function') {
+      (this.reconnectTimer as { unref: () => void }).unref();
+    }
   }
 
   private scheduleQrExpiry(epoch: number): void {
@@ -4607,8 +4712,26 @@ export class WhatsAppBotRuntime {
       );
       return;
     }
-    if (this.connectionState === 'CONNECTED' || this.connectionState === 'CONNECTING') {
-      this.logger.push('INFO', 'CONNECTION', 'Socket bot sudah aktif atau sedang menghubungkan.');
+    if (this.connectionState === 'CONNECTED') {
+      this.persistStoppedByUser(false);
+      this.logger.push('INFO', 'CONNECTION', 'Socket bot sudah aktif terhubung.');
+      return;
+    }
+    if (this.connectionState === 'CONNECTING' && this.activeSocket) {
+      this.persistStoppedByUser(false);
+      this.logger.push('INFO', 'CONNECTION', 'Handshake WhatsApp sedang berlangsung; tidak memutus socket aktif.');
+      return;
+    }
+    if (this.connectionState === 'RECONNECTING') {
+      this.persistStoppedByUser(false);
+      if (this.activeSocket) {
+        this.logger.push('INFO', 'CONNECTION', 'Reconnect WhatsApp sedang berjalan.');
+        return;
+      }
+      // If waiting on a backoff timer without an active socket, promote to immediate reconnect cleanly.
+      this.clearTimers();
+      this.reconnectAttempts = 0;
+      await this.openSocket('RECONNECT');
       return;
     }
     if (!this.authManager.isRegisteredSession()) {
@@ -4623,6 +4746,30 @@ export class WhatsAppBotRuntime {
         'Start Bot ditahan: belum ada sesi WhatsApp yang tertaut. Arahkan pengguna ke halaman Pairing (QR atau Pairing Code).'
       );
       return;
+    }
+    if (this.connectionState === 'NETWORK_OFFLINE' || this.networkOnline === false) {
+      this.persistStoppedByUser(false);
+      const onlineNow = await this.networkConnectivityProbe().catch(() => false);
+      if (!onlineNow) {
+        this.networkOnline = false;
+        this.connectionState = 'NETWORK_OFFLINE';
+        this.runtimeState = 'RECONNECTING';
+        this.reconnectRecoveryStatus = 'WAITING_NETWORK';
+        this.lastError = null;
+        this.lastReconnectReason = 'Menunggu internet aktif kembali';
+        this.recoveryResult = 'WAITING_NETWORK';
+        this.emitStatusUpdate();
+        const probeDelayMs = this.computeReconnectDelayMs(Math.max(1, this.reconnectAttempts), false, true);
+        this.scheduleReconnectAttempt(probeDelayMs, this.socketEpoch);
+        this.logger.push(
+          'INFO',
+          'CONNECTION',
+          'Jaringan masih offline. Bot otomatis menyambung kembali saat internet aktif tanpa perlu pairing ulang.'
+        );
+        return;
+      }
+      this.networkOnline = true;
+      this.networkTransport = 'PROBE_ONLINE';
     }
     this.reconnectAttempts = 0;
     await this.openSocket('AUTO');
@@ -4978,6 +5125,86 @@ export class WhatsAppBotRuntime {
     await this.openSocket('RECONNECT');
   }
 
+  async notifyNetworkState(input: {
+    online: boolean;
+    transport?: string;
+    reason?: string;
+  }): Promise<'RECONNECTED' | 'HEALTHY' | 'OFFLINE_WAIT' | 'SKIPPED'> {
+    const prevOnline = this.networkOnline;
+    const nextOnline = Boolean(input.online);
+    this.networkOnline = nextOnline;
+    this.networkTransport = String(
+      input.transport || (nextOnline ? 'ONLINE' : 'OFFLINE')
+    ).toUpperCase();
+
+    if (!nextOnline) {
+      if (prevOnline !== false) {
+        this.logger.push(
+          'WARN',
+          'CONNECTION',
+          `[NETWORK_OFFLINE] Jaringan perangkat terputus (transport=${this.networkTransport}). Menjaga kredensial & menunggu internet kembali...`
+        );
+      }
+      if (
+        !this.botEnabled ||
+        this.desiredState !== 'STARTED' ||
+        this.stoppedByUser ||
+        this.pairingRequestInFlight !== null ||
+        this.pairingSocketPendingCode ||
+        !this.authManager.isRegisteredSession() ||
+        this.connectionState === 'LOGGED_OUT' ||
+        this.connectionState === 'QR_REQUIRED' ||
+        this.connectionState === 'PAIRING_CODE_REQUIRED'
+      ) {
+        return 'SKIPPED';
+      }
+
+      if (this.activeSocket) {
+        await this.closeCurrentSocket('Network offline detected');
+      } else {
+        this.clearTimers();
+      }
+
+      this.connectedSinceMs = null;
+      this.lastDisconnectedAtMs = Date.now();
+      this.lastReconnectReason = input.reason || 'Jaringan perangkat offline';
+      this.lastError = null;
+      this.runtimeState = 'RECONNECTING';
+      this.connectionState = 'NETWORK_OFFLINE';
+      this.detailedState = 'disconnected';
+      this.reconnectRecoveryStatus = 'WAITING_NETWORK';
+      this.recoveryResult = 'WAITING_NETWORK';
+      this.emitStatusUpdate();
+      const probeDelayMs = this.computeReconnectDelayMs(Math.max(1, this.reconnectAttempts + 1), false, true);
+      this.scheduleReconnectAttempt(probeDelayMs, this.socketEpoch);
+      return 'OFFLINE_WAIT';
+    }
+
+    if (prevOnline === false) {
+      this.logger.push(
+        'INFO',
+        'CONNECTION',
+        `[NETWORK_ONLINE] Internet aktif kembali (transport=${this.networkTransport}). Memicu pemulihan koneksi WhatsApp otomatis...`
+      );
+    }
+
+    if (
+      !this.botEnabled ||
+      this.desiredState !== 'STARTED' ||
+      this.stoppedByUser ||
+      !this.authManager.isRegisteredSession()
+    ) {
+      this.emitStatusUpdate();
+      return 'SKIPPED';
+    }
+
+    if (this.connectionState === 'NETWORK_OFFLINE' || this.reconnectTimer) {
+      this.clearTimers();
+      this.reconnectAttempts = 0;
+    }
+    return this.recoverAfterNetworkChange();
+  }
+
   async recoverAfterNetworkChange(): Promise<'RECONNECTED' | 'HEALTHY' | 'SKIPPED'> {
     if (this.networkRecoveryInFlight) {
       return this.networkRecoveryInFlight;
@@ -5029,6 +5256,7 @@ export class WhatsAppBotRuntime {
     if (this.connectionState === 'CONNECTED' && this.activeSocket) {
       const healthy = await this.socketHealthProbe(this.activeSocket).catch(() => false);
       if (healthy) {
+        this.recoveryResult = 'HEALTHY';
         return 'HEALTHY';
       }
       this.logger.push(
@@ -5038,6 +5266,7 @@ export class WhatsAppBotRuntime {
       );
       await this.closeCurrentSocket('Half-open socket after network change');
       this.reconnectAttempts = 0;
+      this.networkOnline = true;
       await this.openSocket('RECONNECT');
       return 'RECONNECTED';
     }
@@ -5046,10 +5275,14 @@ export class WhatsAppBotRuntime {
       this.connectionState === 'DISCONNECTED' ||
       this.connectionState === 'ERROR' ||
       this.connectionState === 'RECONNECTING' ||
+      this.connectionState === 'NETWORK_OFFLINE' ||
       !this.activeSocket
     ) {
       this.clearTimers();
       this.reconnectAttempts = 0;
+      if (this.networkOnline === false) {
+        this.networkOnline = true;
+      }
       await this.openSocket('RECONNECT');
       return 'RECONNECTED';
     }
@@ -5130,8 +5363,11 @@ export class WhatsAppBotRuntime {
         (intent === 'AUTO' || intent === 'RECONNECT') &&
         !this.stoppedByUser &&
         !this.runtimeShuttingDown &&
-        Boolean(this.activeSocket) &&
-        (this.connectionState === 'CONNECTED' || this.connectionState === 'CONNECTING')
+        (Boolean(this.activeSocket) || Boolean(this.reconnectTimer)) &&
+        (this.connectionState === 'CONNECTED' ||
+          this.connectionState === 'CONNECTING' ||
+          this.connectionState === 'RECONNECTING' ||
+          this.connectionState === 'NETWORK_OFFLINE')
       ) {
         return;
       }
@@ -5142,6 +5378,33 @@ export class WhatsAppBotRuntime {
         return;
       }
       this.persistStoppedByUser(false);
+
+      if (
+        (intent === 'AUTO' || intent === 'RECONNECT') &&
+        this.networkOnline === false &&
+        this.authManager.isRegisteredSession()
+      ) {
+        const probeOk = await this.networkConnectivityProbe().catch(() => false);
+        if (!probeOk) {
+          this.runtimeState = 'RECONNECTING';
+          this.connectionState = 'NETWORK_OFFLINE';
+          this.detailedState = 'disconnected';
+          this.reconnectRecoveryStatus = 'WAITING_NETWORK';
+          this.lastError = null;
+          this.lastReconnectReason = 'Menunggu internet aktif kembali';
+          this.recoveryResult = 'WAITING_NETWORK';
+          this.emitStatusUpdate();
+          const probeDelayMs = this.computeReconnectDelayMs(
+            Math.max(1, this.reconnectAttempts + 1),
+            false,
+            true
+          );
+          this.scheduleReconnectAttempt(probeDelayMs, this.socketEpoch);
+          return;
+        }
+        this.networkOnline = true;
+      }
+
       await this.closeCurrentSocket(`Starting intent ${intent}`);
 
       if ((intent === 'QR' || intent === 'QR_REFRESH') && !this.authManager.isRegisteredSession()) {
@@ -5178,46 +5441,49 @@ export class WhatsAppBotRuntime {
           return;
         }
         const reason = err instanceof Error ? err.message : 'Failed to initialize Baileys socket';
-        this.lastError = reason;
         this.lastDisconnectedAtMs = Date.now();
         this.lastReconnectReason = reason;
         if (!this.stoppedByUser && this.authManager.isRegisteredSession()) {
           this.reconnectAttempts += 1;
-          if (this.reconnectAttempts > this.maxReconnectAttempts) {
-            this.reconnectRecoveryStatus = 'EXHAUSTED';
-            this.runtimeState = 'ERROR';
-            this.connectionState = 'ERROR';
-            this.detailedState = 'error';
-            this.lastError = `Reconnect otomatis dihentikan setelah ${this.maxReconnectAttempts} percobaan (${reason}). Sesi auth tetap aman — gunakan Reconnect saat jaringan siap.`;
-            this.authManager.releaseProcessLock();
-            this.emitStatusUpdate();
-            this.logger.push('ERROR', 'CONNECTION', this.lastError);
-            return;
+          const classification = classifyBaileysDisconnect({
+            errorMessage: reason,
+            networkOnlineHint: this.networkOnline,
+          });
+          let isOffline = this.networkOnline === false || classification === 'NETWORK_OUTAGE';
+          if (isOffline && this.networkOnline === null) {
+            const onlineProbe = await this.networkConnectivityProbe().catch(() => false);
+            if (!onlineProbe) {
+              this.networkOnline = false;
+            } else {
+              isOffline = false;
+            }
           }
-          const delayMs = this.computeReconnectDelayMs(this.reconnectAttempts);
-          this.reconnectRecoveryStatus = 'RECONNECTING';
+          const delayMs = this.computeReconnectDelayMs(this.reconnectAttempts, false, isOffline);
+          this.reconnectRecoveryStatus = isOffline ? 'WAITING_NETWORK' : 'RECONNECTING';
           this.runtimeState = 'RECONNECTING';
-          this.connectionState = 'RECONNECTING';
-          this.detailedState = 'connecting';
+          this.connectionState = isOffline ? 'NETWORK_OFFLINE' : 'RECONNECTING';
+          this.detailedState = isOffline ? 'disconnected' : 'connecting';
+          this.lastError = isOffline ? null : reason;
+          this.recoveryResult = isOffline ? 'WAITING_NETWORK' : 'RETRY_SCHEDULED';
+          this.authManager.releaseProcessLock();
           this.emitStatusUpdate();
           this.logger.push(
             'WARN',
             'CONNECTION',
-            `Gagal inisialisasi socket (${reason}). Mencoba reconnect otomatis ${this.reconnectAttempts}/${this.maxReconnectAttempts} dalam ${(delayMs / 1000).toFixed(1)}s...`
+            isOffline
+              ? `[NETWORK_OFFLINE] Menunggu internet aktif (${reason}). Probe ulang dalam ${(delayMs / 1000).toFixed(1)}s...`
+              : `Gagal inisialisasi socket (${reason}). Reconnect otomatis #${this.reconnectAttempts} dalam ${(delayMs / 1000).toFixed(1)}s...`
           );
-          const scheduledEpoch = this.socketEpoch;
-          this.clearTimers();
-          this.reconnectTimer = setTimeout(() => {
-            if (scheduledEpoch !== this.socketEpoch || this.stoppedByUser) return;
-            void this.openSocket('RECONNECT');
-          }, delayMs);
+          this.scheduleReconnectAttempt(delayMs, this.socketEpoch);
           return;
         }
+        this.lastError = reason;
         this.reconnectRecoveryStatus = 'STOPPED';
         this.runtimeState = 'ERROR';
         this.connectionState = 'ERROR';
         this.detailedState = 'error';
         this.qrStatus = 'failed';
+        this.recoveryResult = 'FAILED';
         this.emitStatusUpdate();
         this.logger.push('ERROR', 'CONNECTION', `Gagal inisialisasi socket Baileys: ${reason}`);
       }
@@ -5585,7 +5851,13 @@ export class WhatsAppBotRuntime {
         return;
       }
 
-      if (statusCode === DisconnectReason.loggedOut) {
+      const classification = classifyBaileysDisconnect({
+        statusCode,
+        errorMessage,
+        networkOnlineHint: this.networkOnline,
+      });
+
+      if (classification === 'LOGGED_OUT') {
         this.authManager.clearAllAuthFiles();
         this.newsletterAutoFollow.resetForNewPairing();
         this.emitQrUpdate(null);
@@ -5595,12 +5867,14 @@ export class WhatsAppBotRuntime {
         this.connectedName = null;
         this.connectedJid = null;
         this.lastError = 'Sesi logged out dari perangkat WhatsApp (401). Perlu pairing ulang.';
+        this.recoveryResult = 'LOGGED_OUT';
         this.persistLifecycleState(true, 'STOPPED');
         this.reconnectRecoveryStatus = 'STOPPED';
         this.runtimeState = 'STOPPED';
         this.connectionState = 'LOGGED_OUT';
         this.detailedState = 'logged_out';
         this.authManager.releaseProcessLock();
+        this.activeSocket = null;
         this.emitStatusUpdate();
         this.logger.push(
           'WARN',
@@ -5610,8 +5884,36 @@ export class WhatsAppBotRuntime {
         return;
       }
 
-      const isRestartRequired = statusCode === DisconnectReason.restartRequired;
+      const isRestartRequired = classification === 'RESTART_REQUIRED';
       const hasRegisteredCreds = this.authManager.isRegisteredSession();
+
+      if (classification === 'SESSION_REPLACED' && hasRegisteredCreds) {
+        const staleSock = this.activeSocket;
+        this.activeSocket = null;
+        if (staleSock) {
+          queueMicrotask(() => {
+            try {
+              staleSock.ev.removeAllListeners('connection.update');
+              staleSock.ev.removeAllListeners('creds.update');
+              staleSock.ev.removeAllListeners('messages.upsert');
+              staleSock.end(new Error('connectionReplaced (440)'));
+            } catch {
+              // Ignore teardown errors.
+            }
+          });
+        }
+        this.authManager.releaseProcessLock();
+        this.reconnectRecoveryStatus = 'STOPPED';
+        this.runtimeState = 'STOPPED';
+        this.connectionState = 'DISCONNECTED';
+        this.detailedState = 'disconnected';
+        this.recoveryResult = 'SESSION_REPLACED';
+        this.lastError =
+          'Sesi WhatsApp digantikan oleh koneksi lain (440). Kredensial lokal tetap aman — tekan Reconnect jika ingin mengambil alih kembali.';
+        this.emitStatusUpdate();
+        this.logger.push('WARN', 'CONNECTION', this.lastError);
+        return;
+      }
 
       if (isRestartRequired || hasRegisteredCreds) {
         if (isRestartRequired) {
@@ -5619,40 +5921,53 @@ export class WhatsAppBotRuntime {
         } else {
           this.opsToolkit.recordDisconnect(Date.now());
         }
-        this.reconnectAttempts += 1;
-        if (!isRestartRequired && this.reconnectAttempts > this.maxReconnectAttempts) {
-          this.reconnectRecoveryStatus = 'EXHAUSTED';
-          this.runtimeState = 'ERROR';
-          this.connectionState = 'ERROR';
-          this.detailedState = 'error';
-          this.lastError = `Reconnect otomatis dihentikan setelah ${this.maxReconnectAttempts} percobaan (${errorMessage}). Sesi auth tetap aman — gunakan Reconnect atau periksa jaringan.`;
-          this.authManager.releaseProcessLock();
-          this.activeSocket = null;
-          this.emitStatusUpdate();
-          this.logger.push('ERROR', 'CONNECTION', this.lastError);
-          return;
+
+        // Dispose stale socket references cleanly before scheduling recovery so listeners never duplicate.
+        const staleSock = this.activeSocket;
+        this.activeSocket = null;
+        if (staleSock) {
+          try {
+            staleSock.ev.removeAllListeners('connection.update');
+            staleSock.ev.removeAllListeners('creds.update');
+            staleSock.ev.removeAllListeners('messages.upsert');
+            staleSock.ev.removeAllListeners('messages.update');
+            staleSock.ev.removeAllListeners('contacts.upsert');
+            staleSock.ev.removeAllListeners('contacts.update');
+            staleSock.ev.removeAllListeners('call');
+            staleSock.ev.removeAllListeners('group-participants.update');
+            staleSock.ev.removeAllListeners('presence.update');
+          } catch {
+            // Ignore cleanup errors.
+          }
         }
-        const delayMs = this.computeReconnectDelayMs(this.reconnectAttempts, isRestartRequired);
-        this.reconnectRecoveryStatus = 'RECONNECTING';
+        this.authManager.releaseProcessLock();
+
+        this.reconnectAttempts += 1;
+        const isOffline =
+          !isRestartRequired &&
+          (this.networkOnline === false || classification === 'NETWORK_OUTAGE');
+        const delayMs = this.computeReconnectDelayMs(
+          this.reconnectAttempts,
+          isRestartRequired,
+          isOffline
+        );
+        this.reconnectRecoveryStatus = isOffline ? 'WAITING_NETWORK' : 'RECONNECTING';
         this.runtimeState = 'RECONNECTING';
-        this.connectionState = 'RECONNECTING';
-        this.detailedState = 'connecting';
-        this.lastError = isRestartRequired ? null : errorMessage;
+        this.connectionState = isOffline ? 'NETWORK_OFFLINE' : 'RECONNECTING';
+        this.detailedState = isOffline ? 'disconnected' : 'connecting';
+        this.lastError = isRestartRequired || isOffline ? null : errorMessage;
+        this.recoveryResult = isOffline ? 'WAITING_NETWORK' : 'RETRY_SCHEDULED';
         this.emitStatusUpdate();
         this.logger.push(
           'WARN',
           'CONNECTION',
           isRestartRequired
             ? 'WhatsApp meminta restart socket setelah pairing (515). Menghubungkan ulang otomatis setelah menyimpan credentials...'
-            : `Koneksi terputus (${errorMessage}). Reconnect ${this.reconnectAttempts}/${this.maxReconnectAttempts} dalam ${(delayMs / 1000).toFixed(1)}s...`
+            : isOffline
+              ? `[NETWORK_OFFLINE] Internet terputus (${errorMessage}). Menjaga sesi auth & menunggu jaringan kembali (probe dalam ${(delayMs / 1000).toFixed(1)}s)...`
+              : `Koneksi terputus (${errorMessage}). Reconnect otomatis #${this.reconnectAttempts} dalam ${(delayMs / 1000).toFixed(1)}s...`
         );
-        this.reconnectTimer = setTimeout(() => {
-          if (epoch !== this.socketEpoch || this.stoppedByUser || this.runtimeShuttingDown) return;
-          void this.flushPendingCredsSave().then(() => {
-            if (epoch !== this.socketEpoch || this.stoppedByUser || this.runtimeShuttingDown) return;
-            void this.openSocket('RECONNECT');
-          });
-        }, delayMs);
+        this.scheduleReconnectAttempt(delayMs, epoch);
         return;
       }
 
@@ -5680,6 +5995,7 @@ export class WhatsAppBotRuntime {
       this.connectionState = 'ERROR';
       this.detailedState = 'error';
       this.qrStatus = 'failed';
+      this.recoveryResult = 'FAILED';
       this.emitStatusUpdate();
       this.logger.push(
         'ERROR',
@@ -5700,11 +6016,16 @@ export class WhatsAppBotRuntime {
     this.connectedName = sock.user?.name || sock.user?.verifiedName || 'WhatsApp Device';
     const nowOpenMs = Date.now();
     this.connectedSinceMs = nowOpenMs;
+    this.networkOnline = true;
+    this.currentRetryDelayMs = null;
+    this.nextRetryAtMs = null;
     if (this.reconnectAttempts > 0 || this.lastDisconnectedAtMs !== null || intent === 'RECONNECT') {
       this.reconnectRecoveryStatus = 'RECOVERED';
       this.lastRecoveredAtMs = nowOpenMs;
+      this.recoveryResult = 'RECOVERED';
     } else {
       this.reconnectRecoveryStatus = 'IDLE';
+      this.recoveryResult = 'CONNECTED';
     }
     this.lastPairingCode = null;
     this.lastError = null;
@@ -5791,6 +6112,9 @@ export class WhatsAppBotRuntime {
         }
       }
     }, 15_000);
+    if (typeof (this.stableConnectionTimer as { unref?: () => void }).unref === 'function') {
+      (this.stableConnectionTimer as { unref: () => void }).unref();
+    }
 
     const masked = phoneDigits
       ? maskPhoneNumber(phoneDigits, this.configManager.get().sensorNomor)

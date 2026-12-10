@@ -77,6 +77,8 @@ class BotForegroundService : Service() {
     @Volatile
     private var lastReportedTransportSignature: String? = null
     @Volatile
+    private var lastKnownOnlineState: Boolean? = null
+    @Volatile
     private var pendingRecoveryFuture: java.util.concurrent.ScheduledFuture<*>? = null
     @Volatile
     private var recoveryEpoch = 0L
@@ -94,27 +96,54 @@ class BotForegroundService : Service() {
                 if (validatedNetworks.remove(key) != null) {
                     sawDisconnectOrSwitch = true
                 }
+                if (validatedNetworks.isEmpty() && lastKnownOnlineState != false) {
+                    lastKnownOnlineState = false
+                    scheduleDebouncedNetworkState(
+                        online = false,
+                        transport = "NONE",
+                        reason = "network_capabilities_lost",
+                        delayMs = 500L
+                    )
+                }
                 return
             }
 
             val transportSig = buildTransportSignature(caps)
             val prevSig = validatedNetworks.put(key, transportSig)
             val isNewValidatedNetwork = prevSig == null || prevSig != transportSig
+            val wasOfflineOrUnknown = lastKnownOnlineState != true
             val switchedActiveSignature =
                 lastReportedTransportSignature != null && lastReportedTransportSignature != transportSig
 
-            if (isNewValidatedNetwork && (sawDisconnectOrSwitch || switchedActiveSignature)) {
+            if (wasOfflineOrUnknown || (isNewValidatedNetwork && (sawDisconnectOrSwitch || switchedActiveSignature))) {
                 sawDisconnectOrSwitch = false
                 lastReportedTransportSignature = transportSig
-                scheduleDebouncedNetworkRecovery()
+                lastKnownOnlineState = true
+                val reason = if (switchedActiveSignature) "network_transport_switch" else "network_validated"
+                scheduleDebouncedNetworkState(
+                    online = true,
+                    transport = transportSig,
+                    reason = reason,
+                    delayMs = 1000L
+                )
             } else if (lastReportedTransportSignature == null) {
                 lastReportedTransportSignature = transportSig
+                lastKnownOnlineState = true
             }
         }
 
         override fun onLost(network: Network) {
             validatedNetworks.remove(network.toString())
             sawDisconnectOrSwitch = true
+            if (validatedNetworks.isEmpty() && lastKnownOnlineState != false) {
+                lastKnownOnlineState = false
+                scheduleDebouncedNetworkState(
+                    online = false,
+                    transport = "NONE",
+                    reason = "network_lost",
+                    delayMs = 500L
+                )
+            }
         }
     }
 
@@ -270,16 +299,31 @@ class BotForegroundService : Service() {
                 // Ignore UI callback exceptions
             }
         }
+        if (state == LocalNodeRuntimeEngine.State.LISTENING && port > 0 && !isManualStopFlagSet()) {
+            val isOnlineNow = !validatedNetworks.isEmpty()
+            val transportNow = if (isOnlineNow) (lastReportedTransportSignature ?: "ONLINE") else "NONE"
+            scheduleDebouncedNetworkState(
+                online = isOnlineNow,
+                transport = transportNow,
+                reason = "engine_listening_sync",
+                delayMs = 250L
+            )
+        }
     }
 
-    private fun scheduleDebouncedNetworkRecovery() {
+    private fun scheduleDebouncedNetworkState(
+        online: Boolean,
+        transport: String,
+        reason: String,
+        delayMs: Long = 1000L
+    ) {
         if (isManualStopFlagSet()) return
         val epoch = ++recoveryEpoch
         pendingRecoveryFuture?.cancel(false)
         try {
             pendingRecoveryFuture = telemetryScheduler.schedule(
-                { notifyNetworkRecoveredToLocalServer(epoch, 0) },
-                1200L,
+                { notifyNetworkStateToLocalServer(epoch, online, transport, reason, 0) },
+                delayMs,
                 TimeUnit.MILLISECONDS
             )
         } catch (_: Throwable) {
@@ -287,22 +331,36 @@ class BotForegroundService : Service() {
         }
     }
 
-    private fun notifyNetworkRecoveredToLocalServer(epoch: Long, attempt: Int) {
+    private fun notifyNetworkStateToLocalServer(
+        epoch: Long,
+        online: Boolean,
+        transport: String,
+        reason: String,
+        attempt: Int
+    ) {
         if (epoch != recoveryEpoch || isManualStopFlagSet()) return
-        if (validatedNetworks.isEmpty()) return
+        if (online && validatedNetworks.isEmpty()) return
+        if (!online && !validatedNetworks.isEmpty()) return
 
         val port = runtimeEngine?.boundPort ?: 0
         if (port <= 0) {
-            scheduleRecoveryRetry(epoch, attempt)
+            scheduleNetworkStateRetry(epoch, online, transport, reason, attempt)
             return
         }
         val token = localAuthToken
+        val payload = JSONObject().apply {
+            put("online", online)
+            put("transport", transport)
+            put("reason", reason)
+        }.toString()
+
         ioExecutor.execute {
             if (epoch != recoveryEpoch || isManualStopFlagSet()) return@execute
             var delivered = false
+            var conn: HttpURLConnection? = null
             try {
-                val url = URL("http://127.0.0.1:$port/api/bots/network-recovered")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
+                val url = URL("http://127.0.0.1:$port/api/bots/network-state")
+                conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 2500
                     readTimeout = 5000
@@ -310,27 +368,39 @@ class BotForegroundService : Service() {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-cuyara-local-token", token)
                 }
-                conn.outputStream.use { it.write("{}".toByteArray()) }
+                conn.outputStream.use { it.write(payload.toByteArray()) }
                 val code = conn.responseCode
-                conn.disconnect()
                 delivered = code in 200..299
             } catch (_: Throwable) {
                 delivered = false
+            } finally {
+                conn?.disconnect()
             }
             if (!delivered) {
-                scheduleRecoveryRetry(epoch, attempt)
+                scheduleNetworkStateRetry(epoch, online, transport, reason, attempt)
             }
         }
     }
 
-    private fun scheduleRecoveryRetry(epoch: Long, attempt: Int) {
+    private fun scheduleNetworkStateRetry(
+        epoch: Long,
+        online: Boolean,
+        transport: String,
+        reason: String,
+        attempt: Int
+    ) {
         if (epoch != recoveryEpoch || isManualStopFlagSet()) return
-        val backoffMs = longArrayOf(1500L, 3000L, 5000L, 8000L, 12000L)
-        if (attempt >= backoffMs.size) return
-        val delayMs = backoffMs[attempt]
+        val delayMs = when (attempt) {
+            0 -> 1500L
+            1 -> 3000L
+            2 -> 5000L
+            3 -> 8000L
+            4 -> 12000L
+            else -> 15000L
+        }
         try {
             pendingRecoveryFuture = telemetryScheduler.schedule(
-                { notifyNetworkRecoveredToLocalServer(epoch, attempt + 1) },
+                { notifyNetworkStateToLocalServer(epoch, online, transport, reason, attempt + 1) },
                 delayMs,
                 TimeUnit.MILLISECONDS
             )
@@ -521,7 +591,12 @@ class BotForegroundService : Service() {
                     val sig = buildTransportSignature(activeCaps)
                     validatedNetworks[activeNet.toString()] = sig
                     lastReportedTransportSignature = sig
+                    lastKnownOnlineState = true
+                } else {
+                    lastKnownOnlineState = false
                 }
+            } else {
+                lastKnownOnlineState = false
             }
             val req = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)

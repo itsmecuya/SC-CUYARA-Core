@@ -740,6 +740,7 @@ export function createBotApiRouter(
       (req.method === 'POST' && req.path === '/dashboard/lan/pairings/claim') ||
       (req.method === 'POST' && req.path === '/bot/payments/webhook') ||
       (req.method === 'POST' && req.path === '/bots/network-recovered') ||
+      (req.method === 'POST' && req.path === '/bots/network-state') ||
       (req.method === 'POST' && req.path === '/bot/ops/device-health/report');
 
     // Enforce Local Owner Lock on host device when PIN is configured
@@ -844,7 +845,9 @@ export function createBotApiRouter(
     const isVerifiedLocalSystemCall =
       Boolean(req.verifiedLocalLoopback) &&
       req.method === 'POST' &&
-      (req.path === '/bots/network-recovered' || req.path === '/bot/ops/device-health/report');
+      (req.path === '/bots/network-recovered' ||
+        req.path === '/bots/network-state' ||
+        req.path === '/bot/ops/device-health/report');
 
     const isPublicRoute =
       isVerifiedLocalSystemCall ||
@@ -925,6 +928,9 @@ export function createBotApiRouter(
       return {
         botId: i.botId || 'default',
         connectionState: i.connectionState,
+        unifiedConnectionState: i.unifiedConnectionState,
+        sessionState: i.sessionState,
+        networkOnline: i.networkOnline,
         runtimeState: i.runtimeState ?? 'STOPPED',
         botOperational: Boolean(i.botOperational),
         messageListenerAttached: Boolean(i.messageListenerAttached),
@@ -1900,15 +1906,64 @@ export function createBotApiRouter(
         return;
       }
       const rt = getDefaultRuntime();
-      const outcome = await rt.recoverAfterNetworkChange();
+      const outcome =
+        rt.getInfo().networkOnline === false
+          ? await rt.notifyNetworkState({
+              online: true,
+              transport: 'ONLINE',
+              reason: 'network_recovered_trigger',
+            })
+          : await rt.recoverAfterNetworkChange();
       res.json({
         ok: true,
         reconnectedIds: outcome === 'RECONNECTED' ? [rt.getBotId()] : [],
         healthyIds: outcome === 'HEALTHY' ? [rt.getBotId()] : [],
-        skippedIds: outcome === 'SKIPPED' ? [rt.getBotId()] : [],
+        skippedIds: outcome === 'SKIPPED' || outcome === 'OFFLINE_WAIT' ? [rt.getBotId()] : [],
       });
     } catch (err) {
       sendRouteError(res, err, 500, 'Failed to trigger network recovery reconnect.');
+    }
+  });
+
+  router.post('/bots/network-state', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const online = req.body?.online !== false;
+      const transport =
+        typeof req.body?.transport === 'string' && req.body.transport.trim()
+          ? req.body.transport.trim().toUpperCase()
+          : online
+            ? 'ONLINE'
+            : 'NONE';
+      const reason =
+        typeof req.body?.reason === 'string' && req.body.reason.trim()
+          ? req.body.reason.trim().slice(0, 120)
+          : online
+            ? 'network_online'
+            : 'network_offline';
+
+      if (manager) {
+        const result = await manager.notifyAllBotsNetworkState({
+          online,
+          transport,
+          reason,
+        });
+        res.json({ ok: true, ...result });
+        return;
+      }
+
+      const rt = getDefaultRuntime();
+      const outcome = await rt.notifyNetworkState({ online, transport, reason });
+      res.json({
+        ok: true,
+        online,
+        transport,
+        reconnectedIds: outcome === 'RECONNECTED' ? [rt.getBotId()] : [],
+        healthyIds: outcome === 'HEALTHY' ? [rt.getBotId()] : [],
+        offlineWaitIds: outcome === 'OFFLINE_WAIT' ? [rt.getBotId()] : [],
+        skippedIds: outcome === 'SKIPPED' ? [rt.getBotId()] : [],
+      });
+    } catch (err) {
+      sendRouteError(res, err, 500, 'Failed to apply device network state update.');
     }
   });
 
@@ -3855,7 +3910,8 @@ export function createBotApiRouter(
               ? 'CONNECTED'
               : info.connectionState === 'ERROR' || info.connectionState === 'LOGGED_OUT'
                 ? 'ERROR'
-                : info.connectionState === 'RECONNECTING'
+                : info.connectionState === 'RECONNECTING' ||
+                    info.connectionState === 'NETWORK_OFFLINE'
                   ? 'RECOVERING'
                   : info.connectionState === 'QR_REQUIRED' ||
                       info.connectionState === 'PAIRING_CODE_REQUIRED'

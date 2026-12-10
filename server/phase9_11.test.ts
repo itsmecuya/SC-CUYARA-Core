@@ -205,9 +205,13 @@ test('Phase 9: PREFIX_REQUIRED, customCommandPrefix, case sensitivity, ACL permi
 // PHASE 10 — PERFORMANCE, RELIABILITY & RECONNECT TESTS
 // ============================================================================
 
-test('Phase 10: reconnect loop is bounded with exponential backoff, preserves auth creds, transitions EXHAUSTED -> RECOVERED, and tracks incoming latency', async () => {
+test('Phase 10: reconnect loop is bounded with exponential backoff, continues safely past 12 attempts without EXHAUSTED lock, preserves auth creds, transitions -> RECOVERED, and tracks incoming latency', async () => {
   const dir = makeTempDir('cuyara-p10-reconnect-');
-  const runtime = new WhatsAppBotRuntime(dir, { botId: 'p10-test', botLabel: 'P10 Test' });
+  const runtime = new WhatsAppBotRuntime(dir, {
+    botId: 'p10-test',
+    botLabel: 'P10 Test',
+    networkConnectivityProbe: async () => true,
+  });
   try {
     // Seed valid registered creds fixture in auth directory so reconnect branch triggers instead of loggedOut
     const authDir = path.join(dir, 'auth_info_baileys');
@@ -259,8 +263,8 @@ test('Phase 10: reconnect loop is bounded with exponential backoff, preserves au
       }),
     } as unknown as WASocket;
 
-    // Simulate 12 transient disconnects -> RECONNECTING; 13th -> EXHAUSTED without wiping creds
-    for (let attempt = 1; attempt <= 12; attempt += 1) {
+    // Simulate 15 transient disconnects -> stays in RECONNECTING (never EXHAUSTED) without wiping creds
+    for (let attempt = 1; attempt <= 15; attempt += 1) {
       rtInternal.handleConnectionUpdate(fakeSocket, rtInternal.socketEpoch, 'RECONNECT', {
         connection: 'close',
         lastDisconnect: { error: new Error('network timeout') },
@@ -269,18 +273,16 @@ test('Phase 10: reconnect loop is bounded with exponential backoff, preserves au
         clearTimeout(rtInternal.reconnectTimer);
         rtInternal.reconnectTimer = null;
       }
-      assert.equal(runtime.getInfo().reconnectRecoveryStatus, 'RECONNECTING');
-      assert.equal(runtime.getInfo().reconnectAttempts, attempt);
+      const stepInfo = runtime.getInfo();
+      assert.equal(stepInfo.reconnectRecoveryStatus, 'RECONNECTING');
+      assert.equal(stepInfo.reconnectAttempts, attempt);
     }
 
-    rtInternal.handleConnectionUpdate(fakeSocket, rtInternal.socketEpoch, 'RECONNECT', {
-      connection: 'close',
-      lastDisconnect: { error: new Error('network timeout') },
-    });
-    const exhaustedInfo = runtime.getInfo();
-    assert.equal(exhaustedInfo.reconnectRecoveryStatus, 'EXHAUSTED');
-    assert.equal(exhaustedInfo.maxReconnectAttempts, 12);
-    assert.equal(fs.existsSync(path.join(authDir, 'creds.json')), true, 'EXHAUSTED must NEVER wipe creds');
+    const persistentInfo = runtime.getInfo();
+    assert.equal(persistentInfo.connectionState, 'RECONNECTING');
+    assert.equal(persistentInfo.reconnectRecoveryStatus, 'RECONNECTING');
+    assert.equal((persistentInfo.currentRetryDelayMs ?? 0) <= 60_000, true);
+    assert.equal(fs.existsSync(path.join(authDir, 'creds.json')), true, 'Continuous recovery must NEVER wipe creds');
 
     // Subsequent open transitions cleanly to RECOVERED
     rtInternal.handleConnectionUpdate(fakeSocket, rtInternal.socketEpoch, 'RECONNECT', {

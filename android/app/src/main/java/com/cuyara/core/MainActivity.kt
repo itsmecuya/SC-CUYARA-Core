@@ -158,7 +158,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         rootContainer = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#09090B"))
+            setBackgroundColor(Color.parseColor("#070B12"))
         }
 
         webView = WebView(this)
@@ -284,17 +284,17 @@ class MainActivity : AppCompatActivity() {
               <style>
                 body {
                   margin: 0; min-height: 100vh; display: flex; flex-direction: column;
-                  align-items: center; justify-content: center; background: #09090B;
-                  color: #F6F2F6; font-family: system-ui, -apple-system, sans-serif; padding: 24px;
+                  align-items: center; justify-content: center; background: #070B12;
+                  color: #F1F5F9; font-family: system-ui, -apple-system, sans-serif; padding: 24px;
                   text-align: center;
                 }
                 .badge {
                   display: inline-block; padding: 6px 12px; border-radius: 999px;
-                  background: rgba(233, 46, 154, 0.16); color: #E92E9A; font-size: 12px;
+                  background: rgba(16, 185, 129, 0.16); color: #10B981; font-size: 12px;
                   font-weight: 700; letter-spacing: 0.08em; margin-bottom: 14px;
                 }
                 h1 { font-size: 22px; margin: 0 0 8px; font-weight: 800; }
-                p { font-size: 13px; color: #A1A1AA; margin: 0; max-width: 300px; line-height: 1.5; }
+                p { font-size: 13px; color: #94A3B8; margin: 0; max-width: 300px; line-height: 1.5; }
               </style>
             </head>
             <body>

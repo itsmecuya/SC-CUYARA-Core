@@ -432,7 +432,8 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
             bot.info.connectionState === 'CONNECTING' ||
             bot.info.connectionState === 'QR_REQUIRED' ||
             bot.info.connectionState === 'PAIRING_CODE_REQUIRED' ||
-            bot.info.connectionState === 'RECONNECTING';
+            bot.info.connectionState === 'RECONNECTING' ||
+            bot.info.connectionState === 'NETWORK_OFFLINE';
           const intelAcc = overviewMap.get(bot.id);
           const healthScore = intelAcc?.healthScore ?? (bot.info.connectionState === 'CONNECTED' ? 100 : 75);
           const recentConns = bot.info.connectionHistory ?? intelAcc?.recentConnections ?? [];
@@ -652,7 +653,12 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
 
                 <button
                   type="button"
-                  disabled={isBusy || !bot.enabled || bot.info.connectionState === 'CONNECTED'}
+                  disabled={
+                    isBusy ||
+                    !bot.enabled ||
+                    bot.info.connectionState === 'CONNECTED' ||
+                    bot.info.connectionState === 'CONNECTING'
+                  }
                   onClick={() => void handleBotLifecycle(bot, 'start')}
                   className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 text-xs text-[#34D399] disabled:opacity-40"
                 >

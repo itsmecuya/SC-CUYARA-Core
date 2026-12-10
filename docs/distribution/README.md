@@ -49,7 +49,7 @@ Kami membedakan secara jelas status modul pada versi saat ini:
 ## Fitur Utama
 
 ### 1. WhatsApp Automation &amp; Intelligence
-- **Pairing Aman:** QR Code dan Pairing Code 8 digit terpisah dari CUYARA Lite.
+- **Pairing Aman &amp; Sesi Persisten:** QR Code dan Pairing Code 8 digit terpisah dari CUYARA Lite dengan penulisan kredensial atomik, cadangan `.bak` otomatis, serta **pemulihan koneksi otomatis** saat internet putus-nyambung tanpa harus menekan Start Bot atau pairing ulang.
 - **Auto Read Story, Auto Like Emoji, View Once Saver, Anti-Delete &amp; Anti-Edit.**
 - **Smart Group Protection (34 Fitur):** Anti-link, anti-toxic, welcome/goodbye, polling, auto-kick group story tag, warning log.
 - **Visual Automation Studio:** Kondisional `IF` -> `ELSE-IF` -> `ELSE`, scheduler, antrean persisten, dan AI Workflow Draft (wajib tinjau sebelum aktif).

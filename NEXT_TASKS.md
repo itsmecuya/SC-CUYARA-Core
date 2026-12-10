@@ -21,9 +21,9 @@
 
 3. **Run Android CI / Gradle Verification**:
    - Trigger GitHub Actions workflow `.github/workflows/ci-build.yml` (`main` push or `workflow_dispatch` with `require_release_signing: true`).
-   - Confirm Kotlin compilation of `MainActivity.kt` & `AndroidBotBridgeHost.kt` (Bluetooth permissions + printer RPCs), Debug/Release APK packaging, `apksigner` SHA-256 match, `arm64-v8a` ABI, and 16 KB ELF page alignment pass cleanly.
+   - Confirm Kotlin compilation (`BotForegroundService.kt`, `MainActivity.kt`, `AndroidBotBridgeHost.kt`, `AndroidNativeMediaBridge.kt`), Debug/Release APK packaging, `apksigner` SHA-256 match, `arm64-v8a` ABI, and 16 KB ELF page alignment pass cleanly.
 
-4. **Physical Android Device & Hardware Thermal Printer Verification**:
+4. **Physical Android Device Connection Resilience & Printer QA (`DEVICE_TEST_PLAN.md`)**:
    - Side-by-side install `com.cuyara.core` alongside `com.cuyara.lite` (confirm zero conflicts and zero shared sessions/storage).
-   - Test paired Bluetooth SPP 58mm/80mm printer (permission prompt, device scan, print test, POS receipt, cash drawer kick, `[REPRINT]`) and Wi-Fi/LAN TCP ESC/POS printer on local network.
+   - Execute **Scenarios A–K** in `DEVICE_TEST_PLAN.md`: brief & prolonged offline recovery without re-pairing, Wi-Fi ↔ Cellular seamless switch, Start Bot during reconnect, app restart `.bak` heal, `440`/`401`/`515` codes, Doze soak, Multi-Bot isolation, and physical Bluetooth SPP / LAN thermal printing.
    - Approve and push tag `v1.0.0` only after physical device QA passes.

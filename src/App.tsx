@@ -1265,7 +1265,8 @@ export default function App() {
     info.connectionState === 'CONNECTING' ||
     info.connectionState === 'QR_REQUIRED' ||
     info.connectionState === 'PAIRING_CODE_REQUIRED' ||
-    info.connectionState === 'RECONNECTING';
+    info.connectionState === 'RECONNECTING' ||
+    info.connectionState === 'NETWORK_OFFLINE';
 
   const getNavPulse = (
     id: NavSectionId
@@ -1299,7 +1300,7 @@ export default function App() {
     if (id === 'lists' && (config.blackList.length > 0 || config.whiteList.length > 0)) {
       return {
         active: true,
-        tone: 'magenta',
+        tone: 'cyan',
         label: 'List filter active',
       };
     }
@@ -2006,7 +2007,11 @@ export default function App() {
             <div className="grid grid-cols-3 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
               <button
                 type="button"
-                disabled={busy || info.connectionState === 'CONNECTED'}
+                disabled={
+                  busy ||
+                  info.connectionState === 'CONNECTED' ||
+                  info.connectionState === 'CONNECTING'
+                }
                 onClick={() => void handleStart()}
                 className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#10B981]/40 bg-[#10B981]/12 px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#34D399] hover:border-[#10B981] hover:bg-[#10B981]/20 disabled:opacity-45"
               >

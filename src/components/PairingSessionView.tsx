@@ -237,6 +237,12 @@ export const PairingSessionView: React.FC<PairingSessionViewProps> = ({
         toneClass: 'border-[#10B981]/45 bg-[#10B981]/12 text-[#34D399]',
       };
     }
+    if (info.connectionState === 'NETWORK_OFFLINE') {
+      return {
+        text: lang === 'id' ? 'Menunggu internet untuk QR…' : 'Waiting for network for QR…',
+        toneClass: 'border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24]',
+      };
+    }
     if (info.connectionState === 'CONNECTING' || info.connectionState === 'RECONNECTING') {
       return {
         text: lang === 'id' ? 'Membuat socket QR…' : 'Initializing QR socket…',
@@ -254,7 +260,8 @@ export const PairingSessionView: React.FC<PairingSessionViewProps> = ({
     info.connectionState === 'QR_REQUIRED' ||
     info.connectionState === 'PAIRING_CODE_REQUIRED' ||
     info.connectionState === 'CONNECTING' ||
-    info.connectionState === 'RECONNECTING';
+    info.connectionState === 'RECONNECTING' ||
+    info.connectionState === 'NETWORK_OFFLINE';
 
   return (
     <div className="space-y-6">

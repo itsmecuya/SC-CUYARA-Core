@@ -475,13 +475,15 @@ export class RuntimeIntelligenceService {
     const botId = input.botId?.trim() || undefined;
     this.pruneWindow(now);
 
+    const countsTowardCrashLoop = Boolean(input.countTowardCrashLoop) && cause !== 'NETWORK_LOSS';
+
     let attemptNum = this.state.backoffAttempt;
     if (botId && input.subsystem === 'WHATSAPP') {
       const acc = this.getOrCreateAccountState(botId);
       acc.lastFailureAtMs = now;
       acc.lastFailureCause = cause;
       acc.lastError = cleanMsg;
-      if (input.countTowardCrashLoop) {
+      if (countsTowardCrashLoop) {
         acc.failureTimestamps.push(now);
         acc.backoffAttempt += 1;
         const delayMs = this.computeNextRetryDelayMs(acc.backoffAttempt - 1);
@@ -492,7 +494,7 @@ export class RuntimeIntelligenceService {
         }
       }
       attemptNum = acc.backoffAttempt;
-    } else if (input.countTowardCrashLoop) {
+    } else if (countsTowardCrashLoop) {
       this.state.failureTimestamps.push(now);
       this.state.lastCrashAtMs = now;
       this.state.backoffAttempt += 1;
@@ -886,6 +888,7 @@ export class RuntimeIntelligenceService {
     const accounts = this.hooks.getAccountsSnapshot();
     const waConnectedAccounts = accounts.filter((a) => a.info.connectionState === 'CONNECTED').length;
     const waReconnectingAccounts = accounts.filter((a) => a.info.connectionState === 'RECONNECTING').length;
+    const waOfflineAccounts = accounts.filter((a) => a.info.connectionState === 'NETWORK_OFFLINE').length;
     const waErrorAccounts = accounts.filter(
       (a) => a.info.connectionState === 'ERROR' || a.info.connectionState === 'LOGGED_OUT'
     ).length;
@@ -970,6 +973,22 @@ export class RuntimeIntelligenceService {
         actionLabelId: 'Reconnect WA',
         actionLabelEn: 'Reconnect WA',
         suggestedRecovery: 'RECONNECT_WA',
+      });
+    } else if (waOfflineAccounts > 0) {
+      deductions.push({
+        code: 'WA_NETWORK_OFFLINE',
+        component: 'WHATSAPP',
+        points: 5,
+        reasonId: `${waOfflineAccounts} akun WhatsApp menunggu jaringan internet kembali (sesi auth aman).`,
+        reasonEn: `${waOfflineAccounts} WhatsApp account(s) waiting for internet recovery (auth session preserved).`,
+      });
+      recommendations.push({
+        id: 'rec-wa-wait-network',
+        severity: 'INFO',
+        titleId: 'Menunggu Jaringan Kembali',
+        titleEn: 'Waiting for Network Return',
+        detailId: 'Kredensial WhatsApp tetap tersimpan aman dan bot akan otomatis menyambung kembali saat internet aktif.',
+        detailEn: 'WhatsApp credentials remain safely preserved and bot will auto-reconnect when internet returns.',
       });
     } else if (waReconnectingAccounts > 0) {
       deductions.push({
@@ -1114,11 +1133,13 @@ export class RuntimeIntelligenceService {
       const baseAccScore =
         acc.info.connectionState === 'CONNECTED'
           ? 100
-          : acc.info.connectionState === 'CONNECTING' || acc.info.connectionState === 'RECONNECTING'
-            ? 80
-            : acc.info.connectionState === 'ERROR' || acc.info.connectionState === 'LOGGED_OUT'
-              ? 40
-              : 75;
+          : acc.info.connectionState === 'NETWORK_OFFLINE'
+            ? 82
+            : acc.info.connectionState === 'CONNECTING' || acc.info.connectionState === 'RECONNECTING'
+              ? 80
+              : acc.info.connectionState === 'ERROR' || acc.info.connectionState === 'LOGGED_OUT'
+                ? 40
+                : 75;
       const accScore = Math.max(
         0,
         baseAccScore - (iso.locked ? 30 : 0) - Math.min(20, iso.failureTimestamps.length * 5)
@@ -1163,6 +1184,7 @@ export class RuntimeIntelligenceService {
         waTotalAccounts: accounts.length,
         waConnectedAccounts,
         waReconnectingAccounts,
+        waOfflineAccounts,
         waErrorAccounts,
         pluginsTotal: allPlugins.length,
         pluginsEnabled,

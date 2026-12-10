@@ -71,6 +71,7 @@ import {
   Sliders,
   Square,
   Thermometer,
+  WifiOff,
   XCircle,
 } from 'lucide-react';
 
@@ -224,7 +225,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
     info.connectionState === 'CONNECTING' ||
     info.connectionState === 'QR_REQUIRED' ||
     info.connectionState === 'PAIRING_CODE_REQUIRED' ||
-    info.connectionState === 'RECONNECTING';
+    info.connectionState === 'RECONNECTING' ||
+    info.connectionState === 'NETWORK_OFFLINE';
 
   const activeBotLabel = info.botLabel || 'Bot Utama';
   const botOperational = Boolean(
@@ -263,7 +265,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
     info.sessionExists &&
     (info.connectionState === 'DISCONNECTED' ||
       info.connectionState === 'ERROR' ||
-      info.connectionState === 'RECONNECTING');
+      info.connectionState === 'RECONNECTING' ||
+      info.connectionState === 'NETWORK_OFFLINE');
 
   const showPluginErrorNotice = preferences.notifyPluginError && erroredPlugins.length > 0;
 
@@ -327,6 +330,34 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
         onAction: onOpenBackgroundSetup,
       };
     }
+    if (info.connectionState === 'NETWORK_OFFLINE') {
+      return {
+        tone: 'warning' as const,
+        stepLabel: isId ? 'Menunggu Koneksi Internet' : 'Waiting for Internet',
+        title: isId
+          ? 'Jaringan terputus — Sesi WhatsApp tersimpan aman'
+          : 'Network offline — WhatsApp session saved safely',
+        desc: isId
+          ? 'Bot akan otomatis terhubung kembali begitu internet aktif tanpa perlu pairing ulang atau menekan Start Bot.'
+          : 'The bot will reconnect automatically once internet returns — no re-pairing or manual Start needed.',
+        actionLabel: isId ? 'Cek Jaringan & Sambung' : 'Probe & Reconnect',
+        onAction: onReconnect,
+      };
+    }
+    if (info.connectionState === 'RECONNECTING' || info.connectionState === 'CONNECTING') {
+      return {
+        tone: 'emerald' as const,
+        stepLabel: isId ? 'Pemulihan Otomatis' : 'Automatic Recovery',
+        title: isId
+          ? 'Bot sedang menyambung ulang ke WhatsApp…'
+          : 'Bot is auto-reconnecting to WhatsApp…',
+        desc: isId
+          ? 'Kredensial sesi valid dan tetap terlindungi. Bot akan otomatis operasional dalam beberapa detik.'
+          : 'Your auth session is valid and protected. The bot will become operational automatically.',
+        actionLabel: isId ? 'Reconnect Sekarang' : 'Reconnect Now',
+        onAction: onReconnect,
+      };
+    }
     if (info.connectionState !== 'CONNECTED') {
       return {
         tone: 'emerald' as const,
@@ -368,21 +399,51 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
       {(showDisconnectNotice || showPluginErrorNotice) && (
         <motion.section {...fadeUp(0)} className="space-y-2.5">
           {showDisconnectNotice && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/10 px-4 py-3 text-xs">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+                info.connectionState === 'NETWORK_OFFLINE' || info.connectionState === 'RECONNECTING'
+                  ? 'border-[#06B6D4]/45 bg-[#06B6D4]/10'
+                  : 'border-[#F59E0B]/45 bg-[#F59E0B]/10'
+              }`}
+            >
               <div className="flex items-start gap-2.5 min-w-0">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#FBBF24] mt-0.5" />
+                {info.connectionState === 'NETWORK_OFFLINE' ? (
+                  <WifiOff className="h-4 w-4 shrink-0 text-[#FBBF24] mt-0.5" />
+                ) : (
+                  <AlertTriangle
+                    className={`h-4 w-4 shrink-0 mt-0.5 ${
+                      info.connectionState === 'RECONNECTING' ? 'text-[#22D3EE]' : 'text-[#FBBF24]'
+                    }`}
+                  />
+                )}
                 <div className="min-w-0">
-                  <p className="font-semibold text-[#FBBF24]">
-                    {isId
-                      ? `Koneksi WhatsApp ${info.connectionState === 'RECONNECTING' ? 'sedang menyambung ulang' : 'terputus'}`
+                  <p
+                    className={`font-semibold ${
+                      info.connectionState === 'RECONNECTING' ? 'text-[#22D3EE]' : 'text-[#FBBF24]'
+                    }`}
+                  >
+                    {info.connectionState === 'NETWORK_OFFLINE'
+                      ? isId
+                        ? 'Internet terputus — sesi auth tersimpan aman'
+                        : 'Internet offline — auth session preserved'
+                      : info.connectionState === 'RECONNECTING'
+                      ? isId
+                        ? 'Koneksi WhatsApp sedang menyambung ulang otomatis'
+                        : 'WhatsApp auto-reconnecting'
+                      : isId
+                      ? 'Koneksi WhatsApp terputus'
                       : `WhatsApp connection ${info.connectionState.toLowerCase()}`}
                   </p>
                   <p className="text-[#CBD5E1]">
-                    {info.lastReconnectReason ||
-                      info.lastError ||
-                      (isId
-                        ? 'Sesi tetap tersimpan. Gunakan Reconnect atau buka Pusat Pemulihan jika terputus berulang.'
-                        : 'Session preserved. Use Reconnect or inspect Recovery Center.')}
+                    {info.connectionState === 'NETWORK_OFFLINE'
+                      ? isId
+                        ? 'Bot otomatis tersambung kembali saat internet aktif tanpa perlu pairing ulang.'
+                        : 'Bot will reconnect automatically when internet returns without re-pairing.'
+                      : info.lastReconnectReason ||
+                        info.lastError ||
+                        (isId
+                          ? 'Sesi tetap tersimpan. Gunakan Reconnect atau buka Pusat Pemulihan jika terputus berulang.'
+                          : 'Session preserved. Use Reconnect or inspect Recovery Center.')}
                   </p>
                 </div>
               </div>
@@ -770,7 +831,11 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
 
               <button
                 type="button"
-                disabled={busy || info.connectionState === 'CONNECTED'}
+                disabled={
+                  busy ||
+                  info.connectionState === 'CONNECTED' ||
+                  info.connectionState === 'CONNECTING'
+                }
                 onClick={onStart}
                 className="cuyara-btn-interactive inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] shadow-[0_0_24px_rgba(16,185,129,0.28)] hover:bg-[#34D399] disabled:opacity-45 whitespace-nowrap"
               >
@@ -888,6 +953,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                     className={`font-semibold ${
                       info.reconnectRecoveryStatus === 'EXHAUSTED'
                         ? 'text-[#FB7185]'
+                        : info.reconnectRecoveryStatus === 'WAITING_NETWORK'
+                        ? 'text-[#22D3EE]'
                         : info.reconnectRecoveryStatus === 'RECONNECTING'
                         ? 'text-[#FBBF24]'
                         : info.reconnectRecoveryStatus === 'RECOVERED'
@@ -899,7 +966,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                   </span>
                   <span className="text-[#94A3B8]">
                     {' '}
-                    ({info.reconnectAttempts}/{info.maxReconnectAttempts ?? 12})
+                    (#{info.reconnectAttempts ?? 0}
+                    {info.networkState ? ` · ${info.networkState}` : ''})
                   </span>
                   {info.lastReconnectReason && (
                     <span className="block text-[10px] text-[#94A3B8] truncate max-w-[230px]">

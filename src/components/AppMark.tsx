@@ -1,11 +1,11 @@
 import React, { useId } from 'react';
-import { PulseStatusDot } from './StatusPrimitives';
+import { PulseStatusDot, type PulseStatusTone } from './StatusPrimitives';
 
 interface AppMarkProps {
   size?: number;
   glow?: boolean;
   pulseActive?: boolean;
-  pulseTone?: 'success' | 'warning' | 'magenta';
+  pulseTone?: PulseStatusTone;
   className?: string;
 }
 

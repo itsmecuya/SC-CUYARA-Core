@@ -65,8 +65,21 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
   - Penambahan verifikasi sertifikat rilis fail-closed default SHA-256 (`5C:60:50:...52:DE`) serta sinkronisasi non-fatal README/SVG distribusi ke `itsmecuya/CUYARA-Core` pada `.github/workflows/ci-build.yml`.
 - **Verifikasi Regresi & Build Terkini:**
   - Lulus `npm run lint` (`0` errors), Vite production build (`2483` modules), `npm run bundle:android-assets`, dan **`272/272`** tes terpadu (`src/core/*.test.ts` `53/53`, `server/*.test.ts` `219/219`, termasuk `CORE-BUSINESS-HARDENING` dan `CORE-PRINTER-01/02`).
-- **Status Pending (Di Luar Sandbox):**
-  - Sinkronisasi Git push ke `itsmecuya/SC-CUYARA-Core` (tidak ada `.git` di container), pembuatan `itsmecuya/CUYARA-Core`, setup secret `CUYARA_CORE_*`, kompilasi APK Android via Gradle/CI, serta uji perangkat Android + printer Bluetooth/LAN fisik.
+### Ketahanan Koneksi & Pemulihan Otomatis (`CORE-CONNECTION-RESILIENCE-01`)
+- **Penyimpanan Sesi Persisten, Atomik & Anti-Downgrade:**
+  - Penambahan `server/connectionResilience.ts` dan hardening `server/authManager.ts`: antrean serial penulisan `saveWriteChain`, guard `clearEpoch` untuk mencegah write socket usang menimpa sesi baru, penulisan atomik temp + `0o600` + `fsyncSync`, pemulihan otomatis `creds.json.bak` (`restoreCredsFromBackupIfNeeded`), serta anti-downgrade guard yang mencegah state belum terdaftar menimpa sesi valid di disk.
+- **State Machine Koneksi Terpadu & Pemulihan Jaringan Otomatis:**
+  - Pembaruan `server/whatsappRuntime.ts`, `server/runtimeIntelligence.ts`, `server/multiBotManager.ts`, dan `server/apiController.ts`:
+    - Penambahan status terpadu `NETWORK_OFFLINE` & `WAITING_NETWORK`, bidang `networkOnline`, `networkTransport`, `sessionState`, dan `unifiedConnectionState` pada `BotRuntimeInfo`.
+    - Tombol **Start Bot** dibuat non-destruktif saat `CONNECTING`, `RECONNECTING`, atau `NETWORK_OFFLINE` (tidak memutus socket handshake aktif maupun memicu error `Connection Terminated`).
+    - Reconnect loop tetap berjalan aman tanpa batas keras `EXHAUSTED` permanen pada gangguan offline/transien berkepanjangan (backoff terikat ≤ 60 detik) tanpa pernah menghapus `creds.json`.
+    - Pemisahan tegas kode `401 loggedOut` (hapus auth sah), `440 connectionReplaced` (pertahankan `creds.json`, hentikan spam loop), dan `515 restartRequired` (simpan auth lalu restart cepat 800ms).
+    - Endpoint sinkronisasi lokal `POST /api/bots/network-state` dan `POST /api/bots/network-recovered`, pengecualian `NETWORK_LOSS` dari penguncian crash-loop, serta metrik `waOfflineAccounts`.
+- **Sinkronisasi Jaringan Android Native & Konsistensi Visual Obsidian Emerald Core:**
+  - `BotForegroundService.kt` mengirim sinyal transisi offline & online ter-debounce via `ConnectivityManager.NetworkCallback` ke `/api/bots/network-state` plus sinkronisasi saat runtime siap (`LISTENING`).
+  - Pembersihan sisa aksen magenta pada Kotlin (`MainActivity.kt`, `AndroidNativeMediaBridge.kt`, `themes.xml`, `ic_launcher_*`) dan UI React (`StatusPrimitives.tsx`, `BotDashboardView.tsx`, `TechnicalDrawer.tsx`, `SystemControlView.tsx`, `PairingSessionView.tsx`, `LogsBridgeView.tsx`, `MultiBotView.tsx`, `ActivityRecoveryPanel.tsx`) dengan status cyan *Menunggu jaringan · Sesi aman*.
+- **Verifikasi Regresi & Test Plan Perangkat:**
+  - Penambahan `server/connectionResilience.test.ts`, pembaruan `server/phase9_11.test.ts`, serta pembaruan lengkap `DEVICE_TEST_PLAN.md` (`com.cuyara.core`, Skenario A–K). Lulus `276/276` tes terpadu, `tsc --noEmit`, Vite build, `bundle:android-assets`, dan inspeksi browser Chromium.
 
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |
