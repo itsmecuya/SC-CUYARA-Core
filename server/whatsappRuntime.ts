@@ -1673,6 +1673,26 @@ export class WhatsAppBotRuntime {
     );
   }
 
+  async autoStartIfPersisted(_reason = 'AUTO_RESUME'): Promise<boolean> {
+    if (
+      !this.botEnabled ||
+      this.desiredState !== 'STARTED' ||
+      this.stoppedByUser ||
+      !this.hasSavedRegisteredSession()
+    ) {
+      return false;
+    }
+    if (
+      this.connectionState === 'CONNECTED' ||
+      this.connectionState === 'CONNECTING' ||
+      (this.connectionState === 'NETWORK_OFFLINE' && this.networkOnline === false)
+    ) {
+      return false;
+    }
+    await this.startBot();
+    return true;
+  }
+
   private computeReconnectDelayMs(
     attempt: number,
     isRestartRequired = false,
@@ -4851,6 +4871,14 @@ export class WhatsAppBotRuntime {
       }
     }
     if (
+      !this.pairingRequestInFlight &&
+      this.pairingSocketPendingCode &&
+      (this.authManager.isRegisteredSession() ||
+        (!this.activeSocket && this.connectionState !== 'PAIRING_CODE_REQUIRED'))
+    ) {
+      this.pairingSocketPendingCode = false;
+    }
+    if (
       this.pairingRequestInFlight ||
       this.pairingSocketPendingCode ||
       this.connectionState === 'PAIRING_CODE_REQUIRED'
@@ -4895,13 +4923,10 @@ export class WhatsAppBotRuntime {
       throw new Error(missingMsg);
     }
     this.persistStoppedByUser(false);
-    const lastReason = this.lastReconnectReason || this.lastDisconnectReason || '';
     if (
       this.connectionState === 'NETWORK_OFFLINE' ||
       this.networkOnline === false ||
-      this.connectionState === 'ERROR' ||
-      this.connectionState === 'DISCONNECTED' ||
-      isNetworkErrorText(lastReason)
+      this.reconnectRecoveryStatus === 'WAITING_NETWORK'
     ) {
       const onlineNow = await this.networkConnectivityProbe().catch(() => false);
       if (!onlineNow) {
@@ -5367,7 +5392,13 @@ export class WhatsAppBotRuntime {
       return 'OFFLINE_WAIT';
     }
 
-    if (prevOnline === false) {
+    if (
+      prevOnline === false ||
+      (prevOnline === null &&
+        (this.connectionState === 'NETWORK_OFFLINE' ||
+          this.connectionState === 'ERROR' ||
+          this.connectionState === 'DISCONNECTED'))
+    ) {
       this.logger.push(
         'INFO',
         'CONNECTION',
@@ -5458,12 +5489,14 @@ export class WhatsAppBotRuntime {
       return 'RECONNECTED';
     }
 
+    const activeWsOpen = (this.activeSocket as unknown as { ws?: { isOpen?: boolean } } | null)?.ws?.isOpen;
     if (
       this.connectionState === 'DISCONNECTED' ||
       this.connectionState === 'ERROR' ||
       this.connectionState === 'RECONNECTING' ||
       this.connectionState === 'NETWORK_OFFLINE' ||
-      !this.activeSocket
+      !this.activeSocket ||
+      (this.connectionState === 'CONNECTING' && activeWsOpen === false)
     ) {
       this.clearTimers();
       this.reconnectAttempts = 0;

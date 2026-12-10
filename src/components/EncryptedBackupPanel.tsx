@@ -588,7 +588,7 @@ export const EncryptedBackupPanel: React.FC<EncryptedBackupPanelProps> = ({
                         {acc.label} ({acc.id})
                       </span>
                       <span className="shrink-0 text-[#94A3B8]">
-                        {acc.sessionPresent ? 'Session Ready' : 'Perlu Pairing'}
+                        {acc.sessionPresent ? 'Session Ready' : 'Tanpa Sesi WA'}
                       </span>
                     </li>
                   ))}

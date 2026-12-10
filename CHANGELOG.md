@@ -105,6 +105,19 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
 - **Peningkatan Sinkronisasi Rilis Otomatis (`.github/workflows/ci-build.yml`):**
   - Memperbarui job `publish-public-release` agar catatan rilis publik diambil dari `docs/distribution/CHANGELOG.md` (mencegah kebocoran nama modul internal) dan melakukan sinkronisasi rekursif terhadap `README.md`, `CHANGELOG.md`, serta seluruh subdirektori `docs/distribution/assets/**` (SVG & PNG) ke `itsmecuya/CUYARA-Core` dengan deduplikasi blob SHA.
 
+### Pemulihan Otomatis, Respons Tombol Start Bot & Akurasi Status Auth (`CORE-AUTO-RECOVERY-AND-STATE-ACCURACY-03`)
+- **Perbaikan Tombol Start Bot & Recovery Socket (`server/whatsappRuntime.ts`, `src/App.tsx`, `src/components/BotDashboardView.tsx`, `src/components/MultiBotView.tsx`, `src/core/authSessionViewModel.ts`):**
+  - Menghapus blokir UI yang menonaktifkan tombol **Start Bot** pada kondisi `SESSION_RESTORING` dan `CONNECTING`; tombol kini tetap responsif kecuali saat sudah `CONNECTED` atau `busy`, serta menampilkan pesan informatif bila perangkat sedang `NETWORK_OFFLINE`.
+  - Memperbaiki `WhatsAppBotRuntime.startBot()` agar pre-probe DNS hanya berjalan saat jaringan memang `NETWORK_OFFLINE` / `WAITING_NETWORK` (selaras dengan `reconnectBot()`), serta membersihkan otomatis flag usang `pairingSocketPendingCode` bila sesi terdaftar sudah tersimpan.
+  - Memperbaiki `performNetworkRecovery()` agar socket `CONNECTING` yang sudah mati (`ws.isOpen === false`) langsung ditutup dan dibuka ulang ketika jaringan kembali (`NETWORK_ONLINE`).
+- **Akurasi Status Auth Session (`server/connectionResilience.ts`, `StatusPrimitives.tsx`, `MultiBotView.tsx`, `TechnicalDrawer.tsx`, `EncryptedBackupPanel.tsx`):**
+  - Menyelaraskan `resolveAuthSessionStatus()` agar tidak mengembalikan `AUTH_SESSION_RESTORING` sebelum proses koneksi aktif dimulai saat state `STOPPED` + `DISCONNECTED`.
+  - Menyeragamkan seluruh badge koneksi, kartu Multi-Bot, dan laci telemetri menggunakan `authSessionViewModel` sehingga status sesi tersimpan tidak pernah salah tampil sebagai `Belum ada sesi` / `Perlu Pairing`.
+- **Hardening Pelacakan Jaringan Multi-Transport Android (`android/.../BotForegroundService.kt`):**
+  - Mengubah `syncActiveNetworkNow()` agar membaca snapshot seluruh jaringan tervalidasi (`cm.allNetworks`) tanpa menghapus jaringan aktif lain saat transisi Wi-Fi ↔ Data Seluler, menambahkan failover transpor di `onCapabilitiesChanged`/`onLost`, serta memicu pemulihan otomatis saat watchdog mendeteksi mismatch `NETWORK_OFFLINE`/`ERROR`/`DISCONNECTED` ketika perangkat sudah online.
+- **Verifikasi Sandbox:**
+  - Lulus `npm run lint` (`0` errors), `npm run build`, `npm run bundle:android-assets`, dan **`287/287`** tes terpadu (`56/56` berkas tes). Build APK Gradle & pengujian fisik perangkat Android berstatus **NOT VERIFIED** di luar sandbox.
+
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |
 | :--- | :--- |

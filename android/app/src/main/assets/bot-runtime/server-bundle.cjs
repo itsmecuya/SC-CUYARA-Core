@@ -332035,12 +332035,15 @@ function parseAuthCredsJson(raw) {
     const hasAccount = Boolean(
       parsed.account && typeof parsed.account === "object" && !Array.isArray(parsed.account)
     );
-    const registered = parsed.registered === true && Boolean(meId);
+    const hasSignalIdentities = Array.isArray(parsed.signalIdentities) && parsed.signalIdentities.length > 0;
+    const registered = Boolean(
+      meId && (parsed.registered === true || hasAccount || hasSignalIdentities)
+    );
     return {
       valid: true,
       registered,
       meId,
-      hasAccountIdentity: Boolean(meId || hasAccount)
+      hasAccountIdentity: Boolean(registered || hasAccount || hasSignalIdentities)
     };
   } catch {
     return { valid: false, registered: false, meId: null, hasAccountIdentity: false };
@@ -332122,8 +332125,8 @@ function computeResilientReconnectDelayMs(options) {
   }
   const safeAttempt = Math.max(1, Math.floor(options.attempt || 1));
   if (options.isOffline) {
-    const offlineScheduleMs = [3e4, 45e3, 6e4];
-    return offlineScheduleMs[Math.min(offlineScheduleMs.length - 1, safeAttempt - 1)] ?? 6e4;
+    const offlineScheduleMs = [5e3, 1e4, 15e3, 2e4, 3e4];
+    return offlineScheduleMs[Math.min(offlineScheduleMs.length - 1, safeAttempt - 1)] ?? 3e4;
   }
   const scheduleMs = [2e3, 4e3, 8e3, 15e3, 3e4, 45e3, 6e4];
   const base = scheduleMs[Math.min(scheduleMs.length - 1, safeAttempt - 1)] ?? 6e4;
@@ -332152,6 +332155,22 @@ function resolveConnectionSessionState(input) {
     return "UNREGISTERED";
   }
   return "NONE";
+}
+function resolveAuthSessionStatus(input) {
+  if (input.connectionState === "LOGGED_OUT") {
+    return "AUTH_SESSION_INVALID";
+  }
+  const activelyConnectingOrReconnecting = input.connectionState === "RECONNECTING" || input.connectionState === "CONNECTING" || input.runtimeState === "STARTING" || input.runtimeState === "RECONNECTING" || input.reconnectRecoveryStatus === "RESTORING_SESSION" && input.runtimeState !== "STOPPED" && input.connectionState !== "DISCONNECTED";
+  if ((input.hasRegisteredCreds || input.hasCredsFile) && activelyConnectingOrReconnecting) {
+    return "AUTH_SESSION_RESTORING";
+  }
+  if (input.hasRegisteredCreds) {
+    return "AUTH_SESSION_VALID";
+  }
+  if (input.hasCredsFile) {
+    return "AUTH_SESSION_PRESENT";
+  }
+  return "AUTH_SESSION_MISSING";
 }
 function resolveUnifiedConnectionState(input) {
   if (input.connectionState === "LOGGED_OUT" || input.sessionState === "INVALID_LOGGED_OUT") {
@@ -346472,7 +346491,8 @@ var AuthSessionManager = class {
             } catch {
             }
           }
-          if (!import_node_fs22.default.existsSync(this.getMetaPath())) {
+          const existingMeta = this.readSessionMeta();
+          if (!existingMeta || !existingMeta.registered) {
             this.writeSessionMeta({
               registered: true,
               meId: parsed.meId,
@@ -346669,8 +346689,18 @@ var AuthSessionManager = class {
         const credsPath = this.getCredsPath();
         const bakPath = this.getBackupPath();
         const memCreds = state.creds;
-        const incomingRegistered = memCreds?.registered === true && typeof memCreds?.me?.id === "string" && memCreds.me.id.trim().length > 0;
-        const incomingHasIdentity = incomingRegistered || Boolean(typeof memCreds?.me?.id === "string" && memCreds.me.id.trim().length > 0) || Boolean(memCreds?.account && typeof memCreds.account === "object");
+        const memMeId = typeof memCreds?.me?.id === "string" && memCreds.me.id.trim().length > 0 ? memCreds.me.id.trim() : null;
+        const memHasAccount = Boolean(
+          memCreds?.account && typeof memCreds.account === "object" && !Array.isArray(memCreds.account)
+        );
+        const memHasSignals = Array.isArray(memCreds?.signalIdentities) && memCreds.signalIdentities.length > 0;
+        const incomingRegistered = Boolean(
+          memMeId && (memCreds?.registered === true || memHasAccount || memHasSignals)
+        );
+        if (incomingRegistered && memCreds.registered !== true) {
+          state.creds.registered = true;
+        }
+        const incomingHasIdentity = incomingRegistered || memHasAccount || memHasSignals;
         if (import_node_fs22.default.existsSync(credsPath)) {
           try {
             const diskParsed = parseAuthCredsJson(import_node_fs22.default.readFileSync(credsPath, "utf8"));
@@ -346797,6 +346827,43 @@ var AuthSessionManager = class {
       return true;
     }
     return false;
+  }
+  ensureOpenSessionMarkedRegistered(meIdHint) {
+    const credsPath = this.getCredsPath();
+    if (!import_node_fs22.default.existsSync(credsPath)) return;
+    try {
+      const raw = import_node_fs22.default.readFileSync(credsPath, "utf8");
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      const existingMe = parsed.me && typeof parsed.me === "object" && !Array.isArray(parsed.me) ? parsed.me : null;
+      const existingMeId = existingMe && typeof existingMe.id === "string" && existingMe.id.trim() ? existingMe.id.trim() : null;
+      const cleanHint = typeof meIdHint === "string" && meIdHint.trim() ? meIdHint.trim() : null;
+      if (!existingMeId && !cleanHint) return;
+      if (!existingMeId && cleanHint) {
+        parsed.me = { ...existingMe ?? {}, id: cleanHint };
+      }
+      const needsWrite = parsed.registered !== true || !existingMeId || !import_node_fs22.default.existsSync(this.getBackupPath());
+      if (!needsWrite) {
+        const meta = this.readSessionMeta();
+        if (meta?.registered) return;
+      }
+      parsed.registered = true;
+      const updatedRaw = JSON.stringify(parsed, null, 2);
+      atomicWriteFileWithFsync(credsPath, updatedRaw);
+      atomicWriteFileWithFsync(this.getBackupPath(), updatedRaw);
+      const now = Date.now();
+      this.lastAuthSaveAtMs = now;
+      if (this.backupRecoveryStatus === "NONE") {
+        this.backupRecoveryStatus = "STANDBY";
+      }
+      this.writeSessionMeta({
+        registered: true,
+        meId: existingMeId || cleanHint,
+        rawCreds: updatedRaw,
+        backupUpdatedAtMs: now
+      });
+    } catch {
+    }
   }
   clearAllAuthFiles() {
     this.clearEpoch += 1;
@@ -365784,6 +365851,16 @@ var WhatsAppBotRuntime = class {
   isAutoReconnectEligible() {
     return this.botEnabled && this.desiredState === "STARTED" && !this.stoppedByUser && this.pairingRequestInFlight === null && !this.pairingSocketPendingCode && this.authManager.isRegisteredSession() && this.connectionState !== "CONNECTED" && this.connectionState !== "CONNECTING" && this.connectionState !== "LOGGED_OUT" && this.connectionState !== "QR_REQUIRED" && this.connectionState !== "PAIRING_CODE_REQUIRED";
   }
+  async autoStartIfPersisted(_reason = "AUTO_RESUME") {
+    if (!this.botEnabled || this.desiredState !== "STARTED" || this.stoppedByUser || !this.hasSavedRegisteredSession()) {
+      return false;
+    }
+    if (this.connectionState === "CONNECTED" || this.connectionState === "CONNECTING" || this.connectionState === "NETWORK_OFFLINE" && this.networkOnline === false) {
+      return false;
+    }
+    await this.startBot();
+    return true;
+  }
   computeReconnectDelayMs(attempt, isRestartRequired = false, isOffline = false) {
     return computeResilientReconnectDelayMs({
       attempt,
@@ -365960,6 +366037,13 @@ CUYARA Business Store`;
       hasRegisteredCreds: sessionExists,
       hasCredsFile: authDiag.sessionPersisted
     });
+    const authSessionStatus = resolveAuthSessionStatus({
+      connectionState: this.connectionState,
+      runtimeState: this.runtimeState,
+      hasRegisteredCreds: sessionExists,
+      hasCredsFile: authDiag.sessionPersisted,
+      reconnectRecoveryStatus: this.reconnectRecoveryStatus
+    });
     const networkState = normalizeConnectionNetworkState(
       this.networkOnline,
       this.networkTransport
@@ -365985,10 +366069,12 @@ CUYARA Business Store`;
       connectionState: this.connectionState,
       unifiedConnectionState,
       sessionState,
+      authSessionStatus,
       networkState,
       networkOnline: this.networkOnline,
       networkTransport: this.networkTransport,
       desiredState: this.desiredState,
+      stoppedByUser: this.stoppedByUser,
       runtimeState: this.runtimeState,
       botOperational: this.connectionState === "CONNECTED" && !this.stoppedByUser && this.messageListenerAttached,
       messageListenerAttached: this.messageListenerAttached,
@@ -368301,7 +368387,12 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
   async startBot() {
     if (this.openingInFlight) {
       await this.openingInFlight.catch(() => void 0);
-      return;
+      if (this.connectionState === "CONNECTED" || this.connectionState === "CONNECTING") {
+        return;
+      }
+    }
+    if (!this.pairingRequestInFlight && this.pairingSocketPendingCode && (this.authManager.isRegisteredSession() || !this.activeSocket && this.connectionState !== "PAIRING_CODE_REQUIRED")) {
+      this.pairingSocketPendingCode = false;
     }
     if (this.pairingRequestInFlight || this.pairingSocketPendingCode || this.connectionState === "PAIRING_CODE_REQUIRED") {
       this.logger.push(
@@ -368320,29 +368411,29 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       }
     }
     if (this.connectionState === "CONNECTING" && this.activeSocket) {
-      this.persistStoppedByUser(false);
-      this.logger.push("INFO", "CONNECTION", "Handshake WhatsApp sedang berlangsung; tidak memutus socket aktif.");
-      return;
+      const wsObj = this.activeSocket?.ws;
+      if (wsObj?.isOpen !== false) {
+        this.persistStoppedByUser(false);
+        this.logger.push("INFO", "CONNECTION", "Handshake WhatsApp sedang berlangsung; tidak memutus socket aktif.");
+        return;
+      }
     }
     if (!this.authManager.isRegisteredSession()) {
       this.authManager.restoreCredsFromBackupIfNeeded();
     }
     if (!this.authManager.isRegisteredSession()) {
+      const diag = this.authManager.getStorageDiagnostics();
       this.runtimeState = "STOPPED";
       this.connectionState = "DISCONNECTED";
       this.detailedState = "disconnected";
       this.lastError = null;
       this.emitStatusUpdate();
-      this.logger.push(
-        "WARN",
-        "CONNECTION",
-        "Start Bot ditahan: belum ada sesi WhatsApp yang tertaut. Arahkan pengguna ke halaman Pairing (QR atau Pairing Code)."
-      );
-      return;
+      const missingMsg = diag.sessionPersisted ? "File auth lokal ditemukan tetapi pairing belum selesai. Lakukan pairing QR atau Pairing Code untuk mengaktifkan sesi." : "Belum ada sesi WhatsApp yang tertaut. Lakukan pairing QR atau Pairing Code terlebih dahulu.";
+      this.logger.push("WARN", "CONNECTION", `Start Bot ditahan: ${missingMsg}`);
+      throw new Error(missingMsg);
     }
-    const lastReason = this.lastReconnectReason || this.lastDisconnectReason || "";
-    if (this.connectionState === "NETWORK_OFFLINE" || this.networkOnline === false || this.connectionState === "ERROR" || this.connectionState === "DISCONNECTED" || isNetworkErrorText(lastReason)) {
-      this.persistStoppedByUser(false);
+    this.persistStoppedByUser(false);
+    if (this.connectionState === "NETWORK_OFFLINE" || this.networkOnline === false || this.reconnectRecoveryStatus === "WAITING_NETWORK") {
       const onlineNow = await this.networkConnectivityProbe().catch(() => false);
       if (!onlineNow) {
         this.networkOnline = false;
@@ -368354,7 +368445,8 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         this.recoveryResult = "WAITING_NETWORK";
         this.persistLifecycleSnapshot();
         this.emitStatusUpdate();
-        const probeDelayMs = this.computeReconnectDelayMs(Math.max(1, this.reconnectAttempts + 1), false, true);
+        this.reconnectAttempts = Math.min(10, Math.max(1, this.reconnectAttempts + 1));
+        const probeDelayMs = this.computeReconnectDelayMs(this.reconnectAttempts, false, true);
         this.scheduleReconnectAttempt(probeDelayMs, this.socketEpoch);
         this.logger.push(
           "INFO",
@@ -368367,8 +368459,8 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       this.networkTransport = this.networkTransport === "NONE" || this.networkTransport === "UNKNOWN" ? "PROBE_ONLINE" : this.networkTransport;
     }
     if (this.connectionState === "RECONNECTING") {
-      this.persistStoppedByUser(false);
-      if (this.activeSocket) {
+      const wsObj = this.activeSocket?.ws;
+      if (this.activeSocket && wsObj?.isOpen !== false) {
         this.logger.push("INFO", "CONNECTION", "Reconnect WhatsApp sedang berjalan.");
         return;
       }
@@ -368377,8 +368469,9 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       await this.openSocket("RECONNECT");
       return;
     }
+    this.clearTimers();
     this.reconnectAttempts = 0;
-    await this.openSocket("AUTO");
+    await this.openSocket(this.sessionEverConnected ? "RECONNECT" : "AUTO");
   }
   async requestQrPairing(isRefresh = false) {
     if (this.connectionState === "CONNECTED") {
@@ -368665,6 +368758,15 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         this.configManager.get().language === "id" ? "Tidak dapat reconnect saat permintaan Pairing Code sedang diproses." : "Cannot reconnect while a Pairing Code request is in progress."
       );
     }
+    if (!this.authManager.isRegisteredSession()) {
+      this.authManager.restoreCredsFromBackupIfNeeded();
+    }
+    if (!this.authManager.isRegisteredSession()) {
+      const msg = this.configManager.get().language === "id" ? "Belum ada sesi WhatsApp tersimpan untuk reconnect. Lakukan pairing QR atau Pairing Code terlebih dahulu." : "No saved WhatsApp session found for reconnect. Please pair via QR or Pairing Code first.";
+      this.logger.push("WARN", "CONNECTION", msg);
+      throw new Error(msg);
+    }
+    this.clearTimers();
     this.persistStoppedByUser(false);
     this.reconnectAttempts = 0;
     this.reconnectRecoveryStatus = "RECONNECTING";
@@ -368672,6 +368774,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     this.runtimeState = "RECONNECTING";
     this.connectionState = "RECONNECTING";
     this.detailedState = "connecting";
+    this.lastError = null;
     this.emitStatusUpdate();
     this.logger.push("INFO", "CONNECTION", "Menjalankan reconnect tanpa menghapus sesi auth...");
     await this.openSocket("RECONNECT");
@@ -368718,7 +368821,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       this.scheduleReconnectAttempt(probeDelayMs, this.socketEpoch);
       return "OFFLINE_WAIT";
     }
-    if (prevOnline === false) {
+    if (prevOnline === false || prevOnline === null && (this.connectionState === "NETWORK_OFFLINE" || this.connectionState === "ERROR" || this.connectionState === "DISCONNECTED")) {
       this.logger.push(
         "INFO",
         "CONNECTION",
@@ -368779,7 +368882,8 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       await this.openSocket("RECONNECT");
       return "RECONNECTED";
     }
-    if (this.connectionState === "DISCONNECTED" || this.connectionState === "ERROR" || this.connectionState === "RECONNECTING" || this.connectionState === "NETWORK_OFFLINE" || !this.activeSocket) {
+    const activeWsOpen = this.activeSocket?.ws?.isOpen;
+    if (this.connectionState === "DISCONNECTED" || this.connectionState === "ERROR" || this.connectionState === "RECONNECTING" || this.connectionState === "NETWORK_OFFLINE" || !this.activeSocket || this.connectionState === "CONNECTING" && activeWsOpen === false) {
       this.clearTimers();
       this.reconnectAttempts = 0;
       if (this.networkOnline === false) {
@@ -368896,8 +369000,9 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
           this.recoveryResult = "WAITING_NETWORK";
           this.persistLifecycleSnapshot();
           this.emitStatusUpdate();
+          this.reconnectAttempts = Math.min(10, Math.max(1, this.reconnectAttempts + 1));
           const probeDelayMs = this.computeReconnectDelayMs(
-            Math.max(1, this.reconnectAttempts + 1),
+            this.reconnectAttempts,
             false,
             true
           );
@@ -369452,6 +369557,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     this.clearTimers();
     this.pairingSocketPendingCode = false;
     this.pairingCodeIssuedEpoch = null;
+    this.authManager.ensureOpenSessionMarkedRegistered(sock.user?.id);
     const rawUserId = sock.user?.id || "";
     const phoneDigits = normalizePhoneDigits(rawUserId.split(":")[0] ?? rawUserId.split("@")[0] ?? "");
     this.connectedJid = phoneDigits ? `${phoneDigits}@s.whatsapp.net` : rawUserId || null;
@@ -372256,7 +372362,7 @@ var MultiBotManager = class {
         const iso = intelSnap.accountIsolation?.[rec.id];
         if (iso?.locked) continue;
         if (iso?.cooldownUntilMs && now < iso.cooldownUntilMs) continue;
-        if (info.connectionState === "NETWORK_OFFLINE" || info.connectionState === "DISCONNECTED") {
+        if (info.connectionState === "NETWORK_OFFLINE" || info.connectionState === "DISCONNECTED" || info.connectionState === "RECONNECTING" && !rt.getActiveSocket() && !info.nextRetryAtMs) {
           await rt.recoverAfterNetworkChange().catch(() => void 0);
           continue;
         }

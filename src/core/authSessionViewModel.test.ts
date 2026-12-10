@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   hasPersistedBotSession,
+  isStartBotButtonDisabled,
   resolveAuthSessionDisplay,
   shouldDisplayBackendStatusBanner,
 } from './authSessionViewModel.ts';
@@ -143,4 +144,21 @@ test('BackendReliabilityController & banner visibility avoid false error flashes
     }),
     true
   );
+});
+
+test('isStartBotButtonDisabled keeps Start Bot actionable during recovery, offline, and connecting states unless CONNECTED or busy', () => {
+  assert.equal(isStartBotButtonDisabled({ connectionState: 'DISCONNECTED' }, false), false);
+  assert.equal(isStartBotButtonDisabled({ connectionState: 'ERROR' }, false), false);
+  assert.equal(isStartBotButtonDisabled({ connectionState: 'NETWORK_OFFLINE' }, false), false);
+  assert.equal(
+    isStartBotButtonDisabled(
+      { connectionState: 'DISCONNECTED', unifiedConnectionState: 'SESSION_RESTORING' },
+      false
+    ),
+    false
+  );
+  assert.equal(isStartBotButtonDisabled({ connectionState: 'CONNECTING' }, false), false);
+  assert.equal(isStartBotButtonDisabled({ connectionState: 'RECONNECTING' }, false), false);
+  assert.equal(isStartBotButtonDisabled({ connectionState: 'CONNECTED' }, false), true);
+  assert.equal(isStartBotButtonDisabled({ connectionState: 'DISCONNECTED' }, true), true);
 });

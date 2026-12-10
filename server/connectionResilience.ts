@@ -211,7 +211,7 @@ export function resolveConnectionSessionState(input: {
 
 export function resolveAuthSessionStatus(input: {
   connectionState: BotConnectionState;
-  runtimeState: BotRuntimeLifecycleState;
+  runtimeState?: BotRuntimeLifecycleState;
   hasRegisteredCreds: boolean;
   hasCredsFile: boolean;
   reconnectRecoveryStatus?: string;
@@ -219,14 +219,15 @@ export function resolveAuthSessionStatus(input: {
   if (input.connectionState === 'LOGGED_OUT') {
     return 'AUTH_SESSION_INVALID';
   }
-  if (
-    (input.hasRegisteredCreds || input.hasCredsFile) &&
-    (input.reconnectRecoveryStatus === 'RESTORING_SESSION' ||
-      input.connectionState === 'RECONNECTING' ||
-      input.connectionState === 'CONNECTING' ||
-      input.runtimeState === 'STARTING' ||
-      input.runtimeState === 'RECONNECTING')
-  ) {
+  const activelyConnectingOrReconnecting =
+    input.connectionState === 'RECONNECTING' ||
+    input.connectionState === 'CONNECTING' ||
+    input.runtimeState === 'STARTING' ||
+    input.runtimeState === 'RECONNECTING' ||
+    (input.reconnectRecoveryStatus === 'RESTORING_SESSION' &&
+      input.runtimeState !== 'STOPPED' &&
+      input.connectionState !== 'DISCONNECTED');
+  if ((input.hasRegisteredCreds || input.hasCredsFile) && activelyConnectingOrReconnecting) {
     return 'AUTH_SESSION_RESTORING';
   }
   if (input.hasRegisteredCreds) {

@@ -9,8 +9,8 @@
    - `https://github.com/itsmecuya/CUYARA-Core` must exist (and `CUYARA_CORE_RELEASE_TOKEN`, `CUYARA_CORE_KEYSTORE_BASE64`, `CUYARA_CORE_STORE_PASSWORD`, `CUYARA_CORE_KEY_ALIAS`, `CUYARA_CORE_KEY_PASSWORD` must be set in `itsmecuya/SC-CUYARA-Core`) before CI can sign Release APKs, publish releases, and automatically sync `docs/distribution/*` (`README.md`, `CHANGELOG.md`, and `assets/**`) to `itsmecuya/CUYARA-Core`.
 
 ## 2. Operational Limitations & Security Notes
-1. **Physical Network, Reboot & Hardware Peripherals Unverified in Sandbox (`NOT TESTED`)**:
-   - While deterministic mock socket, `shutdown()` lifecycle persistence, `creds.json.bak` quarantine/heal, and localhost Express verification passed (`281/281`), real Kotlin APK compilation plus physical Android **Test A (Internet OFF/ON)**, **Test B (HP Restart)**, **OEM Doze soak**, and thermal printer hardware require physical Android verification (`DEVICE_TEST_PLAN.md`).
+1. **Physical Network, Reboot, Kotlin Compilation & Hardware Peripherals Unverified in Sandbox (`NOT VERIFIED`)**:
+   - While deterministic mock socket recovery, `startBot()` DNS resilience, `resolveAuthSessionStatus()` state accuracy, `BotDashboardView` / `MultiBotView` / `StatusPrimitives` UI logic, and localhost Express verification passed (`287/287` across `56` test files), Kotlin changes in `BotForegroundService.kt`, Android APK compilation (`assembleDebug`/`assembleRelease`), and physical Android tests (**Internet OFF/ON**, **Start Bot/Stop Bot**, **HP Restart**, **OEM Doze soak**, and **Dashboard reopen**) remain unverified until executed outside this sandbox (`DEVICE_TEST_PLAN.md`).
 2. **Android 14–16 `dataSync` Foreground Service Limit**:
    - Android 15+ enforces a cumulative 6-hour/24h quota for `FOREGROUND_SERVICE_TYPE_DATA_SYNC` and may restrict silent FGS starts from `BOOT_COMPLETED` on strict OEM ROMs; when OS denies background start, `BootCompletedReceiver` posts a 1-tap high-priority notification to resume CUYARA Core cleanly without losing the saved WhatsApp session.
 3. **External Session Replacement (`440`) Semantics**:

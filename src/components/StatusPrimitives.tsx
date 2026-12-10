@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import QRCode from 'qrcode';
 import type { AccountConnectionState } from '../core/types';
 import type {
+  AuthSessionStatus,
   BotConnectionState,
   BotLanguage,
   UnifiedConnectionState,
@@ -122,9 +123,18 @@ export const BotConnectionStateBadge: React.FC<{
   isMock: boolean;
   language?: BotLanguage;
   sessionExists?: boolean;
+  authSessionStatus?: AuthSessionStatus;
   runtimeState?: string;
   unifiedConnectionState?: UnifiedConnectionState;
-}> = ({ state, isMock, language = 'id', sessionExists, runtimeState, unifiedConnectionState }) => {
+}> = ({
+  state,
+  isMock,
+  language = 'id',
+  sessionExists,
+  authSessionStatus,
+  runtimeState,
+  unifiedConnectionState,
+}) => {
   const mockSuffix = isMock ? ' (Mock)' : '';
 
   if (
@@ -247,7 +257,12 @@ export const BotConnectionStateBadge: React.FC<{
       );
     case 'DISCONNECTED':
     default: {
-      const hasSavedSession = sessionExists === true;
+      const hasSavedSession = Boolean(
+        sessionExists === true ||
+          authSessionStatus === 'AUTH_SESSION_VALID' ||
+          authSessionStatus === 'AUTH_SESSION_PRESENT' ||
+          authSessionStatus === 'AUTH_SESSION_RESTORING'
+      );
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#94A3B8]">
           <PulseStatusDot tone={hasSavedSession ? 'warning' : 'muted'} />
@@ -255,10 +270,10 @@ export const BotConnectionStateBadge: React.FC<{
           <span>
             {language === 'id'
               ? hasSavedSession
-                ? 'Koneksi terputus'
+                ? 'Koneksi terputus · Sesi tersimpan'
                 : 'Belum terhubung'
               : hasSavedSession
-              ? 'Disconnected'
+              ? 'Disconnected · Session saved'
               : 'Not connected'}
           </span>
         </span>

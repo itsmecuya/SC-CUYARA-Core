@@ -142,3 +142,11 @@ export function shouldDisplayBackendStatusBanner(params: {
   }
   return false;
 }
+
+export function isStartBotButtonDisabled(
+  info?: Partial<BotRuntimeInfo> | null,
+  busy = false
+): boolean {
+  return Boolean(busy || info?.connectionState === 'CONNECTED');
+}
+

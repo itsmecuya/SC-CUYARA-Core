@@ -45,6 +45,13 @@ export type BotRuntimeLifecycleState =
   | 'RECONNECTING'
   | 'ERROR';
 
+export type AuthSessionStatus =
+  | 'AUTH_SESSION_MISSING'
+  | 'AUTH_SESSION_PRESENT'
+  | 'AUTH_SESSION_VALID'
+  | 'AUTH_SESSION_INVALID'
+  | 'AUTH_SESSION_RESTORING';
+
 export type DetailedRuntimeState =
   | 'idle'
   | 'initializing'
@@ -383,6 +390,8 @@ export interface BotRuntimeInfo {
   networkOnline?: boolean | null;
   networkTransport?: string | null;
   desiredState?: BotDesiredState;
+  stoppedByUser?: boolean;
+  authSessionStatus?: AuthSessionStatus;
   runtimeState?: BotRuntimeLifecycleState;
   botOperational?: boolean;
   messageListenerAttached?: boolean;

@@ -39,6 +39,7 @@ import { UI_COPY } from '../core/i18n';
 import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
 import {
   hasPersistedBotSession,
+  isStartBotButtonDisabled,
   resolveAuthSessionDisplay,
 } from '../core/authSessionViewModel';
 import { AppMark } from './AppMark';
@@ -881,12 +882,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
 
               <button
                 type="button"
-                disabled={
-                  busy ||
-                  info.connectionState === 'CONNECTED' ||
-                  info.connectionState === 'CONNECTING' ||
-                  info.unifiedConnectionState === 'SESSION_RESTORING'
-                }
+                disabled={isStartBotButtonDisabled(info, busy)}
                 onClick={onStart}
                 className="cuyara-btn-interactive inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] shadow-[0_0_24px_rgba(16,185,129,0.28)] hover:bg-[#34D399] disabled:opacity-45 whitespace-nowrap"
               >
@@ -939,7 +935,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                   state={info.connectionState}
                   isMock={info.isMock}
                   language={lang}
-                  sessionExists={info.sessionExists}
+                  sessionExists={hasSavedSession}
+                  authSessionStatus={info.authSessionStatus}
                   runtimeState={info.runtimeState}
                   unifiedConnectionState={info.unifiedConnectionState}
                 />

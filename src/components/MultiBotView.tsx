@@ -9,6 +9,11 @@ import type {
 import { controlApiClient } from '../core/controlApiClient';
 import { formatPhoneWithSensor } from '../core/botBridge';
 import { formatIndonesianTimeOnly } from '../core/timeFormat';
+import {
+  hasPersistedBotSession,
+  isStartBotButtonDisabled,
+  resolveAuthSessionDisplay,
+} from '../core/authSessionViewModel';
 import { BotConnectionStateBadge } from './StatusPrimitives';
 import {
   Activity,
@@ -529,6 +534,10 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                     state={bot.info.connectionState}
                     isMock={false}
                     language={language}
+                    sessionExists={hasPersistedBotSession(bot.info)}
+                    authSessionStatus={bot.info.authSessionStatus}
+                    runtimeState={bot.info.runtimeState}
+                    unifiedConnectionState={bot.info.unifiedConnectionState}
                   />
                   <div className="flex items-center gap-1.5">
                     <button
@@ -561,12 +570,19 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
-                <div className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5">
-                  <p className="text-[#94A3B8]">Sesi Auth</p>
-                  <p className={bot.info.sessionExists ? 'font-semibold text-[#34D399]' : 'text-[#FBBF24]'}>
-                    {bot.info.sessionExists ? 'Tersimpan' : 'Perlu Pairing'}
-                  </p>
-                </div>
+                {(() => {
+                  const botAuthDisplay = resolveAuthSessionDisplay({
+                    info: bot.info,
+                    hydrated: true,
+                    language,
+                  });
+                  return (
+                    <div className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5">
+                      <p className="text-[#94A3B8]">Sesi Auth</p>
+                      <p className={botAuthDisplay.toneClass}>{botAuthDisplay.label}</p>
+                    </div>
+                  );
+                })()}
                 <div className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5">
                   <p className="text-[#94A3B8]">Auto Read Story</p>
                   <p className="font-mono text-[#F1F5F9]">{bot.config.autoReadStatus ? 'ON' : 'OFF'}</p>
@@ -653,12 +669,7 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
 
                 <button
                   type="button"
-                  disabled={
-                    isBusy ||
-                    !bot.enabled ||
-                    bot.info.connectionState === 'CONNECTED' ||
-                    bot.info.connectionState === 'CONNECTING'
-                  }
+                  disabled={isStartBotButtonDisabled(bot.info, isBusy || !bot.enabled)}
                   onClick={() => void handleBotLifecycle(bot, 'start')}
                   className="inline-flex items-center gap-1 rounded-lg border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 text-xs text-[#34D399] disabled:opacity-40"
                 >

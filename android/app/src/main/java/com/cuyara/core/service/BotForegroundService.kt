@@ -106,14 +106,29 @@ class BotForegroundService : Service() {
                 if (validatedNetworks.remove(key) != null) {
                     sawDisconnectOrSwitch = true
                 }
-                if (validatedNetworks.isEmpty() && lastKnownOnlineState != false) {
-                    lastKnownOnlineState = false
-                    scheduleDebouncedNetworkState(
-                        online = false,
-                        transport = "NONE",
-                        reason = "network_capabilities_lost",
-                        delayMs = 500L
-                    )
+                if (validatedNetworks.isEmpty()) {
+                    if (lastKnownOnlineState != false) {
+                        lastKnownOnlineState = false
+                        lastReportedTransportSignature = null
+                        scheduleDebouncedNetworkState(
+                            online = false,
+                            transport = "NONE",
+                            reason = "network_capabilities_lost",
+                            delayMs = 500L
+                        )
+                    }
+                } else {
+                    val fallbackSig = validatedNetworks.values.firstOrNull()
+                    if (fallbackSig != null && fallbackSig != lastReportedTransportSignature) {
+                        lastReportedTransportSignature = fallbackSig
+                        lastKnownOnlineState = true
+                        scheduleDebouncedNetworkState(
+                            online = true,
+                            transport = fallbackSig,
+                            reason = "network_fallback_active",
+                            delayMs = 800L
+                        )
+                    }
                 }
                 return
             }
@@ -134,7 +149,7 @@ class BotForegroundService : Service() {
                     online = true,
                     transport = transportSig,
                     reason = reason,
-                    delayMs = 1000L
+                    delayMs = 700L
                 )
             } else if (lastReportedTransportSignature == null) {
                 lastReportedTransportSignature = transportSig
@@ -145,14 +160,29 @@ class BotForegroundService : Service() {
         override fun onLost(network: Network) {
             validatedNetworks.remove(network.toString())
             sawDisconnectOrSwitch = true
-            if (validatedNetworks.isEmpty() && lastKnownOnlineState != false) {
-                lastKnownOnlineState = false
-                scheduleDebouncedNetworkState(
-                    online = false,
-                    transport = "NONE",
-                    reason = "network_lost",
-                    delayMs = 500L
-                )
+            if (validatedNetworks.isEmpty()) {
+                if (lastKnownOnlineState != false) {
+                    lastKnownOnlineState = false
+                    lastReportedTransportSignature = null
+                    scheduleDebouncedNetworkState(
+                        online = false,
+                        transport = "NONE",
+                        reason = "network_lost",
+                        delayMs = 500L
+                    )
+                }
+            } else {
+                val survivingSig = validatedNetworks.values.firstOrNull()
+                if (survivingSig != null) {
+                    lastKnownOnlineState = true
+                    lastReportedTransportSignature = survivingSig
+                    scheduleDebouncedNetworkState(
+                        online = true,
+                        transport = survivingSig,
+                        reason = "network_failover_surviving",
+                        delayMs = 800L
+                    )
+                }
             }
         }
     }
@@ -381,25 +411,49 @@ class BotForegroundService : Service() {
         var transportNow = "NONE"
 
         try {
+            val freshValidated = LinkedHashMap<String, String>()
             val activeNet = cm.activeNetwork
-            val activeCaps = if (activeNet != null) cm.getNetworkCapabilities(activeNet) else null
-            if (activeNet != null && activeCaps != null &&
-                activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            ) {
+            val networks = try {
+                @Suppress("DEPRECATION")
+                cm.allNetworks
+            } catch (_: Throwable) {
+                emptyArray<Network>()
+            }
+            for (net in networks) {
+                val caps = cm.getNetworkCapabilities(net) ?: continue
+                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
                 val validated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 } else {
                     true
                 }
                 if (validated) {
-                    isOnlineNow = true
-                    transportNow = buildTransportSignature(activeCaps)
-                    validatedNetworks[activeNet.toString()] = transportNow
-                } else {
-                    validatedNetworks.remove(activeNet.toString())
+                    freshValidated[net.toString()] = buildTransportSignature(caps)
                 }
             }
-            if (!isOnlineNow && !validatedNetworks.isEmpty()) {
+            if (activeNet != null && !freshValidated.containsKey(activeNet.toString())) {
+                val activeCaps = cm.getNetworkCapabilities(activeNet)
+                if (activeCaps != null && activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    val validated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    } else {
+                        true
+                    }
+                    if (validated) {
+                        freshValidated[activeNet.toString()] = buildTransportSignature(activeCaps)
+                    }
+                }
+            }
+
+            validatedNetworks.keys.retainAll(freshValidated.keys)
+            validatedNetworks.putAll(freshValidated)
+
+            if (freshValidated.isNotEmpty()) {
+                isOnlineNow = true
+                val activeKey = activeNet?.toString()
+                transportNow = (if (activeKey != null) freshValidated[activeKey] else null)
+                    ?: freshValidated.values.first()
+            } else {
                 validatedNetworks.clear()
             }
         } catch (_: Throwable) {
@@ -625,6 +679,14 @@ class BotForegroundService : Service() {
                     desiredState == "STARTED" && !stoppedByUser
                 }
                 setDesiredRunningFlag(shouldAutoStart)
+
+                if (shouldAutoStart &&
+                    !validatedNetworks.isEmpty() &&
+                    (connState == "NETWORK_OFFLINE" || connState == "ERROR" || connState == "DISCONNECTED") &&
+                    pendingRecoveryFuture == null
+                ) {
+                    syncActiveNetworkNow("watchdog_heal_online", force = true)
+                }
 
                 if (unified == "CONNECTED") {
                     lastAlertedFailureState = null

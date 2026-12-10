@@ -51,6 +51,7 @@ import {
 } from './core/backendReliability';
 import {
   hasPersistedBotSession,
+  isStartBotButtonDisabled,
   resolveAuthSessionDisplay,
   shouldDisplayBackendStatusBanner,
 } from './core/authSessionViewModel';
@@ -1139,10 +1140,30 @@ export default function App() {
         return;
       }
 
-      const next = await bridge.startBot();
-      setInfo(next);
+      await bridge.startBot();
       setInfoHydrated(true);
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
+      const postStartInfo = await bridge.getBotInfo().catch(() => null);
+      if (postStartInfo) {
+        setInfo(postStartInfo);
+        if (postStartInfo.connectionState === 'NETWORK_OFFLINE') {
+          setActionFeedback({
+            tone: 'info',
+            message:
+              config.language === 'id'
+                ? 'Jaringan internet sedang terputus. Sesi WhatsApp tersimpan aman dan bot akan menyambung otomatis begitu internet aktif.'
+                : 'Device network is offline. Your WhatsApp session is preserved and the bot will reconnect automatically when internet returns.',
+          });
+        } else if (postStartInfo.connectionState === 'PAIRING_CODE_REQUIRED') {
+          setActionFeedback({
+            tone: 'info',
+            message:
+              config.language === 'id'
+                ? 'Menunggu konfirmasi Pairing Code pada perangkat WhatsApp Anda.'
+                : 'Waiting for Pairing Code confirmation on your WhatsApp device.',
+          });
+        }
+      }
     } catch (err) {
       const msg =
         err instanceof Error
@@ -1184,8 +1205,7 @@ export default function App() {
     setActionFeedback(null);
     setBusy(true);
     try {
-      const next = await bridge.stopBot();
-      setInfo(next);
+      await bridge.stopBot();
       setInfoHydrated(true);
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
     } catch (err) {
@@ -1226,8 +1246,7 @@ export default function App() {
     setActionFeedback(null);
     setBusy(true);
     try {
-      const next = await bridge.reconnectBot();
-      setInfo(next);
+      await bridge.reconnectBot();
       setInfoHydrated(true);
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
     } catch (err) {
@@ -1269,8 +1288,7 @@ export default function App() {
     setActionFeedback(null);
     setBusy(true);
     try {
-      const next = await bridge.deleteSession();
-      setInfo(next);
+      await bridge.deleteSession();
       setInfoHydrated(true);
       await Promise.all([refreshBridgeState(), refreshMultiBots()]);
     } catch (err) {
@@ -2154,12 +2172,7 @@ export default function App() {
             <div className="grid grid-cols-3 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
               <button
                 type="button"
-                disabled={
-                  busy ||
-                  info.connectionState === 'CONNECTED' ||
-                  info.connectionState === 'CONNECTING' ||
-                  info.unifiedConnectionState === 'SESSION_RESTORING'
-                }
+                disabled={isStartBotButtonDisabled(info, busy)}
                 onClick={() => void handleStart()}
                 className="inline-flex min-h-[38px] sm:min-h-[30px] items-center justify-center gap-1.5 rounded-lg sm:rounded-md border border-[#10B981]/40 bg-[#10B981]/12 px-2.5 py-1.5 sm:py-1 text-xs font-medium text-[#34D399] hover:border-[#10B981] hover:bg-[#10B981]/20 disabled:opacity-45"
               >

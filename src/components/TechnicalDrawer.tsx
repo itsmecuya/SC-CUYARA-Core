@@ -17,6 +17,10 @@ import type {
 import type { LocalRuntimeStatusPayload } from '../core/apiBase';
 import type { BackendReliabilitySnapshot } from '../core/backendReliability';
 import type { ExperienceMode, TechnicalDrawerTab } from '../core/corePreferences';
+import {
+  hasPersistedBotSession,
+  resolveAuthSessionDisplay,
+} from '../core/authSessionViewModel';
 import { CoreActionButton, CoreStatTile, CoreStatusTag } from './CorePrimitives';
 
 interface TechnicalDrawerProps {
@@ -290,9 +294,20 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                 <CoreStatTile
                   label={isId ? 'Status Sesi Auth' : 'Auth Session State'}
                   value={
-                    botInfo.sessionState ?? (botInfo.sessionExists ? 'VALID' : 'NONE')
+                    resolveAuthSessionDisplay({
+                      info: botInfo,
+                      hydrated: true,
+                      language,
+                    }).label
                   }
-                  tone={botInfo.sessionExists ? 'emerald' : 'warning'}
+                  tone={
+                    botInfo.authSessionStatus === 'AUTH_SESSION_INVALID' ||
+                    botInfo.connectionState === 'LOGGED_OUT'
+                      ? 'error'
+                      : hasPersistedBotSession(botInfo)
+                        ? 'emerald'
+                        : 'warning'
+                  }
                 />
               </div>
 
@@ -318,8 +333,8 @@ export const TechnicalDrawer: React.FC<TechnicalDrawerProps> = ({
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#94A3B8]">Session Present:</dt>
                     <dd className="text-[#F1F5F9]">
-                      {botInfo.sessionExists
-                        ? `Yes (${botInfo.sessionState ?? 'VALID'} · Isolated Core)`
+                      {hasPersistedBotSession(botInfo)
+                        ? `Yes (${botInfo.authSessionStatus ?? botInfo.sessionState ?? 'VALID'} · Isolated Core)`
                         : 'No'}
                     </dd>
                   </div>

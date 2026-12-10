@@ -6,7 +6,7 @@
 **Tema UI:** Obsidian Emerald Core (`#070B12`)
 **Pemisahan Mutlak:** CUYARA Core terpisah penuh dari `com.cuyara.lite` (penyimpanan `core_bot/`, `core_data/`, `core_downloads/`, `.keystore_core_master.enc`, serta sesi WhatsApp terpisah).
 
-> **Status Saat Ini:** **NOT TESTED DI PERANGKAT ANDROID FISIK** (sandbox tidak memiliki JDK, Android SDK, maupun perangkat USB ADB). Seluruh perbaikan kode backend/frontend/Kotlin (`CORE-SESSION-PERSISTENCE-RECOVERY-02`), build Vite/asset bundle (`server-bundle.cjs`), dan pengujian terintegrasi `tsx --test` telah lulus (`281/281 PASS`), namun **Test A (Internet OFF/ON) & Test B (HP Restart) wajib diuji ulang pada APK hasil build terbaru di perangkat fisik sebelum rilis**.
+> **Status Saat Ini:** **NOT VERIFIED DI PERANGKAT ANDROID FISIK** (sandbox tidak memiliki JDK, Android SDK, maupun perangkat USB ADB). Seluruh perbaikan kode backend/frontend/Kotlin (`CORE-SESSION-PERSISTENCE-RECOVERY-02` + `CORE-AUTO-RECOVERY-AND-STATE-ACCURACY-03`), build Vite/asset bundle (`server-bundle.cjs`), dan pengujian terintegrasi `tsx --test` telah lulus (`287/287 PASS` pada `56` berkas tes), namun kompilasi APK Gradle serta **Test A (Internet OFF/ON)**, **Test B (HP Restart)**, **Start/Stop Bot**, **Akurasi Status Auth**, dan **Stabilitas Reopen Dashboard** wajib diverifikasi langsung pada APK hasil build terbaru di perangkat fisik sebelum rilis.
 
 ---
 

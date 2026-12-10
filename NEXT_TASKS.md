@@ -21,9 +21,14 @@
 
 3. **Run Android CI / Gradle Verification**:
    - Trigger GitHub Actions workflow `.github/workflows/ci-build.yml` (`main` push or `workflow_dispatch` with `require_release_signing: true`).
-   - Confirm Kotlin compilation (`BootCompletedReceiver.kt`, `BotForegroundService.kt`, `AppStorageLayout.kt`, `AndroidBotBridgeHost.kt`, `MainActivity.kt`), Debug/Release APK packaging, `apksigner` SHA-256 match, `arm64-v8a` ABI, and 16 KB ELF page alignment pass cleanly.
+   - Confirm Kotlin compilation (`BotForegroundService.kt` updated `allNetworks`/failover tracking, `BootCompletedReceiver.kt`, `AppStorageLayout.kt`, `AndroidBotBridgeHost.kt`, `MainActivity.kt`), Debug/Release APK packaging, `apksigner` SHA-256 match, `arm64-v8a` ABI, and 16 KB ELF page alignment pass cleanly.
 
-4. **Physical Android Device Session Persistence & Recovery QA (`DEVICE_TEST_PLAN.md`)**:
+4. **Physical Android Device Session Persistence, Auto-Recovery & State Accuracy QA (`DEVICE_TEST_PLAN.md`)**:
    - Side-by-side install `com.cuyara.core` alongside `com.cuyara.lite` (confirm zero conflicts and zero shared sessions/storage).
-   - Execute **Test A (Internet OFF/ON)**, **Test B (HP Restart)**, and Scenarios C–K in `DEVICE_TEST_PLAN.md`, confirming `[CUYARA CORE — BOT ONLINE]` delivery to Owner & `628172300004` without re-pairing or `connection terminated` errors.
+   - Verify all 5 `CORE-AUTO-RECOVERY-AND-STATE-ACCURACY-03` targets on physical hardware:
+     - Existing WhatsApp session auto-loads without requiring re-pairing.
+     - Internet `OFF → ON` and Wi-Fi ↔ Cellular switches auto-reconnect reliably.
+     - **Start Bot** responds cleanly from `DISCONNECTED`/`ERROR`/`NETWORK_OFFLINE`/`SESSION_RESTORING`; **Stop Bot** pauses bot & disables auto-resume without deleting `creds.json`.
+     - **Auth Session** badge/tiles accurately reflect valid/restoring/invalid/missing states without falsely showing `Belum ada sesi` / `Perlu Pairing`.
+     - Reopening Dashboard after backgrounding or reboot shows zero crash or false unavailable banner, and `[CUYARA CORE — BOT ONLINE]` delivers cleanly.
    - Approve and push stable release tag (`v1.0.0`) only after physical device QA passes so `.github/workflows/ci-build.yml` publishes the signed Release APK and syncs `docs/distribution/README.md`, `docs/distribution/CHANGELOG.md`, and `docs/distribution/assets/**` to `itsmecuya/CUYARA-Core`.

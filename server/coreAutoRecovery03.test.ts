@@ -83,13 +83,18 @@ test('Baileys 7.0.2 QR-paired creds (registered=false with me+account+signalIden
     assert.equal(parsedUnconfirmed?.registered, false);
 
     const authMgr = new AuthSessionManager(dir);
-    fs.writeFileSync(path.join(authMgr.getSessionDirectory(), 'creds.json'), qrPairedCreds, 'utf8');
+    const credsFilePath = path.join(authMgr.getSessionDirectory(), 'creds.json');
+    fs.writeFileSync(credsFilePath, qrPairedCreds, 'utf8');
     assert.equal(authMgr.isRegisteredSession(), true);
+    // Primary creds.json is valid, so no backup restore is needed yet; corrupting it triggers .bak auto-heal returning true
+    assert.equal(authMgr.restoreCredsFromBackupIfNeeded(), false);
+    fs.writeFileSync(credsFilePath, '{corrupted-json', 'utf8');
     assert.equal(authMgr.restoreCredsFromBackupIfNeeded(), true);
+    assert.equal(authMgr.isRegisteredSession(), true);
 
     authMgr.ensureOpenSessionMarkedRegistered('628172300004:2@s.whatsapp.net');
     const normalizedDisk = JSON.parse(
-      fs.readFileSync(path.join(authMgr.getSessionDirectory(), 'creds.json'), 'utf8')
+      fs.readFileSync(credsFilePath, 'utf8')
     ) as { registered?: boolean };
     assert.equal(normalizedDisk.registered, true);
 
@@ -100,6 +105,26 @@ test('Baileys 7.0.2 QR-paired creds (registered=false with me+account+signalIden
         connectionState: 'DISCONNECTED',
       }),
       'AUTH_SESSION_VALID'
+    );
+    assert.equal(
+      resolveAuthSessionStatus({
+        hasCredsFile: true,
+        hasRegisteredCreds: true,
+        connectionState: 'DISCONNECTED',
+        runtimeState: 'STOPPED',
+        reconnectRecoveryStatus: 'RESTORING_SESSION',
+      }),
+      'AUTH_SESSION_VALID'
+    );
+    assert.equal(
+      resolveAuthSessionStatus({
+        hasCredsFile: true,
+        hasRegisteredCreds: true,
+        connectionState: 'CONNECTING',
+        runtimeState: 'STARTING',
+        reconnectRecoveryStatus: 'RESTORING_SESSION',
+      }),
+      'AUTH_SESSION_RESTORING'
     );
     assert.equal(
       resolveAuthSessionStatus({
@@ -261,6 +286,70 @@ test('WhatsAppBotRuntime startBot() rejects when unpaired, resumes stalled RECON
 
     await rt1.stopBot();
     await rtAfterRebootWhileStopped.stopBot();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CORE-03 regression: startBot succeeds from DISCONNECTED/ERROR even if DNS probe fails while online, clears stale pairingSocketPendingCode, and recovers stale CONNECTING socket on network return', async () => {
+  const dir = makeTempDir('cuyara-core03-start-recover-');
+  const sockets: Array<ReturnType<typeof createMockSocket>> = [];
+  let dnsProbeOnline = false; // Simulates Android/Javet transient DNS lookup failure while socket transport works
+
+  try {
+    const authDir = path.join(dir, 'auth_info_baileys');
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(authDir, 'creds.json'),
+      JSON.stringify({
+        registered: true,
+        me: { id: '628172300004:4@s.whatsapp.net', name: 'Core03 Start' },
+      }),
+      'utf8'
+    );
+
+    const rt = new WhatsAppBotRuntime(dir, {
+      botId: 'core03-start',
+      botLabel: 'Core 03 Start',
+      networkConnectivityProbe: async () => dnsProbeOnline,
+      socketHealthProbe: async () => true,
+      createSocket: () => {
+        const s = createMockSocket();
+        sockets.push(s);
+        return s.sock;
+      },
+    });
+
+    const rtAny = rt as unknown as {
+      pairingSocketPendingCode: boolean;
+      connectionState: string;
+      activeSocket: WASocket | null;
+    };
+    // Simulate stale pairingSocketPendingCode left behind before registered creds were healed
+    rtAny.pairingSocketPendingCode = true;
+    rtAny.connectionState = 'ERROR';
+
+    // startBot() must NOT be blocked by stale pairingSocketPendingCode or DNS lookup timeout when networkOnline !== false
+    await rt.startBot();
+    assert.equal(rtAny.pairingSocketPendingCode, false);
+    assert.equal(sockets.length, 1);
+
+    // Simulate half-dead CONNECTING socket (ws.isOpen = false) when Android fires network-state online=true
+    sockets[0].setOpen(false);
+    const outcome = await rt.notifyNetworkState({
+      online: true,
+      transport: 'WIFI',
+      reason: 'network_validated',
+    });
+    assert.equal(outcome, 'RECONNECTED');
+    assert.equal(sockets.length, 2, 'Stale closed CONNECTING socket must trigger fresh recovery socket on NETWORK_ONLINE');
+
+    sockets[1].emitConnectionUpdate({ connection: 'open' });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(rt.getInfo().connectionState, 'CONNECTED');
+
+    await rt.stopBot();
+    await rt.shutdown();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
