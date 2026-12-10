@@ -365256,6 +365256,9 @@ var WhatsAppBotRuntime = class {
         this.pendingStartupRecoveryCause = "App Restart";
         this.pendingDisconnectAtForRecoveryMs = this.lastDisconnectedAtMs ?? this.lastSuccessfulConnectionAtMs ?? null;
       }
+    } else if (this.stoppedByUser || this.desiredState === "STOPPED") {
+      this.reconnectRecoveryStatus = "STOPPED";
+      this.lastError = null;
     }
     this.runtimeState = "STOPPED";
     this.templateProfileBroadcast = new TemplateProfileBroadcastManager(
@@ -368732,10 +368735,21 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     }
   }
   async stopBot() {
-    this.persistStoppedByUser(true);
+    this.clearTimers();
+    this.stoppedByUser = true;
+    this.desiredState = "STOPPED";
     this.runtimeState = "STOPPED";
     this.reconnectRecoveryStatus = "STOPPED";
+    this.recoveryResult = "STOPPED";
+    this.lastError = null;
     this.lastReconnectReason = "Stopped by operator";
+    this.lastDisconnectReason = "Stopped by operator";
+    this.currentRetryDelayMs = null;
+    this.nextRetryAtMs = null;
+    this.sameProcessDisconnectObserved = false;
+    this.pendingDisconnectAtForRecoveryMs = null;
+    this.pendingStartupRecoveryCause = null;
+    this.persistLifecycleSnapshot();
     await this.closeCurrentSocket("Stopped by operator");
     this.emitQrUpdate(null);
     this.qrStatus = "none";
@@ -368745,6 +368759,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     this.connectedSinceMs = null;
     this.connectionState = "DISCONNECTED";
     this.detailedState = "disconnected";
+    this.lastError = null;
     this.emitStatusUpdate();
     this.logger.push(
       "INFO",
@@ -369041,6 +369056,9 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       } catch (err) {
         if (this.stoppedByUser || this.desiredState === "STOPPED") {
           this.runtimeState = "STOPPED";
+          this.reconnectRecoveryStatus = "STOPPED";
+          this.recoveryResult = "STOPPED";
+          this.lastError = null;
           this.connectionState = "DISCONNECTED";
           this.detailedState = "disconnected";
           this.emitStatusUpdate();
@@ -369405,6 +369423,10 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       if (this.stoppedByUser || this.runtimeShuttingDown) {
         this.reconnectRecoveryStatus = "STOPPED";
         this.runtimeState = "STOPPED";
+        if (this.stoppedByUser) {
+          this.lastError = null;
+          this.recoveryResult = "STOPPED";
+        }
         this.persistLifecycleSnapshot();
         return;
       }

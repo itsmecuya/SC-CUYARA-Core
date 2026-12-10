@@ -6,7 +6,7 @@
 **Tema UI:** Obsidian Emerald Core (`#070B12`)
 **Pemisahan Mutlak:** CUYARA Core terpisah penuh dari `com.cuyara.lite` (penyimpanan `core_bot/`, `core_data/`, `core_downloads/`, `.keystore_core_master.enc`, serta sesi WhatsApp terpisah).
 
-> **Status Saat Ini:** **NOT VERIFIED DI PERANGKAT ANDROID FISIK** (sandbox tidak memiliki JDK, Android SDK, maupun perangkat USB ADB). Seluruh perbaikan kode backend/frontend/Kotlin (`CORE-SESSION-PERSISTENCE-RECOVERY-02` + `CORE-AUTO-RECOVERY-AND-STATE-ACCURACY-03`), build Vite/asset bundle (`server-bundle.cjs`), dan pengujian terintegrasi `tsx --test` telah lulus (`287/287 PASS` pada `56` berkas tes), namun kompilasi APK Gradle serta **Test A (Internet OFF/ON)**, **Test B (HP Restart)**, **Start/Stop Bot**, **Akurasi Status Auth**, dan **Stabilitas Reopen Dashboard** wajib diverifikasi langsung pada APK hasil build terbaru di perangkat fisik sebelum rilis.
+> **Status Saat Ini:** Skenario perangkat inti (`Internet OFF → ON`, reboot saat `RUNNING`, `Stop Bot`, reboot setelah `Stop Bot`, serta `Start Bot` / `Reconnect` tanpa pairing ulang) telah dikonfirmasi lulus pada perangkat oleh pemilik proyek. Perbaikan final `CORE-FINAL-BUGFIX-AND-PUBLIC-RELEASE-01` (menghilangkan alert/error strip Dashboard setelah `Stop Bot`) telah terverifikasi pada **289/289 tes otomatis (`56` berkas)**, Vite build, `bundle:android-assets`, dan browser Chromium live; kompilasi APK Gradle via CI (`assembleDebug`/`assembleRelease`) dan uji cepat ulang `Stop Bot` → Dashboard pasca-build APK terbaru wajib dijalankan sebelum tag rilis `v1.0.0` dipublikasikan.
 
 ---
 

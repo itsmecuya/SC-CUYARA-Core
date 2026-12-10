@@ -143,6 +143,48 @@ export function shouldDisplayBackendStatusBanner(params: {
   return false;
 }
 
+export function isIntentionalBotStop(info?: Partial<BotRuntimeInfo> | null): boolean {
+  if (!info) return false;
+  if (
+    info.connectionState === 'LOGGED_OUT' ||
+    info.unifiedConnectionState === 'SESSION_INVALID' ||
+    info.authSessionStatus === 'AUTH_SESSION_INVALID'
+  ) {
+    return false;
+  }
+  if (info.stoppedByUser === true) return true;
+  if (info.desiredState === 'STOPPED') return true;
+  if (
+    info.desiredState === undefined &&
+    info.stoppedByUser === undefined &&
+    (info.runtimeState === 'STOPPED' || info.unifiedConnectionState === 'STOPPED') &&
+    !info.lastError
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function shouldShowDisconnectAlertBanner(options: {
+  info?: Partial<BotRuntimeInfo> | null;
+  notifyDisconnect: boolean;
+  hasSavedSession: boolean;
+}): boolean {
+  const { info, notifyDisconnect, hasSavedSession } = options;
+  if (!notifyDisconnect || !info || info.isMock || !hasSavedSession) {
+    return false;
+  }
+  if (info.connectionState === 'DISCONNECTED' && isIntentionalBotStop(info)) {
+    return false;
+  }
+  return (
+    info.connectionState === 'DISCONNECTED' ||
+    info.connectionState === 'ERROR' ||
+    info.connectionState === 'RECONNECTING' ||
+    info.connectionState === 'NETWORK_OFFLINE'
+  );
+}
+
 export function isStartBotButtonDisabled(
   info?: Partial<BotRuntimeInfo> | null,
   busy = false

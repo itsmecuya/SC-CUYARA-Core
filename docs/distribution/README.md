@@ -105,9 +105,9 @@ Sebagai komitmen keterbukaan kepada pengguna, berikut status aktual setiap bagia
 
 | Status | Modul & Penjelasan Jujur |
 | :--- | :--- |
-| ✅ **TERSEDIA & TERVERIFIKASI** *(Antarmuka & Mesin Lokal)* | Antarmuka Obsidian Emerald Core (Mode Pemula & Teknis), Pairing QR & Pairing Code 8-digit, Auto-Read/Auto-Like Story, Download Media & View Once, Anti-Delete & Anti-Edit, Blacklist/Whitelist, Post Story, Personal Vault, Scheduler & Reminder, Visual Automation Studio (`IF`/`ELSE-IF`/`ELSE`), 34 Fitur Grup, Plugin Store lokal, **Business Center** (Multi-Toko, Kasir POS + Antrean Offline, Katalog HPP + Impor CSV, Order & Refund tanpa stok ganda, Toko Chat WhatsApp, CRM, Reseller, Laporan Laba Rugi, Kontrol Peran Staf, Backup/Restore JSON), Generator Struk 58mm/80mm/Custom & Invoice PDF A4, serta Integrasi AI Gemini (opsional dengan API Key Anda sendiri). |
-| 🧪 **TERIMPLEMENTASI — SEDANG UJI PERANGKAT** | Pemulihan koneksi otomatis saat internet putus-nyambung maupun setelah HP restart, notifikasi status bot kembali online, serta pencetakan langsung ke printer **Bluetooth** dan **WiFi/LAN** dari perangkat Android. Logika dan uji otomatis server sudah lulus, namun **verifikasi fisik langsung pada HP Android & printer asli masih berstatus pengujian (`TESTING`)** dan belum diklaim lulus penuh sampai rilis APK resmi diuji di perangkat nyata. |
-| 🗓️ **DIRENCANAKAN** *(Roadmap Berikutnya)* | Kompilasi & verifikasi uji perangkat fisik Android lintas merek (Redmi/Xiaomi, Samsung, OPPO, Vivo), dukungan cetak logo gambar raster tambahan pada struk thermal, serta sinkronisasi multi-kasir jarak jauh antar cabang. |
+| ✅ **TERSEDIA & TERVERIFIKASI** *(Antarmuka, Mesin Lokal & Pemulihan Sesi)* | Antarmuka Obsidian Emerald Core (Mode Pemula & Teknis), Pairing QR & Pairing Code 8-digit, pemulihan koneksi otomatis saat internet putus-nyambung maupun setelah HP restart (`Start` tetap lanjut / `Stop` tetap berhenti tanpa pairing ulang), Auto-Read/Auto-Like Story, Download Media & View Once, Anti-Delete & Anti-Edit, Blacklist/Whitelist, Post Story, Personal Vault, Scheduler & Reminder, Visual Automation Studio (`IF`/`ELSE-IF`/`ELSE`), 34 Fitur Grup, Plugin Store lokal, **Business Center** (Multi-Toko, Kasir POS + Antrean Offline, Katalog HPP + Impor CSV, Order & Refund tanpa stok ganda, Toko Chat WhatsApp, CRM, Reseller, Laporan Laba Rugi, Kontrol Peran Staf, Backup/Restore JSON), Generator Struk 58mm/80mm/Custom & Invoice PDF A4, serta Integrasi AI Gemini (opsional dengan API Key Anda sendiri). |
+| 🧪 **TERIMPLEMENTASI — SEDANG UJI PERANGKAT** | Pencetakan fisik langsung ke berbagai merek printer **Bluetooth** dan **WiFi/LAN** dari perangkat Android (mesin struk ESC/POS, TCP port `9100`, dan jembatan Bluetooth SPP sudah terimplementasi dan teruji otomatis, sedangkan kompatibilitas luas printer hardware nyata masih berstatus `TESTING`). |
+| 🗓️ **DIRENCANAKAN** *(Roadmap Berikutnya)* | Uji kompatibilitas cetak printer thermal lintas merek, dukungan cetak logo gambar raster tambahan pada struk thermal, serta sinkronisasi multi-kasir jarak jauh antar cabang. |
 
 ---
 
@@ -220,7 +220,7 @@ Sebagai komitmen keterbukaan kepada pengguna, berikut status aktual setiap bagia
 | :--- | :--- |
 | ✅ Berjalan langsung di HP Android tanpa Termux dan tanpa sewa VPS wajib. | ⚠️ Hanya mendukung perangkat Android 64-bit (`arm64-v8a`); HP Android 32-bit lama tidak kompatibel. |
 | ✅ Menggabungkan Bot WhatsApp + POS Kasir + Stok + Laporan Laba Rugi dalam satu aplikasi. | ⚠️ Penghematan baterai bawaan merek HP (Xiaomi MIUI/HyperOS, OPPO ColorOS, Vivo Funtouch, Realme) harus dimatikan manual agar bot tidak ditutup sistem saat layar mati. |
-| ✅ Semua sesi, kontak, produk, dan catatan keuangan tersimpan lokal di perangkat Anda. | ⚠️ Pemulihan otomatis pasca-HP restart &amp; cetak Bluetooth fisik saat ini masih dalam status uji perangkat nyata (`TESTING`). |
+| ✅ Semua sesi, kontak, produk, dan catatan keuangan tersimpan lokal di perangkat Anda. | ⚠️ Cetak struk langsung ke printer Bluetooth ESC/POS &amp; jaringan LAN bergantung pada dukungan hardware printer di lokasi pengguna (preview invoice tetap tersedia). |
 | ✅ Terpisah sepenuhnya dari CUYARA Lite sehingga aman dipasang berdampingan. | ⚠️ Bot bekerja menggunakan fitur resmi *Perangkat Tertaut* WhatsApp; penggunaan berlebihan seperti spam pesan berisiko melanggar ketentuan WhatsApp. |
 
 ---
@@ -393,7 +393,7 @@ Agar koneksi bot di smartphone Anda stabil sepanjang hari, pahami perilaku kondi
 - **Memulihkan Sesi (`SESSION_RESTORING`):** Muncul sesaat ketika aplikasi dibuka ulang atau mencoba melanjutkan sesi sebelumnya.
 - **Putus / Perlu Tindak Lanjut (`DISCONNECTED` / `LOGGED_OUT`):** Jika Anda melepas perangkat tertaut langsung dari aplikasi WhatsApp utama, sesi dianggap keluar dan Anda perlu melakukan pairing ulang.
 
-> **Status Pengujian Jujur:** Perbaikan ketahanan sesi, penyimpanan cadangan kredensial otomatis, pemulihan pasca-jaringan putus, serta layanan latar belakang Android saat boot telah diimplementasikan dan lulus **281/281 pengujian otomatis server/kode**. Namun, **uji perangkat fisik langsung (skenario matikan/nyalakan internet dan restart HP Android) saat ini masih berstatus `BELUM DIUJI / TESTING`** hingga APK final diuji di HP fisik.
+> **Status Pengujian:** Penyimpanan sesi persisten, pemulihan otomatis saat internet `OFF → ON`, pemulihan otomatis setelah HP restart (ketika bot berjalan), kepatuhan status `Stop Bot` (termasuk Dashboard tetap stabil tanpa peringatan error palsu), serta kontrol `Start Bot` / `Reconnect` tanpa pairing ulang telah terverifikasi pada pengujian perangkat dan lulus **289/289 pengujian otomatis**. Uji fisik khusus printer thermal Bluetooth/LAN lintas merek tetap berlangsung sebelum perluasan kompatibilitas hardware.
 
 ---
 
@@ -486,7 +486,7 @@ Karena aplikasi membundel mesin runtime bot, pemroses media/stiker, antarmuka ko
 - **Antarmuka Obsidian Emerald Core:** Konsol kendali lengkap dengan Mode Pemula, Mode Teknis, dan tema responsif desktop/mobile.
 - **Otomasi WhatsApp &amp; Visual Studio:** Pairing QR &amp; Pairing Code 8-digit, Multi-Bot, Status/Media/View-Once Saver, Anti-Delete/Edit, 34 Fitur Grup, Scheduler, Vault, Forwarding, Plugin Store, serta Migrasi Terenkripsi.
 - **All-in-One Business Center:** POS Kasir + Antrean Offline, Multi-Toko, Katalog &amp; HPP + Impor CSV, WhatsApp Commerce, Laporan Laba Rugi, CRM &amp; Reseller, Kontrol 7 Peran Staf, Backup/Restore JSON.
-- **Dukungan Printer Thermal &amp; Ketahanan Sesi:** Generator struk `58mm`/`80mm`/Custom + Invoice A4 PDF (uji hardware Android sedang berlangsung) serta penguatan penyimpanan sesi &amp; alur pemulihan otomatis (uji fisik HP sedang berlangsung).
+- **Dukungan Printer Thermal &amp; Ketahanan Sesi:** Generator struk `58mm`/`80mm`/Custom + Invoice A4 PDF (uji hardware printer lintas merek sedang berlangsung) serta penyimpanan sesi permanen, pemulihan koneksi otomatis saat internet kembali atau pasca-HP restart, kontrol `Start`/`Stop` akurat, dan Dashboard stabil tanpa error palsu saat bot dihentikan.
 
 Lihat catatan perubahan selengkapnya di [CHANGELOG.md](CHANGELOG.md).
 

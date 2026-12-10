@@ -1903,9 +1903,12 @@ export default function App() {
                 state={info.connectionState}
                 isMock={info.isMock}
                 language={lang}
-                sessionExists={info.sessionExists}
+                sessionExists={hasPersistedBotSession(info)}
+                authSessionStatus={info.authSessionStatus}
                 runtimeState={info.runtimeState}
                 unifiedConnectionState={info.unifiedConnectionState}
+                stoppedByUser={info.stoppedByUser}
+                desiredState={info.desiredState}
               />
             </div>
 

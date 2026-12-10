@@ -22,4 +22,10 @@ Catatan pembaruan resmi **CUYARA Core** (`com.cuyara.core`) untuk pengguna.
 - **Produk, HPP & Multi-Toko:** Manajemen banyak cabang toko, transfer stok antar toko, impor/ekspor katalog CSV, dan catatan pembelian supplier.
 - **WhatsApp Commerce:** Pelanggan dapat menelusuri katalog dan membuat pesanan langsung lewat chat WhatsApp (`#katalog`, `#keranjang`, `#checkout`, `#cekorder`), disertai ringkasan cepat untuk Owner (`#bisnis`, `#omzet`, `#laporanstok`).
 - **Keuangan, CRM & Kontrol Peran:** Laporan Laba Rugi (Omzet, HPP, Laba Kotor, Biaya Operasional, Laba Bersih) + ekspor CSV, CRM pelanggan, reseller, kontrol 7 peran staf, serta Backup & Restore data usaha format JSON.
-- **Printer Thermal & Invoice A4:** Dukungan format struk `58mm`, `80mm`, dan custom, QR Order di struk, `[REPRINT]`, serta Invoice PDF A4. *(Dukungan langsung printer fisik Bluetooth/LAN Android dan pemulihan koneksi otomatis pasca-HP restart saat ini masih dalam tahap uji perangkat nyata.)*
+- **Printer Thermal & Invoice A4:** Dukungan format struk `58mm`, `80mm`, dan custom, QR Order di struk, `[REPRINT]`, serta Invoice PDF A4. *(Uji kompatibilitas fisik lintas merek printer thermal Bluetooth/LAN Android terus berjalan.)*
+
+### Ketahanan Sesi, Pemulihan Otomatis & Stabilitas Dashboard
+- Pemulihan koneksi otomatis ketika internet terputus lalu menyala kembali (`OFF → ON`) tanpa perlu pairing ulang.
+- Auto-resume setelah HP restart ketika bot sedang aktif berjalan, serta tetap berhenti aman setelah **Stop Bot** (sesi akun tetap disimpan).
+- Dashboard tetap bersih dan stabil saat bot dalam kondisi dihentikan (**Stop Bot**), baik sesaat setelah berhenti maupun setelah aplikasi/perangkat dimulai ulang, dan langsung aktif kembali saat **Start Bot** ditekan.
+

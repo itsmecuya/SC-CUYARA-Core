@@ -39,8 +39,10 @@ import { UI_COPY } from '../core/i18n';
 import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
 import {
   hasPersistedBotSession,
+  isIntentionalBotStop,
   isStartBotButtonDisabled,
   resolveAuthSessionDisplay,
+  shouldShowDisconnectAlertBanner,
 } from '../core/authSessionViewModel';
 import { AppMark } from './AppMark';
 import { BotConnectionStateBadge, PulseStatusDot } from './StatusPrimitives';
@@ -289,14 +291,12 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
   const safeWhiteList = Array.isArray(config?.whiteList) ? config.whiteList : [];
   const safeLogs = Array.isArray(logs) ? logs : [];
 
-  const showDisconnectNotice =
-    preferences.notifyDisconnect &&
-    !info.isMock &&
-    hasSavedSession &&
-    (info.connectionState === 'DISCONNECTED' ||
-      info.connectionState === 'ERROR' ||
-      info.connectionState === 'RECONNECTING' ||
-      info.connectionState === 'NETWORK_OFFLINE');
+  const intentionalStop = isIntentionalBotStop(info);
+  const showDisconnectNotice = shouldShowDisconnectAlertBanner({
+    info,
+    notifyDisconnect: preferences.notifyDisconnect,
+    hasSavedSession,
+  });
 
   const showPluginErrorNotice = preferences.notifyPluginError && erroredPlugins.length > 0;
 
@@ -939,6 +939,8 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                   authSessionStatus={info.authSessionStatus}
                   runtimeState={info.runtimeState}
                   unifiedConnectionState={info.unifiedConnectionState}
+                  stoppedByUser={info.stoppedByUser}
+                  desiredState={info.desiredState}
                 />
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#F1F5F9]">
@@ -1436,7 +1438,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
             {
               label: 'Last disconnect reason',
               value: lastDisconnectReason,
-              tone: lastDisconnectReason !== '-' ? 'amber' : 'neutral',
+              tone: lastDisconnectReason !== '-' && !intentionalStop ? 'amber' : 'neutral',
             },
             {
               label: 'Network status',

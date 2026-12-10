@@ -118,6 +118,14 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
 - **Verifikasi Sandbox:**
   - Lulus `npm run lint` (`0` errors), `npm run build`, `npm run bundle:android-assets`, dan **`287/287`** tes terpadu (`56/56` berkas tes). Build APK Gradle & pengujian fisik perangkat Android berstatus **NOT VERIFIED** di luar sandbox.
 
+### Pembaruan Final Dashboard STOPPED & Persiapan Rilis Publik (`CORE-FINAL-BUGFIX-AND-PUBLIC-RELEASE-01`)
+- **Perbaikan Permanen Error Banner Dashboard Pasca-Stop Bot (`BotDashboardView.tsx`, `authSessionViewModel.ts`, `StatusPrimitives.tsx`, `whatsappRuntime.ts`):**
+  - Menambahkan klasifikasi deterministik `isIntentionalBotStop()` dan `shouldShowDisconnectAlertBanner()` agar penghentian sadar oleh operator (**Stop Bot** / `desiredState: 'STOPPED'`) tidak lagi memicu Operational Alert Strip (`Koneksi WhatsApp terputus — Stopped by operator`) di bagian atas Dashboard saat berhenti maupun setelah aplikasi/HP direboot.
+  - Memperkuat `WhatsAppBotRuntime.stopBot()`, konstruktor saat `STOPPED`, handler `openSocket()` catch, serta socket `close` saat `stoppedByUser` agar membersihkan `lastError` transien dan timer retry tanpa menghapus kredensial sesi (`creds.json`), sekaligus mempertahankan tampilan error nyata pada insiden tak terduga (`440`, `401 LOGGED_OUT`, `ERROR`, `NETWORK_OFFLINE`, `RECONNECTING`).
+  - Menyelaraskan badge `StatusPrimitives` untuk kondisi `Bot dihentikan · Sesi tersimpan` serta me-pass `stoppedByUser`/`desiredState` secara konsisten di `App.tsx`, `BotDashboardView.tsx`, `MultiBotView.tsx`, dan `PairingSessionView.tsx`.
+- **Verifikasi Regresi & Audit Rilis Final:**
+  - Lulus **`289/289`** tes terpadu (`56/56` berkas tes, termasuk skenario regresi A–F untuk Stop Bot, app reopen, reboot saat `STOPPED`, Start Bot recovery, internet `OFF → ON`, dan reboot saat `RUNNING`), `npm run lint` (`0` error), `npm run build`, `npm run bundle:android-assets`, serta verifikasi live browser Playwright (`0` page error).
+
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |
 | :--- | :--- |

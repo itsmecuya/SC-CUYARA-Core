@@ -126,6 +126,8 @@ export const BotConnectionStateBadge: React.FC<{
   authSessionStatus?: AuthSessionStatus;
   runtimeState?: string;
   unifiedConnectionState?: UnifiedConnectionState;
+  stoppedByUser?: boolean;
+  desiredState?: string;
 }> = ({
   state,
   isMock,
@@ -134,6 +136,8 @@ export const BotConnectionStateBadge: React.FC<{
   authSessionStatus,
   runtimeState,
   unifiedConnectionState,
+  stoppedByUser,
+  desiredState,
 }) => {
   const mockSuffix = isMock ? ' (Mock)' : '';
 
@@ -263,6 +267,24 @@ export const BotConnectionStateBadge: React.FC<{
           authSessionStatus === 'AUTH_SESSION_PRESENT' ||
           authSessionStatus === 'AUTH_SESSION_RESTORING'
       );
+      const isPausedByOperator = Boolean(
+        stoppedByUser === true ||
+          desiredState === 'STOPPED' ||
+          (unifiedConnectionState === 'STOPPED' && desiredState !== 'STARTED')
+      );
+      if (hasSavedSession && isPausedByOperator) {
+        return (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#94A3B8]">
+            <PulseStatusDot tone="muted" />
+            <Square className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {language === 'id'
+                ? 'Bot dihentikan · Sesi tersimpan'
+                : 'Bot stopped · Session saved'}
+            </span>
+          </span>
+        );
+      }
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#94A3B8]">
           <PulseStatusDot tone={hasSavedSession ? 'warning' : 'muted'} />

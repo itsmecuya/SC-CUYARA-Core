@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   hasPersistedBotSession,
+  isIntentionalBotStop,
   isStartBotButtonDisabled,
   resolveAuthSessionDisplay,
+  shouldShowDisconnectAlertBanner,
   shouldDisplayBackendStatusBanner,
 } from './authSessionViewModel.ts';
 import { BackendReliabilityController } from './backendReliability.ts';
@@ -162,3 +164,79 @@ test('isStartBotButtonDisabled keeps Start Bot actionable during recovery, offli
   assert.equal(isStartBotButtonDisabled({ connectionState: 'CONNECTED' }, false), true);
   assert.equal(isStartBotButtonDisabled({ connectionState: 'DISCONNECTED' }, true), true);
 });
+
+test('CORE-FINAL-BUGFIX-01: shouldShowDisconnectAlertBanner suppresses alert on intentional Stop Bot & rebooted STOPPED while preserving real error/disconnect alerts', () => {
+  // Intentional Stop Bot with saved session -> NO top disconnect/error banner
+  const stoppedInfo = {
+    isMock: false,
+    connectionState: 'DISCONNECTED' as const,
+    unifiedConnectionState: 'STOPPED' as const,
+    runtimeState: 'STOPPED' as const,
+    desiredState: 'STOPPED' as const,
+    stoppedByUser: true,
+    sessionExists: true,
+    authSessionStatus: 'AUTH_SESSION_VALID' as const,
+    lastReconnectReason: 'Stopped by operator',
+    lastError: null,
+  };
+  assert.equal(isIntentionalBotStop(stoppedInfo), true);
+  assert.equal(
+    shouldShowDisconnectAlertBanner({
+      info: stoppedInfo,
+      notifyDisconnect: true,
+      hasSavedSession: true,
+    }),
+    false
+  );
+
+  // Unexpected disconnect when desiredState is STARTED (e.g. 440 connectionReplaced or unexpected drop) -> MUST still alert
+  const unexpectedDisconnect = {
+    isMock: false,
+    connectionState: 'DISCONNECTED' as const,
+    unifiedConnectionState: 'STOPPED' as const,
+    runtimeState: 'STOPPED' as const,
+    desiredState: 'STARTED' as const,
+    stoppedByUser: false,
+    sessionExists: true,
+    lastError: 'Sesi WhatsApp digantikan oleh koneksi lain (440).',
+  };
+  assert.equal(isIntentionalBotStop(unexpectedDisconnect), false);
+  assert.equal(
+    shouldShowDisconnectAlertBanner({
+      info: unexpectedDisconnect,
+      notifyDisconnect: true,
+      hasSavedSession: true,
+    }),
+    true
+  );
+
+  // Network offline / RECONNECTING / ERROR -> MUST still alert
+  for (const connState of ['NETWORK_OFFLINE', 'RECONNECTING', 'ERROR'] as const) {
+    assert.equal(
+      shouldShowDisconnectAlertBanner({
+        info: {
+          isMock: false,
+          connectionState: connState,
+          desiredState: 'STARTED',
+          stoppedByUser: false,
+          sessionExists: true,
+        },
+        notifyDisconnect: true,
+        hasSavedSession: true,
+      }),
+      true
+    );
+  }
+
+  // LOGGED_OUT (401) is never treated as intentional stop
+  assert.equal(
+    isIntentionalBotStop({
+      connectionState: 'LOGGED_OUT',
+      stoppedByUser: true,
+      desiredState: 'STOPPED',
+      lastError: 'Sesi logged out (401)',
+    }),
+    false
+  );
+});
+

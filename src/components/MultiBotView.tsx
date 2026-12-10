@@ -538,6 +538,8 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                     authSessionStatus={bot.info.authSessionStatus}
                     runtimeState={bot.info.runtimeState}
                     unifiedConnectionState={bot.info.unifiedConnectionState}
+                    stoppedByUser={bot.info.stoppedByUser}
+                    desiredState={bot.info.desiredState}
                   />
                   <div className="flex items-center gap-1.5">
                     <button

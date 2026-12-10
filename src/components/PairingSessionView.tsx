@@ -356,8 +356,11 @@ export const PairingSessionView: React.FC<PairingSessionViewProps> = ({
               isMock={info.isMock}
               language={lang}
               sessionExists={info.sessionExists}
+              authSessionStatus={info.authSessionStatus}
               runtimeState={info.runtimeState}
               unifiedConnectionState={info.unifiedConnectionState}
+              stoppedByUser={info.stoppedByUser}
+              desiredState={info.desiredState}
             />
           </div>
 

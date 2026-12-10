@@ -11,6 +11,14 @@ import {
   resolveAuthSessionStatus,
 } from './connectionResilience.ts';
 import { WhatsAppBotRuntime } from './whatsappRuntime.ts';
+import {
+  hasPersistedBotSession,
+  isIntentionalBotStop,
+  isStartBotButtonDisabled,
+  resolveAuthSessionDisplay,
+  shouldShowDisconnectAlertBanner,
+} from '../src/core/authSessionViewModel.ts';
+import type { BotRuntimeInfo } from '../src/core/autoReadStoryTypes.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -354,3 +362,187 @@ test('CORE-03 regression: startBot succeeds from DISCONNECTED/ERROR even if DNS 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('CORE-FINAL-BUGFIX-01 Scenarios A-F: Stop Bot clears stale errors & keeps Dashboard banner-free across stop/reopen/reboot, Start Bot restores session, and network/RUNNING recovery stay intact', async () => {
+  const dir = makeTempDir('cuyara-final-release-af-');
+  const sockets: Array<ReturnType<typeof createMockSocket>> = [];
+  let online = true;
+  const prevBootReason = process.env.CUYARA_BOOT_REASON;
+
+  try {
+    const authDir = path.join(dir, 'auth_info_baileys');
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(authDir, 'creds.json'),
+      JSON.stringify({
+        registered: true,
+        me: { id: '628172300004:9@s.whatsapp.net', name: 'Core Final' },
+        account: { details: 'final-release' },
+        signalIdentities: [{ identifier: { name: '628172300004:9@s.whatsapp.net', deviceId: 9 } }],
+      }),
+      'utf8'
+    );
+
+    const makeRuntime = () =>
+      new WhatsAppBotRuntime(dir, {
+        botId: 'final-bot',
+        botLabel: 'Final Core Bot',
+        networkConnectivityProbe: async () => online,
+        socketHealthProbe: async () => online,
+        createSocket: () => {
+          const s = createMockSocket();
+          sockets.push(s);
+          return s.sock;
+        },
+      });
+
+    // Connect initially
+    const rt1 = makeRuntime();
+    await rt1.startBot();
+    assert.equal(sockets.length, 1);
+    sockets[0].emitConnectionUpdate({ connection: 'open' });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(rt1.getInfo().connectionState, 'CONNECTED');
+
+    // Inject a prior transient error string to prove Stop Bot clears stale lastError cleanly
+    (rt1 as unknown as { lastError: string | null }).lastError = 'Previous transient socket timeout';
+
+    // Scenario A: Stop Bot -> Dashboard stays clean (no disconnect alert banner, no lastError, session preserved)
+    await rt1.stopBot();
+    const afterStop = rt1.getInfo();
+    assert.equal(afterStop.connectionState, 'DISCONNECTED');
+    assert.equal(afterStop.unifiedConnectionState, 'STOPPED');
+    assert.equal(afterStop.runtimeState, 'STOPPED');
+    assert.equal(afterStop.desiredState, 'STOPPED');
+    assert.equal(afterStop.stoppedByUser, true);
+    assert.equal(afterStop.autoStartEnabled, false);
+    assert.equal(afterStop.lastError, null, 'stopBot() must clear any stale lastError');
+    assert.equal(afterStop.sessionExists, true, 'stopBot() must preserve auth session');
+    assert.equal(afterStop.authSessionStatus, 'AUTH_SESSION_VALID');
+    assert.equal(isIntentionalBotStop(afterStop as unknown as Partial<BotRuntimeInfo>), true);
+    assert.equal(
+      shouldShowDisconnectAlertBanner({
+        info: afterStop as unknown as Partial<BotRuntimeInfo>,
+        notifyDisconnect: true,
+        hasSavedSession: hasPersistedBotSession(afterStop as unknown as Partial<BotRuntimeInfo>),
+      }),
+      false,
+      'Scenario A: Dashboard must NOT display disconnect/error alert banner after Stop Bot'
+    );
+    assert.equal(
+      isStartBotButtonDisabled(afterStop as unknown as Partial<BotRuntimeInfo>, false),
+      false,
+      'Start Bot button must remain clickable after Stop Bot'
+    );
+
+    // Scenario B: Stop Bot -> close app -> reopen app -> Dashboard stays normal
+    await rt1.shutdown();
+    const rtReopened = makeRuntime();
+    const reopenedResume = await rtReopened.autoStartIfPersisted('APP_REOPEN');
+    assert.equal(reopenedResume, false);
+    const reopenedInfo = rtReopened.getInfo();
+    assert.equal(reopenedInfo.stoppedByUser, true);
+    assert.equal(reopenedInfo.desiredState, 'STOPPED');
+    assert.equal(reopenedInfo.reconnectRecoveryStatus, 'STOPPED');
+    assert.equal(reopenedInfo.lastError, null);
+    assert.equal(reopenedInfo.sessionExists, true);
+    assert.equal(
+      shouldShowDisconnectAlertBanner({
+        info: reopenedInfo as unknown as Partial<BotRuntimeInfo>,
+        notifyDisconnect: true,
+        hasSavedSession: hasPersistedBotSession(reopenedInfo as unknown as Partial<BotRuntimeInfo>),
+      }),
+      false,
+      'Scenario B: Reopening app after Stop Bot must NOT show disconnect/error banner'
+    );
+    assert.equal(
+      resolveAuthSessionDisplay({
+        info: reopenedInfo as unknown as Partial<BotRuntimeInfo>,
+        hydrated: true,
+        language: 'id',
+      }).state,
+      'VALID'
+    );
+    await rtReopened.shutdown();
+
+    // Scenario C: Stop Bot -> simulate phone reboot -> bot stays STOPPED & Dashboard stays normal
+    process.env.CUYARA_BOOT_REASON = 'boot_completed';
+    const rtRebootStopped = makeRuntime();
+    const bootStoppedResume = await rtRebootStopped.autoStartIfPersisted('BOOT_COMPLETED');
+    assert.equal(bootStoppedResume, false, 'Scenario C: Phone reboot after Stop Bot must NOT auto-start');
+    const rebootStoppedInfo = rtRebootStopped.getInfo();
+    assert.equal(rebootStoppedInfo.bootRecoveryStatus, 'BOOT_SKIPPED_STOPPED');
+    assert.equal(rebootStoppedInfo.desiredState, 'STOPPED');
+    assert.equal(rebootStoppedInfo.stoppedByUser, true);
+    assert.equal(rebootStoppedInfo.lastError, null);
+    assert.equal(rebootStoppedInfo.sessionExists, true);
+    assert.equal(
+      shouldShowDisconnectAlertBanner({
+        info: rebootStoppedInfo as unknown as Partial<BotRuntimeInfo>,
+        notifyDisconnect: true,
+        hasSavedSession: hasPersistedBotSession(
+          rebootStoppedInfo as unknown as Partial<BotRuntimeInfo>
+        ),
+      }),
+      false,
+      'Scenario C: Dashboard after reboot while STOPPED must NOT display disconnect/error banner'
+    );
+
+    // Scenario D: Start Bot after stopped/reboot -> restores saved session without re-pairing & connects
+    await rtRebootStopped.startBot();
+    assert.equal(sockets.length, 2);
+    sockets[1].emitConnectionUpdate({ connection: 'open' });
+    await new Promise((r) => setTimeout(r, 25));
+    const startedInfo = rtRebootStopped.getInfo();
+    assert.equal(startedInfo.connectionState, 'CONNECTED');
+    assert.equal(startedInfo.stoppedByUser, false);
+    assert.equal(startedInfo.desiredState, 'STARTED');
+    assert.equal(startedInfo.sessionExists, true);
+
+    // Scenario E: Internet OFF -> ON triggers automatic reconnect cleanly
+    online = false;
+    const offlineOutcome = await rtRebootStopped.notifyNetworkState({
+      online: false,
+      transport: 'NONE',
+      reason: 'wifi_disabled',
+    });
+    assert.equal(offlineOutcome, 'OFFLINE_WAIT');
+    assert.equal(rtRebootStopped.getInfo().connectionState, 'NETWORK_OFFLINE');
+    online = true;
+    const onlineOutcome = await rtRebootStopped.notifyNetworkState({
+      online: true,
+      transport: 'WIFI',
+      reason: 'wifi_enabled',
+    });
+    assert.equal(onlineOutcome, 'RECONNECTED');
+    assert.equal(sockets.length, 3);
+    sockets[2].emitConnectionUpdate({ connection: 'open' });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(rtRebootStopped.getInfo().connectionState, 'CONNECTED');
+
+    // Scenario F: Phone reboot while bot RUNNING (desiredState === STARTED) -> auto-resumes automatically
+    await rtRebootStopped.shutdown(); // app/process killed on reboot without calling stopBot()
+    process.env.CUYARA_BOOT_REASON = 'boot_completed';
+    const rtRebootRunning = makeRuntime();
+    assert.equal(rtRebootRunning.getInfo().desiredState, 'STARTED');
+    assert.equal(rtRebootRunning.getInfo().stoppedByUser, false);
+    assert.equal(rtRebootRunning.getInfo().bootRecoveryStatus, 'BOOT_RECOVERY_ACTIVE');
+    const bootRunningResume = await rtRebootRunning.autoStartIfPersisted('BOOT_COMPLETED');
+    assert.equal(bootRunningResume, true, 'Scenario F: Bot in RUNNING state must auto-resume after reboot');
+    assert.equal(sockets.length, 4);
+    sockets[3].emitConnectionUpdate({ connection: 'open' });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(rtRebootRunning.getInfo().connectionState, 'CONNECTED');
+
+    await rtRebootRunning.stopBot();
+    await rtRebootRunning.shutdown();
+  } finally {
+    if (prevBootReason === undefined) {
+      delete process.env.CUYARA_BOOT_REASON;
+    } else {
+      process.env.CUYARA_BOOT_REASON = prevBootReason;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
