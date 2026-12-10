@@ -76,10 +76,23 @@ function padTwoCol(left: string, right: string, width: number): string {
   if (cleanL.length + cleanR.length + 1 <= width) {
     return cleanL + ' '.repeat(width - cleanL.length - cleanR.length) + cleanR;
   }
-  const maxLeft = Math.max(4, width - cleanR.length - 1);
-  const truncatedL = cleanL.length > maxLeft ? `${cleanL.slice(0, Math.max(1, maxLeft - 1))}.` : cleanL;
-  const gap = Math.max(1, width - truncatedL.length - cleanR.length);
-  return `${truncatedL}${' '.repeat(gap)}${cleanR}`;
+  const minRightBudget = Math.min(cleanR.length, Math.max(8, Math.floor(width * 0.55)));
+  const maxLeft = Math.max(3, width - minRightBudget - 1);
+  const truncatedL =
+    cleanL.length > maxLeft
+      ? maxLeft >= 2
+        ? `${cleanL.slice(0, maxLeft - 1)}.`
+        : cleanL.slice(0, maxLeft)
+      : cleanL;
+  const maxRight = Math.max(4, width - truncatedL.length - 1);
+  const truncatedR =
+    cleanR.length > maxRight
+      ? maxRight >= 3
+        ? `${cleanR.slice(0, maxRight - 2)}..`
+        : cleanR.slice(0, maxRight)
+      : cleanR;
+  const gap = Math.max(1, width - truncatedL.length - truncatedR.length);
+  return `${truncatedL}${' '.repeat(gap)}${truncatedR}`;
 }
 
 function wrapTextCols(text: string, width: number): string[] {
@@ -144,10 +157,10 @@ function isDisallowedMetadataOrPrivateRiskIp(ip: string): boolean {
   return false;
 }
 
-export async function validateSafePrinterTcpTarget(
+export function validatePrinterTcpInputSync(
   hostRaw: string,
-  portRaw: number
-): Promise<{ host: string; port: number }> {
+  portRaw: number | undefined
+): { host: string; port: number } {
   const host = String(hostRaw ?? '').trim();
   if (!host || host.length > 180 || /[\s/@\\]/.test(host)) {
     throw new Error('Alamat IP / host printer TCP tidak valid.');
@@ -161,11 +174,19 @@ export async function validateSafePrinterTcpTarget(
     throw new Error(`Target TCP printer "${host}" diblokir oleh kebijakan keamanan.`);
   }
 
-  const port = Math.floor(Number(portRaw || 9100));
+  const port = Math.floor(Number(portRaw ?? 9100));
   const allowedWellKnown = new Set([515, 631, 9100, 9101, 9102]);
   if (!Number.isFinite(port) || port < 1 || port > 65535 || (port < 1024 && !allowedWellKnown.has(port))) {
-    throw new Error(`Port TCP ${port} tidak diizinkan. Gunakan port printer (9100/9101/9102/515/631) atau >= 1024.`);
+    throw new Error(`Port TCP ${port} diblokir / tidak diizinkan. Gunakan port printer (9100/9101/9102/515/631) atau >= 1024.`);
   }
+  return { host, port };
+}
+
+export async function validateSafePrinterTcpTarget(
+  hostRaw: string,
+  portRaw: number
+): Promise<{ host: string; port: number }> {
+  const { host, port } = validatePrinterTcpInputSync(hostRaw, portRaw);
 
   if (net.isIP(host) === 0) {
     try {
@@ -376,8 +397,11 @@ export class BusinessPrinterEngine {
     if (connectionType === 'BLUETOOTH_SPP' && !bluetoothAddress) {
       throw new Error('Alamat MAC Bluetooth printer wajib diisi untuk tipe Bluetooth SPP.');
     }
-    if (connectionType === 'TCP_LAN' && !tcpHost) {
-      throw new Error('IP/Host printer jaringan wajib diisi untuk tipe TCP LAN.');
+    if (connectionType === 'TCP_LAN') {
+      if (!tcpHost) {
+        throw new Error('IP/Host printer jaringan wajib diisi untuk tipe TCP LAN.');
+      }
+      validatePrinterTcpInputSync(tcpHost, tcpPort);
     }
 
     const existingList = this.engine.listPrinters(store.id);
@@ -544,10 +568,15 @@ export class BusinessPrinterEngine {
     };
 
     if (isReprint) {
-      pushEscText('[REPRINT / CETAK ULANG]', { center: true, bold: true });
+      for (const line of wrapTextCols('[REPRINT / CETAK ULANG]', cols)) {
+        pushEscText(line, { center: true, bold: true });
+      }
     }
     if (template.showLogoText) {
-      pushEscText(headerTitle, { center: true, bold: true, double: true });
+      const logoCols = Math.max(10, Math.floor(cols / 2));
+      for (const line of wrapTextCols(headerTitle, logoCols)) {
+        pushEscText(line, { center: true, bold: true, double: true });
+      }
     }
     if (headerSub) {
       for (const line of wrapTextCols(headerSub, cols)) {
@@ -560,7 +589,9 @@ export class BusinessPrinterEngine {
       }
     }
     if (store.phoneNumber) {
-      pushEscText(`WA/Telp: ${store.phoneNumber}`, { center: true });
+      for (const line of wrapTextCols(`WA/Telp: ${store.phoneNumber}`, cols)) {
+        pushEscText(line, { center: true });
+      }
     }
     pushEscText(sepEq);
 
@@ -619,7 +650,9 @@ export class BusinessPrinterEngine {
       pushEscText(line, { center: true });
     }
     if (isReprint) {
-      pushEscText(`Dicetak ulang: ${new Date().toLocaleString('id-ID')}`, { center: true });
+      for (const line of wrapTextCols(`Dicetak ulang: ${new Date().toLocaleString('id-ID')}`, cols)) {
+        pushEscText(line, { center: true });
+      }
     }
 
     const feedCount = Math.max(0, Math.min(8, template.feedLinesAfter));
@@ -1020,7 +1053,8 @@ export class BusinessPrinterEngine {
       this.logger.push('WARN', 'STORE', `Gagal mencetak ke ${printer.name}: ${saved.lastError || 'unknown error'}`);
     }
 
-    return { job: saved, printer, invoice };
+    const updatedPrinter = this.engine.getPrinterById(printer.id, store.id) ?? printer;
+    return { job: saved, printer: updatedPrinter, invoice };
   }
 
   ackNativePrintJob(
@@ -1081,6 +1115,7 @@ export class BusinessPrinterEngine {
       role,
       detail: `Retry ke-${retried.attemptCount} job ${retried.id} -> ${retried.status}`,
     });
-    return { job: saved, printer };
+    const updatedPrinter = this.engine.getPrinterById(printer.id, store.id) ?? printer;
+    return { job: saved, printer: updatedPrinter };
   }
 }

@@ -843,13 +843,15 @@ test('CORE-BUSINESS-HARDENING: WAL recovery & quarantine, non-double-restock, ba
         customerName: 'Uji Double Restock',
         customerPhone: '628123400011',
         items: [{ productIdOrSku: 'WAL-ITEM', qty: 3 }],
+        paymentMethod: 'QRIS',
+        paidAmount: 60_000,
       },
       'owner',
       'OWNER'
     );
     assert.equal(eng1.findProductByQuery('WAL-ITEM', store1.id)?.stock, 7);
 
-    // Cancel order -> stock restored once to 10; stockRestocked guard blocks double-restock on forced re-refund
+    // Cancel paid order -> stock restored once to 10; stockRestocked guard blocks double-restock on subsequent refund
     eng1.updateOrderStatus(
       ord.order.orderCode,
       { storeId: store1.id, orderStatus: 'CANCELLED' },

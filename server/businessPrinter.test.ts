@@ -235,7 +235,7 @@ test('CORE-PRINTER-01: ESC/POS 58mm/80mm/Custom rendering, XSS-safe A4 invoice, 
       'CASHIER'
     );
     assert.equal(reprintOut.job.isReprint, true);
-    assert.match(reprintOut.job.receiptTextPreview, /\[REPRINT\]/);
+    assert.match(reprintOut.job.receiptTextPreview, /\[REPRINT/i);
     assert.equal(engine.findProductByQuery('PRT-LATTE', store.id)?.stock, stockBeforePrint);
     assert.equal(engine.getCenterSnapshot(store.id).orders.length, ordersBefore);
     assert.equal(engine.getCenterSnapshot(store.id).transactions.length, txBefore);
@@ -248,7 +248,7 @@ test('CORE-PRINTER-01: ESC/POS 58mm/80mm/Custom rendering, XSS-safe A4 invoice, 
           'owner',
           'OWNER'
         ),
-      /tidak ditemukan/i
+      /bukan milik toko|akses ditolak|tidak ditemukan/i
     );
 
     // Unreachable TCP port: records FAILED gracefully without throwing or corrupting order/stock

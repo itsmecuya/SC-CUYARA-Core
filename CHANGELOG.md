@@ -49,10 +49,24 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
   - Handler WhatsApp Commerce (`server/businessWhatsappHandler.ts`): storefront (`#katalog`, `#kategori`, `#produk`, `#harga`, `#stok`), keranjang & checkout interaktif (`#keranjang`, `#checkout`, `#pesanan`), kendali opt-in/out (`#stoppromo`, `#mulaipromo`), perintah manajemen Owner/Admin (`#bisnis`, `#omzet`, `#laporanstok`, `#orderstatus`, `#stok update`), dan notifikasi status/stok rendah otomatis.
   - Laporan Laba Rugi (`DAILY`/`WEEKLY`/`MONTHLY`/`CUSTOM`) dengan perhitungan Omzet, COGS/HPP, Laba Kotor, Biaya Operasional, Laba Bersih (terproteksi `hasCompleteCostData` bila HPP kosong), ekspor CSV, CRM segmentasi, promo kupon/bundle, tier reseller, RBAC 7 peran (`OWNER`, `ADMIN`, `MANAGER`, `CASHIER`, `INVENTORY`, `MARKETING`, `AUDITOR` via header `x-business-role`), integrasi `CoreTelemetryBus` + `AutomationEngine` (`BUSINESS_*`), serta **AI Business Assistant** (`server/businessAiAssistant.ts`) berbantuan Gemini + fallback deterministik dengan draft aksi berizin persetujuan.
   - Pembaruan antarmuka `src/components/BusinessStoreView.tsx` & sub-komponen `src/components/business/*` bergaya **Obsidian Emerald Core** dengan `ConfirmActionModal` pada seluruh aksi destruktif.
-- **Build Produksi, Asset Bundling & Regresi Penuh Terkini:**
-  - Lulus `npm run lint` (`0` error), Vite build (`dist/`), `npm run bundle:android-assets` (`server-bundle.cjs`, `build-stamp.json`, `web/`, `project.zip`), dan **`269/269`** tes backend & core (`src/core/*.test.ts`, `server/*.test.ts`, termasuk `posOfflineQueue.test.ts` & `businessCenter.test.ts`).
+- **Build Produksi, Asset Bundling & Regresi Penuh Sebelum Hardening:**
+  - Lulus `npm run lint` (`0` error), Vite build (`dist/`), `npm run bundle:android-assets`, dan `269/269` tes awal.
+
+### Pembaruan Post-Business Audit, Security Hardening, Thermal Printer, Docs & Release Automation
+- **Hardening Keamanan RBAC, Concurrency & Crash-Safe Persistence:**
+  - Penambahan `runExclusiveTransaction` mutex pada `server/businessStoreEngine.ts` & pembungkus mutasi `/api/business/*` di `server/apiController.ts` untuk mencegah race condition stok saat checkout POS/WhatsApp bersamaan.
+  - Penambahan proteksi `resolveBusinessContext` fail-closed pada header `x-business-role` yang menolak eskalasi di atas `serverMaxRole` dengan HTTP `403 RBAC_ESCALATION_BLOCKED` + audit + event telemetry.
+  - Penambahan Write-Ahead Log (`business-center.wal.jsonl` + checksum SHA-256 + `fsyncSync`), backup `.bak`, penulisan temp unik + `fsyncSync`, pemulihan karantina otomatis (`business-center.corrupt-<ts>.json`), guard anti-double-restock (`stockRestocked`), serta **JSON Backup Import/Restore** tervalidasi (`MERGE` / `REPLACE`) via `POST /api/business/backup/restore` dan `BusinessSettingsTab.tsx`.
+- **Thermal Printer 58/80mm/Custom/A4 & ESC/POS (`CORE-PRINTER-01/02`):**
+  - Backend: penambahan `server/businessPrinterEngine.ts` (frame biner ESC/POS `ESC @`, QR `GS ( k`, `ESC d`, `ESC p`, `GS V 66 0`, sanitasi CP437, 58mm/80mm/CUSTOM/A4 HTML escape XSS-safe, validasi anti-SSRF sinkron/asinkron & pengiriman soket TCP LAN langsung, antrean cetak, retry, serta reprint `[REPRINT]` tanpa mengubah stok/transaksi) dan integrasi API `/api/business/printers/*` pada `server/apiController.ts` + `server/storeManager.ts`.
+  - Android Native & Frontend: pembaruan `AndroidManifest.xml` (izin Bluetooth Android < 12 & Android 12+ `BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN`), `MainActivity.kt` (`bluetoothPermissionLauncher`), `AndroidBotBridgeHost.kt` (RPC Bluetooth RFCOMM SPP & TCP socket), `src/core/nativePrinterBridge.ts`, `src/components/business/BusinessPrinterTab.tsx`, serta modal cetak di POS & Riwayat Order.
+- **Dokumentasi, Aset Visual & Otomatisasi Rilis CI/CD:**
+  - Pembaruan menyeluruh `README.md` (`itsmecuya/SC-CUYARA-Core`), pembuatan `docs/distribution/README.md` (`itsmecuya/CUYARA-Core`) beserta `cuyara-core-hero.svg` & `cuyara-core-architecture.svg`, sinkronisasi `PROJECT_STATUS.md`, `PROJECT_CHECKPOINT.md`, `IMPLEMENTATION_STATUS.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md`, `NEXT_TASKS.md`, dan `android/app/src/main/assets/bot-runtime/docs/*`.
+  - Penambahan verifikasi sertifikat rilis fail-closed default SHA-256 (`5C:60:50:...52:DE`) serta sinkronisasi non-fatal README/SVG distribusi ke `itsmecuya/CUYARA-Core` pada `.github/workflows/ci-build.yml`.
+- **Verifikasi Regresi & Build Terkini:**
+  - Lulus `npm run lint` (`0` errors), Vite production build (`2483` modules), `npm run bundle:android-assets`, dan **`272/272`** tes terpadu (`src/core/*.test.ts` `53/53`, `server/*.test.ts` `219/219`, termasuk `CORE-BUSINESS-HARDENING` dan `CORE-PRINTER-01/02`).
 - **Status Pending (Di Luar Sandbox):**
-  - Sinkronisasi remote repository `itsmecuya/SC-CUYARA-Core`, pembuatan repository publik `itsmecuya/CUYARA-Core`, konfigurasi secret `CUYARA_CORE_*`, kompilasi Debug/Release APK Android via Gradle/CI (JDK/Android SDK/keystore tidak tersedia di kontainer), verifikasi `apksigner`/16 KB, dan uji perangkat Android fisik berdampingan dengan CUYARA Lite.
+  - Sinkronisasi Git push ke `itsmecuya/SC-CUYARA-Core` (tidak ada `.git` di container), pembuatan `itsmecuya/CUYARA-Core`, setup secret `CUYARA_CORE_*`, kompilasi APK Android via Gradle/CI, serta uji perangkat Android + printer Bluetooth/LAN fisik.
 
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |
