@@ -96,7 +96,7 @@ const CAPABILITY_MATRIX: Array<{
   {
     feature: 'QR Maker, PDF Maker (#pdf / #topdf) & Business Store + QRIS',
     nodeBackend: 'Tersedia penuh (Gambar, DOCX, XLSX, TXT, CSV, MD -> PDF + QRIS Lokal EMVCo)',
-    androidApk: 'Tersedia Lokal penuh (mammoth + xlsx + pdf-lib + qrcode langsung di runtime APK)',
+    androidApk: 'Tersedia Lokal penuh (jszip + @xmldom/xmldom + read-excel-file + pdf-lib + qrcode langsung di runtime APK)',
   },
   {
     feature: 'Plugins Store & Open Sandbox Host (plugins/)',

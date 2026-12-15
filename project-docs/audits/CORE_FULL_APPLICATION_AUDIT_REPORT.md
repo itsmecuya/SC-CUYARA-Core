@@ -561,3 +561,31 @@ Before cutting the next public tag (`v1.0.1` or `v1.1.0`) to `itsmecuya/CUYARA-C
 
 ### B. Dead Frontend Components (`0` External Imports in `src/`)
 `AccessControlView.tsx`, `AccountsView.tsx`, `AndroidProjectView.tsx`, `BotControlsView.tsx`, `DashboardView.tsx` (making `DailyAnalyticsPanel.tsx` & `GitHubRepoPreview` component body unused), `RuntimeLogsView.tsx`, `SchedulerView.tsx`, `SettingsView.tsx` (making `WatchdogPanel.tsx` unused).
+
+---
+
+## 25. Workstream 8 Handover Preflight & LAN Dashboard Audit Addendum (`CORE-LAN-DASHBOARD-AUDIT-01`)
+
+### A. Imported Source Preflight Verification (Workstreams 1–7)
+| Handover Claim | Disk Status | Exact Discrepancy Observed |
+|---|---|---|
+| WS1 — Remediate dependencies & lockfiles | **NOT APPLIED** | `package.json` still has `"name": "react-example"`, keeps `mammoth` and `xlsx`, lacks `jszip`/`@xmldom/xmldom`/`@hapi/boom`, and has no `package-lock.json` (`npm audit` returns `ENOLOCK`). |
+| WS2 — Fix QR hosting & eviction reliability | **PARTIAL** | `server/imageHostingService.ts` implements 24h dedup TTL, but `server/qrPdfPlugin.ts:518` slices `qrRecords` without unlinking evicted disk files (`server/qrMakerHosting.test.ts:696` fails `4 !== 2`). |
+| WS3 — Refactor monolith & harden plugin sandbox | **NOT APPLIED** | `server/openPluginHost.ts:1573-1612` continues to run external plugins via in-process `node:vm` + dynamic `import()`; duplicated engines (`forwardingRouter.ts`/`privateChatForwarder.ts`, `pluginManager.ts`/`openPluginHost.ts`) and monoliths (`apiController.ts`, `whatsappRuntime.ts`) remain. |
+| WS4 — Optimize startup bundle & runtime perf | **NOT APPLIED** | `src/App.tsx:71-112` eagerly imports 28 route components without `React.lazy()`; `scripts/bundle-project-zip.mjs:273` uses `minify: false`. |
+| WS5 — Clean UI modules & dead code | **PARTIAL (Fixed Regression)** | Dead UI modules were deleted, leaving broken `CuyaraMark` imports (`AboutView.tsx`, `BackgroundSetupModal.tsx`) and deleted test imports (`v2Adapter.test.ts`, `githubReadme.test.ts`) repaired during Workstream 8 intake. |
+| WS6 — Clean repository documentation & guides | **PARTIAL** | Obsolete Lite root guides removed; live status/audit docs updated through `CORE-LAN-DASHBOARD-AUDIT-01`; `GITHUB_SYNC_GUIDE.md` remains. |
+| WS7 — Stage Developer Hub distribution manifests | **NOT APPLIED** | `docs/distribution/developer-hub/product.json` and `docs/distribution/cuyara-welcome.json` have not yet been staged (only root `/cuyara-welcome.json` and Android asset copy exist). |
+
+### B. Workstream 8 LAN Dashboard Hardening Applied (`server/apiController.ts`, `server.ts`, `server/localSecurityManager.ts`)
+1. **Admin Gate & Pairing Code Protection (`server/apiController.ts:1327-1507`)**: Enforced `requireAdmin(req, res)` across all `/api/dashboard/lan/*` administrative endpoints and masked `pairingCode` as `'••••••'` for LAN requests.
+2. **Scope & Route Parity (`server/apiController.ts:85-147, 819-920`)**: Blocked `READ_ONLY` and `OPERATOR` LAN tokens from sensitive GET routes and QR hosting/privacy mutations (`403 LAN_SCOPE_FORBIDDEN`); blocked LAN QR hosting API key reads/writes (`403 LAN_KEY_ACCESS_BLOCKED`).
+3. **Telemetry & Broadcast Isolation (`server/apiController.ts:4986-5035`, `server.ts:520-530`)**: Scoped `/api/system/telemetry` and WebSocket `broadcast()` global/event delivery strictly by verified `botId` ownership and user role.
+4. **Immediate Active WebSocket Eviction (`server.ts:306-589`, `server/localSecurityManager.ts:1230`)**: Enforced `pruneUnauthorizedWsClients()` (`4001` close) triggered immediately on token/pairing revocation, LAN stop, Owner PIN lock/change/recovery, user disable/password change, logout, and heartbeats.
+5. **IPv6 & Cloud Metadata Validation (`server/localSecurityManager.ts:256-291`)**: Hardened `isPrivateLanIp()` using Node `net.isIPv6()` (with safe zone stripping) and explicit cloud metadata blocks (`169.254.169.254`, `169.254.169.253`, `169.254.170.2`, `fd00:ec2::254`).
+6. **Rp0 Remote Connectivity Evaluation**: Documented architecture limits without unsafe/paid tunnels — Tailscale Personal (`Rp0`, native Android WireGuard) requires **Tailscale Serve** loopback termination (`127.0.0.1`) with strict reverse-proxy auth checks (or explicit CGNAT interface opt-in without loopback trust) because `100.64.0.0/10` is excluded by `isPrivateLanIp()` and `detectLanIpv4Addresses()`; Cloudflare Tunnel + Access (`Rp0` up to 50 users) lacks a native background Android daemon and terminates TLS off-device; self-hosted relays incur VPS hosting cost (`> Rp0`).
+
+### C. Final Workstream 8 Verification Snapshot (`NOT RELEASE READY`)
+- **PASS**: `npm run lint` (`0` errors), Vite `npm run build`, ephemeral `esbuild` server check (`2.3mb`), `9/9` `src/core/*.test.ts` (`37/37`), and `42/45` `server/*.test.ts` (`249/249`, including `p1SecurityAccessControl.test.ts` `6/6` with new `P1-WS-A3` + `p0SecurityPrivacy.test.ts` `4/4`).
+- **PRE-EXISTING NON-WS8 FAILS**: `server/qrMakerHosting.test.ts` (`7/8`, `1` WS2 disk eviction fail), `server/embeddedRuntime.test.ts` + `server/fix007RuntimeAndSigning.test.ts` (`7/13`, `6` missing `server-bundle.cjs` in frozen assets / CI assert), `npm audit` (`ENOLOCK`).
+- **NOT RUN / FROZEN**: Android Gradle/APK/AAB/R8 builds, `npm run bundle:android-assets`, GitHub Actions/releases/tags, `itsmecuya/CUYARA-Core` sync, physical Android/WhatsApp/printer QA, and external remote tunnel checks.

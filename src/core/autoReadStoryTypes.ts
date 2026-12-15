@@ -559,6 +559,13 @@ export type PluginCategory =
 
 export type PluginLifecycleStatus = 'ACTIVE' | 'DISABLED' | 'ERROR' | 'INCOMPATIBLE';
 
+export type PluginTrustLevel =
+  | 'BUILTIN'
+  | 'BUNDLED_VERIFIED'
+  | 'STORE_CATALOG_VERIFIED'
+  | 'OWNER_APPROVED'
+  | 'UNTRUSTED';
+
 export interface PluginConfigBackupSnapshot {
   id: string;
   pluginId: string;
@@ -588,6 +595,8 @@ export interface PluginRuntimeRecord {
   isBuiltIn: boolean;
   requiresRestart: boolean;
   status: PluginLifecycleStatus;
+  trustLevel?: PluginTrustLevel;
+  codeSha256?: string;
   lastError: string | null;
   errorCount: number;
   config: Record<string, unknown>;
@@ -627,6 +636,8 @@ export interface PluginHistoryEntry {
     | 'UPDATED'
     | 'CONFIG_CHANGED'
     | 'CONFIG_ROLLBACK'
+    | 'TRUST_APPROVED'
+    | 'TRUST_BLOCKED'
     | 'ERROR'
     | 'TIMEOUT'
     | 'COMPATIBILITY_WARN'

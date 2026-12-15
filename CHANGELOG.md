@@ -179,6 +179,18 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
 - **Status Verifikasi (`IMPLEMENTED & NODE/WEB TESTED`, Kotlin Static Review, Belum Siap Rilis):**
   - Lulus `npm run lint` (`0` error), Vite `npm run build`, dan **`301/301`** tes terpadu pada `58/58` berkas tes yang dapat dijalankan tanpa bundling aset (`embeddedRuntime.test.ts` & `fix007RuntimeAndSigning.test.ts` gagal 6/13 assertion hanya karena `android/app/src/main/assets/` tidak di-bundle ulang). Perubahan Kotlin telah ditinjau secara statis; kompilasi APK/R8 dan uji perangkat fisik tetap pending.
 
+### Audit & Hardening Dashboard LAN + Verifikasi Akhir (`CORE-LAN-DASHBOARD-AUDIT-01`)
+- **Preflight Handover Workstream 1–7:**
+  - Memperbaiki regresi import komponen dan tes pasca-pembersihan UI (`AboutView.tsx`, `BackgroundSetupModal.tsx`, `v2Adapter.test.ts`, `githubReadme.test.ts`) serta melengkapi `GEMINI_API_KEY=` di `.env.example`, sembari mendokumentasikan secara jujur item WS1–WS4 dan WS7 yang belum selesai pada sumber hasil impor (`package-lock.json`/`xlsx`, eviksi file disk QR pada `qrPdfPlugin.ts:518`, `node:vm` pada `openPluginHost.ts`, pemisahan chunk `React.lazy()`, serta manifest Developer Hub).
+- **Hardening Keamanan & Kontrol Akses Dashboard LAN (`server/apiController.ts`, `server.ts`, `server/localSecurityManager.ts`):**
+  - Menambahkan `if (!requireAdmin(req, res)) return;` pada seluruh rute administratif `/api/dashboard/lan/*` (`status`, `start`, `stop`, `tokens`, `pairings`, `audit`) serta menyamarkan `pairingCode` menjadi `'••••••'` saat diakses klien LAN.
+  - Memperketat `isSensitiveOwnerRoute` dan middleware scope token LAN untuk menolak token `READ_ONLY`/`OPERATOR` pada rute GET sensitif dan mutasi pengaturan QR hosting/privasi (`403 LAN_SCOPE_FORBIDDEN`), menyembunyikan status kunci API QR hosting di LAN (`lanRestricted: true`), serta memblokir ubah/hapus kunci via LAN (`403 LAN_KEY_ACCESS_BLOCKED`).
+  - Menyaring event `GET /api/system/telemetry` dan frame WebSocket `/ws/bot` `broadcast()` berdasarkan kepemilikan `botId` serta peran pengguna agar akun terbatas/non-admin tidak menerima event global maupun akun lain.
+  - Menambahkan mekanisme pencabutan sesi WebSocket aktif secara instan (`LanDashboardTokenManager.isTokenIdActive()`, `onSessionInvalidated`, `pruneUnauthorizedWsClients()`, tutup kode `4001`) saat server LAN dihentikan, token/pairing dicabut, Owner PIN dikunci/diubah/dipulihkan, pengguna dinonaktifkan/ganti sandi, atau logout.
+  - Memperketat `isPrivateLanIp()` dengan validasi `net.isIPv6()` dan penolakan eksplisit alamat metadata cloud (`169.254.169.254`, `169.254.169.253`, `169.254.170.2`, `fd00:ec2::254`).
+- **Status Verifikasi (`NOT RELEASE READY`):**
+  - Menambahkan skenario regresi `P1-WS-A3` di `server/p1SecurityAccessControl.test.ts` (**`6/6 PASS`**). Total verifikasi terbaru: `npm run lint` (`0` error), Vite build OK, `esbuild` server build check (`2.3mb`), `src/core` `9/9` berkas (**`37/37 PASS`**), dan `42/45` `server/*.test.ts` (**`249/249 PASS`**); `1` gagal pra-eksis WS2 (`qrMakerHosting.test.ts:696`), `6` gagal aset bundle Android beku (`embeddedRuntime.test.ts`, `fix007RuntimeAndSigning.test.ts`), dan `npm audit` terblokir `ENOLOCK`. Kompilasi APK/R8, GitHub Actions, dan uji perangkat fisik tidak dijalankan di sandbox.
+
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |
 | :--- | :--- |

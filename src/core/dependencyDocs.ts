@@ -120,7 +120,7 @@ export const DEPENDENCY_GROUPS: DependencyDocGroup[] = [
         notes: 'Menangani #s/#sticker WebP (statis/animasi), #toimg fallback, voice note OGG Opus, dan probing media lokal.',
       },
       {
-        name: 'qrcode, pdf-lib, mammoth, xlsx, express, ws, pino',
+        name: 'qrcode, pdf-lib, jszip, @xmldom/xmldom, read-excel-file, express, ws, pino',
         role: 'Pure-JS Tools & Control Server',
         notes: 'QR Maker (#qr), PDF Maker (gambar/DOCX/XLSX), Plugin Sandbox (vm), Business Store, dan QRIS.',
       },

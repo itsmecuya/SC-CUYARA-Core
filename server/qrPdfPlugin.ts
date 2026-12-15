@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import * as XLSX from 'xlsx';
+import readXlsxFile, { InvalidSpreadsheetError } from 'read-excel-file/universal-single-thread';
 import QRCode from 'qrcode';
 import { PDFDocument, PageSizes, StandardFonts, rgb } from 'pdf-lib';
 import { downloadMediaMessage, extractMessageContent, getContentType, type WAMessage, type WASocket } from '@whiskeysockets/baileys';
@@ -242,10 +242,18 @@ async function normalizeImageToPngOrJpg(
   }
 }
 
+interface QrMediaFileEntry {
+  fileName: string;
+  mimeType: string;
+  relPath: string;
+  createdAtMs?: number;
+  qrRecordId?: string;
+}
+
 interface PersistedQrPdfIndex {
   qrRecords: QrGenerationRecord[];
   pdfRecords: PdfGenerationRecord[];
-  qrMediaFiles: Record<string, { fileName: string; mimeType: string; relPath: string }>;
+  qrMediaFiles: Record<string, QrMediaFileEntry>;
 }
 
 export interface QrPdfPluginCallbacks {
@@ -255,11 +263,13 @@ export interface QrPdfPluginCallbacks {
   hostingService?: ImageHostingService;
   hostingServiceOptions?: ImageHostingServiceOptions;
   maxQrRecords?: number;
+  maxPdfRecords?: number;
   maxQrMediaFiles?: number;
   maxPreservedMediaFiles?: number;
 }
 
 export class QrPdfPlugin {
+  private readonly rootDir: string;
   private readonly indexPath: string;
   private readonly qrOutputDir: string;
   private readonly qrMediaDir: string;
@@ -269,10 +279,15 @@ export class QrPdfPlugin {
   private readonly callbacks: QrPdfPluginCallbacks;
   private readonly hostingService: ImageHostingService;
   private readonly baileysSilentLogger = pino({ level: 'silent' });
+  private readonly maxQrRecords: number;
+  private readonly maxPdfRecords: number;
+  private readonly maxQrMediaFiles: number;
+  private readonly maxPreservedMediaFiles: number;
+  private fileSeq = 0;
 
   private qrRecords: QrGenerationRecord[] = [];
   private pdfRecords: PdfGenerationRecord[] = [];
-  private qrMediaFiles: Record<string, { fileName: string; mimeType: string; relPath: string }> = {};
+  private qrMediaFiles: Record<string, QrMediaFileEntry> = {};
 
   constructor(
     storageRootDir: string,
@@ -280,6 +295,7 @@ export class QrPdfPlugin {
     callbacks: QrPdfPluginCallbacks
   ) {
     const resolvedRoot = path.resolve(storageRootDir);
+    this.rootDir = resolvedRoot;
     fs.mkdirSync(resolvedRoot, { recursive: true });
     this.indexPath = resolveSafeSubpath(resolvedRoot, 'qr_pdf_index.json');
     this.qrOutputDir = resolveSafeSubpath(resolvedRoot, 'qr_output');
@@ -292,6 +308,13 @@ export class QrPdfPlugin {
     fs.mkdirSync(this.pdfOutputDir, { recursive: true });
     this.logger = logger;
     this.callbacks = callbacks;
+    this.maxQrRecords = Math.max(1, Math.min(500, Math.floor(Number(callbacks.maxQrRecords ?? 100))));
+    this.maxPdfRecords = Math.max(1, Math.min(500, Math.floor(Number(callbacks.maxPdfRecords ?? 100))));
+    this.maxQrMediaFiles = Math.max(1, Math.min(500, Math.floor(Number(callbacks.maxQrMediaFiles ?? 100))));
+    this.maxPreservedMediaFiles = Math.max(
+      1,
+      Math.min(500, Math.floor(Number(callbacks.maxPreservedMediaFiles ?? 100)))
+    );
     this.hostingService =
       callbacks.hostingService ??
       new ImageHostingService(resolvedRoot, logger, {
@@ -299,6 +322,7 @@ export class QrPdfPlugin {
         ...callbacks.hostingServiceOptions,
       });
     this.loadIndex();
+    this.enforceDiskEviction();
   }
 
   getHostingSettings(): ImageHostingPublicSettings {
@@ -341,24 +365,149 @@ export class QrPdfPlugin {
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(this.indexPath, 'utf8')) as Partial<PersistedQrPdfIndex>;
-      this.qrRecords = Array.isArray(parsed.qrRecords) ? parsed.qrRecords.slice(0, 100) : [];
-      this.pdfRecords = Array.isArray(parsed.pdfRecords) ? parsed.pdfRecords.slice(0, 100) : [];
-      this.qrMediaFiles = parsed.qrMediaFiles && typeof parsed.qrMediaFiles === 'object' ? parsed.qrMediaFiles : {};
+      this.qrRecords = Array.isArray(parsed.qrRecords) ? parsed.qrRecords.slice(0, this.maxQrRecords) : [];
+      this.pdfRecords = Array.isArray(parsed.pdfRecords) ? parsed.pdfRecords.slice(0, this.maxPdfRecords) : [];
+      this.qrMediaFiles =
+        parsed.qrMediaFiles && typeof parsed.qrMediaFiles === 'object' ? { ...parsed.qrMediaFiles } : {};
     } catch {
+      try {
+        const backupName = `qr_pdf_index.corrupt.${Date.now()}.json`;
+        const backupPath = resolveSafeSubpath(this.rootDir, backupName);
+        fs.renameSync(this.indexPath, backupPath);
+        this.logger.push('WARN', 'QR_PDF', `Indeks QR/PDF korup dipulihkan & dicadangkan ke ${backupName}.`);
+      } catch {
+        // Best-effort backup
+      }
       this.qrRecords = [];
       this.pdfRecords = [];
       this.qrMediaFiles = {};
+      this.saveIndex();
+    }
+  }
+
+  private safeUnlinkInDir(baseDir: string, fileName: string): void {
+    if (!fileName) return;
+    try {
+      const abs = resolveSafeSubpath(baseDir, path.basename(fileName));
+      if (fs.existsSync(abs)) {
+        fs.unlinkSync(abs);
+      }
+    } catch {
+      // Ignore best-effort cleanup
+    }
+  }
+
+  private listFilesNewestFirst(dirPath: string): string[] {
+    if (!fs.existsSync(dirPath)) return [];
+    try {
+      return fs
+        .readdirSync(dirPath, { withFileTypes: true })
+        .filter((d) => d.isFile())
+        .map((d) => {
+          const abs = path.join(dirPath, d.name);
+          let mtimeMs = 0;
+          try {
+            mtimeMs = fs.statSync(abs).mtimeMs;
+          } catch {
+            mtimeMs = 0;
+          }
+          return { name: d.name, mtimeMs };
+        })
+        .sort((a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name))
+        .map((entry) => entry.name);
+    } catch {
+      return [];
+    }
+  }
+
+  private pruneDirectoryToAllowedOrCap(
+    dirPath: string,
+    allowedFiles: Set<string>,
+    maxFiles: number
+  ): void {
+    const ordered = this.listFilesNewestFirst(dirPath);
+    const keep = new Set<string>();
+    for (const file of ordered) {
+      if (allowedFiles.has(file) && keep.size < maxFiles) {
+        keep.add(file);
+      }
+    }
+    for (const file of ordered) {
+      if (!keep.has(file)) {
+        this.safeUnlinkInDir(dirPath, file);
+      }
+    }
+  }
+
+  private enforceDiskEviction(): void {
+    // 1. qr_output/ bounded by maxQrRecords & referenced active records
+    if (this.qrRecords.length > this.maxQrRecords) {
+      const evictedQr = this.qrRecords.slice(this.maxQrRecords);
+      this.qrRecords = this.qrRecords.slice(0, this.maxQrRecords);
+      for (const rec of evictedQr) {
+        if (rec?.fileName) this.safeUnlinkInDir(this.qrOutputDir, rec.fileName);
+      }
+    }
+    const activeQrIds = new Set(this.qrRecords.map((r) => r.id));
+    const activeQrFiles = new Set(this.qrRecords.map((r) => r.fileName).filter(Boolean));
+    this.pruneDirectoryToAllowedOrCap(this.qrOutputDir, activeQrFiles, this.maxQrRecords);
+
+    // 2. pdf_output/ bounded by maxPdfRecords & referenced active records
+    if (this.pdfRecords.length > this.maxPdfRecords) {
+      const evictedPdf = this.pdfRecords.slice(this.maxPdfRecords);
+      this.pdfRecords = this.pdfRecords.slice(0, this.maxPdfRecords);
+      for (const rec of evictedPdf) {
+        if (rec?.fileName) this.safeUnlinkInDir(this.pdfOutputDir, rec.fileName);
+      }
+    }
+    const activePdfFiles = new Set(this.pdfRecords.map((r) => r.fileName).filter(Boolean));
+    this.pruneDirectoryToAllowedOrCap(this.pdfOutputDir, activePdfFiles, this.maxPdfRecords);
+
+    // 3. qr_media/ bounded by maxQrMediaFiles while preserving entries referenced by active qrRecords
+    const mediaEntries = Object.entries(this.qrMediaFiles).map(([id, meta], idx) => ({
+      id,
+      meta,
+      referenced: Boolean(meta.qrRecordId && activeQrIds.has(meta.qrRecordId)),
+      createdAtMs: Number(meta.createdAtMs ?? 0),
+      order: idx,
+    }));
+    mediaEntries.sort((a, b) => {
+      if (a.referenced !== b.referenced) return a.referenced ? -1 : 1;
+      if (b.createdAtMs !== a.createdAtMs) return b.createdAtMs - a.createdAtMs;
+      return b.order - a.order;
+    });
+    const keptMediaEntries = mediaEntries.slice(0, this.maxQrMediaFiles);
+    const evictedMediaEntries = mediaEntries.slice(this.maxQrMediaFiles);
+    const nextQrMediaFiles: Record<string, QrMediaFileEntry> = {};
+    const activeMediaRelPaths = new Set<string>();
+    for (const item of keptMediaEntries) {
+      nextQrMediaFiles[item.id] = item.meta;
+      if (item.meta.relPath) activeMediaRelPaths.add(path.basename(item.meta.relPath));
+    }
+    for (const evicted of evictedMediaEntries) {
+      if (evicted.meta?.relPath && !activeMediaRelPaths.has(evicted.meta.relPath)) {
+        this.safeUnlinkInDir(this.qrMediaDir, evicted.meta.relPath);
+      }
+    }
+    this.qrMediaFiles = nextQrMediaFiles;
+    this.pruneDirectoryToAllowedOrCap(this.qrMediaDir, activeMediaRelPaths, this.maxQrMediaFiles);
+
+    // 4. qr_preserved_media/ bounded newest-first by maxPreservedMediaFiles
+    const orderedPreserved = this.listFilesNewestFirst(this.qrPreservedDir);
+    for (const file of orderedPreserved.slice(this.maxPreservedMediaFiles)) {
+      this.safeUnlinkInDir(this.qrPreservedDir, file);
     }
   }
 
   private saveIndex(): void {
+    this.enforceDiskEviction();
     const tmp = `${this.indexPath}.tmp`;
     fs.writeFileSync(
       tmp,
       JSON.stringify(
         {
-          qrRecords: this.qrRecords.slice(0, 100),
-          pdfRecords: this.pdfRecords.slice(0, 100),
+          qrRecords: this.qrRecords.slice(0, this.maxQrRecords),
+          pdfRecords: this.pdfRecords.slice(0, this.maxPdfRecords),
           qrMediaFiles: this.qrMediaFiles,
         },
         null,
@@ -515,7 +664,7 @@ export class QrPdfPlugin {
       qrGenerationStatus: input.qrGenerationStatus ?? 'GENERATED',
     };
 
-    this.qrRecords = [record, ...this.qrRecords].slice(0, 100);
+    this.qrRecords = [record, ...this.qrRecords];
     this.saveIndex();
     this.callbacks.patchStats((prev) => ({
       ...prev,
@@ -533,9 +682,11 @@ export class QrPdfPlugin {
     try {
       const safeExt = canonicalExt.replace(/[^a-z0-9]/gi, '').slice(0, 10) || 'bin';
       const slug = sanitizeFileSlug(path.basename(fileName || 'media').replace(/\.[^.]+$/, ''), 'media');
-      const preservedName = `preserved_${Date.now().toString(36)}_${slug}.${safeExt}`;
+      this.fileSeq += 1;
+      const preservedName = `preserved_${Date.now().toString(36)}_${String(this.fileSeq).padStart(4, '0')}_${slug}.${safeExt}`;
       const preservedPath = resolveSafeSubpath(this.qrPreservedDir, preservedName);
       fs.writeFileSync(preservedPath, rawBuf);
+      this.enforceDiskEviction();
       return preservedPath;
     } catch {
       return null;
@@ -628,14 +779,17 @@ export class QrPdfPlugin {
       );
 
     // Keep local archival copy indexed alongside hosted URL
-    const mediaId = `qrm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    this.fileSeq += 1;
+    const mediaId = `qrm_${Date.now().toString(36)}_${String(this.fileSeq).padStart(4, '0')}_${Math.random().toString(36).slice(2, 6)}`;
     const relPath = `${mediaId}.${inspection.canonicalExt}`;
     const absPath = resolveSafeSubpath(this.qrMediaDir, relPath);
     fs.writeFileSync(absPath, rawBuf);
+    const createdAtMs = Date.now() * 1000 + (this.fileSeq % 1000);
     this.qrMediaFiles[mediaId] = {
       fileName: originalFileName,
       mimeType: inspection.detectedMimeType,
       relPath,
+      createdAtMs,
     };
 
     const qrRes = await this.generateQrFromText({
@@ -658,6 +812,11 @@ export class QrPdfPlugin {
       uploadStatus: uploadRes.uploadStatus,
       qrGenerationStatus: 'GENERATED',
     });
+
+    if (this.qrMediaFiles[mediaId]) {
+      this.qrMediaFiles[mediaId].qrRecordId = qrRes.record.id;
+      this.saveIndex();
+    }
 
     this.logger.push(
       'SUCCESS',
@@ -783,7 +942,7 @@ export class QrPdfPlugin {
       downloadUrl: `/api/bot/pdf/${encodeURIComponent(id)}/file`,
     };
 
-    this.pdfRecords = [record, ...this.pdfRecords].slice(0, 100);
+    this.pdfRecords = [record, ...this.pdfRecords];
     this.saveIndex();
     this.callbacks.patchStats((prev) => ({
       ...prev,
@@ -864,12 +1023,21 @@ export class QrPdfPlugin {
       }
     }
 
-    // 2. Pure-Node conversion (.docx via OOXML layout renderer + pdf-lib, .xlsx/.xls via xlsx + pdf-lib, .txt/.csv/.md via pdf-lib)
+    // 2. Pure-Node conversion (.docx via OOXML layout renderer + pdf-lib, .xlsx via read-excel-file + pdf-lib, .txt/.csv/.md via pdf-lib)
     if (!finalPdfBuf) {
       if (format === 'DOC') {
         throw new Error(
           'Konversi file .doc (Word biner 97-2003) membutuhkan LibreOffice headless (soffice) yang belum terpasang pada host ini. Simpan file sebagai .docx atau pasang LibreOffice.'
         );
+      }
+      if (format === 'XLS') {
+        const isPkZip = rawBuf.length >= 4 && rawBuf[0] === 0x50 && rawBuf[1] === 0x4b;
+        if (!isPkZip) {
+          throw new Error(
+            'Konversi file .xls (Excel biner 97-2003) membutuhkan LibreOffice headless (soffice) yang belum terpasang pada host ini. Simpan file sebagai .xlsx atau pasang LibreOffice.'
+          );
+        }
+        inspectZipSafety(rawBuf);
       }
 
       if (format === 'DOCX') {
@@ -1016,30 +1184,39 @@ export class QrPdfPlugin {
         const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
         const baseDims = pageSizeKey === 'LETTER' ? PageSizes.Letter : PageSizes.A4;
 
-        // XLSX / XLS multi-sheet table renderer with automatic Landscape & scaling
-        let workbook: XLSX.WorkBook;
+        // XLSX multi-sheet table renderer using read-excel-file (bounded & CVE-free)
+        const MAX_SPREADSHEET_SHEETS = 25;
+        const MAX_SPREADSHEET_ROWS_PER_SHEET = 3000;
+        const MAX_SPREADSHEET_COLS = 64;
+
+        let rawSheets;
         try {
-          workbook = XLSX.read(rawBuf, { type: 'buffer', cellDates: true });
+          if (rawBuf.length >= 8 && rawBuf[0] === 0xd0 && rawBuf[1] === 0xcf && rawBuf[2] === 0x11 && rawBuf[3] === 0xe0) {
+            throw new Error('Encrypted or legacy binary OLE2 container.');
+          }
+          rawSheets = await readXlsxFile(rawBuf);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err || '');
           if (/password|encrypted/i.test(msg)) {
             throw new Error('File spreadsheet terenkripsi password sehingga tidak dapat dikonversi.');
           }
+          if (err instanceof InvalidSpreadsheetError) {
+            throw new Error('File spreadsheet (.xlsx) rusak atau formatnya tidak valid.');
+          }
           throw new Error('File spreadsheet (.xlsx/.xls) rusak atau formatnya tidak valid.');
         }
-        if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+        if (!Array.isArray(rawSheets) || rawSheets.length === 0) {
           throw new Error('Workbook spreadsheet tidak memiliki sheet.');
         }
 
         let maxColsOverall = 0;
         const parsedSheets: Array<{ sheetName: string; rows: string[][] }> = [];
-        for (const sheetName of workbook.SheetNames) {
-          const sheet = workbook.Sheets[sheetName];
-          if (!sheet) continue;
-          const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+        for (const sheetEntry of rawSheets.slice(0, MAX_SPREADSHEET_SHEETS)) {
+          const sheetName = String(sheetEntry.sheet || 'Sheet').trim() || 'Sheet';
+          const matrix = Array.isArray(sheetEntry.data) ? sheetEntry.data.slice(0, MAX_SPREADSHEET_ROWS_PER_SHEET) : [];
           const cleanRows = matrix
             .map((row) =>
-              (Array.isArray(row) ? row : []).map((cell) =>
+              (Array.isArray(row) ? row.slice(0, MAX_SPREADSHEET_COLS) : []).map((cell) =>
                 sanitizeWinAnsiText(
                   cell instanceof Date ? formatIndonesianDateTime(cell) : String(cell ?? '')
                 ).trim()
@@ -1218,7 +1395,7 @@ export class QrPdfPlugin {
       downloadUrl: `/api/bot/pdf/${encodeURIComponent(id)}/file`,
     };
 
-    this.pdfRecords = [record, ...this.pdfRecords].slice(0, 100);
+    this.pdfRecords = [record, ...this.pdfRecords];
     this.saveIndex();
     this.callbacks.patchStats((prev) => ({
       ...prev,

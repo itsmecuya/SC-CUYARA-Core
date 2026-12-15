@@ -27,7 +27,7 @@ import {
   getReleaseChannelLabel,
   isPreReleaseVersion,
 } from '../core/releaseNotifier';
-import { CuyaraMark } from './CuyaraMark';
+import { AppMark } from './AppMark';
 
 export const CUYARA_YOUTUBE_URL = 'https://www.youtube.com/@ITSME-CUYA';
 export const CUYARA_INSTAGRAM_URL = 'https://www.instagram.com/itsme.cuya/';
@@ -206,7 +206,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
               Developer &amp; Application Identity
             </h2>
           </div>
-          <CuyaraMark size={44} glow />
+          <AppMark size={44} glow />
         </div>
 
         <dl className="space-y-3 text-sm">

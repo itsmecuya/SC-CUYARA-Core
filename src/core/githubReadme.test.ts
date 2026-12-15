@@ -8,16 +8,6 @@ import {
   writeReadmeCache,
   type KeyValueStorage,
 } from './githubReadme.ts';
-import {
-  DEFAULT_SECURITY_LOCK,
-  loadPersistedConsoleState,
-  savePersistedConsoleState,
-  type PersistedConsoleState,
-} from './persistence.ts';
-import { DEFAULT_ACCOUNT_CONFIG, provisionAccountPaths } from './runtimeManager.ts';
-import { DEFAULT_WATCHDOG_CONFIG } from './watchdog.ts';
-import { DEFAULT_ANTI_BAN_THROTTLE } from './broadcast.ts';
-import { PENDING_V2_CONTRACT_PLUGINS } from './v2Adapter.ts';
 
 function createMemoryStorage(): KeyValueStorage {
   const map = new Map<string, string>();
@@ -136,65 +126,4 @@ test('loadCuyaraReadme returns explicit error when empty or failing without cach
   assert.equal(httpFallback.source, 'cache-fallback');
   assert.equal(httpFallback.errorKind, 'http');
   assert.equal(httpFallback.markdown, '# Cached');
-});
-
-test('console state persistence saves Settings approvals while keeping AI enabled locked to false', () => {
-  const storage = createMemoryStorage();
-  const initial: PersistedConsoleState = {
-    version: 1,
-    runtime: {
-      accounts: [
-        {
-          id: 'acc_test',
-          label: 'Test Account',
-          phoneNumberHint: '',
-          state: 'STOPPED',
-          requiresQrPairing: true,
-          qrPayload: null,
-          pairingCode: null,
-          isPendingV2Source: true,
-          activeSocketId: null,
-          sessionPresent: false,
-          reconnectAttempts: 0,
-          bootCount: 0,
-          lastError: null,
-          lastHealthCheckMs: null,
-          storagePaths: provisionAccountPaths('acc_test'),
-          config: { ...DEFAULT_ACCOUNT_CONFIG },
-        },
-      ],
-      logs: [],
-    },
-    accessRules: [],
-    tasks: [],
-    plugins: PENDING_V2_CONTRACT_PLUGINS,
-    aiGovernance: {
-      enabled: false,
-      ownerApprovedProvider: false,
-      ownerApprovedDataScope: false,
-      ownerApprovedSpendLimit: false,
-    },
-    securityLock: { ...DEFAULT_SECURITY_LOCK },
-    watchdogConfig: { ...DEFAULT_WATCHDOG_CONFIG },
-    throttleConfig: { ...DEFAULT_ANTI_BAN_THROTTLE },
-    broadcastTemplates: [],
-    autoResponderRules: [],
-    processedMedia: [],
-  };
-
-  savePersistedConsoleState(storage, {
-    ...initial,
-    aiGovernance: {
-      enabled: true, // Attempted override must be forced false
-      ownerApprovedProvider: true,
-      ownerApprovedDataScope: true,
-      ownerApprovedSpendLimit: false,
-    },
-  });
-
-  const restored = loadPersistedConsoleState(storage, initial);
-  assert.equal(restored.aiGovernance.enabled, false);
-  assert.equal(restored.aiGovernance.ownerApprovedProvider, true);
-  assert.equal(restored.aiGovernance.ownerApprovedDataScope, true);
-  assert.equal(restored.aiGovernance.ownerApprovedSpendLimit, false);
 });

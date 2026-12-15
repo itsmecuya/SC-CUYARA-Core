@@ -1,8 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { V2BoundaryEngine } from './v2Adapter';
-import { DEFAULT_ACCOUNT_CONFIG } from './runtimeManager';
 import type { AccessControlRule, AccountConfig } from './types';
+
+const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
+  prefix: '.',
+  autoReconnect: true,
+  maxReconnectAttempts: 5,
+  selfMode: false,
+  chatFilterMode: 'ALL',
+  allowedJids: [],
+  blockedJids: [],
+  cooldownSeconds: 0,
+  maintenanceMode: false,
+  maintenanceMessage: '',
+  commandAliases: [],
+};
 
 const sampleRules: AccessControlRule[] = [
   {

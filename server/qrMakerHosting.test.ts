@@ -757,7 +757,7 @@ test('QrPdfPlugin enforces bounded disk eviction while preserving active files, 
     assert.ok(activeMediaBuffers.some((b) => Buffer.compare(b, bufs[2]) === 0));
     assert.ok(activeMediaBuffers.some((b) => Buffer.compare(b, bufs[3]) === 0));
 
-    // Trigger 3 failed uploads -> preserved folder capped at 2 files with exact original bytes
+    // Trigger 3 failed uploads (bypassing dedup cache from step 1) -> preserved folder capped at 2 files with exact original bytes
     shouldFailUpload = true;
     for (let i = 0; i < 3; i += 1) {
       await assert.rejects(() =>
@@ -765,6 +765,7 @@ test('QrPdfPlugin enforces bounded disk eviction while preserving active files, 
           fileName: `fail_${i}.png`,
           mimeType: 'image/png',
           mediaBuffer: bufs[i % bufs.length],
+          forceReupload: true,
         })
       );
       await new Promise((r) => setTimeout(r, 15));
@@ -783,6 +784,28 @@ test('QrPdfPlugin enforces bounded disk eviction while preserving active files, 
     assert.equal(recoveredPlugin.getSnapshot().qrRecords.length, 0);
     const rootFiles = fs.readdirSync(dir);
     assert.ok(rootFiles.some((f) => f.startsWith('qr_pdf_index.corrupt.')));
+
+    // Bounded pdf_output/ eviction capped at maxPdfRecords=2
+    const pdfPlugin = new QrPdfPlugin(dir, logger, {
+      secretCrypto,
+      hostingService,
+      maxPdfRecords: 2,
+      patchStats: () => undefined,
+      rememberSentId: () => undefined,
+    });
+    const pdfIds: string[] = [];
+    for (let p = 0; p < 3; p += 1) {
+      const pdfRes = await pdfPlugin.generatePdfFromImages({
+        title: `PDF Evict ${p}`,
+        images: [{ fileName: `p_${p}.png`, mimeType: 'image/png', buffer: VALID_PNG_BYTES }],
+      });
+      pdfIds.push(pdfRes.record.id);
+    }
+    assert.equal(pdfPlugin.getSnapshot().pdfRecords.length, 2);
+    assert.equal(fs.readdirSync(path.join(dir, 'pdf_output')).length, 2);
+    assert.equal(pdfPlugin.getPdfFile(pdfIds[0]), null);
+    assert.ok(pdfPlugin.getPdfFile(pdfIds[1]));
+    assert.ok(pdfPlugin.getPdfFile(pdfIds[2]));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

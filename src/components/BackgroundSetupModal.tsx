@@ -5,7 +5,7 @@ import type {
   BackgroundReliabilityStatus,
   SystemReliabilityAdapter,
 } from '../core/reliabilityBridge';
-import { CuyaraMark } from './CuyaraMark';
+import { AppMark } from './AppMark';
 import {
   BatteryCharging,
   Bell,
@@ -99,7 +99,7 @@ export const BackgroundSetupModal: React.FC<BackgroundSetupModalProps> = ({
               />
               <div className="flex items-start justify-between gap-3 sm:gap-4">
                 <div className="flex items-start gap-3 min-w-0">
-                  <CuyaraMark size={40} />
+                  <AppMark size={40} />
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 rounded border border-[#10B981]/45 bg-[#10B981]/15 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">

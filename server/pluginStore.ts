@@ -1,4 +1,9 @@
-import { CUYARA_CORE_VERSION, type OpenPluginHost } from './openPluginHost.ts';
+import {
+  buildExternalPluginManifest,
+  computeCanonicalPluginDigest,
+  CUYARA_CORE_VERSION,
+} from './pluginTrust.ts';
+import type { OpenPluginHost } from './openPluginHost.ts';
 import type { PluginRegistrySnapshot, PluginStoreItem, PluginStoreSnapshot } from './types.ts';
 
 interface CatalogPluginEntry extends Omit<PluginStoreItem, 'installed' | 'installedVersion' | 'enabled' | 'updateAvailable' | 'status'> {
@@ -7,7 +12,7 @@ interface CatalogPluginEntry extends Omit<PluginStoreItem, 'installed' | 'instal
 }
 
 const PLUGIN_SANDBOX_SECURITY_NOTICE =
-  'Plugin Store CUYARA menggunakan modul ES kanonik (export default function initPlugin) yang dimuat via native Node ESM import(), sedangkan plugin CommonJS legacy berjalan lewat adapter vm.Script dengan validasi pola terlarang (auth_info_baileys / creds.json). Baik import() maupun vm.Script bukan sandbox isolasi OS-level; hanya pasang plugin yang Anda percaya.';
+  'Plugin Store resmi CUYARA diverifikasi memakai SHA-256 manifest & kode katalog resmi sebelum dimuat via native Node ESM import() (atau adapter vm.Script untuk plugin CommonJS legacy). Baik import() maupun vm.Script berjalan di dalam proses Node.js yang sama dan bukan sandbox isolasi OS/V8; plugin pihak ketiga tak terverifikasi diblokir secara fail-closed kecuali disetujui eksplisit oleh Owner.';
 
 const STORE_CATALOG: CatalogPluginEntry[] = [
   {
@@ -168,6 +173,34 @@ const STORE_CATALOG: CatalogPluginEntry[] = [
   },
 ];
 
+const OFFICIAL_STORE_CATALOG_DIGESTS: ReadonlyMap<string, string> = new Map(
+  STORE_CATALOG.map((item) => {
+    const manifestJson = JSON.stringify(
+      buildExternalPluginManifest({
+        id: item.id,
+        name: item.name,
+        version: item.version,
+        description: item.description,
+        commands: item.commands,
+        permissions: item.permissions,
+        dependencies: item.dependencies,
+      }),
+      null,
+      2
+    );
+    const digest = computeCanonicalPluginDigest([
+      ['manifest.json', manifestJson],
+      ['index.js', item.code],
+    ]);
+    return [item.id, digest];
+  })
+);
+
+export function isOfficialStoreCatalogDigest(pluginId: string, actualDigest: string): boolean {
+  const expected = OFFICIAL_STORE_CATALOG_DIGESTS.get(String(pluginId || '').trim().toLowerCase());
+  return Boolean(expected && expected === String(actualDigest || '').trim().toLowerCase());
+}
+
 function compareSemver(a: string, b: string): number {
   const pa = a.split('.').map((n) => Number(n) || 0);
   const pb = b.split('.').map((n) => Number(n) || 0);
@@ -230,7 +263,7 @@ export class PluginStoreManager {
       throw new Error(`Plugin "${cleanId}" tidak ditemukan di CUYARA Plugins Store.`);
     }
 
-    const registry = await host.installCustomPlugin({
+    const registry = await host.installVerifiedStorePlugin({
       id: entry.id,
       name: entry.name,
       version: entry.version,

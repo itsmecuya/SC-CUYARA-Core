@@ -9,6 +9,15 @@ import vm from 'node:vm';
 import { resolveSafeSubpath, type ConfigManager } from './configManager.ts';
 import type { StructuredBotLogger } from './logger.ts';
 import { isAndroidEmbeddedRuntime } from './nativeCommandRunner.ts';
+import { isOfficialStoreCatalogDigest } from './pluginStore.ts';
+import {
+  buildExternalPluginManifest,
+  computeCanonicalPluginDigest,
+  computePluginPackageDigest,
+  CUYARA_CORE_VERSION,
+  parseStaticManifestObjectLiteral,
+  PluginTrustStore,
+} from './pluginTrust.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
   AutoReadStoryConfig,
@@ -21,7 +30,7 @@ import type {
 
 const execFileAsync = promisify(execFile);
 
-export const CUYARA_CORE_VERSION = '1.0.0';
+export { CUYARA_CORE_VERSION };
 
 const PROTECTED_CORE_COMMANDS = new Set([
   'menu',
@@ -92,15 +101,27 @@ const DISALLOWED_PLUGIN_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
     reason: 'Akses langsung ke folder/file kredensial auth WhatsApp dilarang demi keamanan sesi.',
   },
   {
-    pattern: /\.cuyara_master\.key|ai-settings\.json|payments\.json|bots\.json|business-store\.json|business-center\.json/i,
-    reason: 'Akses langsung ke file kunci enkripsi, AI API key, pembayaran, atau registry internal dilarang.',
+    pattern: /\.cuyara_master\.key|\.cuyara_plugin_trust\.key|plugins-trust\.json|ai-settings\.json|payments\.json|bots\.json|business-store\.json|business-center\.json/i,
+    reason: 'Akses langsung ke file kunci enkripsi, trust store, AI API key, pembayaran, atau registry internal dilarang.',
   },
   {
-    pattern: /child_process|worker_threads|process\.env\b/i,
-    reason: 'Eksekusi child_process, worker_threads, atau pembacaan process.env tidak diizinkan dari kode plugin.',
+    pattern: /child_process|worker_threads|process\.env\b|process\.mainModule\b|process\.binding\b|process\.dlopen\b/i,
+    reason: 'Eksekusi child_process, worker_threads, atau pembacaan process.env / process native binding tidak diizinkan dari kode plugin.',
   },
   {
-    pattern: /secretCrypto|multiBotManager|aiSettingsManager|paymentManager|storeManager|authManager|whatsappRuntime/i,
+    pattern: /(?:from\s+['"]|require\s*\(\s*['"]|import\s*\(\s*['"])(?:node:)?(?:fs(?:\/promises)?|os|net|http|https|http2|dgram|tls|dns|module|vm|inspector|v8|cluster|perf_hooks|async_hooks|diagnostics_channel|readline|tty|repl|wasi)['"]/i,
+    reason: 'Impor modul inti Node.js istimewa (fs, os, net, http, https, module, vm, dsb.) dilarang pada kode plugin.',
+  },
+  {
+    pattern: /\bimport\s*\(/,
+    reason: 'Dynamic import() dilarang di dalam kode plugin.',
+  },
+  {
+    pattern: /\bglobalThis\b|\bconstructor\s*\.\s*constructor\b|\bReflect\s*\.\s*get\b/,
+    reason: 'Pola akses globalThis / prototype constructor escape dilarang di dalam kode plugin.',
+  },
+  {
+    pattern: /secretCrypto|multiBotManager|aiSettingsManager|paymentManager|storeManager|authManager|whatsappRuntime|pluginTrust/i,
     reason: 'Impor atau akses langsung modul internal sensitif CUYARA dilarang di sandbox plugin.',
   },
   {
@@ -649,17 +670,12 @@ function parseSingleFilePluginHeader(filePath: string, sourceCode: string): Reco
     }
   }
 
-  // Optional static manifest block `export const manifest = { ... }` (JSON-like object literal)
+  // Optional static manifest block `export const manifest = { ... }` parsed purely as data (no code execution)
   const manifestBlock = /export\s+const\s+manifest\s*=\s*(\{[\s\S]*?\})\s*;?/m.exec(sourceCode);
   if (manifestBlock?.[1]) {
-    try {
-      const manifestCtx = vm.createContext({}, { codeGeneration: { strings: false, wasm: false } });
-      const parsed = new vm.Script(`(${manifestBlock[1]})`).runInContext(manifestCtx, { timeout: 250 }) as Record<string, unknown>;
-      if (parsed && typeof parsed === 'object') {
-        Object.assign(meta, parsed);
-      }
-    } catch {
-      // Fall back to JSDoc/filename metadata if manifest object uses runtime expressions
+    const parsed = parseStaticManifestObjectLiteral(manifestBlock[1]);
+    if (parsed && typeof parsed === 'object') {
+      Object.assign(meta, parsed);
     }
   }
 
@@ -692,6 +708,7 @@ export class OpenPluginHost {
   private readonly pluginsDir: string;
   private readonly configManager: ConfigManager;
   private readonly logger: StructuredBotLogger;
+  private readonly trustStore: PluginTrustStore;
   private runtimeCallbacks: PluginHostRuntimeCallbacks = {};
 
   private overrides: PersistedRegistryState['overrides'] = {};
@@ -736,12 +753,22 @@ export class OpenPluginHost {
     this.pluginsDir = path.resolve(pluginsDir);
     this.configManager = configManager;
     this.logger = logger;
+    this.trustStore = new PluginTrustStore(resolvedRoot);
     this.runtimeCallbacks = runtimeCallbacks;
     this.loadPersisted();
   }
 
   setRuntimeCallbacks(callbacks: PluginHostRuntimeCallbacks): void {
     this.runtimeCallbacks = callbacks;
+  }
+
+  isPluginActive(pluginId: string): boolean {
+    const rec = this.records.get(pluginId);
+    if (!rec) return false;
+    if (rec.configFlagKey) {
+      return Boolean(this.configManager.get()[rec.configFlagKey]);
+    }
+    return Boolean(rec.enabled && rec.status === 'ACTIVE');
   }
 
   private emitPluginTelemetry(
@@ -939,6 +966,7 @@ export class OpenPluginHost {
         isBuiltIn: true,
         requiresRestart: Boolean(desc.requiresRestart),
         status: enabledFromCfg ? 'ACTIVE' : 'DISABLED',
+        trustLevel: 'BUILTIN',
         lastError: ov.lastError ?? null,
         errorCount: ov.errorCount ?? 0,
         config: { ...desc.defaultConfig, ...(ov.config ?? {}) },
@@ -1436,6 +1464,64 @@ export class OpenPluginHost {
       return;
     }
 
+    const entryName =
+      item.sourceType === 'SINGLE_FILE' && item.entryFileName
+        ? item.entryFileName
+        : String(manifest.entry || 'index.js');
+    let entryAbs: string;
+    try {
+      entryAbs = resolveSafeSubpath(pluginDir, entryName);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Invalid plugin entry path';
+      this.isolatePluginLoadFailure(rec, msg);
+      return;
+    }
+
+    if (!fs.existsSync(entryAbs)) {
+      this.isolatePluginLoadFailure(rec, `Entrypoint "${entryName}" tidak ditemukan.`);
+      return;
+    }
+
+    // Fail-closed integrity & trust gate BEFORE any parsing, import(), or vm.Script execution
+    const actualDigest = computePluginPackageDigest({
+      sourceType: item.sourceType,
+      pluginDir,
+      entryFileName: entryName,
+    });
+    const trustLevel = this.trustStore.evaluateTrust({
+      pluginId: id,
+      actualDigest,
+      isStoreCatalogMatch: isOfficialStoreCatalogDigest,
+    });
+    rec.trustLevel = trustLevel;
+    if (actualDigest) {
+      rec.codeSha256 = actualDigest;
+    }
+
+    if (trustLevel === 'UNTRUSTED') {
+      await this.disposePluginResources(id);
+      const blockedMsg =
+        'Plugin eksternal belum tepercaya (fail-closed): digest kode tidak cocok dengan katalog resmi atau belum mendapat persetujuan eksplisit Owner.';
+      rec.status = 'ERROR';
+      rec.enabled = false;
+      rec.lastError = blockedMsg;
+      this.pushHistory(
+        id,
+        'TRUST_BLOCKED',
+        `${blockedMsg} (sha256=${actualDigest ? actualDigest.slice(0, 12) : 'unknown'})`
+      );
+      this.emitPluginTelemetry(
+        'WARN',
+        'PLUGIN_UNTRUSTED_BLOCKED',
+        id,
+        `Eksekusi plugin "${id}" diblokir fail-closed (status=${trustLevel}).`,
+        'BLOCKED',
+        { trustLevel, sha256: actualDigest }
+      );
+      this.logger.push('WARN', 'PLUGIN', `Plugin "${id}" diblokir (fail-closed / UNTRUSTED).`);
+      return;
+    }
+
     // Dependency verification across all discovered + built-in plugins
     const missingDeps = dependencies.filter((depId) => !this.records.has(depId));
     if (missingDeps.length > 0) {
@@ -1453,24 +1539,6 @@ export class OpenPluginHost {
     if (failedDeps.length > 0 && enabled) {
       const reason = `Dependency bermasalah/nonaktif: ${failedDeps.join(', ')}`;
       this.isolatePluginLoadFailure(rec, reason, 'INCOMPATIBLE');
-      return;
-    }
-
-    const entryName =
-      item.sourceType === 'SINGLE_FILE' && item.entryFileName
-        ? item.entryFileName
-        : String(manifest.entry || 'index.js');
-    let entryAbs: string;
-    try {
-      entryAbs = resolveSafeSubpath(pluginDir, entryName);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Invalid plugin entry path';
-      this.isolatePluginLoadFailure(rec, msg);
-      return;
-    }
-
-    if (!fs.existsSync(entryAbs)) {
-      this.isolatePluginLoadFailure(rec, `Entrypoint "${entryName}" tidak ditemukan.`);
       return;
     }
 
@@ -1562,7 +1630,7 @@ export class OpenPluginHost {
       if (this.overrides[id]) {
         this.overrides[id] = { ...this.overrides[id], lastError: null };
       }
-      this.logger.push('SUCCESS', 'PLUGIN', `Plugin "${id}" aktif (${rec.pluginFormat}).`);
+      this.logger.push('SUCCESS', 'PLUGIN', `Plugin "${id}" aktif (${rec.pluginFormat}, ${trustLevel}).`);
     } catch (err) {
       await this.disposePluginResources(id);
       const errMsg = err instanceof Error ? err.message : 'Plugin initialization crashed';
@@ -1576,16 +1644,32 @@ export class OpenPluginHost {
     rec: PluginRuntimeRecord,
     sandboxApi: ReturnType<OpenPluginHost['buildPluginSandboxApi']>['sandboxApi']
   ): Promise<void> {
+    const pluginRoot = path.dirname(entryAbs);
     const localRequire = createRequire(entryAbs);
     const safeRequire = (specifier: string) => {
-      if (
-        /authManager|auth_info_baileys|whatsappRuntime|child_process|worker_threads|secretCrypto|multiBotManager|aiSettingsManager|paymentManager|storeManager/i.test(
-          specifier
-        )
-      ) {
-        throw new Error(`Akses require("${specifier}") dilarang di dalam sandbox plugin.`);
+      const cleanSpec = String(specifier || '').trim();
+      if (!cleanSpec.startsWith('./') || cleanSpec.includes('..')) {
+        throw new Error(
+          `Akses require("${specifier}") dilarang: hanya sub-modul lokal ./ di dalam folder plugin yang diizinkan.`
+        );
       }
-      return localRequire(specifier);
+      const targetAbs = resolveSafeSubpath(pluginRoot, cleanSpec);
+      if (!fs.existsSync(targetAbs) || !fs.statSync(targetAbs).isFile()) {
+        throw new Error(`Sub-modul lokal "${specifier}" tidak ditemukan di folder plugin.`);
+      }
+      const ext = path.extname(targetAbs).toLowerCase();
+      if (ext !== '.js' && ext !== '.cjs' && ext !== '.json') {
+        throw new Error(`Ekstensi sub-modul "${specifier}" tidak diizinkan.`);
+      }
+      if (ext !== '.json') {
+        const subSrc = fs.readFileSync(targetAbs, 'utf8');
+        for (const rule of DISALLOWED_PLUGIN_PATTERNS) {
+          if (rule.pattern.test(subSrc)) {
+            throw new Error(`${cleanSpec}: ${rule.reason}`);
+          }
+        }
+      }
+      return localRequire(targetAbs);
     };
 
     const cjsModule: { exports: unknown } = { exports: {} };
@@ -1869,12 +1953,106 @@ export class OpenPluginHost {
     });
   }
 
+  async approvePluginForOwner(
+    pluginId: string,
+    options: { acceptUntrustedRisk: boolean }
+  ): Promise<PluginRegistrySnapshot> {
+    return this.runExclusive(async () => {
+      if (options?.acceptUntrustedRisk !== true) {
+        throw new Error(
+          'Persetujuan eksplisit Owner (acceptUntrustedRisk: true) wajib sebelum menyetujui plugin eksternal.'
+        );
+      }
+      const cleanId = String(pluginId || '').trim().toLowerCase();
+      if (!cleanId) {
+        throw new Error('Plugin ID wajib diisi.');
+      }
+      if (BUILTIN_PLUGIN_DESCRIPTORS.some((d) => d.id === cleanId)) {
+        throw new Error('Plugin bawaan sudah tepercaya.');
+      }
+
+      let foundDigest: string | null = null;
+      const folderDir = path.join(this.pluginsDir, cleanId);
+      if (fs.existsSync(path.join(folderDir, 'manifest.json'))) {
+        const manifest = JSON.parse(
+          fs.readFileSync(path.join(folderDir, 'manifest.json'), 'utf8')
+        ) as Record<string, unknown>;
+        const entryName = String(manifest.entry || 'index.js');
+        foundDigest = computePluginPackageDigest({
+          sourceType: 'DIRECTORY',
+          pluginDir: folderDir,
+          entryFileName: entryName,
+        });
+      } else {
+        for (const ext of ['.js', '.mjs']) {
+          const singleAbs = path.join(this.pluginsDir, `${cleanId}${ext}`);
+          if (fs.existsSync(singleAbs) && fs.statSync(singleAbs).isFile()) {
+            foundDigest = computePluginPackageDigest({
+              sourceType: 'SINGLE_FILE',
+              pluginDir: this.pluginsDir,
+              entryFileName: `${cleanId}${ext}`,
+            });
+            break;
+          }
+        }
+        // Fallback scan for single-file plugin whose manifest.id differs from filename
+        if (!foundDigest && fs.existsSync(this.pluginsDir)) {
+          const entries = fs.readdirSync(this.pluginsDir, { withFileTypes: true });
+          for (const d of entries) {
+            if (!d.isFile() || !/\.(?:js|mjs)$/i.test(d.name)) continue;
+            const parsed = this.discoverSingleFilePlugin(path.join(this.pluginsDir, d.name));
+            if (parsed && parsed.id === cleanId) {
+              foundDigest = computePluginPackageDigest({
+                sourceType: 'SINGLE_FILE',
+                pluginDir: this.pluginsDir,
+                entryFileName: d.name,
+              });
+              break;
+            }
+          }
+        }
+      }
+
+      if (!foundDigest) {
+        throw new Error(`File paket plugin "${cleanId}" tidak ditemukan di plugins/.`);
+      }
+
+      this.trustStore.approveOwnerPlugin(cleanId, foundDigest);
+      this.overrides[cleanId] = {
+        ...(this.overrides[cleanId] ?? {}),
+        enabled: true,
+        lastError: null,
+      };
+      this.pushHistory(
+        cleanId,
+        'TRUST_APPROVED',
+        `Owner menyetujui plugin eksternal "${cleanId}" (sha256=${foundDigest.slice(0, 12)}).`
+      );
+      this.emitPluginTelemetry(
+        'INFO',
+        'PLUGIN_TRUST_APPROVED',
+        cleanId,
+        `Owner menyetujui plugin eksternal "${cleanId}".`,
+        'SUCCESS',
+        { sha256: foundDigest }
+      );
+      this.savePersisted();
+      await this.initializeAllInternal();
+      return this.getSnapshot();
+    });
+  }
+
   async setPluginEnabled(pluginId: string, enabled: boolean): Promise<PluginRegistrySnapshot> {
     return this.runExclusive(async () => {
       const rec = this.records.get(pluginId);
       if (!rec) throw new Error(`Plugin "${pluginId}" tidak ditemukan.`);
 
       if (enabled) {
+        if (!rec.isBuiltIn && rec.trustLevel === 'UNTRUSTED') {
+          throw new Error(
+            `Plugin "${rec.name}" berstatus UNTRUSTED (fail-closed) dan harus disetujui Owner sebelum diaktifkan.`
+          );
+        }
         for (const depId of rec.dependencies) {
           const dep = this.records.get(depId);
           if (!dep || !dep.enabled) {
@@ -2072,7 +2250,113 @@ export class OpenPluginHost {
     };
   }
 
-  async installCustomPlugin(input: {
+  private async writeAndLoadExternalPlugin(
+    input: {
+      id: string;
+      name: string;
+      version?: string;
+      description?: string;
+      commands?: string[];
+      code: string;
+      config?: Record<string, unknown>;
+      permissions?: string[];
+      dependencies?: string[];
+    },
+    mode: 'OWNER_CUSTOM' | 'VERIFIED_STORE'
+  ): Promise<PluginRegistrySnapshot> {
+    const id = String(input.id || '')
+      .trim()
+      .toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-_]{1,40}$/.test(id)) {
+      throw new Error('ID plugin harus huruf kecil/angka/dash (2-41 karakter).');
+    }
+    if (BUILTIN_PLUGIN_DESCRIPTORS.some((d) => d.id === id)) {
+      throw new Error(`ID "${id}" sudah dipakai oleh plugin bawaan.`);
+    }
+
+    const validation = await validatePluginSourceCode(input.code, { allowLegacyCjs: true });
+    if (!validation.valid) {
+      throw new Error(`Validasi plugin gagal: ${validation.errors.join(' | ')}`);
+    }
+
+    const cleanCommands = Array.isArray(input.commands)
+      ? input.commands.map((c) => String(c).trim().toLowerCase().replace(/^[.#!/]+/, '')).filter(Boolean)
+      : [];
+    for (const cmd of cleanCommands) {
+      if (PROTECTED_CORE_COMMANDS.has(cmd)) {
+        throw new Error(`Command "${cmd}" adalah command inti CUYARA Core dan tidak boleh ditimpa.`);
+      }
+    }
+
+    const manifest = buildExternalPluginManifest({
+      id,
+      name: input.name,
+      version: input.version,
+      description: input.description,
+      commands: cleanCommands,
+      permissions: input.permissions,
+      dependencies: input.dependencies,
+    });
+    const manifestJson = JSON.stringify(manifest, null, 2);
+    const digest = computeCanonicalPluginDigest([
+      ['manifest.json', manifestJson],
+      ['index.js', input.code],
+    ]);
+
+    if (mode === 'VERIFIED_STORE' && !isOfficialStoreCatalogDigest(id, digest)) {
+      throw new Error(
+        `Integritas paket CUYARA Store untuk "${id}" gagal diverifikasi (digest mismatch).`
+      );
+    }
+
+    const isUpdate = this.records.has(id);
+    const pluginDir = resolveSafeSubpath(this.pluginsDir, id);
+    fs.mkdirSync(pluginDir, { recursive: true });
+
+    fs.writeFileSync(path.join(pluginDir, 'manifest.json'), manifestJson, 'utf8');
+    fs.writeFileSync(
+      path.join(pluginDir, 'config.json'),
+      JSON.stringify(input.config ?? {}, null, 2),
+      'utf8'
+    );
+    fs.writeFileSync(path.join(pluginDir, 'index.js'), input.code, 'utf8');
+    fs.writeFileSync(
+      path.join(pluginDir, 'README.md'),
+      `# ${String(manifest.name)}\n\n${String(manifest.description)}\n`,
+      'utf8'
+    );
+
+    if (mode === 'OWNER_CUSTOM') {
+      this.trustStore.approveOwnerPlugin(id, digest);
+      this.pushHistory(
+        id,
+        'TRUST_APPROVED',
+        `Owner menyetujui pemasangan kode kustom "${id}" (sha256=${digest.slice(0, 12)}).`
+      );
+    } else {
+      // Remove any stale owner override when relying on official Store catalog digest verification
+      this.trustStore.revokeApproval(id);
+    }
+
+    this.overrides[id] = {
+      ...(this.overrides[id] ?? {}),
+      enabled: true,
+      errorCount: 0,
+      lastError: null,
+      config: input.config ?? {},
+    };
+
+    this.pushHistory(
+      id,
+      isUpdate ? 'UPDATED' : 'INSTALLED',
+      `Plugin ${mode === 'VERIFIED_STORE' ? 'Store terverifikasi' : 'kustom'} "${String(manifest.name)}" (${validation.format}) ${isUpdate ? 'diperbarui' : 'dipasang'} ke plugins/${id}/`
+    );
+    this.savePersisted();
+    await this.initializeAllInternal();
+    return this.getSnapshot();
+  }
+
+  async installVerifiedStorePlugin(input: {
     id: string;
     name: string;
     version?: string;
@@ -2083,83 +2367,28 @@ export class OpenPluginHost {
     permissions?: string[];
     dependencies?: string[];
   }): Promise<PluginRegistrySnapshot> {
+    return this.runExclusive(() => this.writeAndLoadExternalPlugin(input, 'VERIFIED_STORE'));
+  }
+
+  async installCustomPlugin(input: {
+    id: string;
+    name: string;
+    version?: string;
+    description?: string;
+    commands?: string[];
+    code: string;
+    config?: Record<string, unknown>;
+    permissions?: string[];
+    dependencies?: string[];
+    acceptUntrustedRisk?: boolean;
+  }): Promise<PluginRegistrySnapshot> {
     return this.runExclusive(async () => {
-      const id = String(input.id || '')
-        .trim()
-        .toLowerCase();
-      if (!/^[a-z0-9][a-z0-9-_]{1,40}$/.test(id)) {
-        throw new Error('ID plugin harus huruf kecil/angka/dash (2-41 karakter).');
+      if (input.acceptUntrustedRisk !== true) {
+        throw new Error(
+          'Pemasangan plugin kustom memerlukan persetujuan risiko eksplisit Owner (acceptUntrustedRisk: true) karena node:vm dan import() bukan sandbox isolasi OS/V8.'
+        );
       }
-      if (BUILTIN_PLUGIN_DESCRIPTORS.some((d) => d.id === id)) {
-        throw new Error(`ID "${id}" sudah dipakai oleh plugin bawaan.`);
-      }
-
-      const validation = await validatePluginSourceCode(input.code, { allowLegacyCjs: true });
-      if (!validation.valid) {
-        throw new Error(`Validasi plugin gagal: ${validation.errors.join(' | ')}`);
-      }
-
-      const cleanCommands = Array.isArray(input.commands)
-        ? input.commands.map((c) => String(c).trim().toLowerCase().replace(/^[.#!/]+/, '')).filter(Boolean)
-        : [];
-      for (const cmd of cleanCommands) {
-        if (PROTECTED_CORE_COMMANDS.has(cmd)) {
-          throw new Error(`Command "${cmd}" adalah command inti CUYARA Core dan tidak boleh ditimpa.`);
-        }
-      }
-
-      const isUpdate = this.records.has(id);
-      const pluginDir = resolveSafeSubpath(this.pluginsDir, id);
-      fs.mkdirSync(pluginDir, { recursive: true });
-
-      const manifest = {
-        id,
-        name: String(input.name || id).trim(),
-        version: String(input.version || '1.0.0').trim(),
-        description: String(input.description || 'Plugin kustom CUYARA Core').trim(),
-        developer: 'Custom Developer',
-        category: 'CUSTOM',
-        icon: 'Puzzle',
-        minCuyaraVersion: '1.0.0',
-        dependencies: Array.isArray(input.dependencies) ? input.dependencies : [],
-        commands: cleanCommands,
-        permissions:
-          Array.isArray(input.permissions) && input.permissions.length > 0
-            ? input.permissions
-            : ['commands:register', 'logs:write', 'storage:plugin'],
-        entry: 'index.js',
-        requiresRestart: false,
-      };
-
-      fs.writeFileSync(path.join(pluginDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
-      fs.writeFileSync(
-        path.join(pluginDir, 'config.json'),
-        JSON.stringify(input.config ?? {}, null, 2),
-        'utf8'
-      );
-      fs.writeFileSync(path.join(pluginDir, 'index.js'), input.code, 'utf8');
-      fs.writeFileSync(
-        path.join(pluginDir, 'README.md'),
-        `# ${manifest.name}\n\n${manifest.description}\n`,
-        'utf8'
-      );
-
-      this.overrides[id] = {
-        ...(this.overrides[id] ?? {}),
-        enabled: true,
-        errorCount: 0,
-        lastError: null,
-        config: input.config ?? {},
-      };
-
-      this.pushHistory(
-        id,
-        isUpdate ? 'UPDATED' : 'INSTALLED',
-        `Plugin kustom "${manifest.name}" (${validation.format}) ${isUpdate ? 'diperbarui' : 'dipasang'} ke plugins/${id}/`
-      );
-      this.savePersisted();
-      await this.initializeAllInternal();
-      return this.getSnapshot();
+      return this.writeAndLoadExternalPlugin(input, 'OWNER_CUSTOM');
     });
   }
 
@@ -2182,6 +2411,7 @@ export class OpenPluginHost {
         }
       }
       delete this.overrides[pluginId];
+      this.trustStore.revokeApproval(pluginId);
       this.pluginLogs.delete(pluginId);
       this.pushHistory(pluginId, 'REMOVED', `Plugin "${rec.name}" dihapus dari plugins/.`);
       this.savePersisted();

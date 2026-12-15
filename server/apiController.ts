@@ -82,13 +82,20 @@ interface AuthenticatedRequest extends Request {
   verifiedLocalLoopback?: boolean;
 }
 
-function isSensitiveOwnerRoute(method: string, pathName: string): boolean {
+function isSensitiveOwnerRoute(method: string, pathName: string, isLanClient = false): boolean {
   const m = method.toUpperCase();
   if (m === 'DELETE' && (pathName === '/bot/session' || /^\/bots\/[^/]+\/session$/.test(pathName))) return true;
   if (m === 'DELETE' && /^\/bots\/[^/]+$/.test(pathName)) return true;
   if (m === 'PUT' && pathName === '/bots/global-config') return true;
   if ((m === 'PUT' || m === 'POST' || m === 'DELETE') && pathName.startsWith('/bot/ai/settings')) return true;
   if (m === 'POST' && (pathName === '/bot/ai/reset' || pathName === '/bot/ai/test')) return true;
+  if (
+    (m === 'PUT' || m === 'POST' || m === 'DELETE') &&
+    (pathName.startsWith('/bot/qr/hosting-settings') || pathName === '/bot/qr/hosting-cache/clear')
+  ) {
+    return true;
+  }
+  if ((m === 'PUT' || m === 'POST') && pathName.startsWith('/bot/privacy')) return true;
   if (
     (m === 'PUT' || m === 'POST' || m === 'DELETE') &&
     pathName.startsWith('/bot/payments/') &&
@@ -130,7 +137,7 @@ function isSensitiveOwnerRoute(method: string, pathName: string): boolean {
   if (m === 'POST' && pathName === '/security/owner/change-pin') return true;
   if (m === 'POST' && pathName === '/security/owner/recovery-codes/regenerate') return true;
   if (
-    (m === 'POST' || m === 'DELETE') &&
+    (m === 'POST' || m === 'DELETE' || (isLanClient && m === 'GET')) &&
     pathName.startsWith('/dashboard/lan/') &&
     pathName !== '/dashboard/lan/pairings/claim'
   ) {
@@ -543,6 +550,12 @@ export function createBotApiRouter(
   options?: {
     lanDashboard?: LanDashboardController;
     getLifecycleStatus?: () => ApiServerLifecycleInfo;
+    onSessionInvalidated?: (hint?: {
+      ownerToken?: string;
+      userToken?: string;
+      userId?: string;
+      reason?: string;
+    }) => void;
   }
 ): Router {
   const router = express.Router();
@@ -803,7 +816,7 @@ export function createBotApiRouter(
     }
 
     // Enforce fresh Owner PIN re-authentication on sensitive actions (especially from LAN clients!)
-    if (isSensitiveOwnerRoute(req.method, req.path)) {
+    if (isSensitiveOwnerRoute(req.method, req.path, Boolean(req.isLanClient))) {
       if (req.isLanClient && !ownerSecurity.isConfigured()) {
         res.status(403).json({
           error:
@@ -826,6 +839,33 @@ export function createBotApiRouter(
       const m = req.method.toUpperCase();
       const scope = normalizeLanScope(req.lanDashboardToken.scope);
       const isReadMethod = m === 'GET' || m === 'HEAD';
+      const adminOnlyLanControlRead =
+        req.path.startsWith('/dashboard/lan/') ||
+        req.path.startsWith('/auth/users') ||
+        req.path === '/bot/vault/export' ||
+        /^\/bot\/backups\/[^/]+\/download$/.test(req.path) ||
+        req.path === '/business/backup/export';
+      const operatorRestrictedRead =
+        req.path.startsWith('/bot/vault') ||
+        req.path.startsWith('/bot/backups') ||
+        req.path === '/system/intelligence/report';
+
+      if (scope !== 'ADMIN_LAN' && isReadMethod && adminOnlyLanControlRead) {
+        res.status(403).json({
+          error: 'Endpoint kontrol LAN, pengguna, atau ekspor penuh ini memerlukan scope token ADMIN_LAN.',
+          code: 'LAN_SCOPE_FORBIDDEN',
+          scope,
+        });
+        return;
+      }
+      if (scope === 'READ_ONLY' && isReadMethod && operatorRestrictedRead) {
+        res.status(403).json({
+          error: 'Token LAN READ_ONLY tidak diizinkan membaca vault pribadi, backup, atau diagnostik host.',
+          code: 'LAN_SCOPE_FORBIDDEN',
+          scope,
+        });
+        return;
+      }
       if (scope === 'READ_ONLY' && !isReadMethod) {
         const readOnlyAllowedPost =
           req.path === '/security/owner/unlock' ||
@@ -857,6 +897,9 @@ export function createBotApiRouter(
           req.path.startsWith('/bot/ai/settings') ||
           req.path === '/bot/ai/reset' ||
           req.path === '/bot/ai/test' ||
+          req.path.startsWith('/bot/qr/hosting-settings') ||
+          req.path === '/bot/qr/hosting-cache/clear' ||
+          req.path.startsWith('/bot/privacy') ||
           (req.path.startsWith('/bot/payments/') && req.path !== '/bot/payments/webhook') ||
           req.path.startsWith('/bot/backups') ||
           req.path.startsWith('/bot/migration/') ||
@@ -1159,18 +1202,22 @@ export function createBotApiRouter(
   });
 
   router.post('/security/owner/lock', (req: AuthenticatedRequest, res: Response) => {
+    const ownerHeader =
+      typeof req.headers['x-cuyara-owner-token'] === 'string'
+        ? req.headers['x-cuyara-owner-token'].trim()
+        : '';
+    const reauthHeader =
+      typeof req.headers['x-cuyara-owner-reauth'] === 'string'
+        ? req.headers['x-cuyara-owner-reauth'].trim()
+        : '';
     if (ownerSecurity) {
-      const ownerHeader =
-        typeof req.headers['x-cuyara-owner-token'] === 'string'
-          ? req.headers['x-cuyara-owner-token'].trim()
-          : '';
-      const reauthHeader =
-        typeof req.headers['x-cuyara-owner-reauth'] === 'string'
-          ? req.headers['x-cuyara-owner-reauth'].trim()
-          : '';
       ownerSecurity.revokeToken(ownerHeader);
       ownerSecurity.revokeToken(reauthHeader);
     }
+    options?.onSessionInvalidated?.({
+      ownerToken: ownerHeader || undefined,
+      reason: 'OWNER_LOCKED',
+    });
     res.json({ ok: true });
   });
 
@@ -1206,6 +1253,7 @@ export function createBotApiRouter(
         newPin: String(req.body?.newPin ?? ''),
         displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
       });
+      options?.onSessionInvalidated?.({ reason: 'OWNER_PIN_CHANGED' });
       res.json({ ok: true, ...result });
     } catch (err) {
       if (err instanceof SecretCryptoUnavailableError) {
@@ -1261,6 +1309,7 @@ export function createBotApiRouter(
         newPin: String(req.body?.newPin ?? ''),
         isHostLoopback,
       });
+      options?.onSessionInvalidated?.({ reason: 'OWNER_PIN_RECOVERED' });
       res.json({ ok: true, ...result });
     } catch (err) {
       if (err instanceof SecretCryptoUnavailableError) {
@@ -1274,15 +1323,28 @@ export function createBotApiRouter(
   });
 
   // --- Local Web Dashboard (#DASBOR) LAN Control & Token Lifecycle ---
-  router.get('/dashboard/lan/status', (_req: AuthenticatedRequest, res: Response) => {
+  router.get('/dashboard/lan/status', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
     }
-    res.json(lanDashboard.getStatus());
+    const status = lanDashboard.getStatus();
+    if (req.isLanClient) {
+      res.json({
+        ...status,
+        pairings: status.pairings.map((p) => ({
+          ...p,
+          pairingCode: '••••••',
+        })),
+      });
+      return;
+    }
+    res.json(status);
   });
 
   router.post('/dashboard/lan/start', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
@@ -1298,7 +1360,8 @@ export function createBotApiRouter(
     }
   });
 
-  router.post('/dashboard/lan/stop', async (_req: AuthenticatedRequest, res: Response) => {
+  router.post('/dashboard/lan/stop', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
@@ -1311,6 +1374,7 @@ export function createBotApiRouter(
   });
 
   router.post('/dashboard/lan/tokens', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
@@ -1337,6 +1401,7 @@ export function createBotApiRouter(
   });
 
   router.delete('/dashboard/lan/tokens/:tokenId', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
@@ -1349,7 +1414,8 @@ export function createBotApiRouter(
     });
   });
 
-  router.post('/dashboard/lan/tokens/revoke-all', (_req: AuthenticatedRequest, res: Response) => {
+  router.post('/dashboard/lan/tokens/revoke-all', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
@@ -1358,15 +1424,20 @@ export function createBotApiRouter(
     res.json({ ok: true, revokedCount });
   });
 
-  router.get('/dashboard/lan/pairings', (_req: AuthenticatedRequest, res: Response) => {
+  router.get('/dashboard/lan/pairings', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
     }
-    res.json({ pairings: lanDashboard.listPairings() });
+    const pairings = lanDashboard.listPairings();
+    res.json({
+      pairings: req.isLanClient ? pairings.map((p) => ({ ...p, pairingCode: '••••••' })) : pairings,
+    });
   });
 
   router.post('/dashboard/lan/pairings', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
@@ -1419,6 +1490,7 @@ export function createBotApiRouter(
   });
 
   router.delete('/dashboard/lan/pairings/:pairingId', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
@@ -1432,6 +1504,7 @@ export function createBotApiRouter(
   });
 
   router.get('/dashboard/lan/audit', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
     if (!lanDashboard) {
       res.status(404).json({ error: 'Layanan Local Web Dashboard tidak aktif.' });
       return;
@@ -1717,9 +1790,15 @@ export function createBotApiRouter(
   });
 
   router.post('/auth/logout', (req: AuthenticatedRequest, res: Response) => {
+    const bearer = extractBearerToken(req);
     if (userAuth) {
-      userAuth.revokeSessionToken(extractBearerToken(req));
+      userAuth.revokeSessionToken(bearer);
     }
+    options?.onSessionInvalidated?.({
+      userToken: bearer || undefined,
+      userId: req.authUser?.id,
+      reason: 'USER_LOGOUT',
+    });
     res.json({ ok: true });
   });
 
@@ -1823,6 +1902,9 @@ export function createBotApiRouter(
         maxBots: typeof req.body?.maxBots === 'number' ? req.body.maxBots : undefined,
         newPassword: typeof req.body?.newPassword === 'string' ? req.body.newPassword : undefined,
       });
+      if (req.body?.disabled === true || typeof req.body?.newPassword === 'string') {
+        options?.onSessionInvalidated?.({ userId, reason: 'USER_UPDATED' });
+      }
       res.json(updated);
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal memperbarui pengguna.' });
@@ -3283,11 +3365,20 @@ export function createBotApiRouter(
     }
   });
 
-  router.get('/bot/qr/hosting-settings', (req: Request, res: Response) => {
-    res.json(resolveRuntime(req).getQrHostingSettings());
+  router.get('/bot/qr/hosting-settings', (req: AuthenticatedRequest, res: Response) => {
+    const settings = resolveRuntime(req).getQrHostingSettings();
+    if (req.isLanClient) {
+      res.json({
+        ...settings,
+        maskedApiKey: settings.hasApiKey ? 'Tersimpan di HP host (terkunci di LAN)' : '',
+        lanRestricted: true,
+      });
+      return;
+    }
+    res.json(settings);
   });
 
-  router.put('/bot/qr/hosting-settings', async (req: Request, res: Response) => {
+  router.put('/bot/qr/hosting-settings', async (req: AuthenticatedRequest, res: Response) => {
     try {
       const body = req.body as {
         provider?: ImageHostingProviderId;
@@ -3300,6 +3391,14 @@ export function createBotApiRouter(
         maxFileSizeBytes?: number;
         dedupTtlMs?: number;
       };
+      if (req.isLanClient && typeof body?.apiKey === 'string' && body.apiKey.trim().length > 0) {
+        res.status(403).json({
+          error:
+            'Pengelolaan API Key Image Hosting hanya diizinkan langsung dari perangkat host Owner, bukan dari perangkat LAN.',
+          code: 'LAN_KEY_ACCESS_BLOCKED',
+        });
+        return;
+      }
       const updated = await resolveRuntime(req).updateQrHostingSettings({
         provider: body?.provider,
         uploadUrl: body?.uploadUrl,
@@ -3311,6 +3410,14 @@ export function createBotApiRouter(
         maxFileSizeBytes: body?.maxFileSizeBytes,
         dedupTtlMs: body?.dedupTtlMs,
       });
+      if (req.isLanClient) {
+        res.json({
+          ...updated,
+          maskedApiKey: updated.hasApiKey ? 'Tersimpan di HP host (terkunci di LAN)' : '',
+          lanRestricted: true,
+        });
+        return;
+      }
       res.json(updated);
     } catch (err) {
       res.status(400).json({
@@ -3319,14 +3426,32 @@ export function createBotApiRouter(
     }
   });
 
-  router.delete('/bot/qr/hosting-settings/key', (req: Request, res: Response) => {
+  router.delete('/bot/qr/hosting-settings/key', (req: AuthenticatedRequest, res: Response) => {
+    if (req.isLanClient) {
+      res.status(403).json({
+        error:
+          'Penghapusan API Key Image Hosting hanya diizinkan langsung dari perangkat host Owner, bukan dari perangkat LAN.',
+        code: 'LAN_KEY_ACCESS_BLOCKED',
+      });
+      return;
+    }
     res.json(resolveRuntime(req).deleteQrHostingKey());
   });
 
-  router.post('/bot/qr/hosting-cache/clear', (req: Request, res: Response) => {
+  router.post('/bot/qr/hosting-cache/clear', (req: AuthenticatedRequest, res: Response) => {
     const runtime = resolveRuntime(req);
     const cleared = runtime.clearQrHostingCache();
-    res.json({ cleared, settings: runtime.getQrHostingSettings() });
+    const settings = runtime.getQrHostingSettings();
+    res.json({
+      cleared,
+      settings: req.isLanClient
+        ? {
+            ...settings,
+            maskedApiKey: settings.hasApiKey ? 'Tersimpan di HP host (terkunci di LAN)' : '',
+            lanRestricted: true,
+          }
+        : settings,
+    });
   });
 
   router.post('/bot/qr/media', async (req: Request, res: Response) => {
@@ -4859,25 +4984,60 @@ export function createBotApiRouter(
   });
 
   router.get('/system/telemetry', (req: AuthenticatedRequest, res: Response) => {
-    const bus = manager?.getTelemetryBus();
-    if (!bus) {
+    const bus = manager ? manager.getTelemetryBus() : undefined;
+    if (!manager || !bus) {
       res.status(404).json({ error: 'Telemetry event bus hanya tersedia pada host Multi-Bot Core.' });
       return;
     }
-    const sourceRaw = typeof req.query.source === 'string' ? req.query.source.trim().toUpperCase() : '';
-    const severityRaw = typeof req.query.severity === 'string' ? req.query.severity.trim().toUpperCase() : '';
-    const botId = typeof req.query.botId === 'string' ? req.query.botId.trim() : undefined;
-    const correlationId = typeof req.query.correlationId === 'string' ? req.query.correlationId.trim() : undefined;
-    const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
-    res.json(
-      bus.query({
+    try {
+      const rawBotId = typeof req.query.botId === 'string' ? req.query.botId.trim() : '';
+      const scopedBotId = assertLanBotScope(req, rawBotId);
+      if (scopedBotId && req.authUser) {
+        manager.assertBotOwnership(scopedBotId, req.authUser.id);
+      }
+
+      const restrictToOwnedBots =
+        Boolean(req.lanDashboardToken?.botId) ||
+        Boolean(req.authUser && req.authUser.role !== 'ADMIN');
+      let allowedBotIds: Set<string> | null = null;
+      if (restrictToOwnedBots) {
+        if (req.lanDashboardToken?.botId) {
+          allowedBotIds = new Set([req.lanDashboardToken.botId]);
+        } else if (req.authUser) {
+          allowedBotIds = new Set(
+            manager.getSnapshotForUser(req.authUser.id).bots.map((b) => b.id)
+          );
+        }
+      }
+
+      const sourceRaw = typeof req.query.source === 'string' ? req.query.source.trim().toUpperCase() : '';
+      const severityRaw = typeof req.query.severity === 'string' ? req.query.severity.trim().toUpperCase() : '';
+      const correlationId = typeof req.query.correlationId === 'string' ? req.query.correlationId.trim() : undefined;
+      const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+      const queryResult = bus.query({
         source: (sourceRaw && sourceRaw !== 'ALL' ? sourceRaw : undefined) as import('./types.ts').TelemetryEventSource | undefined,
         severity: (severityRaw && severityRaw !== 'ALL' ? severityRaw : undefined) as import('./types.ts').TelemetryEventSeverity | undefined,
-        botId: botId || undefined,
+        botId: scopedBotId || undefined,
         correlationId: correlationId || undefined,
         limit: Number.isFinite(limitRaw) ? limitRaw : undefined,
-      })
-    );
+      });
+
+      if (allowedBotIds) {
+        const filteredEvents = queryResult.events.filter(
+          (evt) => Boolean(evt.botId) && allowedBotIds!.has(evt.botId!)
+        );
+        res.json({
+          ...queryResult,
+          total: filteredEvents.length,
+          events: filteredEvents,
+        });
+        return;
+      }
+
+      res.json(queryResult);
+    } catch (err) {
+      sendRouteError(res, err, 403, 'Akses telemetri bot ditolak.');
+    }
   });
 
   router.post('/system/intelligence/recover', async (req: AuthenticatedRequest, res: Response) => {

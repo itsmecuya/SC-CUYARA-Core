@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 import type { WASocket, WAMessage } from '@whiskeysockets/baileys';
 import { startCuyaraServer } from '../server.ts';
 import { DEFAULT_AUTOREADSTORY_CONFIG } from '../src/core/botBridge.ts';
@@ -116,6 +116,97 @@ function buildMinimalDocxBuffer(paragraphText: string): Buffer {
     { name: '_rels/.rels', content: Buffer.from(rels, 'utf8') },
     { name: 'word/document.xml', content: Buffer.from(docXml, 'utf8') },
   ]);
+}
+
+function escapeXmlValue(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function toExcelColName(index: number): string {
+  let col = '';
+  let n = index + 1;
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    col = String.fromCharCode(65 + rem) + col;
+    n = Math.floor((n - 1) / 26);
+  }
+  return col;
+}
+
+async function buildMinimalXlsxBuffer(
+  sheetName: string,
+  rows: Array<Array<string | number>>
+): Promise<Buffer> {
+  const zip = new JSZip();
+  zip.file(
+    '[Content_Types].xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>`
+  );
+  zip.file(
+    '_rels/.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`
+  );
+  zip.file(
+    'xl/workbook.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="${escapeXmlValue(sheetName)}" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>`
+  );
+  zip.file(
+    'xl/_rels/workbook.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`
+  );
+  zip.file(
+    'xl/styles.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cellXfs count="1"><xf numFmtId="0"/></cellXfs>
+</styleSheet>`
+  );
+  const rowsXml = rows
+    .map((row, rIdx) => {
+      const cellsXml = row
+        .map((cell, cIdx) => {
+          const ref = `${toExcelColName(cIdx)}${rIdx + 1}`;
+          if (typeof cell === 'number' && Number.isFinite(cell)) {
+            return `<c r="${ref}"><v>${cell}</v></c>`;
+          }
+          return `<c r="${ref}" t="inlineStr"><is><t>${escapeXmlValue(cell)}</t></is></c>`;
+        })
+        .join('');
+      return `<row r="${rIdx + 1}">${cellsXml}</row>`;
+    })
+    .join('');
+  zip.file(
+    'xl/worksheets/sheet1.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>${rowsXml}</sheetData>
+</worksheet>`
+  );
+  return zip.generateAsync({ type: 'nodebuffer' });
 }
 
 test('First-pairing defaults and MultiBot config preservation match specification without overwriting existing settings', async () => {
@@ -595,14 +686,11 @@ test('QrPdfPlugin converts real DOCX and multi-column XLSX to PDF, enforces ZIP 
     assert.equal(docxPdf.record.pageCount >= 1, true);
 
     // 2. Real XLSX (>5 columns triggers LANDSCAPE) -> PDF
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet([
+    const xlsxBuf = await buildMinimalXlsxBuffer('Penjualan', [
       ['No', 'Kode', 'Produk', 'Kategori', 'Stok', 'Harga', 'Total'],
       [1, 'SKU-01', 'Kopi Arabica', 'Minuman', 25, 45000, 1125000],
       [2, 'SKU-02', 'Teh Hijau', 'Minuman', 12, 30000, 360000],
     ]);
-    XLSX.utils.book_append_sheet(wb, ws, 'Penjualan');
-    const xlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 
     const xlsxPdf = await plugin.generatePdfFromDocument({
       fileName: 'rekap.xlsx',
@@ -693,11 +781,9 @@ test('Tahap 3: PDF Maker handles TXT/CSV, wide 14-col XLSX, corrupt media errors
     assert.equal(csvPdf.buffer.subarray(0, 5).toString('ascii'), '%PDF-');
 
     // 2. Wide 14-column XLSX renders cleanly without narrow-column crash/overflow
-    const wbWide = XLSX.utils.book_new();
     const header = Array.from({ length: 14 }, (_, i) => `Kolom_${i + 1}_PanjangSekali`);
     const row1 = Array.from({ length: 14 }, (_, i) => `NilaiDataVeryLongToken_${i + 1}`);
-    XLSX.utils.book_append_sheet(wbWide, XLSX.utils.aoa_to_sheet([header, row1]), 'Rekap14');
-    const wideXlsxBuf = XLSX.write(wbWide, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    const wideXlsxBuf = await buildMinimalXlsxBuffer('Rekap14', [header, row1]);
     const widePdf = await plugin.generatePdfFromDocument({
       fileName: 'rekap14.xlsx',
       buffer: wideXlsxBuf,

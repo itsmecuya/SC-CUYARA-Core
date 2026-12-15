@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveSafeSubpath } from './configManager.ts';
@@ -257,23 +258,38 @@ export function isPrivateLanIp(rawIp: string | undefined | null): boolean {
   if (!ip) return false;
   if (ip === '127.0.0.1' || ip === '::1') return true;
 
-  // IPv6 Unique Local Address (fc00::/7) & Link-Local (fe80::/10)
-  const lower = ip.toLowerCase();
-  if (lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:')) {
-    return true;
+  // Strip optional IPv6 zone index (e.g. fe80::1%wlan0) safely before validation
+  const zoneMatch = ip.match(/^([^%]+)%([A-Za-z0-9_.-]{1,32})$/);
+  const cleanV6 = zoneMatch ? zoneMatch[1] : ip;
+  const lower = cleanV6.toLowerCase();
+
+  if (net.isIPv6(cleanV6)) {
+    // Reject AWS IPv6 Instance Metadata Service (IMDSv2)
+    if (lower === 'fd00:ec2::254') return false;
+    // IPv6 Unique Local Address (fc00::/7) & Link-Local (fe80::/10)
+    if (/^f[cd][0-9a-f]{2}:/.test(lower) || /^fe[89ab][0-9a-f]:/.test(lower)) {
+      return true;
+    }
+    return false;
   }
 
-  const parts = ip.split('.');
-  if (parts.length !== 4) return false;
-  const nums = parts.map((p) => Number(p));
-  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  if (!net.isIPv4(ip)) return false;
+  // Block cloud instance metadata / link-local IMDS addresses explicitly
+  if (ip === '169.254.169.254' || ip === '169.254.169.253' || ip === '169.254.170.2') {
+    return false;
+  }
+
+  const nums = ip.split('.').map((p) => Number(p));
+  if (nums.length !== 4 || nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
 
   const [a, b] = nums;
   if (a === 10) return true; // 10.0.0.0/8
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
   if (a === 192 && b === 168) return true; // 192.168.0.0/16
   if (a === 127) return true; // 127.0.0.0/8
-  if (a === 169 && b === 254) return true; // Link-local 169.254.0.0/16
+  if (a === 169 && b === 254) return true; // Link-local 169.254.0.0/16 (excluding IMDS above)
   return false;
 }
 
@@ -1209,6 +1225,14 @@ export class LanDashboardTokenManager {
   countActiveTokens(): number {
     const now = Date.now();
     return this.tokens.filter((t) => t.revokedAtMs === null && now < t.expiresAtMs).length;
+  }
+
+  isTokenIdActive(tokenId: string | undefined | null): boolean {
+    const id = String(tokenId ?? '').trim();
+    if (!id) return false;
+    const target = this.tokens.find((t) => t.id === id);
+    if (!target) return false;
+    return target.revokedAtMs === null && Date.now() < target.expiresAtMs;
   }
 
   revokeToken(tokenId: string): boolean {

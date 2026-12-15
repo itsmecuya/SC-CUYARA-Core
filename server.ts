@@ -22,6 +22,7 @@ import {
   RuntimeLifecycleSupervisor,
   type AndroidRuntimeHostBridge,
 } from './server/runtimeLifecycle.ts';
+import type { UserRole } from './server/userAuthManager.ts';
 import type { WhatsAppBotRuntime } from './server/whatsappRuntime.ts';
 
 const resolvedFilename =
@@ -192,6 +193,12 @@ export async function startCuyaraServer(options?: {
     head: Buffer,
     fromLanServer: boolean
   ) => void = () => {};
+  let pruneUnauthorizedWsClients: (hint?: {
+    ownerToken?: string;
+    userToken?: string;
+    userId?: string;
+    reason?: string;
+  }) => void = () => {};
 
   const emitLanTelemetry = (
     eventType: string,
@@ -296,6 +303,7 @@ export async function startCuyaraServer(options?: {
       const current = lanServer;
       lanServer = null;
       lanBoundPort = 0;
+      pruneUnauthorizedWsClients({ reason: 'LAN_STOPPED' });
       if (current) {
         current.closeAllConnections?.();
         await new Promise<void>((resolve) => {
@@ -341,12 +349,18 @@ export async function startCuyaraServer(options?: {
     },
     revokeToken: (tokenId: string) => {
       const ok = lanTokens.revokeToken(tokenId);
-      if (ok) emitLanTelemetry('LAN_TOKEN_REVOKED', `Token LAN ${tokenId} dicabut.`, 'WARN', 'SUCCESS');
+      if (ok) {
+        pruneUnauthorizedWsClients({ reason: 'LAN_TOKEN_REVOKED' });
+        emitLanTelemetry('LAN_TOKEN_REVOKED', `Token LAN ${tokenId} dicabut.`, 'WARN', 'SUCCESS');
+      }
       return ok;
     },
     revokeAllTokens: () => {
       const count = lanTokens.revokeAllTokens();
-      if (count > 0) emitLanTelemetry('LAN_TOKENS_REVOKED_ALL', `${count} token LAN aktif dicabut.`, 'WARN', 'SUCCESS');
+      if (count > 0) {
+        pruneUnauthorizedWsClients({ reason: 'LAN_TOKENS_REVOKED_ALL' });
+        emitLanTelemetry('LAN_TOKENS_REVOKED_ALL', `${count} token LAN aktif dicabut.`, 'WARN', 'SUCCESS');
+      }
       return count;
     },
     verifyToken: (rawToken: string, clientIp?: string | null) =>
@@ -414,7 +428,10 @@ export async function startCuyaraServer(options?: {
     },
     revokePairing: (pairingId: string) => {
       const ok = lanTokens.revokePairingChallenge(pairingId);
-      if (ok) emitLanTelemetry('LAN_PAIRING_REVOKED', `Pairing LAN ${pairingId} dicabut.`, 'WARN', 'SUCCESS');
+      if (ok) {
+        pruneUnauthorizedWsClients({ reason: 'LAN_PAIRING_REVOKED' });
+        emitLanTelemetry('LAN_PAIRING_REVOKED', `Pairing LAN ${pairingId} dicabut.`, 'WARN', 'SUCCESS');
+      }
       return ok;
     },
     checkRateLimit: (key: string, maxRequests?: number, windowMs?: number) =>
@@ -428,6 +445,7 @@ export async function startCuyaraServer(options?: {
     '/api',
     createBotApiRouter(multiBotManager, {
       lanDashboard,
+      onSessionInvalidated: (hint) => pruneUnauthorizedWsClients(hint),
       getLifecycleStatus: () => {
         supervisor.beatHeartbeat();
         return supervisor.getSnapshot();
@@ -437,21 +455,101 @@ export async function startCuyaraServer(options?: {
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
-  const wsClients = new Map<
-    WebSocket,
-    { botId: string; userId: string | null; scopedBotId: string | null; isAlive: boolean }
-  >();
+  interface WsClientMeta {
+    botId: string;
+    userId: string | null;
+    userRole: UserRole | null;
+    scopedBotId: string | null;
+    lanTokenId: string | null;
+    ownerToken: string | null;
+    userToken: string | null;
+    fromLanServer: boolean;
+    isAlive: boolean;
+  }
+
+  const wsClients = new Map<WebSocket, WsClientMeta>();
+
+  const isWsClientStillAuthorized = (
+    meta: WsClientMeta,
+    hint?: { ownerToken?: string; userToken?: string; userId?: string; reason?: string }
+  ): boolean => {
+    if (meta.fromLanServer && (!lanServer || lanBoundPort <= 0)) {
+      return false;
+    }
+    if (meta.lanTokenId && !lanTokens.isTokenIdActive(meta.lanTokenId)) {
+      return false;
+    }
+    if (ownerSecurity.isConfigured()) {
+      if (!meta.ownerToken || !ownerSecurity.isOwnerSessionValid(meta.ownerToken)) {
+        return false;
+      }
+      if (hint?.ownerToken && meta.ownerToken === hint.ownerToken) {
+        return false;
+      }
+    }
+    if (hint?.userToken && meta.userToken && meta.userToken === hint.userToken) {
+      return false;
+    }
+    if (hint?.reason === 'USER_UPDATED' && hint.userId && meta.userId === hint.userId) {
+      return false;
+    }
+    if (userAuth.isAuthEnforced()) {
+      if (meta.userToken && !userAuth.verifySessionToken(meta.userToken)) {
+        return false;
+      }
+      if (!meta.userId) {
+        return false;
+      }
+      const u = userAuth.getUserById(meta.userId);
+      if (!u || u.disabled) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  pruneUnauthorizedWsClients = (hint) => {
+    for (const [client, meta] of wsClients.entries()) {
+      if (!isWsClientStillAuthorized(meta, hint)) {
+        wsClients.delete(client);
+        try {
+          client.close(4001, hint?.reason || 'SESSION_REVOKED');
+          const killTimer = setTimeout(() => {
+            try {
+              client.terminate();
+            } catch {
+              // Ignore
+            }
+          }, 150);
+          if (typeof (killTimer as { unref?: () => void }).unref === 'function') {
+            (killTimer as { unref: () => void }).unref();
+          }
+        } catch {
+          try {
+            client.terminate();
+          } catch {
+            // Ignore
+          }
+        }
+      }
+    }
+  };
 
   const broadcast = (
     event: { type: string; data: unknown; botId?: string },
     targetBotId?: string
   ) => {
+    pruneUnauthorizedWsClients();
     const encoded = JSON.stringify(event);
     const ownerUserId = targetBotId ? multiBotManager.getBotOwnerId(targetBotId) : null;
     for (const [client, meta] of wsClients.entries()) {
       if (client.readyState !== 1) continue;
       if (ownerUserId && meta.userId && meta.userId !== ownerUserId) continue;
       if (meta.scopedBotId && targetBotId && meta.scopedBotId !== targetBotId) continue;
+      if (!targetBotId) {
+        if (meta.scopedBotId) continue;
+        if (meta.userId && meta.userRole !== 'ADMIN') continue;
+      }
       if (!targetBotId || meta.botId === targetBotId) {
         client.send(encoded);
       }
@@ -469,6 +567,7 @@ export async function startCuyaraServer(options?: {
     broadcast({ type: 'log', data: entry, botId: targetBot }, targetBot);
   });
   const unsubMulti = multiBotManager.subscribeSnapshots((snap) => {
+    pruneUnauthorizedWsClients();
     for (const [client, meta] of wsClients.entries()) {
       if (client.readyState !== 1) continue;
       const baseSnap = meta.userId ? multiBotManager.getSnapshotForUser(meta.userId) : snap;
@@ -487,6 +586,7 @@ export async function startCuyaraServer(options?: {
   });
 
   const heartbeatInterval = setInterval(() => {
+    pruneUnauthorizedWsClients();
     for (const [client, meta] of wsClients.entries()) {
       if (!meta.isAlive) {
         client.terminate();
@@ -507,13 +607,32 @@ export async function startCuyaraServer(options?: {
     (
       ws: WebSocket,
       _req: http.IncomingMessage,
-      authUserId: string | null,
-      resolvedBotId: string,
-      scopedBotId: string | null
+      authCtx: {
+        userId: string | null;
+        userRole: UserRole | null;
+        resolvedBotId: string;
+        scopedBotId: string | null;
+        lanTokenId: string | null;
+        ownerToken: string | null;
+        userToken: string | null;
+        fromLanServer: boolean;
+      }
     ) => {
-      const targetRt = multiBotManager.getRuntime(resolvedBotId);
+      const targetRt = multiBotManager.getRuntime(authCtx.resolvedBotId);
       const activeBotId = targetRt.getBotId();
-      wsClients.set(ws, { botId: activeBotId, userId: authUserId, scopedBotId, isAlive: true });
+      const authUserId = authCtx.userId;
+      const scopedBotId = authCtx.scopedBotId;
+      wsClients.set(ws, {
+        botId: activeBotId,
+        userId: authUserId,
+        userRole: authCtx.userRole,
+        scopedBotId,
+        lanTokenId: authCtx.lanTokenId,
+        ownerToken: authCtx.ownerToken,
+        userToken: authCtx.userToken,
+        fromLanServer: authCtx.fromLanServer,
+        isAlive: true,
+      });
 
       ws.on('pong', () => {
         const entry = wsClients.get(ws);
@@ -608,13 +727,15 @@ export async function startCuyaraServer(options?: {
     }
 
     // Enforce Local Owner PIN lock consistently across both host loopback and LAN clients
+    let ownerTokenCandidate: string | null = null;
     if (ownerSecurity.isConfigured()) {
       const ownerHeader =
         typeof request.headers['x-cuyara-owner-token'] === 'string'
           ? request.headers['x-cuyara-owner-token'].trim()
           : '';
       const ownerQuery = parsedUrl.searchParams.get('ot')?.trim() || '';
-      if (!ownerSecurity.isOwnerSessionValid(ownerHeader || ownerQuery)) {
+      ownerTokenCandidate = ownerHeader || ownerQuery || null;
+      if (!ownerSecurity.isOwnerSessionValid(ownerTokenCandidate)) {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
@@ -631,6 +752,8 @@ export async function startCuyaraServer(options?: {
 
     const enforced = userAuth.isAuthEnforced();
     let authedUserId: string | null = null;
+    let authedUserRole: UserRole | null = null;
+    let authedBearerToken: string | null = null;
     let ticketBotId: string | null = null;
 
     if (enforced) {
@@ -667,6 +790,8 @@ export async function startCuyaraServer(options?: {
         return;
       }
       authedUserId = authedUser.id;
+      authedUserRole = authedUser.role;
+      authedBearerToken = bearerUser && bearer ? bearer : null;
       ticketBotId = ticketResult?.botId?.trim() || null;
     }
 
@@ -696,7 +821,16 @@ export async function startCuyaraServer(options?: {
     }
 
     wss.handleUpgrade(request, socket, head, (ws) => {
-      wss.emit('connection', ws, request, authedUserId, resolvedBotId, effectiveScopedBotId);
+      wss.emit('connection', ws, request, {
+        userId: authedUserId,
+        userRole: authedUserRole,
+        resolvedBotId,
+        scopedBotId: effectiveScopedBotId,
+        lanTokenId: verifiedDashToken?.id ?? null,
+        ownerToken: ownerTokenCandidate,
+        userToken: authedBearerToken,
+        fromLanServer,
+      });
     });
   };
 
