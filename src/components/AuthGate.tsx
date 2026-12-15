@@ -134,8 +134,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [savedCodesConfirmed, setSavedCodesConfirmed] = useState(false);
   const [copiedCodes, setCopiedCodes] = useState(false);
 
-  // LAN token manual paste fallback
+  // LAN token manual paste & 6-char pairing claim fallback
+  const [lanGateMode, setLanGateMode] = useState<'token' | 'pairing'>('token');
   const [manualLanToken, setManualLanToken] = useState('');
+  const [lanPairingCode, setLanPairingCode] = useState('');
+  const [lanDeviceLabel, setLanDeviceLabel] = useState('Perangkat LAN');
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -429,6 +432,33 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     await onRefreshStatus();
   };
 
+  const handleClaimLanPairing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    const cleanCode = lanPairingCode
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    if (cleanCode.length !== 6) {
+      setErrorMsg('Kode pairing LAN harus terdiri dari 6 karakter.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await controlApiClient.claimLanPairing({
+        pairingCode: cleanCode,
+        deviceLabel: lanDeviceLabel.trim() || 'Perangkat LAN',
+      });
+      setDashboardToken(res.token);
+      setLanPairingCode('');
+      await onRefreshStatus();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Kode pairing LAN tidak valid atau kedaluwarsa.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const subtitle = isLanTokenGate
     ? 'Akses Local Web Dashboard (#DASBOR) · Wi-Fi / LAN Privat'
     : generatedCodes
@@ -564,35 +594,101 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 </p>
                 <p className="text-[#94A3B8] leading-relaxed">
                   {lanTokenError ||
-                    'Buka tautan lengkap yang dikirim bot saat Owner mengetik #DASBOR di WhatsApp, atau tempel token akses baru di bawah ini.'}
+                    'Buka tautan lengkap yang dikirim bot saat Owner mengetik #DASBOR di WhatsApp, tempel token akses, atau klaim kode pairing 6 karakter dari HP host.'}
                 </p>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#1E293B] bg-[#070B12] p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLanGateMode('token');
+                    setErrorMsg(null);
+                  }}
+                  className={`rounded-lg py-2 font-semibold transition-colors ${
+                    lanGateMode === 'token'
+                      ? 'bg-[#10B981] text-[#052E16]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  Token / URL #DASBOR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLanGateMode('pairing');
+                    setErrorMsg(null);
+                  }}
+                  className={`rounded-lg py-2 font-semibold transition-colors ${
+                    lanGateMode === 'pairing'
+                      ? 'bg-[#10B981] text-[#052E16]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  Kode Pairing 6 Karakter
+                </button>
               </div>
               {errorMsg && (
                 <div className="rounded-lg border border-[#F43F5E]/45 bg-[#F43F5E]/10 px-3 py-2 text-xs text-[#FB7185]">
                   {errorMsg}
                 </div>
               )}
-              <form onSubmit={(e) => void handleApplyLanToken(e)} className="space-y-3">
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">
-                    Token atau URL <code className="font-mono text-[#22D3EE]">#DASBOR</code>
-                  </label>
-                  <input
-                    type="password"
-                    value={manualLanToken}
-                    onChange={(e) => setManualLanToken(e.target.value)}
-                    placeholder="cyd_... atau tempel URL http://192.168.x.x:port/?dt=..."
-                    className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2.5 text-sm font-mono text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#10B981] px-4 py-3 text-sm font-bold text-[#052E16] hover:bg-[#34D399]"
-                >
-                  <KeyRound className="h-4 w-4" />
-                  <span>Masuk ke Dashboard LAN</span>
-                </button>
-              </form>
+              {lanGateMode === 'token' ? (
+                <form onSubmit={(e) => void handleApplyLanToken(e)} className="space-y-3">
+                  <div>
+                    <label className="block text-[#94A3B8] mb-1">
+                      Token atau URL <code className="font-mono text-[#22D3EE]">#DASBOR</code>
+                    </label>
+                    <input
+                      type="password"
+                      value={manualLanToken}
+                      onChange={(e) => setManualLanToken(e.target.value)}
+                      placeholder="cyd_... atau tempel URL http://192.168.x.x:port/?dt=..."
+                      className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2.5 text-sm font-mono text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#10B981] px-4 py-3 text-sm font-bold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    <span>Masuk ke Dashboard LAN</span>
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={(e) => void handleClaimLanPairing(e)} className="space-y-3">
+                  <div>
+                    <label className="block text-[#94A3B8] mb-1">Kode Pairing LAN (6 Karakter)</label>
+                    <input
+                      type="text"
+                      value={lanPairingCode}
+                      onChange={(e) => setLanPairingCode(e.target.value.toUpperCase())}
+                      placeholder="Misal: A7K9M2"
+                      maxLength={8}
+                      className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2.5 text-sm font-mono tracking-widest uppercase text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#94A3B8] mb-1">Label Perangkat (Opsional)</label>
+                    <input
+                      type="text"
+                      value={lanDeviceLabel}
+                      onChange={(e) => setLanDeviceLabel(e.target.value)}
+                      placeholder="Laptop / Tablet Kasir"
+                      maxLength={60}
+                      className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2.5 text-sm text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#10B981] px-4 py-3 text-sm font-bold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
+                  >
+                    <Wifi className="h-4 w-4" />
+                    <span>{busy ? 'Memverifikasi Kode...' : 'Klaim Kode & Masuk Dashboard LAN'}</span>
+                  </button>
+                </form>
+              )}
             </div>
           ) : generatedCodes ? (
             <div className="space-y-4 text-xs">

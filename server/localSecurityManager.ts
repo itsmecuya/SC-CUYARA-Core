@@ -1294,7 +1294,7 @@ export class LanDashboardTokenManager {
       .trim()
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '');
-    if (cleanCode.length < 6) {
+    if (cleanCode.length !== 6) {
       throw new Error('Kode pairing LAN harus terdiri dari 6 karakter.');
     }
     const now = Date.now();

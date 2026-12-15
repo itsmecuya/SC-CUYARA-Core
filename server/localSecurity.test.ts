@@ -353,7 +353,90 @@ test('End-to-end local Owner PIN, sensitive re-auth, #DASBOR LAN server, token r
         const hostRecoverJson = (await hostRecover.json()) as { usedMethod: string };
         assert.equal(hostRecoverJson.usedMethod, 'WHATSAPP_OWNER_OTP');
 
-        // 12. #dasbor status, revoke, and off
+        // 12. 6-character LAN pairing challenge: rejects bad length/replay, mints working token, revokes cleanly
+        const unlockAgain = await fetch(`${hostBase}/api/security/owner/unlock`, {
+          method: 'POST',
+          headers: hostHeaders,
+          body: JSON.stringify({ pin: '778899' }),
+        });
+        assert.equal(unlockAgain.status, 200);
+        const unlockAgainJson = (await unlockAgain.json()) as {
+          ownerToken: string;
+          reauthToken: string;
+        };
+
+        const pairCreate = await fetch(`${hostBase}/api/dashboard/lan/pairings`, {
+          method: 'POST',
+          headers: {
+            ...hostHeaders,
+            'x-cuyara-owner-token': unlockAgainJson.ownerToken,
+            'x-cuyara-owner-reauth': unlockAgainJson.reauthToken,
+          },
+          body: JSON.stringify({ deviceLabel: 'Tablet Kasir LAN', scope: 'READ_ONLY', autoStart: true }),
+        });
+        assert.equal(pairCreate.status, 200);
+        const pairCreated = (await pairCreate.json()) as {
+          pairing: { pairingId: string; pairingCode: string };
+        };
+        assert.equal(pairCreated.pairing.pairingCode.length, 6);
+
+        const badLenClaim = await fetch(`${lanBase}/api/dashboard/lan/pairings/claim`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pairingCode: 'ABC12345' }),
+        });
+        assert.equal(badLenClaim.status, 400);
+
+        const claimOk = await fetch(`${lanBase}/api/dashboard/lan/pairings/claim`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pairingCode: pairCreated.pairing.pairingCode,
+            deviceLabel: 'Kasir Tablet 2',
+          }),
+        });
+        assert.equal(claimOk.status, 200);
+        const claimedJson = (await claimOk.json()) as { token: string };
+        assert.match(claimedJson.token, /^cyd_/);
+
+        // Replay of the same pairing code must fail
+        const replayClaim = await fetch(`${lanBase}/api/dashboard/lan/pairings/claim`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pairingCode: pairCreated.pairing.pairingCode }),
+        });
+        assert.equal(replayClaim.status, 400);
+
+        const claimedRead = await fetch(`${lanBase}/api/bots`, {
+          headers: {
+            'x-cuyara-dashboard-token': claimedJson.token,
+            'x-cuyara-owner-token': unlockAgainJson.ownerToken,
+          },
+        });
+        assert.equal(claimedRead.status, 200);
+
+        const revokePairingRes = await fetch(
+          `${hostBase}/api/dashboard/lan/pairings/${encodeURIComponent(pairCreated.pairing.pairingId)}`,
+          {
+            method: 'DELETE',
+            headers: {
+              ...hostHeaders,
+              'x-cuyara-owner-token': unlockAgainJson.ownerToken,
+              'x-cuyara-owner-reauth': unlockAgainJson.reauthToken,
+            },
+          }
+        );
+        assert.equal(revokePairingRes.status, 200);
+
+        const afterPairingRevoke = await fetch(`${lanBase}/api/bots`, {
+          headers: {
+            'x-cuyara-dashboard-token': claimedJson.token,
+            'x-cuyara-owner-token': unlockAgainJson.ownerToken,
+          },
+        });
+        assert.equal(afterPairingRevoke.status, 401);
+
+        // 13. #dasbor status, revoke, and off
         const statusCmd = await handle.runtime.executeCommand('#dasbor status', 'WHATSAPP', true);
         assert.match(statusCmd.output, /AKTIF/i);
 

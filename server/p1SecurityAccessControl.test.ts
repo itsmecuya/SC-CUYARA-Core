@@ -232,6 +232,28 @@ test('P1-WS-A1: Valid LAN token cannot bypass Owner PIN or userAuth across REST 
         assert.equal(mismatchRes.status, 403);
         assert.equal(((await mismatchRes.json()) as { code?: string }).code, 'LAN_USER_MISMATCH');
 
+        // 8b. Non-admin USER account cannot inspect or issue host LAN tokens/status in multi-user mode
+        const cashierLanStatus = await fetch(`${hostBase}/api/dashboard/lan/status`, {
+          headers: {
+            ...hostHeaders,
+            'x-cuyara-owner-token': setupJson.ownerToken,
+            Authorization: `Bearer ${cashierJson.token}`,
+          },
+        });
+        assert.equal(cashierLanStatus.status, 403);
+
+        const cashierLanIssue = await fetch(`${hostBase}/api/dashboard/lan/tokens`, {
+          method: 'POST',
+          headers: {
+            ...hostHeaders,
+            'x-cuyara-owner-token': setupJson.ownerToken,
+            'x-cuyara-owner-reauth': setupJson.reauthToken,
+            Authorization: `Bearer ${cashierJson.token}`,
+          },
+          body: JSON.stringify({ label: 'Cashier Rogue LAN', scope: 'ADMIN_LAN' }),
+        });
+        assert.equal(cashierLanIssue.status, 403);
+
         // 9. Cashier ticket + owner's ADMIN_LAN token on WS MUST ALSO be rejected (403)
         const cashierTicketRes = await fetch(`${hostBase}/api/auth/ws-ticket`, {
           method: 'POST',

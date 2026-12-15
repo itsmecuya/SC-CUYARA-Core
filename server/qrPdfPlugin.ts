@@ -254,6 +254,9 @@ export interface QrPdfPluginCallbacks {
   secretCrypto?: SecretCrypto;
   hostingService?: ImageHostingService;
   hostingServiceOptions?: ImageHostingServiceOptions;
+  maxQrRecords?: number;
+  maxQrMediaFiles?: number;
+  maxPreservedMediaFiles?: number;
 }
 
 export class QrPdfPlugin {
@@ -313,6 +316,10 @@ export class QrPdfPlugin {
     maxFileSizeBytes?: number;
   }): Promise<ImageHostingPublicSettings> {
     return this.hostingService.updateSettings(input);
+  }
+
+  clearHostingCache(): number {
+    return this.hostingService.clearUploadCache();
   }
 
   deleteHostingApiKey(): ImageHostingPublicSettings {
