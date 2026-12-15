@@ -270,6 +270,10 @@ function buildStandaloneBotRuntime() {
     banner: { js: '(function() {' },
     footer: { js: '})();' },
     sourcemap: false,
+    // Intentionally keep minify: false for Android Javet 6.0.4 diagnostics and deterministic
+    // line-number stack traces (e.g. embeddedRuntime.test.ts codegen check at line 20).
+    // Benchmark vs full minify: 15.61 MiB (352,778 lines) vs 9.42 MiB (1,207 lines);
+    // ws+syntax+keepNames is 11.86 MiB (1,207 lines) and shifts line numbers.
     minify: false,
     external: [
       'vite',

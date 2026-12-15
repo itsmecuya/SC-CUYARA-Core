@@ -122,6 +122,9 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
   const [customCommands, setCustomCommands] = useState('pingcustom');
   const [customCode, setCustomCode] = useState(DEFAULT_CUSTOM_PLUGIN_CODE);
   const [customConfigJson, setCustomConfigJson] = useState('{\n  "prefix": "!"\n}');
+  const [acceptCustomRisk, setAcceptCustomRisk] = useState(false);
+  const [approveRiskPlugin, setApproveRiskPlugin] = useState<PluginRuntimeRecord | null>(null);
+  const [approveRiskChecked, setApproveRiskChecked] = useState(false);
   const [validationResult, setValidationResult] = useState<{
     valid: boolean;
     format: string;
@@ -399,6 +402,14 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
 
   const handleInstallCustom = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!acceptCustomRisk) {
+      setErrorMsg(
+        language === 'id'
+          ? 'Centang persetujuan risiko Owner sebelum memasang kode plugin kustom.'
+          : 'Confirm the Owner risk acknowledgment before installing custom plugin code.'
+      );
+      return;
+    }
     setBusyId('__install__');
     setErrorMsg(null);
     setNoticeMsg(null);
@@ -428,14 +439,53 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
         commands,
         code: customCode,
         config: parsedCfg,
+        acceptUntrustedRisk: true,
       });
       setSnapshot(next);
+      setAcceptCustomRisk(false);
+      await onSyncConfigState();
       setNoticeMsg(
-        `Custom plugin "${customId.trim()}" (${val.format}) berhasil dipasang & dimuat ke plugins/${customId.trim()}/.`
+        `Custom plugin "${customId.trim()}" (${val.format}) berhasil dipasang & disetujui Owner di plugins/${customId.trim()}/.`
       );
       setTab('manager');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memasang custom plugin.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmApproveTrust = async () => {
+    if (!approveRiskPlugin || !approveRiskChecked) return;
+    const target = approveRiskPlugin;
+    setBusyId(target.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const next = await controlApiClient.approvePluginForOwner(target.id, true);
+      setSnapshot(next);
+      setApproveRiskPlugin(null);
+      setApproveRiskChecked(false);
+      await onSyncConfigState();
+      setNoticeMsg(`Plugin "${target.name}" disetujui Owner dan diaktifkan.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyetujui plugin eksternal.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRevokeTrust = async (plugin: PluginRuntimeRecord) => {
+    setBusyId(plugin.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const next = await controlApiClient.revokePluginApproval(plugin.id);
+      setSnapshot(next);
+      await onSyncConfigState();
+      setNoticeMsg(`Persetujuan trust untuk "${plugin.name}" dicabut (fail-closed UNTRUSTED).`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mencabut persetujuan plugin.');
     } finally {
       setBusyId(null);
     }
@@ -523,6 +573,19 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
     }
     if (status === 'INCOMPATIBLE') {
       return 'border-[#F59E0B]/45 bg-[#F59E0B]/10 text-[#FBBF24]';
+    }
+    return 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]';
+  };
+
+  const getTrustBadge = (trustLevel?: PluginRuntimeRecord['trustLevel']) => {
+    if (trustLevel === 'BUILTIN' || trustLevel === 'BUNDLED_VERIFIED' || trustLevel === 'STORE_CATALOG_VERIFIED') {
+      return 'border-[#10B981]/40 bg-[#10B981]/10 text-[#34D399]';
+    }
+    if (trustLevel === 'OWNER_APPROVED') {
+      return 'border-[#06B6D4]/45 bg-[#06B6D4]/10 text-[#22D3EE]';
+    }
+    if (trustLevel === 'UNTRUSTED') {
+      return 'border-[#F43F5E]/45 bg-[#F43F5E]/15 text-[#FB7185]';
     }
     return 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]';
   };
@@ -734,6 +797,15 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                         >
                           {plugin.status}
                         </span>
+                        {plugin.trustLevel && (
+                          <span
+                            className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${getTrustBadge(
+                              plugin.trustLevel
+                            )}`}
+                          >
+                            {plugin.trustLevel}
+                          </span>
+                        )}
                         {!plugin.isBuiltIn && (
                           <span className="rounded border border-[#06B6D4]/40 bg-[#06B6D4]/10 px-2 py-0.5 font-mono text-[10px] text-[#22D3EE]">
                             {plugin.pluginSourceType === 'SINGLE_FILE'
@@ -758,6 +830,11 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#94A3B8]">
                         <span>Author: {plugin.author || plugin.developer}</span>
                         <span>Compat: {plugin.compatibility || `>=${plugin.minCuyaraVersion}`}</span>
+                        {plugin.codeSha256 && (
+                          <span className="font-mono text-[10px] text-[#94A3B8]">
+                            SHA-256: {plugin.codeSha256.slice(0, 12)}
+                          </span>
+                        )}
                         {plugin.commands.length > 0 && (
                           <span className="font-mono text-[#22D3EE]">
                             Cmd: {plugin.commands.map((c) => `#${c}`).join(', ')}
@@ -808,7 +885,7 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                           <p className="text-[10px] font-semibold text-[#F1F5F9]">Log Terbaru Plugin:</p>
                           {plugin.recentLogs.slice(0, 3).map((entry, idx) => (
                             <p key={`${plugin.id}-log-${idx}`} className="truncate">
-                              [{entry.level}] {entry.message}
+                              {typeof entry === 'string' ? entry : `[${entry.level}] ${entry.message}`}
                             </p>
                           ))}
                         </div>
@@ -838,9 +915,39 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                         <span>Config</span>
                       </button>
 
+                      {!plugin.isBuiltIn && userRole === 'ADMIN' && plugin.trustLevel === 'UNTRUSTED' && (
+                        <button
+                          type="button"
+                          disabled={busyId === plugin.id}
+                          onClick={() => {
+                            setApproveRiskPlugin(plugin);
+                            setApproveRiskChecked(false);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#F59E0B]/55 bg-[#F59E0B]/15 px-2.5 py-1.5 text-xs font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/25 disabled:opacity-45"
+                        >
+                          <ShieldAlert className="h-3.5 w-3.5" />
+                          <span>{language === 'id' ? 'Setujui Risiko' : 'Approve Risk'}</span>
+                        </button>
+                      )}
+
+                      {!plugin.isBuiltIn && userRole === 'ADMIN' && plugin.trustLevel === 'OWNER_APPROVED' && (
+                        <button
+                          type="button"
+                          disabled={busyId === plugin.id}
+                          onClick={() => void handleRevokeTrust(plugin)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#F43F5E]/45 bg-[#F43F5E]/10 px-2.5 py-1.5 text-xs font-semibold text-[#FB7185] hover:bg-[#F43F5E]/20 disabled:opacity-45"
+                        >
+                          <span>{language === 'id' ? 'Cabut Trust' : 'Revoke Trust'}</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
-                        disabled={busyId === plugin.id || plugin.status === 'INCOMPATIBLE'}
+                        disabled={
+                          busyId === plugin.id ||
+                          plugin.status === 'INCOMPATIBLE' ||
+                          (!plugin.isBuiltIn && plugin.trustLevel === 'UNTRUSTED')
+                        }
                         onClick={() => void handleToggle(plugin)}
                         className={`inline-flex min-w-[90px] items-center justify-center rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-45 ${
                           plugin.enabled
@@ -1273,6 +1380,20 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                 />
               </div>
 
+              <label className="flex items-start gap-2.5 rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-3 text-xs text-[#FBBF24] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptCustomRisk}
+                  onChange={(e) => setAcceptCustomRisk(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#10B981]"
+                />
+                <span>
+                  {language === 'id'
+                    ? 'Saya memahami kode plugin kustom berjalan di dalam proses Node.js yang sama (node:vm/import() bukan sandbox OS/V8 terisolasi) dan menyetujui eksekusinya sebagai Owner.'
+                    : 'I understand custom plugin code runs inside the same Node.js process (node:vm/import() is not an isolated OS/V8 sandbox) and explicitly approve execution as Owner.'}
+                </span>
+              </label>
+
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -1284,7 +1405,7 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={busyId !== null}
+                  disabled={busyId !== null || !acceptCustomRisk}
                   className="flex-1 rounded-lg bg-[#10B981] px-4 py-2.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
                 >
                   {language === 'id' ? 'Pasang & Muat Plugin ke Runtime' : 'Install & Load Plugin'}
@@ -1333,6 +1454,60 @@ export const PluginEcosystemView: React.FC<PluginEcosystemViewProps> = ({
                 className="rounded-lg bg-[#F43F5E] px-4 py-2 text-xs font-semibold text-[#F1F5F9] hover:bg-[#FB7185] hover:text-[#070B12]"
               >
                 Ya, Uninstall
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Owner Risk Approval Modal for UNTRUSTED External Plugins */}
+      {approveRiskPlugin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#070B12]/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-xl border border-[#F59E0B]/50 bg-[#0E1523] p-5 space-y-4">
+            <h4 className="font-display text-base font-bold text-[#F1F5F9]">
+              {language === 'id'
+                ? `Setujui Eksekusi Plugin "${approveRiskPlugin.name}"?`
+                : `Approve External Plugin "${approveRiskPlugin.name}"?`}
+            </h4>
+            <p className="text-xs text-[#94A3B8]">
+              Plugin ini berstatus <code className="font-mono text-[#FB7185]">UNTRUSTED</code> (kode lokal atau pihak ketiga tidak cocok dengan katalog resmi CUYARA Store). Karena <code className="font-mono text-[#22D3EE]">node:vm</code> dan <code className="font-mono text-[#22D3EE]">import()</code> berjalan di dalam proses host yang sama, hanya setujui plugin yang kodenya telah Anda audit.
+            </p>
+            {approveRiskPlugin.codeSha256 && (
+              <p className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[10px] text-[#22D3EE] break-all">
+                SHA-256: {approveRiskPlugin.codeSha256}
+              </p>
+            )}
+            <label className="flex items-start gap-2.5 rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-3 text-xs text-[#FBBF24] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={approveRiskChecked}
+                onChange={(e) => setApproveRiskChecked(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#10B981]"
+              />
+              <span>
+                {language === 'id'
+                  ? 'Saya telah memeriksa kode plugin ini dan menyetujui risikonya sebagai Owner.'
+                  : 'I have reviewed this plugin code and accept the execution risk as Owner.'}
+              </span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setApproveRiskPlugin(null);
+                  setApproveRiskChecked(false);
+                }}
+                className="rounded-lg border border-[#1E293B] bg-[#131D2E] px-4 py-2 text-xs text-[#94A3B8] hover:text-[#F1F5F9]"
+              >
+                {language === 'id' ? 'Batal' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={!approveRiskChecked || busyId === approveRiskPlugin.id}
+                onClick={() => void handleConfirmApproveTrust()}
+                className="rounded-lg bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#070B12] hover:bg-[#FBBF24] disabled:opacity-45"
+              >
+                {language === 'id' ? 'Setujui & Aktifkan' : 'Approve & Enable'}
               </button>
             </div>
           </div>

@@ -11,6 +11,7 @@ import {
 } from './groupIdentity.ts';
 import type { StructuredBotLogger } from './logger.ts';
 import { resolveForwardDestinationJid } from './messageMonitor.ts';
+import { resolveExplicitForwardTargetArg } from './forwardingCore.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
   AutomationAction,
@@ -48,6 +49,7 @@ export interface AutomationEngineCallbacks {
   executePlugin?: (pluginIdOrCommand: string, ctx: AutomationRuntimeContext) => Promise<string | void>;
   runAutoResponder?: (ctx: AutomationRuntimeContext) => Promise<string | null>;
   saveMediaEvent?: (ctx: AutomationRuntimeContext, note: string) => Promise<void>;
+  resolveForwardDestination?: (sock: WASocket, target?: string) => string | null;
   telemetryBus?: CoreTelemetryBus;
   botId?: string;
 }
@@ -838,9 +840,11 @@ export class AutomationEngine {
       case 'SEND_MESSAGE': {
         if (!sock?.user) return;
         const rawTarget = action.target?.trim() || ctx.remoteJid || '';
+        const explicit = resolveExplicitForwardTargetArg(sock, rawTarget);
         const targetJid =
+          explicit?.jid ||
           resolveBaileysTargetJid(rawTarget) ||
-          (rawTarget.includes('@') ? rawTarget : sanitizeForwardTargetJid(rawTarget));
+          sanitizeForwardTargetJid(rawTarget);
         if (!targetJid || !text) return;
         const sent = await sock.sendMessage(targetJid, { text });
         this.callbacks.rememberSentId(sent?.key?.id);
@@ -852,9 +856,13 @@ export class AutomationEngine {
       }
       case 'FORWARD_MESSAGE': {
         if (!sock?.user) return;
-        const dest = action.target
-          ? resolveBaileysTargetJid(action.target) || sanitizeForwardTargetJid(action.target)
-          : resolveForwardDestinationJid(sock, cfg);
+        const rawTarget = action.target?.trim() || '';
+        const dest = rawTarget
+          ? resolveExplicitForwardTargetArg(sock, rawTarget)?.jid ||
+            resolveBaileysTargetJid(rawTarget) ||
+            sanitizeForwardTargetJid(rawTarget)
+          : (this.callbacks.resolveForwardDestination?.(sock, action.target) ??
+              resolveForwardDestinationJid(sock, cfg));
         if (!dest) return;
         const body =
           text || `[Workflow Forward] ${ctx.senderName ?? 'Kontak'}: ${ctx.messageText ?? ''}`;

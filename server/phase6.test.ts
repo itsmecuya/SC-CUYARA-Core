@@ -358,6 +358,7 @@ test('CommandHandler renders boxed #menu and categorized #fitur synced with acti
       description: 'Cek kurs publik dari chat',
       commands: ['kurs'],
       code: `export default function initPlugin(api) {\n  api.registerCommand('kurs', async () => 'Kurs OK');\n}`,
+      acceptUntrustedRisk: true,
     });
 
     const handler = new CommandHandler({

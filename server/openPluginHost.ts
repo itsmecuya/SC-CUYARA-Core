@@ -1077,7 +1077,7 @@ export class OpenPluginHost {
       enabled,
       isBuiltIn: false,
       requiresRestart: Boolean(manifest.requiresRestart),
-      status: !compatible ? 'INCOMPATIBLE' : enabled ? 'ACTIVE' : 'DISABLED',
+      status: !compatible ? 'INCOMPATIBLE' : enabled ? 'ACTIVE' : ov.lastError ? 'ERROR' : 'DISABLED',
       lastError: compatible ? ov.lastError ?? null : `Butuh CUYARA Core >= ${minVer}`,
       errorCount: ov.errorCount ?? 0,
       config: { ...defaultCfg, ...(ov.config ?? {}) },
@@ -1195,7 +1195,7 @@ export class OpenPluginHost {
       enabled,
       isBuiltIn: false,
       requiresRestart: Boolean(manifest.requiresRestart),
-      status: !compatible ? 'INCOMPATIBLE' : enabled ? 'ACTIVE' : 'DISABLED',
+      status: !compatible ? 'INCOMPATIBLE' : enabled ? 'ACTIVE' : ov.lastError ? 'ERROR' : 'DISABLED',
       lastError: compatible ? ov.lastError ?? null : `Butuh CUYARA Core >= ${minVer}`,
       errorCount: ov.errorCount ?? 0,
       config: { ...fileConfig, ...(ov.config ?? {}) },
@@ -1255,8 +1255,9 @@ export class OpenPluginHost {
       'command:register': ['commands:register', 'command:register'],
       'messages:send': ['messages:send', 'message:send'],
       'message:send': ['messages:send', 'message:send'],
-      'messages:read': ['messages:read', 'hook:message'],
-      'hook:message': ['messages:read', 'hook:message'],
+      'messages:read': ['messages:read', 'hook:message', 'events:subscribe'],
+      'hook:message': ['messages:read', 'hook:message', 'events:subscribe'],
+      'events:subscribe': ['events:subscribe', 'messages:read', 'hook:message'],
       'logs:write': ['logs:write', 'log:write'],
       'log:write': ['logs:write', 'log:write'],
       'storage:plugin': ['storage:plugin', 'storage:write'],
@@ -1267,22 +1268,18 @@ export class OpenPluginHost {
     };
 
     const hasPermission = (perm: string) => {
-      if (permissions.includes('*') || permissions.includes('all')) return true;
       if (permissions.length === 0) return false;
       const accepted = PERM_ALIASES[perm] ?? [perm];
-      return accepted.some((candidate) => permissions.includes(candidate));
+      return accepted.some(
+        (candidate) => candidate !== '*' && candidate !== 'all' && permissions.includes(candidate)
+      );
     };
 
     const registerHookInternal = (eventName: string, handler: ExternalEventHandler) => {
       if (typeof handler !== 'function') {
         throw new Error(`Handler event "${eventName}" di plugin "${id}" harus berupa function.`);
       }
-      if (
-        permissions.length === 0 ||
-        (!hasPermission('messages:read') &&
-          !hasPermission('events:subscribe') &&
-          !hasPermission('commands:register'))
-      ) {
+      if (!hasPermission('messages:read') && !hasPermission('events:subscribe')) {
         this.emitPluginTelemetry(
           'WARN',
           'PLUGIN_PERMISSION_DENIED',
@@ -1333,6 +1330,16 @@ export class OpenPluginHost {
       },
       getConfig: () => ({ ...(this.records.get(id)?.config ?? {}) }),
       log: (severity: 'INFO' | 'SUCCESS' | 'WARN' | 'ERROR', msg: string) => {
+        if (!hasPermission('logs:write')) {
+          this.emitPluginTelemetry(
+            'WARN',
+            'PLUGIN_PERMISSION_DENIED',
+            id,
+            `Plugin "${id}" ditolak menulis log tanpa izin logs:write.`,
+            'BLOCKED'
+          );
+          throw new Error(`Plugin "${id}" tidak memiliki izin logs:write.`);
+        }
         const safeSev =
           severity === 'ERROR' || severity === 'WARN' || severity === 'SUCCESS' ? severity : 'INFO';
         const formatted = `[${id}] ${String(msg).slice(0, 400)}`;
@@ -1395,7 +1402,7 @@ export class OpenPluginHost {
           disposers.push(fn);
         }
       },
-      storage: {
+      storage: Object.freeze({
         getDataDir: () => {
           assertStoragePermission();
           fs.mkdirSync(pluginStorageDir, { recursive: true });
@@ -1418,12 +1425,16 @@ export class OpenPluginHost {
           const target = resolveSafeSubpath(pluginStorageDir, fileName);
           fs.writeFileSync(target, JSON.stringify(data, null, 2), 'utf8');
         },
-      },
+      }),
       getBotStatus: () => {
-        if (
-          permissions.length === 0 ||
-          (!hasPermission('status:read') && !hasPermission('commands:register'))
-        ) {
+        if (!hasPermission('status:read')) {
+          this.emitPluginTelemetry(
+            'WARN',
+            'PLUGIN_PERMISSION_DENIED',
+            id,
+            `Plugin "${id}" ditolak membaca getBotStatus tanpa izin status:read.`,
+            'BLOCKED'
+          );
           throw new Error(`Plugin "${id}" tidak memiliki izin status:read.`);
         }
         if (this.runtimeCallbacks.getBotStatus) {
@@ -1452,6 +1463,7 @@ export class OpenPluginHost {
         await this.runtimeCallbacks.sendMessage(targetJid, String(text ?? ''));
       },
     };
+    Object.freeze(sandboxApi);
     const recordsRef = this.records;
     return { sandboxApi, onLoadCallbacks };
   }
@@ -1770,6 +1782,9 @@ export class OpenPluginHost {
     if (!rec.isBuiltIn && rec.permissions.length === 0) {
       issues.push('Manifest permissions kosong (sandbox fail-closed memblokir API istimewa)');
     }
+    if (!rec.isBuiltIn && rec.permissions.some((p) => p === '*' || p === 'all')) {
+      issues.push('Wildcard permission "*" / "all" ditolak (gunakan izin spesifik per kapabilitas)');
+    }
     if (rec.status === 'INCOMPATIBLE' && rec.lastError && !issues.includes(rec.lastError)) {
       issues.push(rec.lastError);
     }
@@ -2042,6 +2057,44 @@ export class OpenPluginHost {
     });
   }
 
+  async revokePluginApproval(pluginId: string): Promise<PluginRegistrySnapshot> {
+    return this.runExclusive(async () => {
+      const cleanId = String(pluginId || '').trim().toLowerCase();
+      if (!cleanId) {
+        throw new Error('Plugin ID wajib diisi.');
+      }
+      const rec = this.records.get(cleanId);
+      if (!rec) {
+        throw new Error(`Plugin "${cleanId}" tidak ditemukan.`);
+      }
+      if (rec.isBuiltIn) {
+        throw new Error('Plugin bawaan tidak dapat dicabut persetujuannya.');
+      }
+
+      await this.disposePluginResources(cleanId);
+      this.trustStore.revokeApproval(cleanId);
+      this.overrides[cleanId] = {
+        ...(this.overrides[cleanId] ?? {}),
+        enabled: false,
+      };
+      this.pushHistory(
+        cleanId,
+        'TRUST_BLOCKED',
+        `Owner mencabut persetujuan eksekusi plugin "${cleanId}".`
+      );
+      this.emitPluginTelemetry(
+        'WARN',
+        'PLUGIN_TRUST_REVOKED',
+        cleanId,
+        `Owner mencabut persetujuan plugin eksternal "${cleanId}".`,
+        'BLOCKED'
+      );
+      this.savePersisted();
+      await this.initializeAllInternal();
+      return this.getSnapshot();
+    });
+  }
+
   async setPluginEnabled(pluginId: string, enabled: boolean): Promise<PluginRegistrySnapshot> {
     return this.runExclusive(async () => {
       const rec = this.records.get(pluginId);
@@ -2066,13 +2119,11 @@ export class OpenPluginHost {
       }
       rec.enabled = enabled;
       rec.status = enabled ? 'ACTIVE' : 'DISABLED';
-      if (enabled) {
-        rec.lastError = null;
-      }
+      rec.lastError = null;
       this.overrides[pluginId] = {
         ...(this.overrides[pluginId] ?? {}),
         enabled,
-        ...(enabled ? { lastError: null } : {}),
+        lastError: null,
       };
       this.pushHistory(
         pluginId,
@@ -2096,6 +2147,9 @@ export class OpenPluginHost {
       const configPatch: Partial<AutoReadStoryConfig> = {};
       for (const rec of this.records.values()) {
         if (rec.status === 'INCOMPATIBLE') continue;
+        if (enabled && !rec.isBuiltIn && rec.trustLevel === 'UNTRUSTED') {
+          continue;
+        }
         if (rec.configFlagKey) {
           (configPatch as Record<string, unknown>)[rec.configFlagKey] = enabled;
         }
@@ -2114,7 +2168,9 @@ export class OpenPluginHost {
       this.pushHistory(
         '*',
         enabled ? 'ENABLED' : 'DISABLED',
-        enabled ? 'Semua plugin diaktifkan (Enable All)' : 'Semua plugin dinonaktifkan (Disable All)'
+        enabled
+          ? 'Plugin terverifikasi diaktifkan (plugin UNTRUSTED tetap diblokir fail-closed)'
+          : 'Semua plugin dinonaktifkan (Disable All)'
       );
       this.savePersisted();
       await this.initializeAllInternal();
@@ -2250,20 +2306,12 @@ export class OpenPluginHost {
     };
   }
 
-  private async writeAndLoadExternalPlugin(
-    input: {
-      id: string;
-      name: string;
-      version?: string;
-      description?: string;
-      commands?: string[];
-      code: string;
-      config?: Record<string, unknown>;
-      permissions?: string[];
-      dependencies?: string[];
-    },
-    mode: 'OWNER_CUSTOM' | 'VERIFIED_STORE'
-  ): Promise<PluginRegistrySnapshot> {
+  private async validateInstallInput(input: {
+    id: string;
+    commands?: string[];
+    code: string;
+    permissions?: string[];
+  }): Promise<{ id: string; cleanCommands: string[]; format: 'ESM' | 'CJS_LEGACY' | 'UNKNOWN' }> {
     const id = String(input.id || '')
       .trim()
       .toLowerCase();
@@ -2272,6 +2320,10 @@ export class OpenPluginHost {
     }
     if (BUILTIN_PLUGIN_DESCRIPTORS.some((d) => d.id === id)) {
       throw new Error(`ID "${id}" sudah dipakai oleh plugin bawaan.`);
+    }
+
+    if (Array.isArray(input.permissions) && input.permissions.some((p) => String(p).trim() === '*' || String(p).trim() === 'all')) {
+      throw new Error('Wildcard permission "*" atau "all" ditolak: gunakan permission kapabilitas yang spesifik.');
     }
 
     const validation = await validatePluginSourceCode(input.code, { allowLegacyCjs: true });
@@ -2287,6 +2339,24 @@ export class OpenPluginHost {
         throw new Error(`Command "${cmd}" adalah command inti CUYARA Core dan tidak boleh ditimpa.`);
       }
     }
+    return { id, cleanCommands, format: validation.format };
+  }
+
+  private async writeAndLoadExternalPlugin(
+    input: {
+      id: string;
+      name: string;
+      version?: string;
+      description?: string;
+      commands?: string[];
+      code: string;
+      config?: Record<string, unknown>;
+      permissions?: string[];
+      dependencies?: string[];
+    },
+    mode: 'OWNER_CUSTOM' | 'VERIFIED_STORE'
+  ): Promise<PluginRegistrySnapshot> {
+    const { id, cleanCommands, format } = await this.validateInstallInput(input);
 
     const manifest = buildExternalPluginManifest({
       id,
@@ -2349,7 +2419,7 @@ export class OpenPluginHost {
     this.pushHistory(
       id,
       isUpdate ? 'UPDATED' : 'INSTALLED',
-      `Plugin ${mode === 'VERIFIED_STORE' ? 'Store terverifikasi' : 'kustom'} "${String(manifest.name)}" (${validation.format}) ${isUpdate ? 'diperbarui' : 'dipasang'} ke plugins/${id}/`
+      `Plugin ${mode === 'VERIFIED_STORE' ? 'Store terverifikasi' : 'kustom'} "${String(manifest.name)}" (${format}) ${isUpdate ? 'diperbarui' : 'dipasang'} ke plugins/${id}/`
     );
     this.savePersisted();
     await this.initializeAllInternal();
@@ -2383,6 +2453,8 @@ export class OpenPluginHost {
     acceptUntrustedRisk?: boolean;
   }): Promise<PluginRegistrySnapshot> {
     return this.runExclusive(async () => {
+      // Security & static code validation MUST run first so forbidden payloads are always rejected with their security reason
+      await this.validateInstallInput(input);
       if (input.acceptUntrustedRisk !== true) {
         throw new Error(
           'Pemasangan plugin kustom memerlukan persetujuan risiko eksplisit Owner (acceptUntrustedRisk: true) karena node:vm dan import() bukan sandbox isolasi OS/V8.'

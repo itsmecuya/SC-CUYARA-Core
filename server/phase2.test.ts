@@ -153,15 +153,25 @@ test('OpenPluginHost validates ESM/CJS syntax, isolates broken plugins, and clea
       /command inti CUYARA Core/i
     );
 
+    await assert.rejects(
+      host.installCustomPlugin({
+        id: 'unconfirmed-risk-test',
+        name: 'Unconfirmed Risk Test',
+        commands: ['riskping'],
+        code: 'export default function initPlugin(api) { api.registerCommand("riskping", () => "ok"); }',
+      }),
+      /acceptUntrustedRisk/i
+    );
+
     // 2. Install valid ESM plugin with command, event hook, storage, and onDispose tracker
-    const disposeFlagPath = path.join(storageDir, 'esm_disposed.txt');
+    const disposeFlagPath = path.join(storageDir, 'plugin-storage', 'esm-greeter-ext', 'disposed.json');
     await host.installCustomPlugin({
       id: 'esm-greeter-ext',
       name: 'ESM Greeter Ext',
       commands: ['esmping'],
-      permissions: ['commands:register', 'logs:write', 'storage:plugin', 'messages:send'],
+      permissions: ['commands:register', 'logs:write', 'storage:plugin', 'messages:send', 'messages:read', 'status:read'],
+      acceptUntrustedRisk: true,
       code: `
-        import fs from 'node:fs';
         export default function initPlugin(api) {
           const prev = api.storage.readJson('state.json', { count: 0 });
           api.registerCommand('esmping', async ({ argsText }) => {
@@ -175,7 +185,7 @@ test('OpenPluginHost validates ESM/CJS syntax, isolates broken plugins, and clea
             api.storage.writeJson('hooks.json', { hits: cur.hits + 1, lastText: ctx.text || '' });
           });
           api.onDispose(() => {
-            fs.appendFileSync(${JSON.stringify(disposeFlagPath)}, 'disposed\\n');
+            api.storage.writeJson('disposed.json', { disposed: true });
           });
         }
       `,
@@ -217,6 +227,8 @@ test('OpenPluginHost validates ESM/CJS syntax, isolates broken plugins, and clea
       id: 'legacy-cjs-plugin',
       name: 'Legacy CJS Plugin',
       commands: ['legacyping'],
+      permissions: ['commands:register', 'logs:write', 'storage:plugin', 'events:subscribe'],
+      acceptUntrustedRisk: true,
       code: `
         module.exports = {
           id: 'legacy-cjs-plugin',
@@ -322,6 +334,16 @@ test('OpenPluginHost validates ESM/CJS syntax, isolates broken plugins, and clea
     );
 
     await host.initializeAll();
+    const preApprovalSnap = host.getSnapshot();
+    assert.equal(preApprovalSnap.plugins.find((p) => p.id === 'broken-runtime-plugin')?.trustLevel, 'UNTRUSTED');
+    assert.equal(preApprovalSnap.plugins.find((p) => p.id === 'aaa-consumer')?.trustLevel, 'UNTRUSTED');
+    assert.equal(host.hasRegisteredCommand('consumercmd'), false);
+
+    await host.approvePluginForOwner('broken-runtime-plugin', { acceptUntrustedRisk: true });
+    await host.approvePluginForOwner('aaa-missing-dep', { acceptUntrustedRisk: true });
+    await host.approvePluginForOwner('zzz-provider', { acceptUntrustedRisk: true });
+    await host.approvePluginForOwner('aaa-consumer', { acceptUntrustedRisk: true });
+
     const snap = host.getSnapshot();
     const brokenRec = snap.plugins.find((p) => p.id === 'broken-runtime-plugin');
     assert.equal(brokenRec?.status, 'ERROR');

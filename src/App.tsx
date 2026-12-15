@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type {
   AnalyticsSnapshot,
@@ -82,33 +82,69 @@ import {
   type PulseStatusTone,
 } from './components/StatusPrimitives';
 import { BotDashboardView } from './components/BotDashboardView';
-import { PairingSessionView } from './components/PairingSessionView';
-import { BotFeaturesView } from './components/BotFeaturesView';
-import { ListsFilterView } from './components/ListsFilterView';
-import { PostStoryView } from './components/PostStoryView';
-import { ContactsMediaView } from './components/ContactsMediaView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LogsBridgeView } from './components/LogsBridgeView';
-import { DependenciesDocsView } from './components/DependenciesDocsView';
-import { GitHubPage } from './components/GitHubPage';
 import { GitHubGlyph } from './components/GitHubRepoPreview';
-import { AboutView } from './components/AboutView';
-import { PluginEcosystemView } from './components/PluginEcosystemView';
-import { AutomationStudioView } from './components/AutomationStudioView';
-import { ControlRoutingView } from './components/ControlRoutingView';
-import { PrivateChatForwarderPanel } from './components/PrivateChatForwarderPanel';
-import { SchedulerBroadcastView } from './components/SchedulerBroadcastView';
-import { QrPdfAiToolsView } from './components/QrPdfAiToolsView';
-import { SystemControlView, type SystemControlTab } from './components/SystemControlView';
-import { MultiBotView } from './components/MultiBotView';
-import { BusinessStoreView } from './components/BusinessStoreView';
-import { PaymentSettingsView } from './components/PaymentSettingsView';
-import { PersonalReminderTodoView } from './components/PersonalReminderTodoView';
-import { PersonalVaultView } from './components/PersonalVaultView';
-import { StudentWorkspaceView } from './components/StudentWorkspaceView';
+import type { SystemControlTab } from './components/SystemControlView';
 import { WelcomePopupModal } from './components/WelcomePopupModal';
 import { UpdateAvailableModal } from './components/UpdateAvailableModal';
 import { BackgroundSetupModal } from './components/BackgroundSetupModal';
+
+function lazyNamed<
+  TModule extends Record<string, unknown>,
+  TKey extends keyof TModule,
+>(
+  loader: () => Promise<TModule>,
+  exportName: TKey
+) {
+  return lazy(async () => {
+    const mod = await loader();
+    return {
+      default: mod[exportName] as React.ComponentType<
+        React.ComponentProps<
+          TModule[TKey] extends React.ComponentType<infer P> ? React.ComponentType<P> : never
+        >
+      >,
+    };
+  });
+}
+
+const PairingSessionView = lazyNamed(() => import('./components/PairingSessionView'), 'PairingSessionView');
+const BotFeaturesView = lazyNamed(() => import('./components/BotFeaturesView'), 'BotFeaturesView');
+const ListsFilterView = lazyNamed(() => import('./components/ListsFilterView'), 'ListsFilterView');
+const PostStoryView = lazyNamed(() => import('./components/PostStoryView'), 'PostStoryView');
+const ContactsMediaView = lazyNamed(() => import('./components/ContactsMediaView'), 'ContactsMediaView');
+const LogsBridgeView = lazyNamed(() => import('./components/LogsBridgeView'), 'LogsBridgeView');
+const DependenciesDocsView = lazyNamed(() => import('./components/DependenciesDocsView'), 'DependenciesDocsView');
+const GitHubPage = lazyNamed(() => import('./components/GitHubPage'), 'GitHubPage');
+const AboutView = lazyNamed(() => import('./components/AboutView'), 'AboutView');
+const PluginEcosystemView = lazyNamed(() => import('./components/PluginEcosystemView'), 'PluginEcosystemView');
+const AutomationStudioView = lazyNamed(() => import('./components/AutomationStudioView'), 'AutomationStudioView');
+const ControlRoutingView = lazyNamed(() => import('./components/ControlRoutingView'), 'ControlRoutingView');
+const PrivateChatForwarderPanel = lazyNamed(() => import('./components/PrivateChatForwarderPanel'), 'PrivateChatForwarderPanel');
+const SchedulerBroadcastView = lazyNamed(() => import('./components/SchedulerBroadcastView'), 'SchedulerBroadcastView');
+const QrPdfAiToolsView = lazyNamed(() => import('./components/QrPdfAiToolsView'), 'QrPdfAiToolsView');
+const SystemControlView = lazyNamed(() => import('./components/SystemControlView'), 'SystemControlView');
+const MultiBotView = lazyNamed(() => import('./components/MultiBotView'), 'MultiBotView');
+const BusinessStoreView = lazyNamed(() => import('./components/BusinessStoreView'), 'BusinessStoreView');
+const PaymentSettingsView = lazyNamed(() => import('./components/PaymentSettingsView'), 'PaymentSettingsView');
+const PersonalReminderTodoView = lazyNamed(() => import('./components/PersonalReminderTodoView'), 'PersonalReminderTodoView');
+const PersonalVaultView = lazyNamed(() => import('./components/PersonalVaultView'), 'PersonalVaultView');
+const StudentWorkspaceView = lazyNamed(() => import('./components/StudentWorkspaceView'), 'StudentWorkspaceView');
+
+function RouteLoadingFallback({ language }: { language: 'id' | 'en' }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-2xl border border-[#1E293B] bg-[#0E1523]/90 p-8 text-center"
+    >
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#10B981]/30 border-t-[#10B981]" />
+      <p className="font-mono text-xs text-[#94A3B8]">
+        {language === 'id' ? 'Memuat modul halaman...' : 'Loading workspace module...'}
+      </p>
+    </div>
+  );
+}
 import {
   createSystemReliabilityBridge,
   shouldShowMandatorySetupGate,
@@ -2407,15 +2443,17 @@ export default function App() {
           })()}
 
         <main className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeSection}
-              className="min-w-0 w-full space-y-6"
-              initial={prefersReducedMotion ? undefined : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-              transition={{ duration: prefersReducedMotion ? 0.05 : 0.16, ease: [0.16, 1, 0.3, 1] }}
-            >
+          <ErrorBoundary resetKey={`${activeSection}:${activeBotId}`}>
+            <Suspense fallback={<RouteLoadingFallback language={lang} />}>
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeSection}
+                  className="min-w-0 w-full space-y-6"
+                  initial={prefersReducedMotion ? undefined : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+                  transition={{ duration: prefersReducedMotion ? 0.05 : 0.16, ease: [0.16, 1, 0.3, 1] }}
+                >
               {activeSection === 'dashboard' && (
                 <ErrorBoundary resetKey={activeBotId}>
                   <BotDashboardView
@@ -2789,8 +2827,10 @@ export default function App() {
                   }}
                 />
               )}
-            </motion.div>
-          </AnimatePresence>
+                </motion.div>
+              </AnimatePresence>
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
     </div>

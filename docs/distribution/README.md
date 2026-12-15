@@ -329,8 +329,8 @@ CUYARA Core menyediakan beberapa cara mengotomatiskan pekerjaan harian Anda:
    - **Message Scheduler (`#jadwal`):** Kirim pesan atau pengingat terjadwal sekali jalan, harian, maupun mingguan.
    - **Reminder &amp; To-Do (`#ingat` / `#todo`):** Catat daftar tugas langsung dari chat WhatsApp tanpa API key tambahan.
    - **Personal Vault (`#save` / `#vault`):** Simpan catatan penting secara lokal.
-4. **34 Fitur Smart Grup &amp; Plugin Manager:**
-   - Kelola grup dengan anti-link, filter kata kasar, sambutan otomatis, polling, auto-kick penanda story grup, serta pasang/kelola plugin tambahan di menu **Plugin Manager &amp; Store**.
+4. **34 Fitur Smart Grup, Forwarding &amp; Plugin Manager:**
+   - Kelola grup dengan anti-link, filter kata kasar, sambutan otomatis, polling, auto-kick penanda story grup, penerusan pesan terstruktur (`#forward` / `#tujuan`) dengan isolasi multi-bot, pembuatan QR &amp; PDF (termasuk unggah media opsional ke host gambar), serta pasang/kelola plugin berbasis izin di menu **Plugin Manager &amp; Store**.
 5. **AI Assistant (Opsional):**
    - Anda dapat memasukkan API Key Gemini milik pribadi di pengaturan apabila ingin menggunakan Smart Auto-Reply AI atau draf alur otomasi otomatis. Seluruh draf dari AI wajib Anda tinjau sebelum diaktifkan.
 
@@ -393,7 +393,7 @@ Agar koneksi bot di smartphone Anda stabil sepanjang hari, pahami perilaku kondi
 - **Memulihkan Sesi (`SESSION_RESTORING`):** Muncul sesaat ketika aplikasi dibuka ulang atau mencoba melanjutkan sesi sebelumnya.
 - **Putus / Perlu Tindak Lanjut (`DISCONNECTED` / `LOGGED_OUT`):** Jika Anda melepas perangkat tertaut langsung dari aplikasi WhatsApp utama, sesi dianggap keluar dan Anda perlu melakukan pairing ulang.
 
-> **Status Pengujian:** Penyimpanan sesi persisten, pemulihan otomatis saat internet `OFF → ON`, pemulihan otomatis setelah HP restart (ketika bot berjalan), kepatuhan status `Stop Bot` (termasuk Dashboard tetap stabil tanpa peringatan error palsu), serta kontrol `Start Bot` / `Reconnect` tanpa pairing ulang telah terverifikasi pada pengujian perangkat dan lulus **289/289 pengujian otomatis**. Uji fisik khusus printer thermal Bluetooth/LAN lintas merek tetap berlangsung sebelum perluasan kompatibilitas hardware.
+> **Status Pengujian:** Penyimpanan sesi persisten, pemulihan otomatis saat internet `OFF → ON`, pemulihan otomatis setelah HP restart (ketika bot berjalan), kepatuhan status `Stop Bot` (termasuk Dashboard tetap stabil tanpa peringatan error palsu), serta kontrol `Start Bot` / `Reconnect` tanpa pairing ulang telah terverifikasi pada pengujian perangkat dan rangkaian uji otomatis Node/Web. Uji fisik khusus printer thermal Bluetooth/LAN lintas merek tetap berlangsung sebelum perluasan kompatibilitas hardware.
 
 ---
 

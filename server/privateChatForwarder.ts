@@ -40,6 +40,15 @@ import {
   resolveOwnerPrivateChatJid,
   type ExtractedMessageSummary,
 } from './messageMonitor.ts';
+import {
+  collectOwnBotJids,
+  isForwardLoopTarget,
+  normalizeForwardEndpoint,
+  resolveEndpointJid,
+  resolveExplicitForwardTargetArg,
+  ScopedForwardDedupRegistry,
+  areSameForwardTargetJid,
+} from './forwardingCore.ts';
 import { extractEventTimestampMs, formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
   BotActivityStats,
@@ -80,6 +89,7 @@ export interface PrivateChatForwarderCallbacks {
   isBotOwnMessageId: (id: string | undefined | null) => boolean;
   patchStats: (updater: (prev: BotActivityStats) => BotActivityStats) => void;
   downloadMediaFn?: (msg: WAMessage, sock: WASocket) => Promise<Buffer>;
+  resolveFallbackDestination?: (sock: WASocket) => string | null;
 }
 
 export const UNAVAILABLE_NUMBER_LABEL = 'Tidak tersedia';
@@ -420,7 +430,7 @@ export class PrivateChatForwarder {
   private readonly logger: StructuredBotLogger;
   private readonly callbacks: PrivateChatForwarderCallbacks;
   private readonly baileysSilentLogger = pino({ level: 'silent' });
-  private readonly dedupSet = new Set<string>();
+  private dedupRegistry: ScopedForwardDedupRegistry;
   private state: PersistedPrivateForwarderState = {
     enabled: false,
     destinations: [],
@@ -443,6 +453,7 @@ export class PrivateChatForwarder {
     this.configManager = configManager;
     this.logger = logger;
     this.callbacks = callbacks;
+    this.dedupRegistry = new ScopedForwardDedupRegistry(callbacks.botId, MAX_DEDUP_IDS);
     this.loadFromDisk();
   }
 
@@ -519,9 +530,11 @@ export class PrivateChatForwarder {
       const recentDedup = Array.isArray(parsed.recentDedupIds)
         ? parsed.recentDedupIds.filter((s): s is string => typeof s === 'string').slice(-MAX_DEDUP_IDS)
         : [];
-      for (const k of recentDedup) {
-        this.dedupSet.add(k);
-      }
+      this.dedupRegistry = new ScopedForwardDedupRegistry(
+        this.callbacks.botId,
+        MAX_DEDUP_IDS,
+        recentDedup
+      );
       this.state = {
         enabled: parsed.enabled === true,
         destinations: this.normalizeDestinations(parsed.destinations),
@@ -532,6 +545,7 @@ export class PrivateChatForwarder {
         updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : Date.now(),
       };
     } catch {
+      this.dedupRegistry = new ScopedForwardDedupRegistry(this.callbacks.botId, MAX_DEDUP_IDS);
       this.state = {
         enabled: false,
         destinations: [],
@@ -549,7 +563,7 @@ export class PrivateChatForwarder {
     const payload: PersistedPrivateForwarderState = {
       ...this.state,
       logs: this.state.logs.slice(0, MAX_LOG_ENTRIES),
-      recentDedupIds: Array.from(this.dedupSet).slice(-MAX_DEDUP_IDS),
+      recentDedupIds: this.dedupRegistry.exportRecent(MAX_DEDUP_IDS),
     };
     fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8');
     fs.renameSync(tmp, this.filePath);
@@ -648,14 +662,9 @@ export class PrivateChatForwarder {
             : 'Masukkan nomor WhatsApp tujuan (contoh: 6281234567890).'
         );
       }
-      if (mode === 'GROUP' && !parseGroupIdentity(rawTarget)) {
-        throw new Error('ID grup tidak valid. Pilih grup aktif atau masukkan ID @g.us yang benar.');
-      }
-      normalizedTarget = sanitizeForwardTargetJid(rawTarget);
-      if (!normalizedTarget) {
-        throw new Error('Format nomor/JID tujuan penerusan tidak valid.');
-      }
-      resolvedMode = isGroupTransportJid(normalizedTarget) ? 'GROUP' : 'NUMBER';
+      const normalized = normalizeForwardEndpoint(mode, rawTarget);
+      resolvedMode = normalized.mode;
+      normalizedTarget = normalized.targetJid;
     } else {
       // Avoid duplicate OWNER destination when creating a new one
       const existingOwner = this.state.destinations.find(
@@ -719,11 +728,7 @@ export class PrivateChatForwarder {
     sock: WASocket | null | undefined,
     dest: PrivateForwardDestination
   ): string | null {
-    if (dest.mode === 'OWNER') {
-      return resolveOwnerPrivateChatJid(sock);
-    }
-    const target = resolveBaileysTargetJid(dest.targetJid);
-    return target || null;
+    return resolveEndpointJid(sock, dest);
   }
 
   async testDestination(
@@ -836,17 +841,11 @@ export class PrivateChatForwarder {
   }
 
   private hasDedupKey(key: string): boolean {
-    return this.dedupSet.has(key);
+    return this.dedupRegistry.has(key);
   }
 
   private markDedupKey(key: string): void {
-    if (!key || this.dedupSet.has(key)) return;
-    this.dedupSet.add(key);
-    while (this.dedupSet.size > MAX_DEDUP_IDS) {
-      const oldest = this.dedupSet.values().next().value;
-      if (oldest) this.dedupSet.delete(oldest);
-      else break;
-    }
+    this.dedupRegistry.mark(key);
   }
 
   private async downloadMediaBuffer(sock: WASocket, msg: WAMessage): Promise<Buffer | null> {
@@ -939,12 +938,8 @@ export class PrivateChatForwarder {
       return { forwardedCount: 0, skippedReason: 'PROTOCOL_OR_EDIT' };
     }
 
-    const ownId = sock?.user?.id || '';
-    const ownLid = (sock?.user as { lid?: string } | undefined)?.lid || '';
-    if (
-      (ownId && areJidsSameUser(remoteJid, ownId)) ||
-      (ownLid && areJidsSameUser(remoteJid, ownLid))
-    ) {
+    const ownBotJids = collectOwnBotJids(sock);
+    if (ownBotJids.some((ownJid) => areSameForwardTargetJid(remoteJid, ownJid))) {
       return { forwardedCount: 0, skippedReason: 'SELF_CHAT_JID' };
     }
 
@@ -1060,9 +1055,11 @@ export class PrivateChatForwarder {
       }
 
       // Loop prevention: never forward back into the exact incoming chat JID or resolved sender PN JID
-      const isSameAsSender =
-        areJidsSameUser(targetJid, remoteJid) ||
-        resolvedPnJids.some((pn) => areJidsSameUser(pn, targetJid));
+      const isSameAsSender = isForwardLoopTarget({
+        targetJid,
+        remoteJid,
+        senderPnJids: resolvedPnJids,
+      });
       if (isSameAsSender) {
         this.markDedupKey(dedupKey);
         this.appendLog({
@@ -1320,21 +1317,13 @@ export class PrivateChatForwarder {
     const targets: Array<{ id: string; label: string; jid: string }> = [];
     const rawTargetArg = (options?.targetArg || '').trim();
     if (rawTargetArg) {
-      const firstToken = rawTargetArg.split(/\s+/)[0] || '';
-      if (/^(owner|self|pribadi)$/i.test(firstToken)) {
-        const ownerJid = resolveOwnerPrivateChatJid(sock);
-        if (ownerJid) {
-          targets.push({ id: 'manual_owner', label: 'Pemilik Bot (OWNER)', jid: ownerJid });
-        }
-      } else {
-        const explicitJid = resolveBaileysTargetJid(firstToken) || sanitizeForwardTargetJid(firstToken);
-        if (explicitJid) {
-          targets.push({
-            id: 'manual_arg',
-            label: isGroupTransportJid(explicitJid) ? explicitJid : `+${explicitJid.split('@')[0]}`,
-            jid: explicitJid,
-          });
-        }
+      const explicit = resolveExplicitForwardTargetArg(sock, rawTargetArg);
+      if (explicit) {
+        targets.push({
+          id: explicit.mode === 'OWNER' ? 'manual_owner' : 'manual_arg',
+          label: explicit.label,
+          jid: explicit.jid,
+        });
       }
     }
 
@@ -1342,14 +1331,15 @@ export class PrivateChatForwarder {
       const activeDestinations = this.state.destinations.filter((d) => d.enabled);
       for (const dest of activeDestinations) {
         const jid = this.resolveDestinationJid(sock, dest);
-        if (jid) {
+        if (jid && !targets.some((t) => areSameForwardTargetJid(t.jid, jid))) {
           targets.push({ id: dest.id, label: dest.label, jid });
         }
       }
     }
 
     if (targets.length === 0) {
-      const fallbackJid = resolveForwardDestinationJid(sock, cfg);
+      const fallbackJid =
+        this.callbacks.resolveFallbackDestination?.(sock) ?? resolveForwardDestinationJid(sock, cfg);
       if (fallbackJid) {
         targets.push({
           id: 'default_tujuan',

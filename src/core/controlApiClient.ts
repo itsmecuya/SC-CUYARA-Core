@@ -760,6 +760,16 @@ export const controlApiClient = {
       method: 'POST',
       body: JSON.stringify({ enabled }),
     }),
+  approvePluginForOwner: (id: string, acceptUntrustedRisk: boolean) =>
+    apiJson<PluginRegistrySnapshot>(`/api/bot/plugins/registry/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ acceptUntrustedRisk }),
+    }),
+  revokePluginApproval: (id: string) =>
+    apiJson<PluginRegistrySnapshot>(`/api/bot/plugins/registry/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
   updatePluginConfig: (id: string, config: Record<string, unknown>) =>
     apiJson<PluginRegistrySnapshot>(`/api/bot/plugins/registry/${encodeURIComponent(id)}/config`, {
       method: 'PUT',
@@ -821,6 +831,8 @@ export const controlApiClient = {
     commands?: string[];
     code: string;
     config?: Record<string, unknown>;
+    permissions?: string[];
+    acceptUntrustedRisk?: boolean;
   }) =>
     apiJson<PluginRegistrySnapshot>('/api/bot/plugins/custom', {
       method: 'POST',

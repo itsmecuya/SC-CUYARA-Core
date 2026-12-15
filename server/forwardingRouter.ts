@@ -1,8 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { WASocket } from '@whiskeysockets/baileys';
-import { resolveSafeSubpath, sanitizeForwardTargetJid, type ConfigManager } from './configManager.ts';
-import { isGroupTransportJid, parseGroupIdentity, resolveBaileysTargetJid } from './groupIdentity.ts';
+import { resolveSafeSubpath, type ConfigManager } from './configManager.ts';
+import {
+  collectOwnBotJids,
+  deduplicateResolvedDestinations,
+  isForwardLoopTarget,
+  normalizeForwardEndpoint,
+  resolveEndpointJid,
+  ScopedForwardDedupRegistry,
+} from './forwardingCore.ts';
+import { isGroupTransportJid, resolveBaileysTargetJid } from './groupIdentity.ts';
 import type { StructuredBotLogger } from './logger.ts';
 import { resolveOwnerPrivateChatJid } from './messageMonitor.ts';
 import type {
@@ -25,23 +33,27 @@ export class ForwardingRouter {
   private readonly filePath: string;
   private readonly configManager: ConfigManager;
   private readonly logger: StructuredBotLogger;
+  private readonly botId: string;
   private rules: ForwardingRule[] = [];
   private history: ForwardingDeliveryLog[] = [];
   private deliveredCount = 0;
   private failedCount = 0;
   private dedupSuppressedCount = 0;
-  private readonly dedupKeys = new Set<string>();
+  private readonly dedupRegistry: ScopedForwardDedupRegistry;
 
   constructor(
     storageRootDir: string,
     configManager: ConfigManager,
-    logger: StructuredBotLogger
+    logger: StructuredBotLogger,
+    options?: { botId?: string }
   ) {
     const resolvedRoot = path.resolve(storageRootDir);
     fs.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, 'forwarding.json');
     this.configManager = configManager;
     this.logger = logger;
+    this.botId = String(options?.botId || 'default').trim() || 'default';
+    this.dedupRegistry = new ScopedForwardDedupRegistry(this.botId, 2000);
     this.loadFromDisk();
   }
 
@@ -61,40 +73,25 @@ export class ForwardingRouter {
         changed = true;
         continue;
       }
-      if (item.mode === 'OWNER') {
-        const key = 'OWNER:';
+      try {
+        const normalized = normalizeForwardEndpoint(item.mode, item.targetJid);
+        const key = `${normalized.mode}:${normalized.targetJid}`;
         if (seen.has(key)) {
           changed = true;
           continue;
         }
+        if (normalized.mode !== item.mode || normalized.targetJid !== (item.targetJid ?? '')) {
+          changed = true;
+        }
         seen.add(key);
         out.push({
-          mode: 'OWNER',
-          targetJid: '',
+          mode: normalized.mode,
+          targetJid: normalized.targetJid,
           ...(typeof item.label === 'string' && item.label.trim() ? { label: item.label.trim() } : {}),
         });
-        continue;
-      }
-      const resolved = resolveBaileysTargetJid(String(item.targetJid ?? ''));
-      if (!resolved) {
-        changed = true;
-        continue;
-      }
-      const nextMode: ForwardTargetMode = isGroupTransportJid(resolved) ? 'GROUP' : 'NUMBER';
-      const key = `${nextMode}:${resolved}`;
-      if (seen.has(key)) {
-        changed = true;
-        continue;
-      }
-      if (nextMode !== item.mode || resolved !== item.targetJid) {
+      } catch {
         changed = true;
       }
-      seen.add(key);
-      out.push({
-        mode: nextMode,
-        targetJid: resolved,
-        ...(typeof item.label === 'string' && item.label.trim() ? { label: item.label.trim() } : {}),
-      });
     }
     return { targets: out, changed };
   }
@@ -120,7 +117,7 @@ export class ForwardingRouter {
         });
         continue;
       }
-      const nextTarget = resolveBaileysTargetJid(r.targetJid);
+      const nextTarget = resolveEndpointJid(null, { mode: r.mode, targetJid: r.targetJid }) ?? '';
       if (!nextTarget) {
         changed = true;
         normalized.push({ ...r, enabled: false });
@@ -207,19 +204,11 @@ export class ForwardingRouter {
   }
 
   setDefaultTarget(mode: ForwardTargetMode, rawTarget?: string): ForwardingSnapshot {
-    if (mode === 'OWNER') {
-      this.configManager.update({ forwardTargetMode: 'OWNER', forwardTargetJid: '' });
-    } else {
-      if (mode === 'GROUP' && !parseGroupIdentity(rawTarget ?? '')) {
-        throw new Error('ID grup tidak valid. Pilih grup yang terhubung atau masukkan ID grup / JID @g.us yang valid.');
-      }
-      const sanitized = sanitizeForwardTargetJid(rawTarget ?? '');
-      if (!sanitized) {
-        throw new Error('Target penerusan tidak valid. Masukkan nomor WA atau ID grup yang valid.');
-      }
-      const resolvedMode: ForwardTargetMode = isGroupTransportJid(sanitized) ? 'GROUP' : 'NUMBER';
-      this.configManager.update({ forwardTargetMode: resolvedMode, forwardTargetJid: sanitized });
-    }
+    const normalized = normalizeForwardEndpoint(mode, rawTarget);
+    this.configManager.update({
+      forwardTargetMode: normalized.mode,
+      forwardTargetJid: normalized.targetJid,
+    });
     this.logger.push('INFO', 'SYSTEM', `Default Forwarding Router diperbarui (${this.configManager.get().forwardTargetMode}).`);
     return this.getSnapshot();
   }
@@ -236,27 +225,15 @@ export class ForwardingRouter {
     const cleanKey = String(input.key ?? '').trim();
     if (!cleanKey) throw new Error('Key rule forwarding wajib diisi.');
 
-    let normalizedTarget = '';
-    let normalizedMode: ForwardTargetMode = input.mode;
-    if (normalizedMode !== 'OWNER') {
-      if (normalizedMode === 'GROUP' && !parseGroupIdentity(input.targetJid)) {
-        throw new Error('ID grup rule forwarding tidak valid.');
-      }
-      normalizedTarget = sanitizeForwardTargetJid(input.targetJid);
-      if (!normalizedTarget) {
-        throw new Error('Target JID rule forwarding tidak valid.');
-      }
-      normalizedMode = isGroupTransportJid(normalizedTarget) ? 'GROUP' : 'NUMBER';
-    }
-
-    const extra = this.normalizeExtraTargets(input.extraTargets, normalizedMode, normalizedTarget);
+    const normalized = normalizeForwardEndpoint(input.mode, input.targetJid);
+    const extra = this.normalizeExtraTargets(input.extraTargets, normalized.mode, normalized.targetJid);
 
     const rule: ForwardingRule = {
       id: input.id || `fwd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       scope: input.scope,
       key: cleanKey,
-      mode: normalizedMode,
-      targetJid: normalizedTarget,
+      mode: normalized.mode,
+      targetJid: normalized.targetJid,
       ...(extra.targets.length > 0 ? { extraTargets: extra.targets } : {}),
       enabled: input.enabled !== false,
       updatedAtMs: Date.now(),
@@ -328,7 +305,7 @@ export class ForwardingRouter {
           matchedRuleId: matched.id,
         };
       }
-      const boundaryTarget = resolveBaileysTargetJid(matched.targetJid);
+      const boundaryTarget = resolveEndpointJid(sock, matched);
       return {
         mode: matched.mode,
         jid: boundaryTarget || resolveOwnerPrivateChatJid(sock),
@@ -337,7 +314,10 @@ export class ForwardingRouter {
     }
 
     const cfg = this.configManager.get();
-    const defaultBoundaryTarget = resolveBaileysTargetJid(cfg.forwardTargetJid);
+    const defaultBoundaryTarget = resolveEndpointJid(sock, {
+      mode: cfg.forwardTargetMode ?? 'OWNER',
+      targetJid: cfg.forwardTargetJid,
+    });
     if (cfg.forwardTargetMode !== 'OWNER' && defaultBoundaryTarget) {
       return {
         mode: isGroupTransportJid(defaultBoundaryTarget) ? 'GROUP' : cfg.forwardTargetMode,
@@ -349,16 +329,15 @@ export class ForwardingRouter {
 
   resolveDestinations(
     sock: WASocket | null | undefined,
-    ctx: { pluginId?: string; contactDigits?: string; category?: string; fallbackCategory?: string }
+    ctx: { pluginId?: string; contactDigits?: string; category?: string; fallbackCategory?: string },
+    loopCtx?: { remoteJid?: string | null; senderPnJids?: string[]; blockOwnSelfChat?: boolean }
   ): Array<{ mode: ForwardTargetMode; jid: string; matchedRuleId?: string }> {
     const matched = this.findMatchedRule(ctx);
     const primary = this.resolveDestination(sock, ctx);
-    const out: Array<{ mode: ForwardTargetMode; jid: string; matchedRuleId?: string }> = [];
-    const seen = new Set<string>();
+    const candidates: Array<{ mode: ForwardTargetMode; jid: string; matchedRuleId?: string }> = [];
 
-    if (primary.jid && primary.jid !== 'status@broadcast') {
-      seen.add(primary.jid);
-      out.push({
+    if (primary.jid) {
+      candidates.push({
         mode: primary.mode,
         jid: primary.jid,
         ...(primary.matchedRuleId ? { matchedRuleId: primary.matchedRuleId } : {}),
@@ -367,32 +346,58 @@ export class ForwardingRouter {
 
     if (matched?.extraTargets && matched.extraTargets.length > 0) {
       for (const extra of matched.extraTargets) {
-        const jid =
-          extra.mode === 'OWNER'
-            ? resolveOwnerPrivateChatJid(sock)
-            : resolveBaileysTargetJid(extra.targetJid);
-        if (!jid || jid === 'status@broadcast' || seen.has(jid)) continue;
-        seen.add(jid);
-        out.push({
+        const jid = resolveEndpointJid(sock, extra);
+        if (!jid) continue;
+        candidates.push({
           mode: extra.mode,
           jid,
           matchedRuleId: matched.id,
         });
       }
     }
-    return out;
+
+    const deduped = deduplicateResolvedDestinations(candidates);
+    if (!loopCtx) {
+      return deduped;
+    }
+
+    const ownBotJids = loopCtx.blockOwnSelfChat ? collectOwnBotJids(sock) : [];
+    return deduped.filter(
+      (item) =>
+        !isForwardLoopTarget({
+          targetJid: item.jid,
+          remoteJid: loopCtx.remoteJid,
+          senderPnJids: loopCtx.senderPnJids,
+          ownBotJids,
+          blockOwnSelfChat: loopCtx.blockOwnSelfChat,
+        })
+    );
+  }
+
+  resolveSafeDestinations(
+    sock: WASocket | null | undefined,
+    ctx: {
+      pluginId?: string;
+      contactDigits?: string;
+      category?: string;
+      fallbackCategory?: string;
+      remoteJid?: string | null;
+      senderPnJids?: string[];
+      blockOwnSelfChat?: boolean;
+    }
+  ): Array<{ mode: ForwardTargetMode; jid: string; matchedRuleId?: string }> {
+    return this.resolveDestinations(sock, ctx, {
+      remoteJid: ctx.remoteJid,
+      senderPnJids: ctx.senderPnJids,
+      blockOwnSelfChat: ctx.blockOwnSelfChat,
+    });
   }
 
   checkAndMarkDedup(dedupKey: string): boolean {
     if (!dedupKey) return true;
-    if (this.dedupKeys.has(dedupKey)) {
+    if (!this.dedupRegistry.mark(dedupKey)) {
       this.dedupSuppressedCount += 1;
       return false;
-    }
-    this.dedupKeys.add(dedupKey);
-    if (this.dedupKeys.size > 2000) {
-      const oldest = this.dedupKeys.values().next().value;
-      if (oldest) this.dedupKeys.delete(oldest);
     }
     return true;
   }

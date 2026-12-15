@@ -11,6 +11,7 @@ import { getZonedParts, parseScheduleTimestampInput, type PluginManager } from '
 import type { OpenPluginHost } from './openPluginHost.ts';
 import type { QrPdfPlugin } from './qrPdfPlugin.ts';
 import type { ForwardingRouter } from './forwardingRouter.ts';
+import { resolveExplicitForwardTargetArg } from './forwardingCore.ts';
 import type {
   BackupManager,
   ContactMonitorManager,
@@ -1816,10 +1817,14 @@ export class CommandHandler {
       }
 
       if (lowerArg === 'self' || lowerArg === 'pribadi' || lowerArg === 'owner') {
-        this.ctx.configManager.update({
-          forwardTargetMode: 'OWNER',
-          forwardTargetJid: '',
-        });
+        if (this.ctx.forwardingRouter) {
+          this.ctx.forwardingRouter.setDefaultTarget('OWNER', '');
+        } else {
+          this.ctx.configManager.update({
+            forwardTargetMode: 'OWNER',
+            forwardTargetJid: '',
+          });
+        }
         this.ctx.onConfigUpdated?.();
         return {
           ok: true,
@@ -1828,8 +1833,9 @@ export class CommandHandler {
         };
       }
 
-      const sanitized = resolveBaileysTargetJid(arg) || sanitizeForwardTargetJid(arg);
-      if (!sanitized) {
+      const explicitResolved = resolveExplicitForwardTargetArg(null, arg);
+      const sanitized = explicitResolved?.jid || resolveBaileysTargetJid(arg) || sanitizeForwardTargetJid(arg);
+      if (!sanitized || /@(newsletter|broadcast)$/i.test(arg)) {
         return {
           ok: false,
           command: trimmed,
@@ -1837,10 +1843,22 @@ export class CommandHandler {
         };
       }
       const nextMode = isGroupTransportJid(sanitized) ? 'GROUP' : 'NUMBER';
-      this.ctx.configManager.update({
-        forwardTargetMode: nextMode,
-        forwardTargetJid: sanitized,
-      });
+      try {
+        if (this.ctx.forwardingRouter) {
+          this.ctx.forwardingRouter.setDefaultTarget(nextMode, arg);
+        } else {
+          this.ctx.configManager.update({
+            forwardTargetMode: nextMode,
+            forwardTargetJid: sanitized,
+          });
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          command: trimmed,
+          output: err instanceof Error ? err.message : `Target tidak valid (${prefix}tujuan listgrup).`,
+        };
+      }
       this.ctx.onConfigUpdated?.();
       this.ctx.logger.push('INFO', 'COMMAND', `[${source}] Tujuan penerusan diubah ke mode=${nextMode}.`);
       return {

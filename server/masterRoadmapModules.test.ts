@@ -391,15 +391,39 @@ test('CORE-PLUGIN-SECURITY-01: Sandbox fail-closed permissions, timeout telemetr
     const host = new OpenPluginHost(dir, cfg, logger, pluginsDir, { telemetryBus });
     await host.initializeAll();
 
+    // Before Owner approval, both unverified external plugins MUST fail closed as UNTRUSTED
+    const unapprovedSnap = host.getSnapshot();
+    const unapprovedNoPerm = unapprovedSnap.plugins.find((p) => p.id === 'no-perm-test');
+    const unapprovedSlow = unapprovedSnap.plugins.find((p) => p.id === 'slow-timeout-test');
+    assert.equal(unapprovedNoPerm?.trustLevel, 'UNTRUSTED');
+    assert.equal(unapprovedNoPerm?.status, 'ERROR');
+    assert.equal(unapprovedSlow?.trustLevel, 'UNTRUSTED');
+    assert.equal(unapprovedSlow?.status, 'ERROR');
+    assert.equal(host.hasRegisteredCommand('slowop'), false);
+
+    // Explicitly reject bulk enable or setPluginEnabled on UNTRUSTED plugins
+    await assert.rejects(() => host.setPluginEnabled('slow-timeout-test', true), /UNTRUSTED/i);
+    await host.bulkSetEnabled(true);
+    assert.equal(
+      host.getSnapshot().plugins.find((p) => p.id === 'slow-timeout-test')?.trustLevel,
+      'UNTRUSTED'
+    );
+
+    // Owner explicitly reviews & approves both plugins
+    await host.approvePluginForOwner('no-perm-test', { acceptUntrustedRisk: true });
+    await host.approvePluginForOwner('slow-timeout-test', { acceptUntrustedRisk: true });
+
     const snapBefore = host.getSnapshot();
     const noPermRec = snapBefore.plugins.find((p) => p.id === 'no-perm-test');
     assert.ok(noPermRec);
+    assert.equal(noPermRec.trustLevel, 'OWNER_APPROVED');
     assert.equal(noPermRec.status, 'ERROR');
     assert.equal(noPermRec.compatibilityOk, false);
     assert.match(String(noPermRec.lastError), /commands:register/i);
 
     const slowRec = snapBefore.plugins.find((p) => p.id === 'slow-timeout-test');
     assert.ok(slowRec);
+    assert.equal(slowRec.trustLevel, 'OWNER_APPROVED');
     assert.equal(slowRec.status, 'ACTIVE');
     assert.equal(slowRec.compatibilityOk, true);
 
@@ -419,7 +443,16 @@ test('CORE-PLUGIN-SECURITY-01: Sandbox fail-closed permissions, timeout telemetr
     const slowRecAfter = snapAfterTimeout.plugins.find((p) => p.id === 'slow-timeout-test');
     assert.equal(slowRecAfter?.timeoutCount, 1);
 
-    // Config backup + update + rollback
+    // File tampering after Owner approval immediately invalidates SHA-256 trust -> fail-closed UNTRUSTED
+    fs.appendFileSync(path.join(slowDir, 'index.js'), '\n// tampered post-approval\n');
+    await host.initializeAll();
+    const tamperedRec = host.getSnapshot().plugins.find((p) => p.id === 'slow-timeout-test');
+    assert.equal(tamperedRec?.trustLevel, 'UNTRUSTED');
+    assert.equal(tamperedRec?.status, 'ERROR');
+    assert.equal(host.hasRegisteredCommand('slowop'), false);
+
+    // Re-approve after restoring original content or current content, then verify config rollback
+    await host.approvePluginForOwner('slow-timeout-test', { acceptUntrustedRisk: true });
     const manualSnap = host.createConfigBackup('slow-timeout-test', 'Before test edit');
     await host.updatePluginConfig('slow-timeout-test', { label: 'mutated' });
     const mutatedSnap = host.getSnapshot().plugins.find((p) => p.id === 'slow-timeout-test');
@@ -429,8 +462,31 @@ test('CORE-PLUGIN-SECURITY-01: Sandbox fail-closed permissions, timeout telemetr
     const restoredPlugin = rolledBack.plugins.find((p) => p.id === 'slow-timeout-test');
     assert.equal(restoredPlugin?.config.label, 'initial');
 
-    const pluginEvents = telemetryBus.query({ source: 'PLUGIN', limit: 20 }).events;
+    // Wildcard permissions ('*' / 'all') MUST never grant capability access
+    await assert.rejects(
+      () =>
+        host.installCustomPlugin({
+          id: 'wildcard-denied',
+          name: 'Wildcard Denied',
+          permissions: ['*'],
+          commands: ['wild'],
+          code: `export default function initPlugin(api){ api.registerCommand('wild', () => 'nope'); }`,
+          acceptUntrustedRisk: true,
+        }),
+      /Wildcard permission/i
+    );
+
+    // Revoking Owner approval returns plugin immediately to UNTRUSTED fail-closed
+    await host.revokePluginApproval('slow-timeout-test');
+    const revokedRec = host.getSnapshot().plugins.find((p) => p.id === 'slow-timeout-test');
+    assert.equal(revokedRec?.trustLevel, 'UNTRUSTED');
+    assert.equal(revokedRec?.status, 'ERROR');
+    assert.equal(host.hasRegisteredCommand('slowop'), false);
+
+    const pluginEvents = telemetryBus.query({ source: 'PLUGIN', limit: 30 }).events;
     assert.ok(pluginEvents.some((e) => e.eventType === 'PLUGIN_PERMISSION_DENIED'));
+    assert.ok(pluginEvents.some((e) => e.eventType === 'PLUGIN_UNTRUSTED_BLOCKED'));
+    assert.ok(pluginEvents.some((e) => e.eventType === 'PLUGIN_TRUST_REVOKED'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

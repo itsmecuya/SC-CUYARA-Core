@@ -128,6 +128,7 @@ import {
   extractCandidateDigits,
   extractJidDigits,
   extractMessageSummary,
+  isLidJid,
   isPrioritySender,
   MessageMonitor,
   resolveKeyIdentity,
@@ -819,7 +820,9 @@ export class WhatsAppBotRuntime {
       this.commandHandler.rememberBotSentId(id);
     };
 
-    this.forwardingRouter = new ForwardingRouter(this.storageRootDir, this.configManager, this.logger);
+    this.forwardingRouter = new ForwardingRouter(this.storageRootDir, this.configManager, this.logger, {
+      botId: this.botId,
+    });
     this.privateChatForwarder = new PrivateChatForwarder(
       this.storageRootDir,
       this.configManager,
@@ -830,6 +833,11 @@ export class WhatsAppBotRuntime {
         rememberSentId,
         isBotOwnMessageId: (id) => this.commandHandler.isBotOwnMessageId(id),
         patchStats,
+        resolveFallbackDestination: (sock) =>
+          this.forwardingRouter.resolveDestination(sock, {
+            pluginId: 'private-forwarder',
+            category: 'PRIVATE_CHAT',
+          }).jid,
       }
     );
     this.priorityDirectory = new PriorityDirectory(this.storageRootDir, this.configManager);
@@ -1031,6 +1039,12 @@ export class WhatsAppBotRuntime {
         });
         return evalRes?.replyText ?? null;
       },
+      saveMediaEvent: undefined,
+      resolveForwardDestination: (sock) =>
+        this.forwardingRouter.resolveDestination(sock, {
+          pluginId: 'automation-workflow',
+          category: 'AUTOMATION',
+        }).jid,
       telemetryBus: this.telemetryBus,
       botId: this.botId,
     });
@@ -2419,6 +2433,21 @@ export class WhatsAppBotRuntime {
     return this.openPluginHost.getCustomPluginSource(id);
   }
 
+  async approvePluginForOwner(
+    id: string,
+    options: { acceptUntrustedRisk: boolean }
+  ): Promise<PluginRegistrySnapshot> {
+    const snap = await this.openPluginHost.approvePluginForOwner(id, options);
+    this.emitStatusUpdate();
+    return snap;
+  }
+
+  async revokePluginApproval(id: string): Promise<PluginRegistrySnapshot> {
+    const snap = await this.openPluginHost.revokePluginApproval(id);
+    this.emitStatusUpdate();
+    return snap;
+  }
+
   async installCustomPlugin(input: {
     id: string;
     name: string;
@@ -2429,12 +2458,17 @@ export class WhatsAppBotRuntime {
     config?: Record<string, unknown>;
     permissions?: string[];
     dependencies?: string[];
+    acceptUntrustedRisk?: boolean;
   }): Promise<PluginRegistrySnapshot> {
-    return this.openPluginHost.installCustomPlugin(input);
+    const snap = await this.openPluginHost.installCustomPlugin(input);
+    this.emitStatusUpdate();
+    return snap;
   }
 
   async removeCustomPlugin(id: string): Promise<PluginRegistrySnapshot> {
-    return this.openPluginHost.removeCustomPlugin(id);
+    const snap = await this.openPluginHost.removeCustomPlugin(id);
+    this.emitStatusUpdate();
+    return snap;
   }
 
   getPluginReadme(id: string): string {
@@ -7494,12 +7528,28 @@ export class WhatsAppBotRuntime {
           void this.backgroundTaskQueue
             .enqueue(async () => {
               const prioMsg = await this.messageMonitor.resolvePrioritySender(sock, msg.key);
-              const senderDigits = prioMsg.matchedDigits || prioMsg.candidateDigits[0] || fastDigits;
-              const destinations = this.forwardingRouter.resolveDestinations(sock, {
+              const senderIdentity =
+                isLidJid(remoteJid) && prioMsg.resolvedPnJids.length === 0
+                  ? await resolveKeyIdentity(sock, msg.key)
+                  : null;
+              const senderDigits =
+                prioMsg.matchedDigits ||
+                prioMsg.candidateDigits[0] ||
+                senderIdentity?.digits[0] ||
+                fastDigits;
+              const senderPnJids = Array.from(
+                new Set([
+                  ...prioMsg.resolvedPnJids,
+                  ...(senderIdentity?.pnJids ?? []),
+                ])
+              );
+              const destinations = this.forwardingRouter.resolveSafeDestinations(sock, {
                 pluginId: 'keyword-alert',
                 contactDigits: senderDigits,
                 category: 'NOTIFICATIONS',
                 fallbackCategory: 'SECURITY',
+                remoteJid,
+                senderPnJids,
               });
               const alertText = [
                 `🔔 *[KEYWORD ALERT: ${keywordsLabel}]*`,
@@ -7508,7 +7558,6 @@ export class WhatsAppBotRuntime {
                 `Pesan: ${trimmed.slice(0, 300)}`,
               ].join('\n');
               for (const dest of destinations) {
-                if (!dest.jid || dest.jid === remoteJid) continue;
                 try {
                   const sent = await sock.sendMessage(dest.jid, { text: alertText });
                   this.commandHandler.rememberBotSentId(sent?.key?.id);
@@ -7533,7 +7582,7 @@ export class WhatsAppBotRuntime {
                   });
                 }
               }
-              if (destinations.some((d) => d.jid && d.jid !== remoteJid)) {
+              if (destinations.length > 0) {
                 this.logger.push(
                   'SUCCESS',
                   'SECURITY',

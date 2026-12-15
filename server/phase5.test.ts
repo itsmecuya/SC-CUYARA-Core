@@ -608,18 +608,29 @@ export default function initPlugin(api) {
     assert.equal(validationBad.errors.some((e) => e.includes('../')), true);
 
     await host.initializeAll();
+    const unapprovedSnap = host.getSnapshot();
+    assert.equal(unapprovedSnap.plugins.find((p) => p.id === 'folder-owner')?.trustLevel, 'UNTRUSTED');
+    assert.equal(unapprovedSnap.plugins.find((p) => p.id === 'folder-owner')?.status, 'ERROR');
+    assert.equal(unapprovedSnap.plugins.find((p) => p.id === 'quick-single')?.trustLevel, 'UNTRUSTED');
+    assert.equal(unapprovedSnap.plugins.find((p) => p.id === 'quick-single')?.status, 'ERROR');
+
+    await host.approvePluginForOwner('folder-owner', { acceptUntrustedRisk: true });
+    await host.approvePluginForOwner('quick-single', { acceptUntrustedRisk: true });
+
     const snap = host.getSnapshot();
     const folderRec = snap.plugins.find((p) => p.id === 'folder-owner');
     const singleRec = snap.plugins.find((p) => p.id === 'quick-single');
     assert.ok(folderRec);
     assert.ok(singleRec);
     assert.equal(folderRec.status, 'ACTIVE');
+    assert.equal(folderRec.trustLevel, 'OWNER_APPROVED');
     assert.equal(folderRec.pluginSourceType, 'DIRECTORY');
     assert.equal(folderRec.access, 'OWNER');
     assert.equal(folderRec.displayName, 'Folder Owner Utility');
     assert.equal(folderRec.author, 'CUYARA QA');
 
     assert.equal(singleRec.status, 'ACTIVE');
+    assert.equal(singleRec.trustLevel, 'OWNER_APPROVED');
     assert.equal(singleRec.pluginSourceType, 'SINGLE_FILE');
     assert.equal(singleRec.access, 'PUBLIC');
 

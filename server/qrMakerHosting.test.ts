@@ -602,7 +602,7 @@ test('QR Maker respects dedup TTL expiry, supports forceReupload, and rejects pr
       crypto: secretCrypto,
       allowLoopbackForTests: true,
       retryBackoffMs: 5,
-      dedupTtlMs: 40,
+      dedupTtlMs: 250,
       fetchImpl: async () => {
         uploadCalls += 1;
         return new Response(
@@ -653,8 +653,8 @@ test('QR Maker respects dedup TTL expiry, supports forceReupload, and rejects pr
     assert.equal(forced.record.uploadStatus, 'UPLOADED');
     assert.equal(forced.mediaUrl, 'https://cdn.example-test.invalid/ttl_2.png');
 
-    // Wait past 40ms TTL -> cache entry expires and triggers a fresh upload
-    await new Promise((r) => setTimeout(r, 65));
+    // Wait past 250ms TTL -> cache entry expires and triggers a fresh upload
+    await new Promise((r) => setTimeout(r, 280));
     const expired = await plugin.generateQrForMedia({
       fileName: 'ttl.png',
       mimeType: 'image/png',

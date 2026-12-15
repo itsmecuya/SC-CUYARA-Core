@@ -104,6 +104,7 @@ function isSensitiveOwnerRoute(method: string, pathName: string, isLanClient = f
     return true;
   }
   if (m === 'POST' && pathName === '/bot/plugins/custom') return true;
+  if (m === 'POST' && /^\/bot\/plugins\/registry\/[^/]+\/(approve|revoke)$/.test(pathName)) return true;
   if (m === 'DELETE' && /^\/bot\/plugins\/custom\/[^/]+$/.test(pathName)) return true;
   if (m === 'POST' && /^\/bot\/plugins\/store\/[^/]+\/(install|toggle)$/.test(pathName)) return true;
   if (m === 'DELETE' && /^\/bot\/plugins\/store\/[^/]+$/.test(pathName)) return true;
@@ -2676,6 +2677,27 @@ export function createBotApiRouter(
     }
   });
 
+  router.post('/bot/plugins/registry/:id/approve', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const acceptUntrustedRisk = req.body?.acceptUntrustedRisk === true;
+      res.json(await resolveRuntime(req).approvePluginForOwner(id, { acceptUntrustedRisk }));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to approve plugin.');
+    }
+  });
+
+  router.post('/bot/plugins/registry/:id/revoke', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(await resolveRuntime(req).revokePluginApproval(id));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to revoke plugin approval.');
+    }
+  });
+
   router.put('/bot/plugins/registry/:id/config', async (req: AuthenticatedRequest, res: Response) => {
     if (!requireAdmin(req, res)) return;
     try {
@@ -2774,6 +2796,7 @@ export function createBotApiRouter(
         config?: Record<string, unknown>;
         permissions?: string[];
         dependencies?: string[];
+        acceptUntrustedRisk?: boolean;
       };
       if (!body || typeof body !== 'object' || !body.id || !body.name || !body.code) {
         res.status(400).json({ error: 'Fields id, name, and code are required.' });
@@ -2790,6 +2813,7 @@ export function createBotApiRouter(
           config: body.config,
           permissions: Array.isArray(body.permissions) ? body.permissions : undefined,
           dependencies: Array.isArray(body.dependencies) ? body.dependencies : undefined,
+          acceptUntrustedRisk: body.acceptUntrustedRisk === true,
         })
       );
     } catch (err) {
@@ -2809,7 +2833,11 @@ export function createBotApiRouter(
 
   // --- Priority Contacts & Forwarding Router ---
   router.get('/bot/priority', (req: Request, res: Response) => {
-    res.json(resolveRuntime(req).getPriorityDirectory());
+    try {
+      res.json(resolveRuntime(req).getPriorityDirectory());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat daftar kontak prioritas.');
+    }
   });
 
   router.put('/bot/priority', (req: Request, res: Response) => {
@@ -2821,17 +2849,25 @@ export function createBotApiRouter(
       }
       res.json(resolveRuntime(req).upsertPriorityContact({ ...body, phoneNumber: body.phoneNumber }));
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save priority contact.' });
+      sendRouteError(res, err, 400, 'Failed to save priority contact.');
     }
   });
 
   router.delete('/bot/priority/:phone', (req: Request, res: Response) => {
-    const phone = String(req.params.phone ?? '').trim();
-    res.json(resolveRuntime(req).removePriorityContact(phone));
+    try {
+      const phone = String(req.params.phone ?? '').trim();
+      res.json(resolveRuntime(req).removePriorityContact(phone));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus kontak prioritas.');
+    }
   });
 
   router.get('/bot/forwarding', (req: Request, res: Response) => {
-    res.json(resolveRuntime(req).getForwardingSnapshot());
+    try {
+      res.json(resolveRuntime(req).getForwardingSnapshot());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat konfigurasi forwarding.');
+    }
   });
 
   router.put('/bot/forwarding/default', (req: Request, res: Response) => {
@@ -2844,7 +2880,7 @@ export function createBotApiRouter(
       }
       res.json(resolveRuntime(req).setDefaultForwardTarget(mode, targetJid));
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update default target.' });
+      sendRouteError(res, err, 400, 'Failed to update default target.');
     }
   });
 
@@ -2875,18 +2911,26 @@ export function createBotApiRouter(
         })
       );
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save forwarding rule.' });
+      sendRouteError(res, err, 400, 'Failed to save forwarding rule.');
     }
   });
 
   router.delete('/bot/forwarding/rules/:id', (req: Request, res: Response) => {
-    const id = String(req.params.id ?? '').trim();
-    res.json(resolveRuntime(req).deleteForwardingRule(id));
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(resolveRuntime(req).deleteForwardingRule(id));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus aturan forwarding.');
+    }
   });
 
   // --- Private Chat Forwarder (per-bot isolation) ---
   router.get('/bot/private-forwarder', (req: Request, res: Response) => {
-    res.json(resolveRuntime(req).getPrivateForwarderSnapshot());
+    try {
+      res.json(resolveRuntime(req).getPrivateForwarderSnapshot());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memuat Penerusan Chat Pribadi.');
+    }
   });
 
   router.put('/bot/private-forwarder', (req: Request, res: Response) => {
@@ -2938,8 +2982,12 @@ export function createBotApiRouter(
   });
 
   router.delete('/bot/private-forwarder/destinations/:id', (req: Request, res: Response) => {
-    const id = String(req.params.id ?? '').trim();
-    res.json(resolveRuntime(req).deletePrivateForwarderDestination(id));
+    try {
+      const id = String(req.params.id ?? '').trim();
+      res.json(resolveRuntime(req).deletePrivateForwarderDestination(id));
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus tujuan Penerusan Chat Pribadi.');
+    }
   });
 
   router.post('/bot/private-forwarder/destinations/:id/test', async (req: Request, res: Response) => {
@@ -2953,7 +3001,11 @@ export function createBotApiRouter(
   });
 
   router.delete('/bot/private-forwarder/logs', (req: Request, res: Response) => {
-    res.json(resolveRuntime(req).clearPrivateForwarderLogs());
+    try {
+      res.json(resolveRuntime(req).clearPrivateForwarderLogs());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menghapus log Penerusan Chat Pribadi.');
+    }
   });
 
   // --- Personal Reminder & To-Do (per-bot isolation, offline, no Gemini key needed) ---
