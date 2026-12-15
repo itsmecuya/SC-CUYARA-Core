@@ -864,6 +864,8 @@ export interface ImageHostingPublicSettings {
   timeoutMs: number;
   maxRetries: number;
   maxFileSizeBytes: number;
+  dedupTtlMs: number;
+  cacheEntriesCount: number;
   updatedAtMs: number | null;
 }
 

@@ -16,6 +16,8 @@ export const DEFAULT_HOSTING_FIELD_NAME = 'file';
 export const DEFAULT_HOSTING_TIMEOUT_MS = 15_000;
 export const DEFAULT_HOSTING_MAX_RETRIES = 2;
 export const DEFAULT_HOSTING_MAX_BYTES = 15 * 1024 * 1024; // 15 MB
+export const DEFAULT_HOSTING_DEDUP_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const MAX_HOSTING_DEDUP_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 export type MediaInspectionStatus =
   | 'VALID_IMAGE'
@@ -91,6 +93,7 @@ interface StoredHostingSettingsFile {
   timeoutMs: number;
   maxRetries: number;
   maxFileSizeBytes: number;
+  dedupTtlMs: number;
   updatedAtMs: number | null;
 }
 
@@ -800,11 +803,48 @@ function formatProviderDisplayLabel(provider: ImageHostingProviderId, uploadUrl:
   }
 }
 
+function isUnsafePrivateLiteralHostname(rawHostname: string): boolean {
+  const host = String(rawHostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === '0.0.0.0' ||
+    host === '::' ||
+    host === '::1'
+  ) {
+    return true;
+  }
+  if (/^127\./.test(host) || /^10\./.test(host) || /^169\.254\./.test(host)) {
+    return true;
+  }
+  if (/^192\.168\./.test(host)) {
+    return true;
+  }
+  const match172 = /^172\.(\d{1,3})\./.exec(host);
+  if (match172) {
+    const second = Number(match172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  const match100 = /^100\.(\d{1,3})\./.exec(host);
+  if (match100) {
+    const second = Number(match100[1]);
+    if (second >= 64 && second <= 127) return true;
+  }
+  if (/^(fc|fd|fe8|fe9|fea|feb)/i.test(host)) {
+    return true;
+  }
+  return false;
+}
+
 export interface ImageHostingServiceOptions {
   crypto?: SecretCrypto;
   fetchImpl?: HostingFetchFn;
   allowLoopbackForTests?: boolean;
   retryBackoffMs?: number;
+  dedupTtlMs?: number;
 }
 
 export class ImageHostingService {
@@ -835,17 +875,27 @@ export class ImageHostingService {
     this.fetchImpl = options?.fetchImpl ?? ((input, init) => fetch(input, init));
     this.allowLoopbackForTests = Boolean(options?.allowLoopbackForTests);
     this.retryBackoffMs = clampInt(options?.retryBackoffMs, 0, 5000, 350);
-    this.state = this.buildDefaultState();
+    this.state = this.buildDefaultState(options?.dedupTtlMs);
     this.loadSettings();
     this.loadUploadCache();
   }
 
-  private buildDefaultState(): StoredHostingSettingsFile {
+  private buildDefaultState(explicitDedupTtlMs?: number): StoredHostingSettingsFile {
     const envProvider =
       String(process.env.CUYARA_IMAGE_HOST_PROVIDER || '').trim().toLowerCase() === 'custom'
         ? 'custom'
         : 'zass-cdn';
     const envUrl = String(process.env.CUYARA_IMAGE_HOST_UPLOAD_URL || '').trim();
+    const envTtl = clampInt(
+      process.env.CUYARA_IMAGE_HOST_DEDUP_TTL_MS,
+      0,
+      MAX_HOSTING_DEDUP_TTL_MS,
+      DEFAULT_HOSTING_DEDUP_TTL_MS
+    );
+    const dedupTtlMs =
+      explicitDedupTtlMs !== undefined
+        ? clampInt(explicitDedupTtlMs, 0, MAX_HOSTING_DEDUP_TTL_MS, envTtl)
+        : envTtl;
     return {
       provider: envProvider,
       uploadUrl: envUrl || DEFAULT_ZASS_CDN_UPLOAD_URL,
@@ -861,6 +911,7 @@ export class ImageHostingService {
         25 * 1024 * 1024,
         DEFAULT_HOSTING_MAX_BYTES
       ),
+      dedupTtlMs,
       updatedAtMs: null,
     };
   }
@@ -871,7 +922,7 @@ export class ImageHostingService {
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8')) as Partial<StoredHostingSettingsFile>;
-      const defaults = this.buildDefaultState();
+      const defaults = this.buildDefaultState(this.state?.dedupTtlMs);
       this.state = {
         provider: parsed.provider === 'custom' ? 'custom' : 'zass-cdn',
         uploadUrl:
@@ -885,40 +936,78 @@ export class ImageHostingService {
         timeoutMs: clampInt(parsed.timeoutMs, 2000, 60_000, defaults.timeoutMs),
         maxRetries: clampInt(parsed.maxRetries, 0, 5, defaults.maxRetries),
         maxFileSizeBytes: clampInt(parsed.maxFileSizeBytes, 64 * 1024, 25 * 1024 * 1024, defaults.maxFileSizeBytes),
+        dedupTtlMs:
+          parsed.dedupTtlMs !== undefined
+            ? clampInt(parsed.dedupTtlMs, 0, MAX_HOSTING_DEDUP_TTL_MS, defaults.dedupTtlMs)
+            : defaults.dedupTtlMs,
         updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : null,
       };
     } catch {
-      this.state = this.buildDefaultState();
+      this.state = this.buildDefaultState(this.state?.dedupTtlMs);
     }
   }
 
   private saveSettings(): void {
+    fs.mkdirSync(this.storageRootDir, { recursive: true });
     const tmp = `${this.settingsPath}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, this.settingsPath);
+  }
+
+  private isCacheEntryFresh(entry: PersistedUploadCacheEntry, nowMs = Date.now()): boolean {
+    if (this.state.dedupTtlMs <= 0) return false;
+    if (!entry || typeof entry.hostedUrl !== 'string' || !entry.hostedUrl.trim()) return false;
+    if (!Number.isFinite(entry.uploadedAtMs)) return false;
+    const ageMs = nowMs - entry.uploadedAtMs;
+    if (ageMs < 0 || ageMs > this.state.dedupTtlMs) return false;
+    try {
+      const parsed = new URL(entry.hostedUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      if (!this.allowLoopbackForTests && isUnsafePrivateLiteralHostname(parsed.hostname)) return false;
+    } catch {
+      return false;
+    }
+    return true;
   }
 
   private loadUploadCache(): void {
     if (!fs.existsSync(this.cachePath)) return;
     try {
       const parsed = JSON.parse(fs.readFileSync(this.cachePath, 'utf8')) as PersistedUploadCacheEntry[];
+      const nowMs = Date.now();
+      let pruned = 0;
       if (Array.isArray(parsed)) {
-        for (const item of parsed.slice(0, 200)) {
-          if (item?.cacheKey && item?.hostedUrl) {
+        for (const item of parsed.slice(-200)) {
+          if (item?.cacheKey && this.isCacheEntryFresh(item, nowMs)) {
             this.uploadCache.set(item.cacheKey, item);
+          } else {
+            pruned += 1;
           }
         }
       }
+      if (pruned > 0) {
+        this.saveUploadCache();
+      }
     } catch {
-      // Ignore corrupt cache file
+      // Recover cleanly from corrupt cache JSON without blocking QR generation
+      this.uploadCache.clear();
     }
   }
 
   private saveUploadCache(): void {
+    fs.mkdirSync(this.storageRootDir, { recursive: true });
     const entries = Array.from(this.uploadCache.values()).slice(-200);
     const tmp = `${this.cachePath}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(entries, null, 2), 'utf8');
     fs.renameSync(tmp, this.cachePath);
+  }
+
+  clearUploadCache(): number {
+    const count = this.uploadCache.size;
+    this.uploadCache.clear();
+    this.saveUploadCache();
+    this.logger.push('INFO', 'QR_PDF', `Cache dedup image hosting dibersihkan (${count} entri).`);
+    return count;
   }
 
   private resolveActiveApiKey(): { key: string | null; source: 'ENCRYPTED_FILE' | 'ENV' | 'NONE' } {
@@ -982,6 +1071,8 @@ export class ImageHostingService {
       timeoutMs: this.state.timeoutMs,
       maxRetries: this.state.maxRetries,
       maxFileSizeBytes: this.state.maxFileSizeBytes,
+      dedupTtlMs: this.state.dedupTtlMs,
+      cacheEntriesCount: this.uploadCache.size,
       updatedAtMs: this.state.updatedAtMs,
     };
   }
@@ -995,6 +1086,7 @@ export class ImageHostingService {
     timeoutMs?: number;
     maxRetries?: number;
     maxFileSizeBytes?: number;
+    dedupTtlMs?: number;
   }): Promise<ImageHostingPublicSettings> {
     const nextProvider: ImageHostingProviderId =
       input.provider === 'custom'
@@ -1024,6 +1116,11 @@ export class ImageHostingService {
       maskedApiKey = SecretCrypto.maskSecret(cleanKey);
     }
 
+    const nextDedupTtlMs =
+      input.dedupTtlMs !== undefined
+        ? clampInt(input.dedupTtlMs, 0, MAX_HOSTING_DEDUP_TTL_MS, this.state.dedupTtlMs)
+        : this.state.dedupTtlMs;
+
     this.state = {
       provider: nextProvider,
       uploadUrl: nextUploadUrl,
@@ -1034,13 +1131,25 @@ export class ImageHostingService {
       timeoutMs: clampInt(input.timeoutMs, 2000, 60_000, this.state.timeoutMs),
       maxRetries: clampInt(input.maxRetries, 0, 5, this.state.maxRetries),
       maxFileSizeBytes: clampInt(input.maxFileSizeBytes, 64 * 1024, 25 * 1024 * 1024, this.state.maxFileSizeBytes),
+      dedupTtlMs: nextDedupTtlMs,
       updatedAtMs: Date.now(),
     };
     this.saveSettings();
+    const nowMs = Date.now();
+    let pruned = false;
+    for (const [k, entry] of this.uploadCache.entries()) {
+      if (!this.isCacheEntryFresh(entry, nowMs)) {
+        this.uploadCache.delete(k);
+        pruned = true;
+      }
+    }
+    if (pruned) {
+      this.saveUploadCache();
+    }
     this.logger.push(
       'INFO',
       'QR_PDF',
-      `Konfigurasi image hosting diperbarui (provider=${this.state.provider}, maxRetries=${this.state.maxRetries}, timeout=${this.state.timeoutMs}ms).`
+      `Konfigurasi image hosting diperbarui (provider=${this.state.provider}, maxRetries=${this.state.maxRetries}, timeout=${this.state.timeoutMs}ms, dedupTtlMs=${this.state.dedupTtlMs}).`
     );
     return this.getPublicSettings();
   }
@@ -1108,24 +1217,33 @@ export class ImageHostingService {
     if (!options?.forceReupload) {
       const cached = this.uploadCache.get(dedupKey);
       if (cached) {
+        if (this.isCacheEntryFresh(cached)) {
+          this.logger.push(
+            'INFO',
+            'QR_PDF',
+            `Duplicate upload dicegah (SHA-256=${sha256.slice(0, 10)}...), menggunakan URL terverifikasi sebelumnya.`
+          );
+          return {
+            hostedUrl: cached.hostedUrl,
+            fileId: cached.fileId,
+            remoteFileName: cached.remoteFileName,
+            provider: this.state.provider,
+            providerLabel: formatProviderDisplayLabel(this.state.provider, targetUrl),
+            uploadUrl: targetUrl,
+            deduplicated: true,
+            uploadStatus: 'DEDUPLICATED',
+            sha256,
+            attempts: 0,
+            inspection,
+          };
+        }
+        this.uploadCache.delete(dedupKey);
+        this.saveUploadCache();
         this.logger.push(
           'INFO',
           'QR_PDF',
-          `Duplicate upload dicegah (SHA-256=${sha256.slice(0, 10)}...), menggunakan URL terverifikasi sebelumnya.`
+          `Cache dedup kadaluarsa untuk SHA-256=${sha256.slice(0, 10)}..., mengunggah ulang media.`
         );
-        return {
-          hostedUrl: cached.hostedUrl,
-          fileId: cached.fileId,
-          remoteFileName: cached.remoteFileName,
-          provider: this.state.provider,
-          providerLabel: formatProviderDisplayLabel(this.state.provider, targetUrl),
-          uploadUrl: targetUrl,
-          deduplicated: true,
-          uploadStatus: 'DEDUPLICATED',
-          sha256,
-          attempts: 0,
-          inspection,
-        };
       }
 
       const existingFlight = this.inFlightUploads.get(dedupKey);
@@ -1215,21 +1333,37 @@ export class ImageHostingService {
             );
           }
 
-          const entry: PersistedUploadCacheEntry = {
-            cacheKey: dedupKey,
-            hostedUrl: extracted.url,
-            fileId: extracted.fileId,
-            remoteFileName: extracted.fileName,
-            provider: this.state.provider,
-            uploadUrl: targetUrl,
-            uploadedAtMs: Date.now(),
-          };
-          this.uploadCache.set(dedupKey, entry);
-          if (this.uploadCache.size > 200) {
-            const oldest = this.uploadCache.keys().next().value;
-            if (oldest) this.uploadCache.delete(oldest);
+          if (!this.allowLoopbackForTests) {
+            const parsedHosted = new URL(extracted.url);
+            if (isUnsafePrivateLiteralHostname(parsedHosted.hostname)) {
+              throw new ImageHostingError(
+                'INVALID_RESPONSE',
+                'URL gambar yang dikembalikan provider mengarah ke host internal/privat yang tidak diizinkan.'
+              );
+            }
           }
-          this.saveUploadCache();
+
+          if (this.state.dedupTtlMs > 0) {
+            const entry: PersistedUploadCacheEntry = {
+              cacheKey: dedupKey,
+              hostedUrl: extracted.url,
+              fileId: extracted.fileId,
+              remoteFileName: extracted.fileName,
+              provider: this.state.provider,
+              uploadUrl: targetUrl,
+              uploadedAtMs: Date.now(),
+            };
+            this.uploadCache.set(dedupKey, entry);
+            while (this.uploadCache.size > 200) {
+              const oldest = this.uploadCache.keys().next().value;
+              if (!oldest) break;
+              this.uploadCache.delete(oldest);
+            }
+            this.saveUploadCache();
+          } else if (this.uploadCache.size > 0) {
+            this.uploadCache.clear();
+            this.saveUploadCache();
+          }
 
           return {
             hostedUrl: extracted.url,

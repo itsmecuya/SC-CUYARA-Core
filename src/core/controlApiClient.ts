@@ -1016,10 +1016,15 @@ export const controlApiClient = {
     timeoutMs?: number;
     maxRetries?: number;
     maxFileSizeBytes?: number;
+    dedupTtlMs?: number;
   }) =>
     apiJson<ImageHostingPublicSettings>('/api/bot/qr/hosting-settings', {
       method: 'PUT',
       body: JSON.stringify(input),
+    }),
+  clearQrHostingCache: () =>
+    apiJson<{ cleared: number; settings: ImageHostingPublicSettings }>('/api/bot/qr/hosting-cache/clear', {
+      method: 'POST',
     }),
   deleteQrHostingKey: () =>
     apiJson<ImageHostingPublicSettings>('/api/bot/qr/hosting-settings/key', {

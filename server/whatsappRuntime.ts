@@ -2861,8 +2861,13 @@ export class WhatsAppBotRuntime {
     timeoutMs?: number;
     maxRetries?: number;
     maxFileSizeBytes?: number;
+    dedupTtlMs?: number;
   }): Promise<ImageHostingPublicSettings> {
     return this.qrPdfPlugin.updateHostingSettings(input);
+  }
+
+  clearQrHostingCache(): number {
+    return this.qrPdfPlugin.clearHostingCache();
   }
 
   deleteQrHostingKey(): ImageHostingPublicSettings {

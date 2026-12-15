@@ -3298,6 +3298,7 @@ export function createBotApiRouter(
         timeoutMs?: number;
         maxRetries?: number;
         maxFileSizeBytes?: number;
+        dedupTtlMs?: number;
       };
       const updated = await resolveRuntime(req).updateQrHostingSettings({
         provider: body?.provider,
@@ -3308,6 +3309,7 @@ export function createBotApiRouter(
         timeoutMs: body?.timeoutMs,
         maxRetries: body?.maxRetries,
         maxFileSizeBytes: body?.maxFileSizeBytes,
+        dedupTtlMs: body?.dedupTtlMs,
       });
       res.json(updated);
     } catch (err) {
@@ -3319,6 +3321,12 @@ export function createBotApiRouter(
 
   router.delete('/bot/qr/hosting-settings/key', (req: Request, res: Response) => {
     res.json(resolveRuntime(req).deleteQrHostingKey());
+  });
+
+  router.post('/bot/qr/hosting-cache/clear', (req: Request, res: Response) => {
+    const runtime = resolveRuntime(req);
+    const cleared = runtime.clearQrHostingCache();
+    res.json({ cleared, settings: runtime.getQrHostingSettings() });
   });
 
   router.post('/bot/qr/media', async (req: Request, res: Response) => {

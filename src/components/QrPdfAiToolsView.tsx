@@ -109,6 +109,8 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
   const [hostingApiKey, setHostingApiKey] = useState('');
   const [hostingTimeoutMs, setHostingTimeoutMs] = useState(15000);
   const [hostingMaxRetries, setHostingMaxRetries] = useState(2);
+  const [hostingDedupTtlMinutes, setHostingDedupTtlMinutes] = useState(1440);
+  const [qrForceReupload, setQrForceReupload] = useState(false);
   const [showHostingConfig, setShowHostingConfig] = useState(false);
 
   // PDF state
@@ -190,6 +192,11 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
     setHostingAuthHeader(next.authHeaderName);
     setHostingTimeoutMs(next.timeoutMs);
     setHostingMaxRetries(next.maxRetries);
+    setHostingDedupTtlMinutes(
+      typeof next.dedupTtlMs === 'number' && Number.isFinite(next.dedupTtlMs)
+        ? Math.max(0, Math.round(next.dedupTtlMs / 60_000))
+        : 1440
+    );
   }, []);
 
   const loadAll = useCallback(async () => {
@@ -249,6 +256,7 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
           fgColor: qrFg,
           bgColor: qrBg,
           format: qrFormat,
+          forceReupload: qrForceReupload,
         });
         setLatestQr(res.record);
         setQrRecords((prev) => [res.record, ...prev]);
@@ -279,6 +287,7 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
         apiKey: hostingApiKey.trim() || undefined,
         timeoutMs: hostingTimeoutMs,
         maxRetries: hostingMaxRetries,
+        dedupTtlMs: Math.max(0, Math.round(hostingDedupTtlMinutes)) * 60_000,
       });
       setHostingApiKey('');
       hydrateHosting(updated);
@@ -733,6 +742,15 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
                     </span>
                     .
                   </p>
+                  <label className="flex items-center gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-xs text-[#F1F5F9] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={qrForceReupload}
+                      onChange={(e) => setQrForceReupload(e.target.checked)}
+                      className="accent-[#10B981]"
+                    />
+                    <span>Paksa unggah ulang ke hosting (abaikan cache dedup)</span>
+                  </label>
                 </div>
               )}
 
@@ -875,7 +893,7 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
                       />
                     </div>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid gap-2 sm:grid-cols-3">
                     <div>
                       <label className="block text-[11px] text-[#94A3B8]">Timeout (ms)</label>
                       <input
@@ -898,6 +916,18 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
                         className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
                       />
                     </div>
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8]">TTL Cache Dedup (menit)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={43200}
+                        value={hostingDedupTtlMinutes}
+                        onChange={(e) => setHostingDedupTtlMinutes(Number(e.target.value))}
+                        title="0 menonaktifkan cache dedup; default 1440 menit (24 jam)"
+                        className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                      />
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
@@ -906,6 +936,26 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
                       className="rounded bg-[#10B981] px-3 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
                     >
                       Simpan Hosting
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setErrorMsg(null);
+                        try {
+                          const res = await controlApiClient.clearQrHostingCache();
+                          hydrateHosting(res.settings);
+                          setNoticeMsg(`Cache dedup image hosting dibersihkan (${res.cleared} entri).`);
+                        } catch (err) {
+                          setErrorMsg(err instanceof Error ? err.message : 'Gagal membersihkan cache dedup.');
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="rounded border border-[#1E293B] bg-[#0E1523] px-3 py-1.5 text-xs text-[#94A3B8] hover:border-[#22D3EE] hover:text-[#F1F5F9]"
+                    >
+                      Bersihkan Cache ({hostingSettings?.cacheEntriesCount ?? 0})
                     </button>
                     {hostingSettings?.hasApiKey && (
                       <button

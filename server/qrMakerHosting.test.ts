@@ -578,9 +578,213 @@ test('QR Hosting settings block SSRF metadata/private URLs and expose safe API r
     assert.equal(rBadFile.status, 400);
     const badJson = (await rBadFile.json()) as { code?: string };
     assert.equal(badJson.code, 'UNSUPPORTED_MEDIA_TYPE');
+
+    // Cache clear route works cleanly
+    const rClear = await fetch(`${baseUrl}/bot/qr/hosting-cache/clear`, { method: 'POST' });
+    assert.equal(rClear.status, 200);
+    const clearJson = (await rClear.json()) as { cleared: number };
+    assert.equal(clearJson.cleared, 0);
   } finally {
     if (server) server.close();
     if (runtime) await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('QR Maker respects dedup TTL expiry, supports forceReupload, and rejects private returned URLs', async () => {
+  const dir = makeTempDir('cuyara-qrttl-');
+  try {
+    let uploadCalls = 0;
+    let returnPrivateUrl = false;
+    const logger = new StructuredBotLogger(100, { botId: 'qr-ttl', botLabel: 'QR TTL' });
+    const secretCrypto = new SecretCrypto(dir);
+    const hostingService = new ImageHostingService(dir, logger, {
+      crypto: secretCrypto,
+      allowLoopbackForTests: true,
+      retryBackoffMs: 5,
+      dedupTtlMs: 40,
+      fetchImpl: async () => {
+        uploadCalls += 1;
+        return new Response(
+          JSON.stringify({
+            success: true,
+            url: returnPrivateUrl
+              ? 'http://169.254.169.254/latest/meta-data'
+              : `https://cdn.example-test.invalid/ttl_${uploadCalls}.png`,
+            fileId: `ttl_${uploadCalls}`,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+    });
+    const plugin = new QrPdfPlugin(dir, logger, {
+      secretCrypto,
+      hostingService,
+      patchStats: () => undefined,
+      rememberSentId: () => undefined,
+    });
+
+    const first = await plugin.generateQrForMedia({
+      fileName: 'ttl.png',
+      mimeType: 'image/png',
+      mediaBuffer: VALID_PNG_BYTES,
+    });
+    assert.equal(uploadCalls, 1);
+    assert.equal(first.record.uploadStatus, 'UPLOADED');
+
+    // Immediate second call hits dedup cache
+    const second = await plugin.generateQrForMedia({
+      fileName: 'ttl.png',
+      mimeType: 'image/png',
+      mediaBuffer: VALID_PNG_BYTES,
+    });
+    assert.equal(uploadCalls, 1);
+    assert.equal(second.record.uploadStatus, 'DEDUPLICATED');
+    assert.equal(second.mediaUrl, first.mediaUrl);
+
+    // forceReupload bypasses valid dedup cache and updates cached URL
+    const forced = await plugin.generateQrForMedia({
+      fileName: 'ttl.png',
+      mimeType: 'image/png',
+      mediaBuffer: VALID_PNG_BYTES,
+      forceReupload: true,
+    });
+    assert.equal(uploadCalls, 2);
+    assert.equal(forced.record.uploadStatus, 'UPLOADED');
+    assert.equal(forced.mediaUrl, 'https://cdn.example-test.invalid/ttl_2.png');
+
+    // Wait past 40ms TTL -> cache entry expires and triggers a fresh upload
+    await new Promise((r) => setTimeout(r, 65));
+    const expired = await plugin.generateQrForMedia({
+      fileName: 'ttl.png',
+      mimeType: 'image/png',
+      mediaBuffer: VALID_PNG_BYTES,
+    });
+    assert.equal(uploadCalls, 3);
+    assert.equal(expired.record.uploadStatus, 'UPLOADED');
+    assert.equal(expired.mediaUrl, 'https://cdn.example-test.invalid/ttl_3.png');
+
+    // Verify clearUploadCache empties persisted entries
+    assert.equal(plugin.clearHostingCache(), 1);
+    assert.equal(plugin.getHostingSettings().cacheEntriesCount, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Separate check with allowLoopbackForTests: false verifying private response URL is rejected
+  const prodDir = makeTempDir('cuyara-qrprodurl-');
+  try {
+    const logger = new StructuredBotLogger(50, { botId: 'qr-prod', botLabel: 'QR Prod' });
+    const hostingService = new ImageHostingService(prodDir, logger, {
+      allowLoopbackForTests: false,
+      retryBackoffMs: 5,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ success: true, url: 'http://169.254.169.254/latest/meta-data' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        ),
+    });
+    await assert.rejects(
+      () => hostingService.uploadImage(VALID_PNG_BYTES, { fileName: 'ssrf.png', mimeType: 'image/png' }),
+      (err: unknown) => err instanceof ImageHostingError && err.code === 'INVALID_RESPONSE'
+    );
+  } finally {
+    fs.rmSync(prodDir, { recursive: true, force: true });
+  }
+});
+
+test('QrPdfPlugin enforces bounded disk eviction while preserving active files, original bytes, and recovering from corrupt index', async () => {
+  const dir = makeTempDir('cuyara-qrevict-');
+  try {
+    let counter = 0;
+    let shouldFailUpload = false;
+    const logger = new StructuredBotLogger(100, { botId: 'qr-evict', botLabel: 'QR Evict' });
+    const secretCrypto = new SecretCrypto(dir);
+    const hostingService = new ImageHostingService(dir, logger, {
+      crypto: secretCrypto,
+      allowLoopbackForTests: true,
+      retryBackoffMs: 1,
+      fetchImpl: async () => {
+        if (shouldFailUpload) {
+          return new Response(JSON.stringify({ success: false, error: 'Downstream error' }), { status: 502 });
+        }
+        counter += 1;
+        return new Response(
+          JSON.stringify({ success: true, url: `https://cdn.example-test.invalid/ev_${counter}.png` }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+    });
+    await hostingService.updateSettings({ maxRetries: 0 });
+
+    const plugin = new QrPdfPlugin(dir, logger, {
+      secretCrypto,
+      hostingService,
+      maxQrRecords: 2,
+      maxQrMediaFiles: 2,
+      maxPreservedMediaFiles: 2,
+      patchStats: () => undefined,
+      rememberSentId: () => undefined,
+    });
+
+    // Generate 4 media QRs (distinct buffers) -> retention cap 2 should evict oldest 2 files cleanly
+    const bufs = [VALID_PNG_BYTES, makeValidJpegBuffer(), makeValidWebpBuffer(), makeValidGifBuffer()];
+    const results = [];
+    for (let i = 0; i < bufs.length; i += 1) {
+      results.push(
+        await plugin.generateQrForMedia({
+          fileName: `img_${i}.bin`,
+          mimeType: 'application/octet-stream',
+          mediaBuffer: bufs[i],
+        })
+      );
+      await new Promise((r) => setTimeout(r, 5));
+    }
+
+    assert.equal(plugin.getSnapshot().qrRecords.length, 2);
+    const qrDiskFiles = fs.readdirSync(path.join(dir, 'qr_output'));
+    const qrMediaDiskFiles = fs.readdirSync(path.join(dir, 'qr_media'));
+    assert.equal(qrDiskFiles.length, 2);
+    assert.equal(qrMediaDiskFiles.length, 2);
+
+    // Active 2 QR files exist and are servable; oldest 2 were unlinked
+    assert.ok(plugin.getQrFile(results[2].record.id));
+    assert.ok(plugin.getQrFile(results[3].record.id));
+    assert.equal(plugin.getQrFile(results[0].record.id), null);
+
+    // Active media files on disk retain exact original bytes
+    const activeMediaBuffers = qrMediaDiskFiles.map((f) => fs.readFileSync(path.join(dir, 'qr_media', f)));
+    assert.ok(activeMediaBuffers.some((b) => Buffer.compare(b, bufs[2]) === 0));
+    assert.ok(activeMediaBuffers.some((b) => Buffer.compare(b, bufs[3]) === 0));
+
+    // Trigger 3 failed uploads -> preserved folder capped at 2 files with exact original bytes
+    shouldFailUpload = true;
+    for (let i = 0; i < 3; i += 1) {
+      await assert.rejects(() =>
+        plugin.generateQrForMedia({
+          fileName: `fail_${i}.png`,
+          mimeType: 'image/png',
+          mediaBuffer: bufs[i % bufs.length],
+        })
+      );
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    const preservedFiles = fs.readdirSync(path.join(dir, 'qr_preserved_media'));
+    assert.equal(preservedFiles.length, 2);
+
+    // Corrupt qr_pdf_index.json -> restart plugin -> recovers cleanly & keeps corrupt backup
+    fs.writeFileSync(path.join(dir, 'qr_pdf_index.json'), '{broken-json', 'utf8');
+    const recoveredPlugin = new QrPdfPlugin(dir, logger, {
+      secretCrypto,
+      hostingService,
+      patchStats: () => undefined,
+      rememberSentId: () => undefined,
+    });
+    assert.equal(recoveredPlugin.getSnapshot().qrRecords.length, 0);
+    const rootFiles = fs.readdirSync(dir);
+    assert.ok(rootFiles.some((f) => f.startsWith('qr_pdf_index.corrupt.')));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
