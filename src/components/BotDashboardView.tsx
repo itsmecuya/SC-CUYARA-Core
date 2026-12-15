@@ -1823,7 +1823,7 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
                 detail: info.isMock
                   ? 'Memerlukan runtime Node.js'
                   : fwd?.enabled
-                  ? `${fwdActiveDest} tujuan aktif · format [ PENERUSAN CHAT PRIBADI ]`
+                  ? `${fwdActiveDest} tujuan aktif · format CUYARA MESSAGE FORWARD`
                   : 'Aktifkan untuk meneruskan chat pribadi 1-on-1',
                 target: 'private-forwarder',
               },

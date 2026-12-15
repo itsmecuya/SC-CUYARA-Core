@@ -8,7 +8,12 @@ import http from 'node:http';
 import type { WAMessage, WASocket } from '@whiskeysockets/baileys';
 import { ConfigManager } from './configManager.ts';
 import { StructuredBotLogger } from './logger.ts';
-import { PrivateChatForwarder } from './privateChatForwarder.ts';
+import {
+  formatNormalizedPhoneDisplay,
+  PrivateChatForwarder,
+  resolveForwardParticipants,
+  UNAVAILABLE_NUMBER_LABEL,
+} from './privateChatForwarder.ts';
 import { createBotApiRouter } from './apiController.ts';
 import { WhatsAppBotRuntime } from './whatsappRuntime.ts';
 import type { BotActivityStats } from './types.ts';
@@ -18,17 +23,27 @@ function makeTempDir(prefix: string): string {
 }
 
 function makeFakeSocket(options?: {
-  ownerJid?: string;
+  ownerJid?: string | null;
+  ownerName?: string;
   sentRecords?: Array<{ jid: string; payload: Record<string, unknown> }>;
   onWhatsAppExists?: boolean;
   groupAvailable?: boolean;
+  lidMap?: Record<string, string | null>;
 }) {
   const sentRecords = options?.sentRecords ?? [];
-  const ownerJid = options?.ownerJid ?? '628999000111@s.whatsapp.net';
+  const ownerJid =
+    options?.ownerJid === undefined ? '628999000111@s.whatsapp.net' : options.ownerJid;
   let seq = 0;
 
   const sock = {
-    user: { id: ownerJid, name: 'OwnerBot' },
+    user: ownerJid ? { id: ownerJid, name: options?.ownerName ?? 'OwnerBot' } : { name: 'OwnerBot' },
+    signalRepository: options?.lidMap
+      ? {
+          lidMapping: {
+            getPNForLID: async (lid: string) => options.lidMap?.[lid] ?? null,
+          },
+        }
+      : undefined,
     sendMessage: async (jid: string, payload: Record<string, unknown>) => {
       seq += 1;
       sentRecords.push({ jid, payload });
@@ -46,7 +61,10 @@ function makeFakeSocket(options?: {
   return { sock, sentRecords };
 }
 
-function createForwarderSetup(dir: string, options?: { downloadMediaFn?: (msg: WAMessage, sock: WASocket) => Promise<Buffer> }) {
+function createForwarderSetup(
+  dir: string,
+  options?: { downloadMediaFn?: (msg: WAMessage, sock: WASocket) => Promise<Buffer> }
+) {
   const configManager = new ConfigManager(dir);
   const logger = new StructuredBotLogger(100, { botId: 'bot-a', botLabel: 'Bot A' });
   const sentIds = new Set<string>();
@@ -76,7 +94,7 @@ function createForwarderSetup(dir: string, options?: { downloadMediaFn?: (msg: W
   return { configManager, logger, forwarder, sentIds, getStats: () => stats };
 }
 
-test('PrivateChatForwarder formats incoming 1-on-1 text with exact template, Asia/Jakarta original timestamp, and delivers to multi-destinations', async () => {
+test('PrivateChatForwarder formats incoming 1-on-1 text with structured Sender & Recipient numbers, Asia/Jakarta timestamp, and delivers to multi-destinations', async () => {
   const dir = makeTempDir('cuyara-pforward-');
   try {
     const { forwarder } = createForwarderSetup(dir);
@@ -95,7 +113,9 @@ test('PrivateChatForwarder formats incoming 1-on-1 text with exact template, Asi
       enabled: true,
     });
 
-    const { sock, sentRecords } = makeFakeSocket();
+    const { sock, sentRecords } = makeFakeSocket({
+      ownerJid: '628999000111:14@s.whatsapp.net',
+    });
     // 2026-12-08T10:15:30Z -> 17:15:30 WIB on Selasa, 8 Desember 2026
     const originalSec = Math.floor(Date.UTC(2026, 11, 8, 10, 15, 30) / 1000);
     const msg: WAMessage = {
@@ -114,12 +134,17 @@ test('PrivateChatForwarder formats incoming 1-on-1 text with exact template, Asi
     assert.equal(sentRecords.length, 3);
 
     const text = String(sentRecords[0].payload.text);
-    assert.match(text, /^\[ PENERUSAN CHAT PRIBADI \]/);
-    assert.match(text, /Nama  : Budi Santoso/);
-    assert.match(text, /Nomor : 628555666777/);
-    assert.match(text, /Waktu : 17:15:30, Selasa, 8 Desember 2026 \(WIB\)/);
-    assert.match(text, /Isi pesan : Halo, cek pesanan saya dong/);
-    assert.match(text, /Cuyara - Assistant\n@ITSME\.CUYA$/);
+    assert.match(text, /📨 \*CUYARA MESSAGE FORWARD\*/);
+    assert.match(text, /👤 \*SENDER INFORMATION\*/);
+    assert.match(text, /📱 Sender Number: `\+628555666777`/);
+    assert.match(text, /🏷️ Sender Name: Budi Santoso/);
+    assert.match(text, /🎯 \*RECIPIENT INFORMATION\*/);
+    assert.match(text, /📱 Recipient Number: `\+628999000111`/);
+    assert.match(text, /💬 \*MESSAGE CONTENT\*/);
+    assert.match(text, /Halo, cek pesanan saya dong/);
+    assert.match(text, /📎 \*MEDIA INFORMATION\*/);
+    assert.match(text, /🕒 Timestamp: 17:15:30, Selasa, 8 Desember 2026 \(WIB\)/);
+    assert.match(text, /⚡ \*CUYARA CORE\*$/);
 
     // Check destinations received it
     const targets = sentRecords.map((r) => r.jid).sort();
@@ -184,7 +209,7 @@ test('PrivateChatForwarder excludes groups, stories, broadcasts, newsletters, fr
   }
 });
 
-test('PrivateChatForwarder preserves original media (image, video, document, voice note ptt, sticker) and falls back safely on download error', async () => {
+test('PrivateChatForwarder preserves original media (image+caption, document, voice note ptt, sticker) with structured media metadata and safe download fallback', async () => {
   const dir = makeTempDir('cuyara-pforward-media-');
   try {
     let failDownload = false;
@@ -208,7 +233,9 @@ test('PrivateChatForwarder preserves original media (image, video, document, voi
     });
     assert.ok(Buffer.isBuffer(sentRecords[0].payload.image));
     assert.equal(sentRecords[0].payload.mimetype, 'image/png');
-    assert.match(String(sentRecords[0].payload.caption), /\[Gambar\] Bukti transfer/);
+    assert.match(String(sentRecords[0].payload.caption), /Bukti transfer/);
+    assert.match(String(sentRecords[0].payload.caption), /• Type: Image/);
+    assert.match(String(sentRecords[0].payload.caption), /• MIME: image\/png/);
 
     // 2. Document
     await forwarder.processIncomingPrivateMessage(sock, {
@@ -226,6 +253,8 @@ test('PrivateChatForwarder preserves original media (image, video, document, voi
     assert.ok(Buffer.isBuffer(sentRecords[1].payload.document));
     assert.equal(sentRecords[1].payload.fileName, 'invoice.pdf');
     assert.equal(sentRecords[1].payload.mimetype, 'application/pdf');
+    assert.match(String(sentRecords[1].payload.caption), /• Type: Document/);
+    assert.match(String(sentRecords[1].payload.caption), /• Filename: invoice\.pdf/);
 
     // 3. Voice Note (ptt: true) -> text header + ptt audio
     await forwarder.processIncomingPrivateMessage(sock, {
@@ -236,7 +265,7 @@ test('PrivateChatForwarder preserves original media (image, video, document, voi
         audioMessage: { ptt: true, mimetype: 'audio/ogg; codecs=opus' },
       },
     });
-    assert.match(String(sentRecords[2].payload.text), /Voice Note/);
+    assert.match(String(sentRecords[2].payload.text), /• Type: Voice Note/);
     assert.ok(Buffer.isBuffer(sentRecords[3].payload.audio));
     assert.equal(sentRecords[3].payload.ptt, true);
 
@@ -249,7 +278,7 @@ test('PrivateChatForwarder preserves original media (image, video, document, voi
         stickerMessage: { mimetype: 'image/webp' },
       },
     });
-    assert.match(String(sentRecords[4].payload.text), /Stiker/);
+    assert.match(String(sentRecords[4].payload.text), /• Type: Sticker/);
     assert.ok(Buffer.isBuffer(sentRecords[5].payload.sticker));
 
     // 5. Fallback to text on media download failure
@@ -415,6 +444,172 @@ test('API routes /api/bot/private-forwarder support CRUD settings, destinations,
   } finally {
     if (server) server.close();
     if (runtime) await runtime.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Phone/JID normalization, missing sender/recipient metadata, and never inferring number from pushName', async () => {
+  // Normalization cases
+  assert.equal(formatNormalizedPhoneDisplay('6281234567890:15@s.whatsapp.net', false), '+6281234567890');
+  assert.equal(formatNormalizedPhoneDisplay('6281234567890@hosted', false), '+6281234567890');
+  assert.equal(formatNormalizedPhoneDisplay('081234567890', false), '+6281234567890');
+  assert.equal(formatNormalizedPhoneDisplay('+62 812-3456-7890', false), '+6281234567890');
+  assert.equal(formatNormalizedPhoneDisplay('123456789012345@lid', false), UNAVAILABLE_NUMBER_LABEL);
+  assert.equal(formatNormalizedPhoneDisplay('Budi 081234567890', false), UNAVAILABLE_NUMBER_LABEL);
+  assert.equal(formatNormalizedPhoneDisplay('6281234567890@s.whatsapp.net', true), '+6281****890');
+
+  const dir = makeTempDir('cuyara-pf-missing-');
+  try {
+    const { forwarder } = createForwarderSetup(dir);
+    forwarder.updateSettings({ enabled: true });
+    forwarder.upsertDestination({ label: 'Arsip', mode: 'NUMBER', targetJid: '628111222333', enabled: true });
+
+    // 1. Missing sender metadata (unmapped @lid) & pushName looks like a phone number -> NEVER inferred!
+    const { sock: okSock, sentRecords: r1 } = makeFakeSocket({
+      ownerJid: '628999000111@s.whatsapp.net',
+    });
+    await forwarder.processIncomingPrivateMessage(okSock, {
+      key: { id: 'LID_UNMAPPED', remoteJid: '998877665544@lid', fromMe: false },
+      pushName: '+6281999999999',
+      messageTimestamp: 1765188000,
+      message: { conversation: 'Halo dari LID tanpa mapping' },
+    });
+    const text1 = String(r1[0].payload.text);
+    assert.match(text1, /📱 Sender Number: `Tidak tersedia`/);
+    assert.match(text1, /📱 Recipient Number: `\+628999000111`/);
+
+    // 2. Missing recipient metadata (sock.user has no .id) -> explicit Tidak tersedia
+    const { sock: noOwnerIdSock, sentRecords: r2 } = makeFakeSocket({
+      ownerJid: null,
+    });
+    await forwarder.processIncomingPrivateMessage(noOwnerIdSock, {
+      key: { id: 'NO_OWNER_ID', remoteJid: '628555666777@s.whatsapp.net', fromMe: false },
+      pushName: 'Sinta',
+      messageTimestamp: 1765188005,
+      message: { conversation: 'Recipient unknown test' },
+    });
+    const text2 = String(r2[0].payload.text);
+    assert.match(text2, /📱 Sender Number: `\+628555666777`/);
+    assert.match(text2, /📱 Recipient Number: `Tidak tersedia`/);
+
+    // 3. Mapped @lid resolves sender correctly
+    const { sock: mappedLidSock, sentRecords: r3 } = makeFakeSocket({
+      ownerJid: '628999000111@s.whatsapp.net',
+      lidMap: { '1122334455@lid': '628777123456@s.whatsapp.net' },
+    });
+    await forwarder.processIncomingPrivateMessage(mappedLidSock, {
+      key: { id: 'LID_MAPPED', remoteJid: '1122334455@lid', fromMe: false },
+      pushName: 'Dian',
+      messageTimestamp: 1765188010,
+      message: { conversation: 'Halo via LID mapping' },
+    });
+    assert.match(String(r3[0].payload.text), /📱 Sender Number: `\+628777123456`/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Quoted messages, group-originated messages, bot-originated messages, and #forward manual command preserve distinct Sender and Recipient identities', async () => {
+  const dir = makeTempDir('cuyara-pf-scenarios-');
+  try {
+    const { forwarder } = createForwarderSetup(dir);
+    forwarder.updateSettings({ enabled: true });
+    forwarder.upsertDestination({ label: 'Tujuan Uji', mode: 'NUMBER', targetJid: '628111222333', enabled: true });
+
+    const { sock, sentRecords } = makeFakeSocket({
+      ownerJid: '628999000111@s.whatsapp.net',
+      ownerName: 'Cuyara Bot',
+    });
+
+    // 1. Incoming private message containing a quoted reply
+    await forwarder.processIncomingPrivateMessage(sock, {
+      key: { id: 'QUOTED_IN_1', remoteJid: '628555666777@s.whatsapp.net', fromMe: false },
+      pushName: 'Rina',
+      messageTimestamp: 1765188200,
+      message: {
+        extendedTextMessage: {
+          text: 'Bisa dikirim besok pagi ya',
+          contextInfo: {
+            stanzaId: 'OLD_1',
+            participant: '628444333222@s.whatsapp.net',
+            quotedMessage: { conversation: 'Paket siap hari ini' },
+          },
+        },
+      },
+    });
+    const qText = String(sentRecords[0].payload.text);
+    assert.match(qText, /📱 Sender Number: `\+628555666777`/);
+    assert.match(qText, /📱 Recipient Number: `\+628999000111`/);
+    assert.match(qText, /Bisa dikirim besok pagi ya/);
+    assert.match(qText, /↩️ \*Quoted Message\*/);
+    assert.match(qText, /From: `\+628444333222`/);
+    assert.match(qText, /Content: Paket siap hari ini/);
+
+    // 2. Group-originated message forwarded manually via #forward
+    const grpFwdRes = await forwarder.forwardExplicitMessage(sock, {
+      key: {
+        id: 'CMD_FWD_GRP',
+        remoteJid: '1203630111222333@g.us',
+        fromMe: true,
+      },
+      messageTimestamp: 1765188300,
+      message: {
+        extendedTextMessage: {
+          text: '#forward 628222333444',
+          contextInfo: {
+            stanzaId: 'GRP_MSG_1',
+            participant: '628333444555@s.whatsapp.net',
+            quotedMessage: { conversation: 'Info rapat jam 10 WIB' },
+          },
+        },
+      },
+    }, { targetArg: '628222333444' });
+    assert.equal(grpFwdRes.forwardedCount, 1);
+    assert.equal(sentRecords[1].jid, '628222333444@s.whatsapp.net');
+    assert.match(grpFwdRes.caption, /📱 Sender Number: `\+628333444555`/);
+    assert.match(grpFwdRes.caption, /👥 Group Origin: Grup Log Owner/);
+    assert.match(grpFwdRes.caption, /📱 Recipient Number: `\+628999000111`/);
+    assert.match(grpFwdRes.caption, /Info rapat jam 10 WIB/);
+
+    // 3. Bot-originated message (fromMe: true) participant identity resolution
+    const botMsg: WAMessage = {
+      key: {
+        id: 'BOT_OUT_1',
+        remoteJid: '628555666777@s.whatsapp.net',
+        fromMe: true,
+      },
+      messageTimestamp: 1765188400,
+      message: { conversation: 'Pesanan Anda sedang diproses.' },
+    };
+    const botParticipants = await resolveForwardParticipants(sock, botMsg, false);
+    assert.equal(botParticipants.botOriginated, true);
+    assert.equal(botParticipants.senderNumber, '+628999000111');
+    assert.equal(botParticipants.recipientNumber, '+628555666777');
+
+    // Also via #forward replying to a bot-sent message
+    const botReplyFwd = await forwarder.forwardExplicitMessage(sock, {
+      key: {
+        id: 'CMD_FWD_BOT',
+        remoteJid: '628555666777@s.whatsapp.net',
+        fromMe: true,
+      },
+      messageTimestamp: 1765188410,
+      message: {
+        extendedTextMessage: {
+          text: '#forward',
+          contextInfo: {
+            stanzaId: 'BOT_OUT_1',
+            participant: '628999000111@s.whatsapp.net',
+            quotedMessage: { conversation: 'Pesanan Anda sedang diproses.' },
+          },
+        },
+      },
+    });
+    assert.equal(botReplyFwd.forwardedCount, 1);
+    assert.match(botReplyFwd.caption, /📱 Sender Number: `\+628999000111`/);
+    assert.match(botReplyFwd.caption, /📱 Recipient Number: `\+628555666777`/);
+    assert.match(botReplyFwd.caption, /🤖 Direction: Bot-Originated Message/);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

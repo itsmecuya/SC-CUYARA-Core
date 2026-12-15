@@ -199,6 +199,8 @@ import type {
   ForwardingSnapshot,
   GroupManagementCenterSnapshot,
   GroupProtectionSettings,
+  ImageHostingProviderId,
+  ImageHostingPublicSettings,
   KeywordAlertRule,
   MessageTemplateItem,
   NewsletterAutoFollowSnapshot,
@@ -996,6 +998,7 @@ export class WhatsAppBotRuntime {
     this.qrPdfPlugin = new QrPdfPlugin(this.storageRootDir, this.logger, {
       patchStats,
       rememberSentId,
+      secretCrypto: this.secretCrypto,
     });
 
     this.automationEngine = new AutomationEngine(this.storageRootDir, this.configManager, this.logger, {
@@ -2853,6 +2856,27 @@ export class WhatsAppBotRuntime {
     return this.qrPdfPlugin.getSnapshot();
   }
 
+  getQrHostingSettings(): ImageHostingPublicSettings {
+    return this.qrPdfPlugin.getHostingSettings();
+  }
+
+  async updateQrHostingSettings(input: {
+    provider?: ImageHostingProviderId;
+    uploadUrl?: string;
+    fieldName?: string;
+    authHeaderName?: string;
+    apiKey?: string;
+    timeoutMs?: number;
+    maxRetries?: number;
+    maxFileSizeBytes?: number;
+  }): Promise<ImageHostingPublicSettings> {
+    return this.qrPdfPlugin.updateHostingSettings(input);
+  }
+
+  deleteQrHostingKey(): ImageHostingPublicSettings {
+    return this.qrPdfPlugin.deleteHostingApiKey();
+  }
+
   async generateQrFromText(input: {
     content: string;
     widthPx?: number;
@@ -2869,13 +2893,15 @@ export class WhatsAppBotRuntime {
     fileName: string;
     mimeType: string;
     mediaBase64: string;
-    publicBaseUrl: string;
+    publicBaseUrl?: string;
     widthPx?: number;
     fgColor?: string;
     bgColor?: string;
-  }): Promise<{ record: QrGenerationRecord; mediaUrl: string }> {
+    format?: 'png' | 'jpeg';
+    forceReupload?: boolean;
+  }) {
     const res = await this.qrPdfPlugin.generateQrForMedia(input);
-    return { record: res.record, mediaUrl: res.mediaUrl };
+    return { record: res.record, mediaUrl: res.mediaUrl, inspection: res.inspection };
   }
 
   getQrFile(id: string) {
@@ -7254,6 +7280,46 @@ export class WhatsAppBotRuntime {
               `Gagal memproses perintah ${cmdPrefix}${cmdName}: ${reason}`
             );
           });
+        return;
+      }
+
+      if (
+        parsed.name === 'forward' ||
+        parsed.name === 'teruskan' ||
+        parsed.name === 'fwd'
+      ) {
+        if (!access.isOwner) {
+          return;
+        }
+        try {
+          const fwdRes = await this.privateChatForwarder.forwardExplicitMessage(sock, msg, {
+            targetArg: parsed.argsText,
+            receivedAtMs,
+          });
+          if (remoteJid) {
+            const sent = await sock.sendMessage(
+              remoteJid,
+              {
+                text: `✅ Pesan diteruskan ke ${fwdRes.forwardedCount} tujuan (${fwdRes.targetLabels.join(', ')}).`,
+              },
+              { quoted: msg }
+            );
+            this.commandHandler.rememberBotSentId(sent?.key?.id);
+            this.stats = { ...this.stats, messagesOut: (this.stats.messagesOut ?? 0) + 1 };
+            this.emitStatusUpdate();
+          }
+          recordCommandLatency('COMMAND_LIGHT', `${parsed.prefix}${parsed.name}`);
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : 'Gagal meneruskan pesan.';
+          if (remoteJid) {
+            const sent = await sock.sendMessage(
+              remoteJid,
+              { text: `⚠️ ${reason}` },
+              { quoted: msg }
+            );
+            this.commandHandler.rememberBotSentId(sent?.key?.id);
+          }
+        }
         return;
       }
 

@@ -6,6 +6,8 @@ import type {
   AiProviderTestResult,
   BotLanguage,
   GroupProtectionSettings,
+  ImageHostingProviderId,
+  ImageHostingPublicSettings,
   PdfGenerationRecord,
   QrGenerationRecord,
   StickerAudioAspectRatio,
@@ -20,13 +22,17 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  Copy,
   Download,
+  ExternalLink,
   FilePlus2,
   Film,
+  Globe,
   KeyRound,
   QrCode,
   RotateCcw,
   Send,
+  Share2,
   Shield,
   Sparkles,
   Trash2,
@@ -92,8 +98,18 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
     fileName: string;
     mimeType: string;
     mediaBase64: string;
+    sizeBytes?: number;
   } | null>(null);
   const [latestQr, setLatestQr] = useState<QrGenerationRecord | null>(null);
+  const [hostingSettings, setHostingSettings] = useState<ImageHostingPublicSettings | null>(null);
+  const [hostingProvider, setHostingProvider] = useState<ImageHostingProviderId>('zass-cdn');
+  const [hostingUploadUrl, setHostingUploadUrl] = useState('https://cdn.zass.in/upload');
+  const [hostingFieldName, setHostingFieldName] = useState('file');
+  const [hostingAuthHeader, setHostingAuthHeader] = useState('Authorization');
+  const [hostingApiKey, setHostingApiKey] = useState('');
+  const [hostingTimeoutMs, setHostingTimeoutMs] = useState(15000);
+  const [hostingMaxRetries, setHostingMaxRetries] = useState(2);
+  const [showHostingConfig, setShowHostingConfig] = useState(false);
 
   // PDF state
   const [pdfSourceMode, setPdfSourceMode] = useState<'IMAGES' | 'DOCUMENT'>('IMAGES');
@@ -166,16 +182,27 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
     setAiBaseUrlInput(prov?.baseUrl ?? '');
   }, []);
 
+  const hydrateHosting = useCallback((next: ImageHostingPublicSettings) => {
+    setHostingSettings(next);
+    setHostingProvider(next.providerId);
+    setHostingUploadUrl(next.uploadUrl);
+    setHostingFieldName(next.fieldName);
+    setHostingAuthHeader(next.authHeaderName);
+    setHostingTimeoutMs(next.timeoutMs);
+    setHostingMaxRetries(next.maxRetries);
+  }, []);
+
   const loadAll = useCallback(async () => {
     if (isMock) return;
     try {
-      const [qrs, pdfs, grp, sas, ai, groups] = await Promise.all([
+      const [qrs, pdfs, grp, sas, ai, groups, hosting] = await Promise.all([
         controlApiClient.listQrRecords(),
         controlApiClient.listPdfRecords(),
         controlApiClient.getGroupSettings(),
         controlApiClient.listStickerAudioRecords().catch(() => []),
         controlApiClient.getAiSettings().catch(() => null),
         controlApiClient.listJoinedGroups().catch(() => []),
+        controlApiClient.getQrHostingSettings().catch(() => null),
       ]);
       setQrRecords(qrs);
       setPdfRecords(pdfs);
@@ -185,10 +212,11 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
       if (qrs[0]) setLatestQr(qrs[0]);
       if (sas[0]) setLatestSa(sas[0]);
       if (ai) hydrateAi(ai);
+      if (hosting) hydrateHosting(hosting);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat alat QR/PDF/Media.');
     }
-  }, [isMock, hydrateAi]);
+  }, [isMock, hydrateAi, hydrateHosting]);
 
   useEffect(() => {
     void loadAll();
@@ -212,21 +240,85 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
         setQrRecords((prev) => [rec, ...prev]);
         setNoticeMsg('QR Code berhasil dibuat.');
       } else {
-        if (!qrMediaFile) throw new Error('Pilih file foto/video/dokumen terlebih dahulu.');
+        if (!qrMediaFile) throw new Error('Pilih file gambar (JPG, PNG, WebP, GIF, BMP, AVIF) terlebih dahulu.');
         const res = await controlApiClient.generateQrForMedia({
-          ...qrMediaFile,
+          fileName: qrMediaFile.fileName,
+          mimeType: qrMediaFile.mimeType,
+          mediaBase64: qrMediaFile.mediaBase64,
           widthPx: qrWidth,
           fgColor: qrFg,
           bgColor: qrBg,
+          format: qrFormat,
         });
         setLatestQr(res.record);
         setQrRecords((prev) => [res.record, ...prev]);
-        setNoticeMsg(`QR Media URL aktif: ${res.mediaUrl}`);
+        setNoticeMsg(
+          res.record.deduplicated
+            ? `URL gambar tersedia dari cache (deduplicated) & QR siap: ${res.mediaUrl}`
+            : `Gambar diunggah (${res.record.detectedFormat || 'IMAGE'}) & QR Code dibuat: ${res.mediaUrl}`
+        );
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat QR Code.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSaveHostingSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const updated = await controlApiClient.updateQrHostingSettings({
+        provider: hostingProvider,
+        uploadUrl: hostingUploadUrl.trim(),
+        fieldName: hostingFieldName.trim(),
+        authHeaderName: hostingAuthHeader.trim(),
+        apiKey: hostingApiKey.trim() || undefined,
+        timeoutMs: hostingTimeoutMs,
+        maxRetries: hostingMaxRetries,
+      });
+      setHostingApiKey('');
+      hydrateHosting(updated);
+      setNoticeMsg('Konfigurasi provider image hosting tersimpan aman.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi image hosting.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyHostedUrl = async (urlToCopy: string) => {
+    try {
+      await navigator.clipboard.writeText(urlToCopy);
+      setNoticeMsg('URL gambar hosting disalin ke clipboard.');
+    } catch {
+      setErrorMsg('Clipboard tidak tersedia pada browser ini.');
+    }
+  };
+
+  const handleShareQrResult = async (record: QrGenerationRecord) => {
+    const shareUrl = record.hostedUrl || record.targetUrl || record.contentPreview;
+    const shareText = record.hostedUrl
+      ? `CUYARA QR Image Hosting\nFile: ${record.originalFileName || record.fileName}\nURL: ${record.hostedUrl}`
+      : `CUYARA QR Code: ${shareUrl}`;
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({
+          title: record.originalFileName || record.fileName,
+          text: shareText,
+          url: /^https?:\/\//i.test(shareUrl) ? shareUrl : undefined,
+        });
+        setNoticeMsg('Hasil QR berhasil dibagikan.');
+        return;
+      }
+      await navigator.clipboard.writeText(shareText);
+      setNoticeMsg('Info hasil QR & URL disalin ke clipboard untuk dibagikan.');
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setErrorMsg('Gagal membagikan hasil QR.');
     }
   };
 
@@ -599,26 +691,49 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
                   className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] p-3 font-mono text-xs text-[#F1F5F9]"
                 />
               ) : (
-                <label className="flex cursor-pointer items-center justify-between rounded-lg border border-dashed border-[#1E293B] bg-[#070B12] p-3 text-xs text-[#94A3B8]">
-                  <span className="inline-flex items-center gap-2">
-                    <Upload className="h-4 w-4 text-[#10B981]" />
-                    <span>{qrMediaFile?.fileName || 'Pilih file (foto/video/PDF, maks 16 MB)'}</span>
-                  </span>
-                  <input
-                    type="file"
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      const b64 = await readFileAsBase64(f);
-                      setQrMediaFile({
-                        fileName: f.name,
-                        mimeType: f.type || 'application/octet-stream',
-                        mediaBase64: b64,
-                      });
-                    }}
-                    className="hidden"
-                  />
-                </label>
+                <div className="space-y-2">
+                  <label className="flex cursor-pointer items-center justify-between rounded-lg border border-dashed border-[#1E293B] bg-[#070B12] p-3 text-xs text-[#94A3B8] hover:border-[#10B981]">
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <Upload className="h-4 w-4 shrink-0 text-[#10B981]" />
+                      <span className="truncate">
+                        {qrMediaFile
+                          ? `${qrMediaFile.fileName} (${qrMediaFile.sizeBytes ? `${(qrMediaFile.sizeBytes / 1024).toFixed(1)} KB` : 'siap'})`
+                          : 'Pilih file gambar (JPG, PNG, WebP, GIF, BMP, AVIF — maks 15 MB)'}
+                      </span>
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        setErrorMsg(null);
+                        const maxBytes = hostingSettings?.maxFileSizeBytes ?? 15 * 1024 * 1024;
+                        if (f.size > maxBytes) {
+                          setErrorMsg(
+                            `File terlalu besar (${(f.size / (1024 * 1024)).toFixed(2)} MB). Maksimal ${(maxBytes / (1024 * 1024)).toFixed(1)} MB.`
+                          );
+                          return;
+                        }
+                        const b64 = await readFileAsBase64(f);
+                        setQrMediaFile({
+                          fileName: f.name,
+                          mimeType: f.type || 'application/octet-stream',
+                          mediaBase64: b64,
+                          sizeBytes: f.size,
+                        });
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  <p className="text-[11px] text-[#94A3B8]">
+                    Tipe file diverifikasi melalui signature biner asli sebelum diunggah otomatis ke{' '}
+                    <span className="font-mono text-[#22D3EE]">
+                      {hostingSettings?.uploadUrl || 'https://cdn.zass.in/upload'}
+                    </span>
+                    .
+                  </p>
+                </div>
               )}
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -669,31 +784,244 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
                 disabled={busy}
                 className="w-full rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
               >
-                Generate QR Code
+                {busy
+                  ? qrMode === 'MEDIA'
+                    ? 'Memverifikasi & Mengunggah ke Hosting...'
+                    : 'Membuat QR Code...'
+                  : qrMode === 'MEDIA'
+                    ? 'Upload Gambar & Generate QR URL'
+                    : 'Generate QR Code'}
               </button>
             </form>
+
+            <div className="mt-4 border-t border-[#1E293B] pt-3">
+              <button
+                type="button"
+                onClick={() => setShowHostingConfig((v) => !v)}
+                className="flex w-full items-center justify-between text-xs font-semibold text-[#94A3B8] hover:text-[#F1F5F9]"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Globe className="h-3.5 w-3.5 text-[#22D3EE]" />
+                  <span>Konfigurasi Provider Image Hosting ({hostingProvider === 'zass-cdn' ? 'Zass CDN' : 'Custom'})</span>
+                </span>
+                <span className="font-mono text-[11px] text-[#22D3EE]">
+                  {showHostingConfig ? 'Tutup' : 'Atur'}
+                </span>
+              </button>
+
+              {showHostingConfig && (
+                <form onSubmit={(e) => void handleSaveHostingSettings(e)} className="mt-3 space-y-2.5 rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8]">Provider</label>
+                      <select
+                        value={hostingProvider}
+                        onChange={(e) => {
+                          const p = e.target.value as ImageHostingProviderId;
+                          setHostingProvider(p);
+                          if (p === 'zass-cdn') {
+                            setHostingUploadUrl('https://cdn.zass.in/upload');
+                            setHostingFieldName('file');
+                          }
+                        }}
+                        className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 text-xs text-[#F1F5F9]"
+                      >
+                        <option value="zass-cdn">Zass CDN (https://cdn.zass.in)</option>
+                        <option value="custom">Custom HTTP Endpoint</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8]">Field Multipart</label>
+                      <input
+                        type="text"
+                        value={hostingFieldName}
+                        onChange={(e) => setHostingFieldName(e.target.value)}
+                        className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#94A3B8]">URL Endpoint Upload</label>
+                    <input
+                      type="url"
+                      required
+                      value={hostingUploadUrl}
+                      onChange={(e) => setHostingUploadUrl(e.target.value)}
+                      placeholder="https://cdn.zass.in/upload"
+                      className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                    />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8]">Header Auth (Opsional)</label>
+                      <input
+                        type="text"
+                        value={hostingAuthHeader}
+                        onChange={(e) => setHostingAuthHeader(e.target.value)}
+                        placeholder="Authorization"
+                        className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8]">
+                        API Key / Token {hostingSettings?.hasApiKey ? `(${hostingSettings.maskedApiKey})` : '(Opsional)'}
+                      </label>
+                      <input
+                        type="password"
+                        value={hostingApiKey}
+                        onChange={(e) => setHostingApiKey(e.target.value)}
+                        placeholder={hostingSettings?.hasApiKey ? 'Isi untuk ganti key' : 'Kosongkan jika publik'}
+                        className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8]">Timeout (ms)</label>
+                      <input
+                        type="number"
+                        min={2000}
+                        max={60000}
+                        value={hostingTimeoutMs}
+                        onChange={(e) => setHostingTimeoutMs(Number(e.target.value))}
+                        className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8]">Max Retry</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={5}
+                        value={hostingMaxRetries}
+                        onChange={(e) => setHostingMaxRetries(Number(e.target.value))}
+                        className="mt-1 w-full rounded border border-[#1E293B] bg-[#0E1523] px-2 py-1.5 font-mono text-xs text-[#F1F5F9]"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="rounded bg-[#10B981] px-3 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
+                    >
+                      Simpan Hosting
+                    </button>
+                    {hostingSettings?.hasApiKey && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          try {
+                            const updated = await controlApiClient.deleteQrHostingKey();
+                            hydrateHosting(updated);
+                            setNoticeMsg('API key image hosting dihapus.');
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                        className="rounded border border-[#FB7185]/45 px-3 py-1.5 text-xs text-[#FB7185] hover:bg-[#FB7185]/10"
+                      >
+                        Hapus API Key
+                      </button>
+                    )}
+                  </div>
+                </form>
+              )}
+            </div>
           </section>
 
           <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-6 space-y-4">
             <h3 className="font-display text-base font-bold text-[#F1F5F9]">Preview & Riwayat QR</h3>
             {latestQr && (
-              <div className="flex flex-wrap items-center gap-4 rounded-lg border border-[#1E293B] bg-[#070B12] p-4">
-                <img
-                  src={buildAuthenticatedMediaUrl(latestQr.downloadUrl)}
-                  alt="Generated QR"
-                  className="h-36 w-36 rounded bg-white p-1.5 object-contain"
-                />
-                <div className="min-w-0 flex-1 space-y-1.5 text-xs">
-                  <p className="font-mono text-[#22D3EE]">{latestQr.kind}</p>
-                  <p className="break-all text-[#F1F5F9]">{latestQr.contentPreview}</p>
-                  <p className="font-mono text-[11px] text-[#94A3B8]">{latestQr.sizeLabel}</p>
-                  <a
-                    href={buildAuthenticatedMediaUrl(latestQr.downloadUrl, { download: true })}
-                    className="inline-flex items-center gap-1.5 rounded bg-[#10B981] px-3 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Download {latestQr.fileName}</span>
-                  </a>
+              <div className="space-y-3 rounded-lg border border-[#1E293B] bg-[#070B12] p-4">
+                <div className="flex flex-wrap items-start gap-4">
+                  <img
+                    src={buildAuthenticatedMediaUrl(latestQr.downloadUrl)}
+                    alt="Generated QR"
+                    className="h-36 w-36 shrink-0 rounded bg-white p-1.5 object-contain"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[#22D3EE]">{latestQr.kind}</span>
+                      {latestQr.uploadStatus && latestQr.uploadStatus !== 'NOT_APPLICABLE' && (
+                        <span className="rounded bg-[#34D399]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#34D399]">
+                          {latestQr.uploadStatus}
+                        </span>
+                      )}
+                      {latestQr.qrGenerationStatus && (
+                        <span className="rounded bg-[#10B981]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#10B981]">
+                          QR: {latestQr.qrGenerationStatus}
+                        </span>
+                      )}
+                    </div>
+                    {latestQr.originalFileName && (
+                      <p className="text-[#F1F5F9]">
+                        <span className="text-[#94A3B8]">File Asli:</span>{' '}
+                        <span className="font-mono">{latestQr.originalFileName}</span>
+                      </p>
+                    )}
+                    {latestQr.detectedFormat && (
+                      <p className="text-[#F1F5F9]">
+                        <span className="text-[#94A3B8]">Format:</span>{' '}
+                        <span className="font-mono">
+                          {latestQr.detectedFormat} ({latestQr.detectedMimeType || '-'}) ·{' '}
+                          {latestQr.mediaSizeLabel || latestQr.sizeLabel}
+                        </span>
+                      </p>
+                    )}
+                    {latestQr.hostingProvider && (
+                      <p className="text-[#F1F5F9]">
+                        <span className="text-[#94A3B8]">Hosting:</span>{' '}
+                        <span className="font-mono text-[#22D3EE]">{latestQr.hostingProvider}</span>
+                      </p>
+                    )}
+                    {latestQr.hostedUrl ? (
+                      <p className="break-all text-[#34D399]">
+                        <span className="text-[#94A3B8]">URL:</span>{' '}
+                        <a
+                          href={latestQr.hostedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 underline hover:text-[#6EE7B7]"
+                        >
+                          <span>{latestQr.hostedUrl}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" />
+                        </a>
+                      </p>
+                    ) : (
+                      <p className="break-all text-[#F1F5F9]">{latestQr.contentPreview}</p>
+                    )}
+                    <p className="font-mono text-[11px] text-[#94A3B8]">QR File: {latestQr.sizeLabel}</p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <a
+                        href={buildAuthenticatedMediaUrl(latestQr.downloadUrl, { download: true })}
+                        className="inline-flex items-center gap-1.5 rounded bg-[#10B981] px-3 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399]"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Download QR</span>
+                      </a>
+                      {(latestQr.hostedUrl || latestQr.targetUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyHostedUrl(latestQr.hostedUrl || latestQr.targetUrl || '')}
+                          className="inline-flex items-center gap-1.5 rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 text-xs text-[#F1F5F9] hover:border-[#22D3EE]"
+                        >
+                          <Copy className="h-3.5 w-3.5 text-[#22D3EE]" />
+                          <span>Salin URL</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleShareQrResult(latestQr)}
+                        className="inline-flex items-center gap-1.5 rounded border border-[#1E293B] bg-[#0E1523] px-2.5 py-1.5 text-xs text-[#F1F5F9] hover:border-[#10B981]"
+                      >
+                        <Share2 className="h-3.5 w-3.5 text-[#10B981]" />
+                        <span>Bagikan</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -706,7 +1034,7 @@ export const QrPdfAiToolsView: React.FC<QrPdfAiToolsViewProps> = ({
                     onClick={() => setLatestQr(r)}
                     className="min-w-0 flex-1 text-left truncate text-[#F1F5F9] hover:text-[#22D3EE]"
                   >
-                    {r.contentPreview}
+                    {r.originalFileName ? `${r.originalFileName} -> ${r.hostedUrl || r.contentPreview}` : r.contentPreview}
                   </button>
                   <a
                     href={buildAuthenticatedMediaUrl(r.downloadUrl, { download: true })}

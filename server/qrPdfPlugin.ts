@@ -8,6 +8,14 @@ import { downloadMediaMessage, extractMessageContent, getContentType, type WAMes
 import pino from 'pino';
 import { resolveSafeSubpath } from './configManager.ts';
 import { renderDocxToPdfBuffer } from './docxPdfRenderer.ts';
+import {
+  ImageHostingError,
+  ImageHostingService,
+  formatMediaBytes,
+  inspectMediaBuffer,
+  type ImageHostingServiceOptions,
+  type MediaInspectionResult,
+} from './imageHostingService.ts';
 import type { StructuredBotLogger } from './logger.ts';
 import { checkBinaryAvailable } from './mediaEngine.ts';
 import {
@@ -15,9 +23,12 @@ import {
   convertImageViaHost,
   runMediaCommand,
 } from './nativeCommandRunner.ts';
+import type { SecretCrypto } from './secretCrypto.ts';
 import { formatIndonesianDateTime } from './timeFormat.ts';
 import type {
   BotActivityStats,
+  ImageHostingProviderId,
+  ImageHostingPublicSettings,
   PdfGenerationRecord,
   QrGenerationRecord,
 } from './types.ts';
@@ -27,7 +38,6 @@ const MAX_PDF_TOTAL_BYTES = 25 * 1024 * 1024;
 const MAX_DOC_UPLOAD_BYTES = 15 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 1000;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
-const MAX_MEDIA_QR_BYTES = 16 * 1024 * 1024;
 
 function sanitizeWinAnsiText(raw: string): string {
   return String(raw ?? '')
@@ -241,15 +251,20 @@ interface PersistedQrPdfIndex {
 export interface QrPdfPluginCallbacks {
   patchStats: (updater: (prev: BotActivityStats) => BotActivityStats) => void;
   rememberSentId: (id: string | undefined | null) => void;
+  secretCrypto?: SecretCrypto;
+  hostingService?: ImageHostingService;
+  hostingServiceOptions?: ImageHostingServiceOptions;
 }
 
 export class QrPdfPlugin {
   private readonly indexPath: string;
   private readonly qrOutputDir: string;
   private readonly qrMediaDir: string;
+  private readonly qrPreservedDir: string;
   private readonly pdfOutputDir: string;
   private readonly logger: StructuredBotLogger;
   private readonly callbacks: QrPdfPluginCallbacks;
+  private readonly hostingService: ImageHostingService;
   private readonly baileysSilentLogger = pino({ level: 'silent' });
 
   private qrRecords: QrGenerationRecord[] = [];
@@ -266,13 +281,50 @@ export class QrPdfPlugin {
     this.indexPath = resolveSafeSubpath(resolvedRoot, 'qr_pdf_index.json');
     this.qrOutputDir = resolveSafeSubpath(resolvedRoot, 'qr_output');
     this.qrMediaDir = resolveSafeSubpath(resolvedRoot, 'qr_media');
+    this.qrPreservedDir = resolveSafeSubpath(resolvedRoot, 'qr_preserved_media');
     this.pdfOutputDir = resolveSafeSubpath(resolvedRoot, 'pdf_output');
     fs.mkdirSync(this.qrOutputDir, { recursive: true });
     fs.mkdirSync(this.qrMediaDir, { recursive: true });
+    fs.mkdirSync(this.qrPreservedDir, { recursive: true });
     fs.mkdirSync(this.pdfOutputDir, { recursive: true });
     this.logger = logger;
     this.callbacks = callbacks;
+    this.hostingService =
+      callbacks.hostingService ??
+      new ImageHostingService(resolvedRoot, logger, {
+        crypto: callbacks.secretCrypto,
+        ...callbacks.hostingServiceOptions,
+      });
     this.loadIndex();
+  }
+
+  getHostingSettings(): ImageHostingPublicSettings {
+    return this.hostingService.getPublicSettings();
+  }
+
+  async updateHostingSettings(input: {
+    provider?: ImageHostingProviderId;
+    uploadUrl?: string;
+    fieldName?: string;
+    authHeaderName?: string;
+    apiKey?: string;
+    timeoutMs?: number;
+    maxRetries?: number;
+    maxFileSizeBytes?: number;
+  }): Promise<ImageHostingPublicSettings> {
+    return this.hostingService.updateSettings(input);
+  }
+
+  deleteHostingApiKey(): ImageHostingPublicSettings {
+    return this.hostingService.deleteApiKey();
+  }
+
+  inspectMediaFile(
+    rawBuf: Buffer,
+    fileName?: string,
+    mimeType?: string
+  ): MediaInspectionResult {
+    return inspectMediaBuffer(rawBuf, fileName, mimeType);
   }
 
   private loadIndex(): void {
@@ -326,6 +378,17 @@ export class QrPdfPlugin {
     logoBase64?: string;
     kind?: 'TEXT' | 'MEDIA_URL';
     targetUrl?: string;
+    originalFileName?: string;
+    detectedFormat?: string;
+    detectedMimeType?: string;
+    mediaSizeBytes?: number;
+    mediaSizeLabel?: string;
+    hostingProvider?: string;
+    hostedUrl?: string;
+    hostedFileId?: string;
+    deduplicated?: boolean;
+    uploadStatus?: 'UPLOADED' | 'DEDUPLICATED' | 'FAILED' | 'NOT_APPLICABLE';
+    qrGenerationStatus?: 'GENERATED' | 'FAILED';
   }): Promise<{ record: QrGenerationRecord; buffer: Buffer }> {
     const content = String(input.content ?? '').trim();
     if (!content) {
@@ -432,6 +495,17 @@ export class QrPdfPlugin {
       widthPx,
       createdAtMs: Date.now(),
       downloadUrl: `/api/bot/qr/${encodeURIComponent(id)}/file`,
+      originalFileName: input.originalFileName,
+      detectedFormat: input.detectedFormat,
+      detectedMimeType: input.detectedMimeType,
+      mediaSizeBytes: input.mediaSizeBytes,
+      mediaSizeLabel: input.mediaSizeLabel,
+      hostingProvider: input.hostingProvider,
+      hostedUrl: input.hostedUrl,
+      hostedFileId: input.hostedFileId,
+      deduplicated: input.deduplicated,
+      uploadStatus: input.uploadStatus ?? 'NOT_APPLICABLE',
+      qrGenerationStatus: input.qrGenerationStatus ?? 'GENERATED',
     };
 
     this.qrRecords = [record, ...this.qrRecords].slice(0, 100);
@@ -444,46 +518,151 @@ export class QrPdfPlugin {
     return { record, buffer };
   }
 
+  private preserveFailedMediaFile(
+    rawBuf: Buffer,
+    fileName: string,
+    canonicalExt: string
+  ): string | null {
+    try {
+      const safeExt = canonicalExt.replace(/[^a-z0-9]/gi, '').slice(0, 10) || 'bin';
+      const slug = sanitizeFileSlug(path.basename(fileName || 'media').replace(/\.[^.]+$/, ''), 'media');
+      const preservedName = `preserved_${Date.now().toString(36)}_${slug}.${safeExt}`;
+      const preservedPath = resolveSafeSubpath(this.qrPreservedDir, preservedName);
+      fs.writeFileSync(preservedPath, rawBuf);
+      return preservedPath;
+    } catch {
+      return null;
+    }
+  }
+
   async generateQrForMedia(input: {
     fileName: string;
     mimeType: string;
-    mediaBase64: string;
-    publicBaseUrl: string;
+    mediaBase64?: string;
+    mediaBuffer?: Buffer;
+    publicBaseUrl?: string;
     widthPx?: number;
     fgColor?: string;
     bgColor?: string;
-  }): Promise<{ record: QrGenerationRecord; buffer: Buffer; mediaUrl: string }> {
-    const rawBuf = Buffer.from(input.mediaBase64, 'base64');
-    if (rawBuf.length === 0) throw new Error('Data media kosong.');
-    if (rawBuf.length > MAX_MEDIA_QR_BYTES) {
-      throw new Error('Ukuran media QR melebihi batas 16 MB.');
+    format?: 'png' | 'jpeg';
+    forceReupload?: boolean;
+  }): Promise<{
+    record: QrGenerationRecord;
+    buffer: Buffer;
+    mediaUrl: string;
+    inspection: MediaInspectionResult;
+  }> {
+    const rawBuf = input.mediaBuffer ?? decodeBase64Payload(input.mediaBase64 ?? '');
+    if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
+      throw new ImageHostingError('EMPTY_MEDIA', 'Data media kosong (0 bytes).');
     }
 
+    const inspection = inspectMediaBuffer(rawBuf, input.fileName, input.mimeType);
+    if (inspection.status === 'UNSUPPORTED_TYPE') {
+      throw new ImageHostingError(
+        'UNSUPPORTED_MEDIA_TYPE',
+        inspection.reason || 'Format file bukan gambar yang didukung untuk QR Media.'
+      );
+    }
+    if (inspection.status === 'CORRUPTED_IMAGE' || !inspection.isImage) {
+      throw new ImageHostingError(
+        'CORRUPTED_IMAGE',
+        inspection.reason || 'File gambar rusak atau gagal validasi struktur.'
+      );
+    }
+
+    const settings = this.hostingService.getPublicSettings();
+    if (rawBuf.length > settings.maxFileSizeBytes) {
+      throw new ImageHostingError(
+        'FILE_TOO_LARGE',
+        `Ukuran gambar (${inspection.sizeLabel}) melebihi batas maksimal ${formatMediaBytes(
+          settings.maxFileSizeBytes
+        )}.`
+      );
+    }
+
+    let uploadRes;
+    try {
+      uploadRes = await this.hostingService.uploadImage(rawBuf, {
+        fileName: input.fileName,
+        mimeType: input.mimeType,
+        forceReupload: input.forceReupload,
+      });
+    } catch (err) {
+      const preservedPath = this.preserveFailedMediaFile(
+        rawBuf,
+        input.fileName,
+        inspection.canonicalExt
+      );
+      const baseMsg = err instanceof Error ? err.message : 'Upload ke image hosting gagal.';
+      this.logger.push(
+        'ERROR',
+        'QR_PDF',
+        `Upload QR Media gagal (${baseMsg}).${preservedPath ? ` Media asli diamankan di ${path.basename(preservedPath)}.` : ''}`
+      );
+      if (err instanceof ImageHostingError) {
+        throw new ImageHostingError(
+          err.code,
+          `${err.message}${preservedPath ? ' Media asli tetap diamankan secara lokal.' : ''}`,
+          err.statusCode
+        );
+      }
+      throw new ImageHostingError(
+        'NETWORK_ERROR',
+        `${baseMsg}${preservedPath ? ' Media asli tetap diamankan secara lokal.' : ''}`
+      );
+    }
+
+    const verifiedUrl = uploadRes.hostedUrl;
+    const originalFileName =
+      sanitizeFileSlug(
+        input.fileName || `image.${inspection.canonicalExt}`,
+        `image.${inspection.canonicalExt}`
+      );
+
+    // Keep local archival copy indexed alongside hosted URL
     const mediaId = `qrm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const ext = extFromMime(input.mimeType || 'application/octet-stream');
-    const safeName = sanitizeFileSlug(input.fileName || `${mediaId}.${ext}`, `${mediaId}.${ext}`);
-    const relPath = `${mediaId}.${ext}`;
+    const relPath = `${mediaId}.${inspection.canonicalExt}`;
     const absPath = resolveSafeSubpath(this.qrMediaDir, relPath);
     fs.writeFileSync(absPath, rawBuf);
-
     this.qrMediaFiles[mediaId] = {
-      fileName: safeName,
-      mimeType: input.mimeType || 'application/octet-stream',
+      fileName: originalFileName,
+      mimeType: inspection.detectedMimeType,
       relPath,
     };
 
-    const cleanBase = input.publicBaseUrl.replace(/\/+$/, '');
-    const mediaUrl = `${cleanBase}/api/bot/qr-media/${encodeURIComponent(mediaId)}`;
-
     const qrRes = await this.generateQrFromText({
-      content: mediaUrl,
+      content: verifiedUrl,
       widthPx: input.widthPx,
       fgColor: input.fgColor,
       bgColor: input.bgColor,
+      format: input.format,
       kind: 'MEDIA_URL',
-      targetUrl: mediaUrl,
+      targetUrl: verifiedUrl,
+      originalFileName,
+      detectedFormat: inspection.detectedFormat,
+      detectedMimeType: inspection.detectedMimeType,
+      mediaSizeBytes: inspection.sizeBytes,
+      mediaSizeLabel: inspection.sizeLabel,
+      hostingProvider: uploadRes.providerLabel,
+      hostedUrl: verifiedUrl,
+      hostedFileId: uploadRes.fileId,
+      deduplicated: uploadRes.deduplicated,
+      uploadStatus: uploadRes.uploadStatus,
+      qrGenerationStatus: 'GENERATED',
     });
-    return { ...qrRes, mediaUrl };
+
+    this.logger.push(
+      'SUCCESS',
+      'QR_PDF',
+      `QR Media berhasil (${inspection.detectedFormat}, ${inspection.sizeLabel}, status=${uploadRes.uploadStatus}) -> ${verifiedUrl}`
+    );
+
+    return {
+      ...qrRes,
+      mediaUrl: verifiedUrl,
+      inspection,
+    };
   }
 
   getQrFile(id: string): { absPath: string; record: QrGenerationRecord } | null {
@@ -1097,7 +1276,9 @@ export class QrPdfPlugin {
       if (cmd === 'qrmedia') {
         const mediaTarget = this.extractReplyOrDirectMediaMsg(msg);
         if (!mediaTarget) {
-          await sendReply({ text: 'Kirim atau reply foto/video/dokumen/audio dengan perintah #qrmedia.' });
+          await sendReply({
+            text: 'Kirim atau reply foto/gambar (JPG, PNG, WebP, GIF, BMP, AVIF) dengan perintah #qrmedia.',
+          });
           return true;
         }
         const rawBuf = await downloadMediaMessage(
@@ -1109,18 +1290,27 @@ export class QrPdfPlugin {
         if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
           throw new Error('Gagal mengunduh media untuk QR Media.');
         }
-        const { buffer, mediaUrl } = await this.generateQrForMedia({
+        const { buffer, record, mediaUrl, inspection } = await this.generateQrForMedia({
           fileName: mediaTarget.fileName,
           mimeType: mediaTarget.mimeType,
-          mediaBase64: rawBuf.toString('base64'),
+          mediaBuffer: rawBuf,
           publicBaseUrl,
         });
+        const captionLines = [
+          '✅ *CUYARA QR IMAGE HOSTING*',
+          `• File Asli: ${record.originalFileName || mediaTarget.fileName}`,
+          `• Format Terdeteksi: ${inspection.detectedFormat} (${inspection.detectedMimeType})`,
+          `• Ukuran: ${inspection.sizeLabel}`,
+          `• Provider Hosting: ${record.hostingProvider || 'Zass CDN'}`,
+          `• Status Upload: ${record.uploadStatus || 'UPLOADED'} · QR: ${record.qrGenerationStatus || 'GENERATED'}`,
+          `• URL Gambar: ${mediaUrl}`,
+        ];
         await sendReply({
           image: buffer,
-          mimetype: 'image/png',
-          caption: `QR Media URL aktif:\n${mediaUrl}`,
+          mimetype: record.mimeType || 'image/png',
+          caption: captionLines.join('\n'),
         });
-        this.logger.push('SUCCESS', 'QR_PDF', 'Balasan #qrmedia terkirim ke WhatsApp.');
+        this.logger.push('SUCCESS', 'QR_PDF', `Balasan #qrmedia terkirim ke WhatsApp (${mediaUrl}).`);
         return true;
       }
 
@@ -1272,6 +1462,15 @@ export class QrPdfPlugin {
           kind: 'IMAGE' as const,
           fileName: 'image.jpg',
           mimeType: img.mimetype || 'image/jpeg',
+        };
+      }
+      if ((t === 'stickerMessage' && unwrapped.stickerMessage) || unwrapped.stickerMessage) {
+        const stk = unwrapped.stickerMessage as { mimetype?: string };
+        return {
+          targetMsg,
+          kind: 'IMAGE' as const,
+          fileName: 'sticker.webp',
+          mimeType: stk.mimetype || 'image/webp',
         };
       }
       if ((t === 'videoMessage' && unwrapped.videoMessage) || unwrapped.videoMessage) {

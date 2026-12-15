@@ -4,6 +4,8 @@ import pino from 'pino';
 import {
   areJidsSameUser,
   downloadMediaMessage,
+  extractMessageContent,
+  jidNormalizedUser,
   type AnyMessageContent,
   type WAMessage,
   type WASocket,
@@ -14,6 +16,7 @@ import {
   type ConfigManager,
 } from './configManager.ts';
 import {
+  canonicalizeGroupId,
   isGroupTransportJid,
   parseGroupIdentity,
   resolveBaileysTargetJid,
@@ -27,10 +30,12 @@ import {
 } from './logger.ts';
 import {
   extractCandidateDigits,
+  extractJidDigits,
   extractMessageSummary,
   inspectProtocolOrEdit,
   isNonPersonJid,
   isPhoneNumberJid,
+  resolveForwardDestinationJid,
   resolveKeyIdentity,
   resolveOwnerPrivateChatJid,
   type ExtractedMessageSummary,
@@ -77,6 +82,8 @@ export interface PrivateChatForwarderCallbacks {
   downloadMediaFn?: (msg: WAMessage, sock: WASocket) => Promise<Buffer>;
 }
 
+export const UNAVAILABLE_NUMBER_LABEL = 'Tidak tersedia';
+
 function sanitizeDisplayCandidate(raw: string | null | undefined): string {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return '';
@@ -84,6 +91,37 @@ function sanitizeDisplayCandidate(raw: string | null | undefined): string {
     return '';
   }
   return trimmed;
+}
+
+export function formatNormalizedPhoneDisplay(
+  raw: string | null | undefined,
+  sensorNomor: boolean,
+  unavailableLabel = UNAVAILABLE_NUMBER_LABEL
+): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return unavailableLabel;
+
+  let digits = '';
+  if (trimmed.includes('@')) {
+    if (!isPhoneNumberJid(trimmed)) {
+      return unavailableLabel;
+    }
+    digits = extractJidDigits(trimmed);
+  } else if (/^\+?[\d\s().-]{6,22}$/.test(trimmed)) {
+    digits = normalizePhoneDigits(trimmed);
+  } else {
+    return unavailableLabel;
+  }
+
+  if (!digits || digits.length < 6 || digits.length > 16) {
+    return unavailableLabel;
+  }
+
+  if (sensorNomor) {
+    const masked = maskPhoneNumber(digits, true);
+    return masked.startsWith('+') ? masked : `+${masked}`;
+  }
+  return `+${digits}`;
 }
 
 function mapSummaryKind(summary: ExtractedMessageSummary): PrivateForwardLogEntry['messageKind'] {
@@ -103,57 +141,277 @@ function mapSummaryKind(summary: ExtractedMessageSummary): PrivateForwardLogEntr
   return summary.text ? 'TEXT' : 'OTHER';
 }
 
-function formatMessageBodyLabel(
-  summary: ExtractedMessageSummary,
-  kind: PrivateForwardLogEntry['messageKind']
+function formatReadableMediaType(
+  kind: PrivateForwardLogEntry['messageKind'],
+  summary: ExtractedMessageSummary
 ): string {
-  const cleanText = summary.text.trim();
   switch (kind) {
     case 'IMAGE':
-      return cleanText ? `[Gambar] ${cleanText}` : '[Gambar]';
+      return 'Image';
     case 'VIDEO':
-      return cleanText
-        ? `[${summary.gifPlayback ? 'GIF/Video' : 'Video'}] ${cleanText}`
-        : summary.gifPlayback
-          ? '[GIF/Video]'
-          : '[Video]';
-    case 'DOCUMENT': {
-      const nameTag = summary.fileName ? `Dokumen: ${summary.fileName}` : 'Dokumen';
-      return cleanText ? `[${nameTag}] ${cleanText}` : `[${nameTag}]`;
-    }
+      return summary.gifPlayback ? 'GIF / Video' : 'Video';
+    case 'DOCUMENT':
+      return 'Document';
     case 'VOICE_NOTE':
-      return '[Voice Note / Pesan Suara]';
+      return 'Voice Note';
     case 'AUDIO':
-      return '[Audio]';
+      return 'Audio';
     case 'STICKER':
-      return '[Stiker]';
+      return 'Sticker';
     case 'TEXT':
-      return cleanText || '[Pesan Teks Kosong]';
+      return 'Text';
     default:
-      return cleanText || `[Tipe Pesan: ${summary.contentType || 'lainnya'}]`;
+      return summary.contentType || 'Other';
   }
 }
 
-export function formatPrivateForwardCaption(params: {
-  senderName: string;
+function extractFirstUrl(rawText: string): string {
+  const m = /https?:\/\/[^\s<>()]+/i.exec(String(rawText || ''));
+  return m ? m[0] : '';
+}
+
+function extractQuotedInfoFromMessage(
+  rawMessage: WAMessage['message'] | null | undefined
+): {
+  quotedMessage: WAMessage['message'];
+  stanzaId?: string;
+  participant?: string;
+} | null {
+  if (!rawMessage || typeof rawMessage !== 'object') return null;
+
+  const findCtx = (node: unknown, depth = 0): {
+    quotedMessage?: WAMessage['message'];
+    stanzaId?: string;
+    participant?: string;
+  } | null => {
+    if (!node || typeof node !== 'object' || depth > 8) return null;
+    const rec = node as Record<string, unknown>;
+    if (rec.contextInfo && typeof rec.contextInfo === 'object') {
+      const ctx = rec.contextInfo as {
+        quotedMessage?: WAMessage['message'];
+        stanzaId?: string;
+        participant?: string;
+      };
+      if (ctx.quotedMessage && typeof ctx.quotedMessage === 'object') {
+        return ctx;
+      }
+    }
+    for (const [k, v] of Object.entries(rec)) {
+      if (k === 'quotedMessage' || k === 'contextInfo') continue;
+      if (v && typeof v === 'object') {
+        const found = findCtx(v, depth + 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+
+  const unwrapped = extractMessageContent(rawMessage) ?? rawMessage;
+  const ctx = findCtx(unwrapped) ?? findCtx(rawMessage);
+  if (!ctx?.quotedMessage) return null;
+  return {
+    quotedMessage: ctx.quotedMessage,
+    stanzaId: ctx.stanzaId,
+    participant: ctx.participant,
+  };
+}
+
+export interface ForwardParticipantsInfo {
   senderNumber: string;
+  senderDigits: string;
+  senderPnJids: string[];
+  senderName?: string;
+  recipientNumber: string;
+  recipientDigits: string;
+  isGroup: boolean;
+  groupOrigin?: string;
+  botOriginated: boolean;
+}
+
+export async function resolveForwardParticipants(
+  sock: WASocket | null | undefined,
+  msg: WAMessage,
+  sensorNomor: boolean
+): Promise<ForwardParticipantsInfo> {
+  const remoteJid = msg.key.remoteJid || '';
+  const isGroup = isGroupTransportJid(remoteJid);
+  const botOriginated = Boolean(msg.key.fromMe);
+
+  // Resolve paired bot account number strictly from sock.user metadata (never invent/guess)
+  const botUserIdRaw =
+    (typeof sock?.user?.id === 'string' && sock.user.id.trim()) || '';
+  let botDigits = '';
+  if (botUserIdRaw) {
+    if (isPhoneNumberJid(botUserIdRaw)) {
+      botDigits = extractJidDigits(botUserIdRaw);
+    } else if (sock) {
+      const botIdentity = await resolveKeyIdentity(sock, {
+        remoteJid: botUserIdRaw,
+      });
+      botDigits = botIdentity.digits[0] || '';
+    }
+  }
+  const botNumberDisplay = formatNormalizedPhoneDisplay(botDigits, sensorNomor);
+
+  // Resolve remote/participant identity strictly from JID / LID mapping metadata
+  const extraParticipant = (msg as { participant?: string }).participant;
+  const targetLookupKey =
+    botOriginated && !isGroup
+      ? {
+          remoteJid: msg.key.remoteJid,
+          remoteJidAlt: msg.key.remoteJidAlt,
+        }
+      : msg.key;
+  const targetExtraParticipant = botOriginated && !isGroup ? undefined : extraParticipant;
+  const keyDigits = extractCandidateDigits(targetLookupKey, targetExtraParticipant);
+  const resolved = await resolveKeyIdentity(sock, targetLookupKey, targetExtraParticipant);
+  const remoteDigits = keyDigits[0] || resolved.digits[0] || '';
+  const remotePnJids =
+    resolved.pnJids.length > 0
+      ? resolved.pnJids
+      : keyDigits[0]
+        ? [`${keyDigits[0]}@s.whatsapp.net`]
+        : [];
+  const remoteNumberDisplay = formatNormalizedPhoneDisplay(remoteDigits, sensorNomor);
+
+  let groupOrigin: string | undefined;
+  if (isGroup && remoteJid) {
+    if (sock && typeof sock.groupMetadata === 'function') {
+      const meta = await resolveGroupMetadataSafe(sock, remoteJid);
+      const gid = canonicalizeGroupId(remoteJid) || remoteJid;
+      groupOrigin = meta.subject ? `${meta.subject} (${gid})` : gid;
+    } else {
+      groupOrigin = canonicalizeGroupId(remoteJid) || remoteJid;
+    }
+  }
+
+  const safePushName = sanitizeDisplayCandidate(msg.pushName);
+
+  if (botOriginated) {
+    const recipientNumber = isGroup
+      ? groupOrigin || UNAVAILABLE_NUMBER_LABEL
+      : remoteNumberDisplay;
+    return {
+      senderNumber: botNumberDisplay,
+      senderDigits: botDigits,
+      senderPnJids: botDigits ? [`${botDigits}@s.whatsapp.net`] : [],
+      senderName:
+        sanitizeDisplayCandidate(sock?.user?.name) || 'Akun Bot / Personal',
+      recipientNumber,
+      recipientDigits: isGroup ? '' : remoteDigits,
+      isGroup,
+      groupOrigin,
+      botOriginated: true,
+    };
+  }
+
+  return {
+    senderNumber: remoteNumberDisplay,
+    senderDigits: remoteDigits,
+    senderPnJids: remotePnJids,
+    senderName: safePushName || undefined,
+    recipientNumber: botNumberDisplay,
+    recipientDigits: botDigits,
+    isGroup,
+    groupOrigin,
+    botOriginated: false,
+  };
+}
+
+export function formatPrivateForwardCaption(params: {
+  senderNumber: string;
+  recipientNumber: string;
+  senderName?: string;
+  groupOrigin?: string;
+  botOriginated?: boolean;
   originalTimestampMs: number | null | undefined;
   bodyText: string;
+  mediaType?: string;
+  mediaMimeType?: string;
+  mediaFileName?: string;
+  mediaUrl?: string;
+  quotedSenderNumber?: string;
+  quotedText?: string;
+  forwardModeLabel?: string;
 }): string {
   const waktu = formatIndonesianDateTimeWithZone(params.originalTimestampMs, {
     timeZone: 'Asia/Jakarta',
     fallback: 'Waktu tidak tersedia',
   });
-  return [
-    '[ PENERUSAN CHAT PRIBADI ]',
-    `Nama  : ${params.senderName || 'Kontak WhatsApp'}`,
-    `Nomor : ${params.senderNumber || '-'}`,
-    `Waktu : ${waktu}`,
-    `Isi pesan : ${params.bodyText || '-'}`,
+
+  const senderNum = (params.senderNumber || '').trim() || UNAVAILABLE_NUMBER_LABEL;
+  const recipientNum = (params.recipientNumber || '').trim() || UNAVAILABLE_NUMBER_LABEL;
+  const body = (params.bodyText || '').trim() || '[Pesan kosong]';
+
+  const lines: string[] = [
+    '━━━━━━━━━━━━━━━━━━━━',
+    '📨 *CUYARA MESSAGE FORWARD*',
+    '━━━━━━━━━━━━━━━━━━━━',
     '',
-    'Cuyara - Assistant',
-    '@ITSME.CUYA',
-  ].join('\n');
+    '👤 *SENDER INFORMATION*',
+    `📱 Sender Number: \`${senderNum}\``,
+  ];
+
+  if (params.senderName && params.senderName.trim()) {
+    lines.push(`🏷️ Sender Name: ${params.senderName.trim()}`);
+  }
+  if (params.groupOrigin && params.groupOrigin.trim()) {
+    lines.push(`👥 Group Origin: ${params.groupOrigin.trim()}`);
+  }
+
+  lines.push('');
+  lines.push('🎯 *RECIPIENT INFORMATION*');
+  lines.push(`📱 Recipient Number: \`${recipientNum}\``);
+
+  lines.push('');
+  lines.push('━━━━━━━━━━━━━━━━━━━━');
+  lines.push('💬 *MESSAGE CONTENT*');
+  lines.push(body);
+
+  if (params.quotedText !== undefined || params.quotedSenderNumber) {
+    lines.push('');
+    lines.push('↩️ *Quoted Message*');
+    lines.push(`From: \`${params.quotedSenderNumber || UNAVAILABLE_NUMBER_LABEL}\``);
+    lines.push(`Content: ${(params.quotedText || '').trim() || '[Media / Pesan Balasan]'}`);
+  }
+
+  lines.push('');
+  lines.push('━━━━━━━━━━━━━━━━━━━━');
+  lines.push('📎 *MEDIA INFORMATION*');
+  const hasRealMedia = Boolean(params.mediaType && params.mediaType !== 'Text');
+  if (hasRealMedia) {
+    lines.push(`• Type: ${params.mediaType}`);
+    if (params.mediaMimeType) {
+      lines.push(`• MIME: ${params.mediaMimeType}`);
+    }
+    if (params.mediaFileName) {
+      lines.push(`• Filename: ${params.mediaFileName}`);
+    }
+    if (params.mediaUrl) {
+      lines.push(`• URL: ${params.mediaUrl}`);
+    }
+  } else {
+    lines.push(
+      params.mediaUrl
+        ? `Tidak ada lampiran media · URL: ${params.mediaUrl}`
+        : 'Tidak ada lampiran media'
+    );
+  }
+
+  lines.push('');
+  lines.push('🕒 *FORWARD INFORMATION*');
+  lines.push(`🕒 Timestamp: ${waktu}`);
+  if (params.botOriginated) {
+    lines.push('🤖 Direction: Bot-Originated Message');
+  }
+  if (params.forwardModeLabel) {
+    lines.push(`📌 Mode: ${params.forwardModeLabel}`);
+  }
+
+  lines.push('');
+  lines.push('━━━━━━━━━━━━━━━━━━━━');
+  lines.push('⚡ *CUYARA CORE*');
+  return lines.join('\n');
 }
 
 export class PrivateChatForwarder {
@@ -704,39 +962,68 @@ export class PrivateChatForwarder {
       return { forwardedCount: 0, skippedReason: `FILTERED_${messageKind}` };
     }
 
-    // Resolve sender identity (supports both @s.whatsapp.net and @lid via cached LID lookup)
-    let resolvedPnJids: string[] = [];
-    let senderDigits = extractCandidateDigits(msg.key)[0] || '';
-    if (!senderDigits) {
-      const identity = await resolveKeyIdentity(sock, msg.key);
-      resolvedPnJids = identity.pnJids;
-      senderDigits = identity.digits[0] || '';
-    } else {
-      const altJid = msg.key.remoteJidAlt || msg.key.remoteJid || '';
-      if (altJid && isPhoneNumberJid(altJid)) {
-        resolvedPnJids = [altJid];
-      }
-    }
+    const participants = await resolveForwardParticipants(sock, msg, this.configManager.get().sensorNomor);
+    const senderDigits = participants.senderDigits;
+    const resolvedPnJids = participants.senderPnJids;
 
     if (senderDigits && this.state.excludedDigits.includes(senderDigits)) {
       return { forwardedCount: 0, skippedReason: 'EXCLUDED_CONTACT' };
     }
 
     const cfg = this.configManager.get();
-    const senderName =
-      sanitizeDisplayCandidate(msg.pushName) ||
-      (senderDigits ? `+${senderDigits}` : 'Kontak WhatsApp');
-    const senderNumberDisplay = senderDigits
-      ? maskPhoneNumber(senderDigits, cfg.sensorNomor)
-      : remoteJid.split('@')[0] || '-';
+    const senderNameForLog =
+      participants.senderName ||
+      (participants.senderNumber !== UNAVAILABLE_NUMBER_LABEL
+        ? participants.senderNumber
+        : 'Kontak WhatsApp');
+    const senderNumberDisplay = participants.senderNumber;
     const originalTsMs = extractEventTimestampMs(msg.messageTimestamp) ?? receivedAtMs;
-    const bodyText = formatMessageBodyLabel(summary, messageKind);
+
+    const quotedInfo = extractQuotedInfoFromMessage(msg.message);
+    let quotedSenderNumber: string | undefined;
+    let quotedText: string | undefined;
+    if (quotedInfo) {
+      const qSummary = extractMessageSummary(quotedInfo.quotedMessage);
+      quotedText =
+        qSummary.text.trim() ||
+        (qSummary.mediaKind ? `[${qSummary.mediaKind}]` : `[${qSummary.contentType || 'Pesan'}]`);
+      if (quotedInfo.participant) {
+        const qIdentity = await resolveKeyIdentity(sock, {
+          remoteJid: quotedInfo.participant,
+          participant: quotedInfo.participant,
+        });
+        quotedSenderNumber = formatNormalizedPhoneDisplay(
+          qIdentity.digits[0] || quotedInfo.participant,
+          cfg.sensorNomor
+        );
+      } else {
+        quotedSenderNumber = UNAVAILABLE_NUMBER_LABEL;
+      }
+    }
+
+    const mediaTypeLabel = formatReadableMediaType(messageKind, summary);
+    const bodyText =
+      summary.text.trim() ||
+      (summary.mediaKind
+        ? `[${mediaTypeLabel}]`
+        : `[Tipe Pesan: ${summary.contentType || 'Teks Kosong'}]`);
+    const detectedUrlInText = extractFirstUrl(summary.text);
 
     const caption = formatPrivateForwardCaption({
-      senderName,
       senderNumber: senderNumberDisplay,
+      recipientNumber: participants.recipientNumber,
+      senderName: participants.senderName,
+      groupOrigin: participants.groupOrigin,
+      botOriginated: participants.botOriginated,
       originalTimestampMs: originalTsMs,
       bodyText,
+      mediaType: mediaTypeLabel,
+      mediaMimeType: summary.mimeType,
+      mediaFileName: summary.fileName,
+      mediaUrl: detectedUrlInText || undefined,
+      quotedSenderNumber,
+      quotedText,
+      forwardModeLabel: 'Auto Private Forward',
     });
 
     const msgId = msg.key.id || `no_id_${originalTsMs}_${remoteJid}`;
@@ -747,7 +1034,7 @@ export class PrivateChatForwarder {
     }
 
     let forwardedCount = 0;
-    const logSenderLabel = senderName.replace(/\d{6,}/g, '[redacted]');
+    const logSenderLabel = senderNameForLog.replace(/\d{6,}/g, '[redacted]');
 
     for (const dest of activeDestinations) {
       const dedupKey = `${msgId}::${dest.id}`;
@@ -931,5 +1218,209 @@ export class PrivateChatForwarder {
     }
 
     return { forwardedCount };
+  }
+
+  async forwardExplicitMessage(
+    sock: WASocket,
+    commandMsg: WAMessage,
+    options?: {
+      targetArg?: string;
+      receivedAtMs?: number;
+    }
+  ): Promise<{ forwardedCount: number; targetLabels: string[]; caption: string }> {
+    const receivedAtMs = options?.receivedAtMs ?? Date.now();
+    const cfg = this.configManager.get();
+    const remoteJid = commandMsg.key.remoteJid || '';
+
+    const quotedInfo = extractQuotedInfoFromMessage(commandMsg.message);
+    let sourceMsg: WAMessage = commandMsg;
+    let bodyOverride: string | undefined;
+
+    if (quotedInfo) {
+      const botOwnId = sock?.user?.id || '';
+      const qParticipant = quotedInfo.participant || undefined;
+      const qFromMe = Boolean(
+        qParticipant && botOwnId && areJidsSameUser(qParticipant, botOwnId)
+      );
+      sourceMsg = {
+        key: {
+          remoteJid,
+          id: quotedInfo.stanzaId || `quoted_${receivedAtMs}`,
+          participant: qParticipant,
+          fromMe: qFromMe,
+        },
+        messageTimestamp: commandMsg.messageTimestamp,
+        message: quotedInfo.quotedMessage,
+      };
+    } else {
+      const cmdSummary = extractMessageSummary(commandMsg.message);
+      const stripped = cmdSummary.text.replace(/^[.#!/]?(?:forward|teruskan|fwd)\b/i, '').trim();
+      if (!cmdSummary.mediaKind && !stripped) {
+        throw new Error('Reply pesan atau kirim media/teks dengan perintah #forward [tujuan].');
+      }
+      if (!cmdSummary.mediaKind) {
+        bodyOverride = stripped;
+      }
+    }
+
+    const summary = extractMessageSummary(sourceMsg.message);
+    const messageKind = mapSummaryKind(summary);
+    const participants = await resolveForwardParticipants(sock, sourceMsg, cfg.sensorNomor);
+    const originalTsMs =
+      extractEventTimestampMs(sourceMsg.messageTimestamp) ?? receivedAtMs;
+
+    const nestedQuoted = extractQuotedInfoFromMessage(sourceMsg.message);
+    let quotedSenderNumber: string | undefined;
+    let quotedText: string | undefined;
+    if (nestedQuoted) {
+      const nqSummary = extractMessageSummary(nestedQuoted.quotedMessage);
+      quotedText =
+        nqSummary.text.trim() ||
+        (nqSummary.mediaKind ? `[${nqSummary.mediaKind}]` : `[${nqSummary.contentType || 'Pesan'}]`);
+      if (nestedQuoted.participant) {
+        const nqId = await resolveKeyIdentity(sock, {
+          remoteJid: nestedQuoted.participant,
+          participant: nestedQuoted.participant,
+        });
+        quotedSenderNumber = formatNormalizedPhoneDisplay(
+          nqId.digits[0] || nestedQuoted.participant,
+          cfg.sensorNomor
+        );
+      } else {
+        quotedSenderNumber = UNAVAILABLE_NUMBER_LABEL;
+      }
+    }
+
+    const mediaTypeLabel = formatReadableMediaType(messageKind, summary);
+    const bodyText =
+      bodyOverride ??
+      (summary.text.trim() ||
+        (summary.mediaKind
+          ? `[${mediaTypeLabel}]`
+          : `[Tipe Pesan: ${summary.contentType || 'Teks Kosong'}]`));
+    const detectedUrlInText = extractFirstUrl(bodyText);
+
+    const caption = formatPrivateForwardCaption({
+      senderNumber: participants.senderNumber,
+      recipientNumber: participants.recipientNumber,
+      senderName: participants.senderName,
+      groupOrigin: participants.groupOrigin,
+      botOriginated: participants.botOriginated,
+      originalTimestampMs: originalTsMs,
+      bodyText,
+      mediaType: mediaTypeLabel,
+      mediaMimeType: summary.mimeType,
+      mediaFileName: summary.fileName,
+      mediaUrl: detectedUrlInText || undefined,
+      quotedSenderNumber,
+      quotedText,
+      forwardModeLabel: 'Manual Command (#forward)',
+    });
+
+    const targets: Array<{ id: string; label: string; jid: string }> = [];
+    const rawTargetArg = (options?.targetArg || '').trim();
+    if (rawTargetArg) {
+      const firstToken = rawTargetArg.split(/\s+/)[0] || '';
+      if (/^(owner|self|pribadi)$/i.test(firstToken)) {
+        const ownerJid = resolveOwnerPrivateChatJid(sock);
+        if (ownerJid) {
+          targets.push({ id: 'manual_owner', label: 'Pemilik Bot (OWNER)', jid: ownerJid });
+        }
+      } else {
+        const explicitJid = resolveBaileysTargetJid(firstToken) || sanitizeForwardTargetJid(firstToken);
+        if (explicitJid) {
+          targets.push({
+            id: 'manual_arg',
+            label: isGroupTransportJid(explicitJid) ? explicitJid : `+${explicitJid.split('@')[0]}`,
+            jid: explicitJid,
+          });
+        }
+      }
+    }
+
+    if (targets.length === 0) {
+      const activeDestinations = this.state.destinations.filter((d) => d.enabled);
+      for (const dest of activeDestinations) {
+        const jid = this.resolveDestinationJid(sock, dest);
+        if (jid) {
+          targets.push({ id: dest.id, label: dest.label, jid });
+        }
+      }
+    }
+
+    if (targets.length === 0) {
+      const fallbackJid = resolveForwardDestinationJid(sock, cfg);
+      if (fallbackJid) {
+        targets.push({
+          id: 'default_tujuan',
+          label: 'Tujuan Penerusan Aktif',
+          jid: jidNormalizedUser(fallbackJid),
+        });
+      }
+    }
+
+    if (targets.length === 0) {
+      throw new Error('Tidak ada tujuan penerusan aktif. Atur tujuan dengan #tujuan atau panel Private Chat Forwarder.');
+    }
+
+    let mediaBuffer: Buffer | null = null;
+    if (summary.mediaKind) {
+      mediaBuffer = await this.downloadMediaBuffer(sock, sourceMsg);
+    }
+
+    let forwardedCount = 0;
+    const targetLabels: string[] = [];
+
+    for (const target of targets) {
+      if (summary.mediaKind && mediaBuffer && mediaBuffer.length > 0) {
+        if (summary.mediaKind === 'IMAGE') {
+          await this.sendWithRemember(sock, target.jid, {
+            image: mediaBuffer,
+            caption,
+            mimetype: summary.mimeType || 'image/jpeg',
+          });
+        } else if (summary.mediaKind === 'VIDEO') {
+          await this.sendWithRemember(sock, target.jid, {
+            video: mediaBuffer,
+            caption,
+            mimetype: summary.mimeType || 'video/mp4',
+            gifPlayback: Boolean(summary.gifPlayback),
+          });
+        } else if (summary.mediaKind === 'DOCUMENT') {
+          await this.sendWithRemember(sock, target.jid, {
+            document: mediaBuffer,
+            fileName: summary.fileName || 'dokumen',
+            mimetype: summary.mimeType || 'application/octet-stream',
+            caption,
+          });
+        } else if (summary.mediaKind === 'AUDIO') {
+          await this.sendWithRemember(sock, target.jid, { text: caption });
+          await this.sendWithRemember(sock, target.jid, {
+            audio: mediaBuffer,
+            mimetype: summary.mimeType || 'audio/ogg; codecs=opus',
+            ptt: Boolean(summary.ptt),
+          });
+        } else if (summary.mediaKind === 'STICKER') {
+          await this.sendWithRemember(sock, target.jid, { text: caption });
+          await this.sendWithRemember(sock, target.jid, { sticker: mediaBuffer });
+        }
+      } else if (summary.mediaKind) {
+        await this.sendWithRemember(sock, target.jid, {
+          text: `${caption}\n\n[Media ${messageKind} tidak tersedia — diteruskan sebagai teks]`,
+        });
+      } else {
+        await this.sendWithRemember(sock, target.jid, { text: caption });
+      }
+      forwardedCount += 1;
+      targetLabels.push(target.label);
+    }
+
+    this.logger.push(
+      'SUCCESS',
+      'AUTOMATION',
+      `Penerusan manual (#forward) terkirim ke ${forwardedCount} tujuan.`
+    );
+
+    return { forwardedCount, targetLabels, caption };
   }
 }

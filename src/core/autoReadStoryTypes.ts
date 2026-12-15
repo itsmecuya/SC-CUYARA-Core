@@ -849,6 +849,24 @@ export interface AutomationSnapshot {
   };
 }
 
+export type ImageHostingProviderId = 'zass-cdn' | 'custom';
+
+export interface ImageHostingPublicSettings {
+  providerId: ImageHostingProviderId;
+  providerName: string;
+  uploadUrl: string;
+  fieldName: string;
+  authHeaderName: string;
+  authScheme: 'Bearer' | 'Raw';
+  hasApiKey: boolean;
+  maskedApiKey: string;
+  keySource: 'ENCRYPTED_FILE' | 'ENV' | 'NONE';
+  timeoutMs: number;
+  maxRetries: number;
+  maxFileSizeBytes: number;
+  updatedAtMs: number | null;
+}
+
 export interface QrGenerationRecord {
   id: string;
   kind: 'TEXT' | 'MEDIA_URL';
@@ -862,6 +880,17 @@ export interface QrGenerationRecord {
   widthPx: number;
   createdAtMs: number;
   downloadUrl: string;
+  originalFileName?: string;
+  detectedFormat?: string;
+  detectedMimeType?: string;
+  mediaSizeBytes?: number;
+  mediaSizeLabel?: string;
+  hostingProvider?: string;
+  hostedUrl?: string;
+  hostedFileId?: string;
+  deduplicated?: boolean;
+  uploadStatus?: 'UPLOADED' | 'DEDUPLICATED' | 'FAILED' | 'NOT_APPLICABLE';
+  qrGenerationStatus?: 'GENERATED' | 'FAILED';
 }
 
 export interface PdfGenerationRecord {

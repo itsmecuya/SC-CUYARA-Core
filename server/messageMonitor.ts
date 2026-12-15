@@ -832,6 +832,7 @@ export class MessageMonitor {
     chatLabel: string;
     timestampLabel: string;
     numberLabel?: string;
+    recipientNumberLabel?: string;
     activityTag?: string;
     bodyText?: string;
   }): string {
@@ -842,7 +843,10 @@ export class MessageMonitor {
       `Jam: ${params.timestampLabel}`,
     ];
     if (params.numberLabel && params.numberLabel !== '-') {
-      lines.push(`Nomor: ${params.numberLabel}`);
+      lines.push(`Sender Number: ${params.numberLabel}`);
+    }
+    if (params.recipientNumberLabel) {
+      lines.push(`Recipient Number: ${params.recipientNumberLabel}`);
     }
     if (this.callbacks.botLabel) {
       lines.push(`Bot: ${this.callbacks.botLabel}`);
@@ -1620,11 +1624,17 @@ export class MessageMonitor {
     const numberLabel = this.formatNumberForForward(matchedDigits || senderDigits || remoteJid);
     const timeLabel = formatReadableTime(extractEventTimestampMs(msg.messageTimestamp));
 
+    const botDigits = sock?.user?.id ? extractJidDigits(sock.user.id) : '';
+    const recipientNumberLabel = botDigits
+      ? `+${this.formatNumberForForward(botDigits)}`
+      : 'Tidak tersedia';
+
     const caption = this.formatPriorityForwardText({
       displayName: senderName,
       chatLabel: 'Pribadi',
       timestampLabel: timeLabel,
-      numberLabel,
+      numberLabel: numberLabel && numberLabel !== '-' ? (numberLabel.startsWith('+') ? numberLabel : `+${numberLabel}`) : 'Tidak tersedia',
+      recipientNumberLabel,
       bodyText: summary.text,
     });
 

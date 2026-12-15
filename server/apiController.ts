@@ -4,6 +4,7 @@ import path from 'node:path';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { REGISTERED_COMMANDS } from './commandHandler.ts';
 import { resolveSafeSubpath } from './configManager.ts';
+import { ImageHostingError } from './imageHostingService.ts';
 import { maskPhoneNumber, sanitizeLogText } from './logger.ts';
 import { isMediaBinaryAvailable, runMediaCommand } from './nativeCommandRunner.ts';
 import { BotAccessDeniedError, type MultiBotManager, type TenantScope } from './multiBotManager.ts';
@@ -44,6 +45,7 @@ import type {
   ForwardTargetMode,
   GroupFeatureSuiteConfig,
   GroupProtectionSettings,
+  ImageHostingProviderId,
   LanPermissionScope,
   MediaFilterKind,
   MediaFilterSource,
@@ -3115,6 +3117,44 @@ export function createBotApiRouter(
     }
   });
 
+  router.get('/bot/qr/hosting-settings', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getQrHostingSettings());
+  });
+
+  router.put('/bot/qr/hosting-settings', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        provider?: ImageHostingProviderId;
+        uploadUrl?: string;
+        fieldName?: string;
+        authHeaderName?: string;
+        apiKey?: string;
+        timeoutMs?: number;
+        maxRetries?: number;
+        maxFileSizeBytes?: number;
+      };
+      const updated = await resolveRuntime(req).updateQrHostingSettings({
+        provider: body?.provider,
+        uploadUrl: body?.uploadUrl,
+        fieldName: body?.fieldName,
+        authHeaderName: body?.authHeaderName,
+        apiKey: body?.apiKey,
+        timeoutMs: body?.timeoutMs,
+        maxRetries: body?.maxRetries,
+        maxFileSizeBytes: body?.maxFileSizeBytes,
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal memperbarui konfigurasi image hosting.',
+      });
+    }
+  });
+
+  router.delete('/bot/qr/hosting-settings/key', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).deleteQrHostingKey());
+  });
+
   router.post('/bot/qr/media', async (req: Request, res: Response) => {
     try {
       const body = req.body as {
@@ -3125,6 +3165,8 @@ export function createBotApiRouter(
         widthPx?: number;
         fgColor?: string;
         bgColor?: string;
+        format?: 'png' | 'jpeg';
+        forceReupload?: boolean;
       };
       if (!body?.mediaBase64 || typeof body.mediaBase64 !== 'string') {
         res.status(400).json({ error: 'mediaBase64 is required.' });
@@ -3147,10 +3189,25 @@ export function createBotApiRouter(
         widthPx: body.widthPx,
         fgColor: body.fgColor,
         bgColor: body.bgColor,
+        format: body.format,
+        forceReupload: body.forceReupload,
       });
       res.json(result);
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create Media QR.' });
+      const status =
+        err instanceof ImageHostingError
+          ? err.code === 'FILE_TOO_LARGE'
+            ? 413
+            : err.code === 'UNSUPPORTED_MEDIA_TYPE' || err.code === 'CORRUPTED_IMAGE' || err.code === 'EMPTY_MEDIA'
+              ? 400
+              : err.code === 'AUTH_FAILED' || err.code === 'TIMEOUT' || err.code === 'NETWORK_ERROR' || err.code === 'INVALID_RESPONSE' || err.code === 'PROVIDER_REJECTED'
+                ? 502
+                : 400
+          : 400;
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'Failed to create Media QR.',
+        code: err instanceof ImageHostingError ? err.code : undefined,
+      });
     }
   });
 

@@ -786,6 +786,13 @@ export const REGISTERED_COMMANDS: CommandDefinitionInfo[] = [
     descriptionEn: 'Inspect or reset per-group configuration overrides',
     usage: '!grupconfig <status|reset confirm>',
   },
+  {
+    name: 'forward',
+    aliases: ['forward', 'teruskan', 'fwd'],
+    descriptionId: 'Teruskan pesan/media yang di-reply dengan format terstruktur (#forward [nomor/grup])',
+    descriptionEn: 'Forward replied message/media with structured sender and recipient info (#forward [target])',
+    usage: '#forward [nomor|grup|owner]',
+  },
 ];
 
 const SET_KEY_MAP: Record<string, keyof AutoReadStoryConfig> = {
@@ -816,6 +823,9 @@ const OWNER_ONLY_COMMANDS = new Set([
   'priority',
   'tujuan',
   'target',
+  'forward',
+  'teruskan',
+  'fwd',
   'whitelist',
   'blacklist',
   'poststory',

@@ -88,6 +88,8 @@ import type {
   GroupVisualWorkflow,
   GroupWarningEntry,
   GroupWarningRecord,
+  ImageHostingProviderId,
+  ImageHostingPublicSettings,
   InteractiveReminderItem,
   InteractiveReminderKind,
   InteractiveReminderRepeat,
@@ -1004,6 +1006,25 @@ export const controlApiClient = {
 
   // QR & PDF Maker
   listQrRecords: () => apiJson<QrGenerationRecord[]>('/api/bot/qr'),
+  getQrHostingSettings: () => apiJson<ImageHostingPublicSettings>('/api/bot/qr/hosting-settings'),
+  updateQrHostingSettings: (input: {
+    provider?: ImageHostingProviderId;
+    uploadUrl?: string;
+    fieldName?: string;
+    authHeaderName?: string;
+    apiKey?: string;
+    timeoutMs?: number;
+    maxRetries?: number;
+    maxFileSizeBytes?: number;
+  }) =>
+    apiJson<ImageHostingPublicSettings>('/api/bot/qr/hosting-settings', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  deleteQrHostingKey: () =>
+    apiJson<ImageHostingPublicSettings>('/api/bot/qr/hosting-settings/key', {
+      method: 'DELETE',
+    }),
   generateQrFromText: (input: {
     content: string;
     widthPx?: number;
@@ -1024,8 +1045,20 @@ export const controlApiClient = {
     widthPx?: number;
     fgColor?: string;
     bgColor?: string;
+    format?: 'png' | 'jpeg';
+    forceReupload?: boolean;
   }) =>
-    apiJson<{ record: QrGenerationRecord; mediaUrl: string }>('/api/bot/qr/media', {
+    apiJson<{
+      record: QrGenerationRecord;
+      mediaUrl: string;
+      inspection?: {
+        detectedFormat: string;
+        detectedMimeType: string;
+        sizeBytes: number;
+        sizeLabel: string;
+        declaredMimeMismatch: boolean;
+      };
+    }>('/api/bot/qr/media', {
       method: 'POST',
       body: JSON.stringify(input),
     }),

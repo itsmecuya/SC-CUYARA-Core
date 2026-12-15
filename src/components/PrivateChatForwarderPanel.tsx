@@ -701,14 +701,29 @@ export const PrivateChatForwarderPanel: React.FC<PrivateChatForwarderPanelProps>
               Pratinjau Format Pesan Penerusan
             </h4>
             <pre className="overflow-x-auto rounded-lg border border-[#1E293B] bg-[#070B12] p-3.5 font-mono text-[11px] leading-relaxed text-[#F1F5F9]">
-{`[ PENERUSAN CHAT PRIBADI ]
-Nama  : Nama Pengirim
-Nomor : 6281234567890
-Waktu : ${formatIndonesianDateTimeWithZone(Date.now(), { timeZone: 'Asia/Jakarta' })}
-Isi pesan : Contoh isi pesan masuk
+{`━━━━━━━━━━━━━━━━━━━━
+📨 *CUYARA MESSAGE FORWARD*
+━━━━━━━━━━━━━━━━━━━━
 
-Cuyara - Assistant
-@ITSME.CUYA`}
+👤 *SENDER INFORMATION*
+📱 Sender Number: \`+6281234567890\`
+
+🎯 *RECIPIENT INFORMATION*
+📱 Recipient Number: \`+628999000111\`
+
+━━━━━━━━━━━━━━━━━━━━
+💬 *MESSAGE CONTENT*
+Contoh isi pesan masuk
+
+━━━━━━━━━━━━━━━━━━━━
+📎 *MEDIA INFORMATION*
+Tidak ada lampiran media
+
+🕒 *FORWARD INFORMATION*
+🕒 Timestamp: ${formatIndonesianDateTimeWithZone(Date.now(), { timeZone: 'Asia/Jakarta' })}
+
+━━━━━━━━━━━━━━━━━━━━
+⚡ *CUYARA CORE*`}
             </pre>
           </section>
 
