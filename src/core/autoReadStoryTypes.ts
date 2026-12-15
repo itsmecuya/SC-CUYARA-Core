@@ -1440,6 +1440,9 @@ export interface AiProviderPublicSettings {
   >;
   usingEnvFallback: boolean;
   keystoreBacked?: boolean;
+  storageMode?: 'ANDROID_KEYSTORE' | 'ENV_SECRET' | 'LOCAL_KEY_FILE' | 'KEYSTORE_FAILED';
+  keystoreErrorCode?: string;
+  keystoreWarning?: string | null;
   lanRestricted?: boolean;
   geminiGlobalStatus?: {
     configured: boolean;

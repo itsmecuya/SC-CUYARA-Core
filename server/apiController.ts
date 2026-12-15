@@ -15,6 +15,7 @@ import {
   type LanDashboardController,
   type PublicLanDashboardToken,
 } from './localSecurityManager.ts';
+import { SecretCryptoUnavailableError } from './secretCrypto.ts';
 import type { PublicUserAccount, UserRole } from './userAuthManager.ts';
 import { VISUAL_WORKFLOW_TEMPLATES } from './groupIntelligenceEngine.ts';
 import { CUYARA_FEATURE_REGISTRY } from '../src/core/groupFeatureRegistry.ts';
@@ -83,10 +84,11 @@ interface AuthenticatedRequest extends Request {
 
 function isSensitiveOwnerRoute(method: string, pathName: string): boolean {
   const m = method.toUpperCase();
-  if (m === 'DELETE' && pathName === '/bot/session') return true;
+  if (m === 'DELETE' && (pathName === '/bot/session' || /^\/bots\/[^/]+\/session$/.test(pathName))) return true;
   if (m === 'DELETE' && /^\/bots\/[^/]+$/.test(pathName)) return true;
+  if (m === 'PUT' && pathName === '/bots/global-config') return true;
   if ((m === 'PUT' || m === 'POST' || m === 'DELETE') && pathName.startsWith('/bot/ai/settings')) return true;
-  if (m === 'POST' && pathName === '/bot/ai/reset') return true;
+  if (m === 'POST' && (pathName === '/bot/ai/reset' || pathName === '/bot/ai/test')) return true;
   if (
     (m === 'PUT' || m === 'POST' || m === 'DELETE') &&
     pathName.startsWith('/bot/payments/') &&
@@ -96,10 +98,35 @@ function isSensitiveOwnerRoute(method: string, pathName: string): boolean {
   }
   if (m === 'POST' && pathName === '/bot/plugins/custom') return true;
   if (m === 'DELETE' && /^\/bot\/plugins\/custom\/[^/]+$/.test(pathName)) return true;
-  if (m === 'POST' && pathName === '/bot/backups/restore') return true;
+  if (m === 'POST' && /^\/bot\/plugins\/store\/[^/]+\/(install|toggle)$/.test(pathName)) return true;
+  if (m === 'DELETE' && /^\/bot\/plugins\/store\/[^/]+$/.test(pathName)) return true;
+  if (
+    m === 'POST' &&
+    (pathName === '/bot/backups/restore' ||
+      pathName === '/bot/backups/encrypted-export' ||
+      pathName === '/bot/backups/encrypted-restore')
+  ) {
+    return true;
+  }
   if (m === 'POST' && pathName.startsWith('/bot/migration/')) return true;
   if (m === 'DELETE' && /^\/bot\/backups\/[^/]+$/.test(pathName)) return true;
   if (m === 'GET' && /^\/bot\/backups\/[^/]+\/download$/.test(pathName)) return true;
+  if (m === 'GET' && pathName === '/bot/vault/export') return true;
+  if (m === 'DELETE' && /^\/bot\/vault\/items\/[^/]+$/.test(pathName)) return true;
+  if (m === 'POST' && pathName === '/bot/vault/clear') return true;
+  if (m === 'DELETE' && pathName === '/bot/logs') return true;
+  if (m === 'PUT' && pathName === '/system/device-context') return true;
+  if (
+    m === 'POST' &&
+    (pathName === '/system/intelligence/recover' || pathName === '/system/intelligence/crash-loop/override')
+  ) {
+    return true;
+  }
+  if (m === 'POST' && (pathName === '/business/staff' || pathName === '/business/backup/restore')) return true;
+  if (m === 'DELETE' && /^\/business\/staff\/[^/]+$/.test(pathName)) return true;
+  if ((m === 'POST' || m === 'PUT') && (pathName.startsWith('/auth/users') || pathName === '/auth/policy')) {
+    return true;
+  }
   if (m === 'POST' && pathName === '/security/owner/change-pin') return true;
   if (m === 'POST' && pathName === '/security/owner/recovery-codes/regenerate') return true;
   if (
@@ -203,6 +230,14 @@ function sendRouteError(
   fallbackStatus = 400,
   fallbackMsg = 'Permintaan gagal diproses.'
 ): void {
+  if (err instanceof SecretCryptoUnavailableError) {
+    res.status(503).json({
+      error: sanitizeLogText(err.message),
+      code: err.code,
+      storageMode: err.storageMode,
+    });
+    return;
+  }
   if (err instanceof BotAccessDeniedError) {
     res.status(403).json({ error: err.message });
     return;
@@ -235,13 +270,12 @@ function resolveBusinessContext(
   req: AuthenticatedRequest,
   engine?: BusinessStoreEngine,
   storeIdHint?: string,
-  ownerSecurityConfigured?: boolean
+  _ownerSecurityConfigured?: boolean
 ): { actor: string; role: BusinessRole; serverMaxRole: BusinessRole } {
-  let serverMaxRole: BusinessRole = 'AUDITOR';
-
+  let userMaxRole: BusinessRole | null = null;
   if (req.authUser) {
     if (req.authUser.role === 'ADMIN') {
-      serverMaxRole = 'OWNER';
+      userMaxRole = 'OWNER';
     } else if (engine) {
       const staff = engine.getStaffMemberByUsername(req.authUser.username, storeIdHint);
       if (staff) {
@@ -250,26 +284,36 @@ function resolveBusinessContext(
             `Akses ditolak: akun staf "${req.authUser.username}" sedang dinonaktifkan.`
           );
         }
-        serverMaxRole = staff.role;
+        userMaxRole = staff.role;
       } else {
-        serverMaxRole = 'MANAGER';
+        userMaxRole = 'MANAGER';
       }
     } else {
-      serverMaxRole = 'MANAGER';
+      userMaxRole = 'MANAGER';
     }
-  } else if (req.lanDashboardToken) {
+  }
+
+  let lanMaxRole: BusinessRole | null = null;
+  if (req.lanDashboardToken) {
     const scope = normalizeLanScope(req.lanDashboardToken.scope);
     if (scope === 'READ_ONLY') {
-      serverMaxRole = 'AUDITOR';
+      lanMaxRole = 'AUDITOR';
     } else if (scope === 'OPERATOR') {
-      serverMaxRole = 'MANAGER';
+      lanMaxRole = 'MANAGER';
     } else {
-      serverMaxRole =
-        req.ownerSessionValid || req.ownerReauthValid || !ownerSecurityConfigured
-          ? 'OWNER'
-          : 'ADMIN';
+      lanMaxRole = req.ownerSessionValid && req.ownerReauthValid ? 'OWNER' : 'ADMIN';
     }
-  } else if (req.verifiedLocalLoopback || isLoopbackIp(req.socket?.remoteAddress)) {
+  }
+
+  let serverMaxRole: BusinessRole = 'AUDITOR';
+  if (userMaxRole && lanMaxRole) {
+    serverMaxRole =
+      BUSINESS_ROLE_RANK[userMaxRole] <= BUSINESS_ROLE_RANK[lanMaxRole] ? userMaxRole : lanMaxRole;
+  } else if (lanMaxRole) {
+    serverMaxRole = lanMaxRole;
+  } else if (userMaxRole) {
+    serverMaxRole = userMaxRole;
+  } else if (req.verifiedLocalLoopback || (!req.isLanClient && isLoopbackIp(req.socket?.remoteAddress))) {
     serverMaxRole = 'OWNER';
   } else {
     serverMaxRole = 'AUDITOR';
@@ -278,7 +322,9 @@ function resolveBusinessContext(
   const actor =
     req.authUser?.username ||
     (req.lanDashboardToken ? `lan:${req.lanDashboardToken.label}` : '') ||
-    (req.verifiedLocalLoopback || isLoopbackIp(req.socket?.remoteAddress) ? 'local-owner' : 'remote-client');
+    (req.verifiedLocalLoopback || (!req.isLanClient && isLoopbackIp(req.socket?.remoteAddress))
+      ? 'local-owner'
+      : 'remote-client');
 
   const rawHeader = String(req.headers['x-business-role'] ?? '')
     .trim()
@@ -745,8 +791,8 @@ export function createBotApiRouter(
       (req.method === 'POST' && req.path === '/bots/network-state') ||
       (req.method === 'POST' && req.path === '/bot/ops/device-health/report');
 
-    // Enforce Local Owner Lock on host device when PIN is configured
-    if (ownerSecurity.isConfigured() && !req.lanDashboardToken && !isOwnerPublicRoute) {
+    // Enforce Local Owner Lock on both host device and LAN clients when Owner PIN is configured
+    if (ownerSecurity.isConfigured() && !isOwnerPublicRoute) {
       if (!req.ownerSessionValid) {
         res.status(401).json({
           error: 'Aplikasi terkunci. Masukkan PIN/kata sandi Owner lokal untuk melanjutkan.',
@@ -783,8 +829,11 @@ export function createBotApiRouter(
       if (scope === 'READ_ONLY' && !isReadMethod) {
         const readOnlyAllowedPost =
           req.path === '/security/owner/unlock' ||
+          req.path === '/security/owner/lock' ||
+          req.path === '/auth/login' ||
           req.path === '/auth/logout' ||
-          req.path === '/bot/ops/device-health/report' ||
+          req.path === '/auth/ws-ticket' ||
+          req.path === '/auth/media-ticket' ||
           req.path === '/dashboard/lan/pairings/claim';
         if (!readOnlyAllowedPost) {
           res.status(403).json({
@@ -798,9 +847,30 @@ export function createBotApiRouter(
         const adminOnlyMutation =
           (req.path.startsWith('/dashboard/lan/') && req.path !== '/dashboard/lan/pairings/claim') ||
           req.path === '/bots/global-config' ||
-          /^\/bots\/[^/]+\/config$/.test(req.path) ||
+          (m === 'POST' && req.path === '/bots') ||
+          /^\/bots\/[^/]+$/.test(req.path) ||
+          /^\/bots\/[^/]+\/(config|session)$/.test(req.path) ||
+          req.path === '/bot/session' ||
           req.path.startsWith('/bot/plugins/') ||
-          req.path.startsWith('/system/intelligence/');
+          req.path.startsWith('/system/intelligence/') ||
+          req.path === '/system/device-context' ||
+          req.path.startsWith('/bot/ai/settings') ||
+          req.path === '/bot/ai/reset' ||
+          req.path === '/bot/ai/test' ||
+          (req.path.startsWith('/bot/payments/') && req.path !== '/bot/payments/webhook') ||
+          req.path.startsWith('/bot/backups') ||
+          req.path.startsWith('/bot/migration/') ||
+          req.path === '/bot/vault/clear' ||
+          /^\/bot\/vault\/items\/[^/]+$/.test(req.path) ||
+          req.path === '/bot/logs' ||
+          req.path.startsWith('/business/staff') ||
+          req.path === '/business/backup/restore' ||
+          req.path.startsWith('/auth/users') ||
+          req.path === '/auth/policy' ||
+          req.path === '/security/owner/setup' ||
+          req.path === '/security/owner/change-pin' ||
+          req.path === '/security/owner/recover' ||
+          req.path === '/security/owner/recovery-codes/regenerate';
         if (adminOnlyMutation) {
           res.status(403).json({
             error: 'Aksi administratif ini memerlukan scope token ADMIN_LAN.',
@@ -839,7 +909,7 @@ export function createBotApiRouter(
     }
 
     const enforced = Boolean(userAuth?.isAuthEnforced());
-    if (!enforced || req.lanDashboardToken) {
+    if (!enforced) {
       next();
       return;
     }
@@ -851,8 +921,15 @@ export function createBotApiRouter(
         req.path === '/bots/network-state' ||
         req.path === '/bot/ops/device-health/report');
 
+    const isLanPairingClaim =
+      Boolean(req.isLanClient) &&
+      isPrivateLanIp(req.socket?.remoteAddress) &&
+      req.method === 'POST' &&
+      req.path === '/dashboard/lan/pairings/claim';
+
     const isPublicRoute =
       isVerifiedLocalSystemCall ||
+      isLanPairingClaim ||
       (req.method === 'GET' && req.path === '/health') ||
       (req.method === 'GET' && req.path === '/auth/status') ||
       (req.method === 'GET' && req.path === '/security/owner/status') ||
@@ -867,14 +944,28 @@ export function createBotApiRouter(
       (req.method === 'POST' && req.path === '/security/owner/lock') ||
       (req.method === 'POST' && req.path === '/bot/payments/webhook');
 
-    if (isPublicRoute || req.authUser) {
-      next();
+    if (!isPublicRoute && !req.authUser) {
+      res.status(401).json({
+        error: 'Autentikasi diperlukan. Silakan login terlebih dahulu.',
+      });
       return;
     }
 
-    res.status(401).json({
-      error: 'Autentikasi diperlukan. Silakan login terlebih dahulu.',
-    });
+    if (
+      !isPublicRoute &&
+      req.lanDashboardToken &&
+      req.authUser &&
+      ((req.lanDashboardToken.issuedByUserId && req.authUser.id !== req.lanDashboardToken.issuedByUserId) ||
+        (!req.lanDashboardToken.issuedByUserId && req.authUser.role !== 'ADMIN'))
+    ) {
+      res.status(403).json({
+        error: 'Token LAN ini tidak terikat ke akun pengguna yang sedang login.',
+        code: 'LAN_USER_MISMATCH',
+      });
+      return;
+    }
+
+    next();
   });
 
   const requireAdmin = (req: AuthenticatedRequest, res: Response): boolean => {
@@ -887,12 +978,25 @@ export function createBotApiRouter(
     return true;
   };
 
-  const resolveRuntime = (req: AuthenticatedRequest): WhatsAppBotRuntime => {
-    const rawRequested = String(req.query.botId ?? req.headers['x-bot-id'] ?? '').trim();
-    if (req.scopedTicketBotId && rawRequested && rawRequested !== req.scopedTicketBotId) {
+  const assertLanBotScope = (req: AuthenticatedRequest, explicitBotId?: string): string => {
+    const lanBotId = req.lanDashboardToken?.botId?.trim() || '';
+    const ticketBotId = req.scopedTicketBotId?.trim() || '';
+    const requested = String(explicitBotId ?? '').trim();
+    if (lanBotId && ticketBotId && lanBotId !== ticketBotId) {
+      throw new BotAccessDeniedError('Cakupan bot token LAN tidak cocok dengan tiket akses.');
+    }
+    if (lanBotId && requested && requested !== lanBotId) {
+      throw new BotAccessDeniedError(`Token LAN ini dibatasi hanya untuk bot "${lanBotId}".`);
+    }
+    if (ticketBotId && requested && requested !== ticketBotId) {
       throw new BotAccessDeniedError('Tiket media tidak berlaku untuk bot yang diminta.');
     }
-    const requestedBotId = rawRequested || req.scopedTicketBotId || '';
+    return requested || ticketBotId || lanBotId || '';
+  };
+
+  const resolveRuntime = (req: AuthenticatedRequest): WhatsAppBotRuntime => {
+    const rawRequested = String(req.query.botId ?? req.headers['x-bot-id'] ?? '').trim();
+    const requestedBotId = assertLanBotScope(req, rawRequested);
     if (manager) {
       if (req.authUser) {
         return manager.getRuntimeForUser(requestedBotId || undefined, req.authUser.id);
@@ -904,12 +1008,9 @@ export function createBotApiRouter(
 
   const resolveTenant = (req: AuthenticatedRequest): TenantScope | null => {
     if (!manager) return null;
+    const rawRequested = String(req.query.botId ?? req.headers['x-bot-id'] ?? '').trim();
+    const botToCheck = assertLanBotScope(req, rawRequested);
     if (req.authUser) {
-      const requestedBotId = String(req.query.botId ?? req.headers['x-bot-id'] ?? '').trim();
-      if (req.scopedTicketBotId && requestedBotId && requestedBotId !== req.scopedTicketBotId) {
-        throw new BotAccessDeniedError('Tiket media tidak berlaku untuk bot yang diminta.');
-      }
-      const botToCheck = requestedBotId || req.scopedTicketBotId || '';
       if (botToCheck) {
         manager.assertBotOwnership(botToCheck, req.authUser.id);
       }
@@ -964,6 +1065,7 @@ export function createBotApiRouter(
       authEnforced: Boolean(userAuth?.isAuthEnforced()),
       ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
       lanDashboardRunning: Boolean(lanDashboard?.getStatus().running),
+      keystoreDiagnostics: ownerSecurity ? ownerSecurity.getCryptoDiagnostics() : null,
     });
   });
 
@@ -981,6 +1083,10 @@ export function createBotApiRouter(
         failedAttempts: 0,
         lockoutUntilMs: null,
         keystoreBacked: false,
+        storageMode: 'LOCAL_KEY_FILE',
+        keystoreAvailable: false,
+        keystoreErrorCode: 'NONE',
+        keystoreWarning: null,
         localModePromptSetup: false,
         whatsappRecoveryPending: false,
         isLanClient: Boolean(req.isLanClient),
@@ -1022,6 +1128,10 @@ export function createBotApiRouter(
       });
       res.json({ ok: true, ...result });
     } catch (err) {
+      if (err instanceof SecretCryptoUnavailableError) {
+        sendRouteError(res, err);
+        return;
+      }
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Gagal membuat PIN Owner lokal.',
       });
@@ -1038,6 +1148,10 @@ export function createBotApiRouter(
       const result = ownerSecurity.unlockOwner(String(req.body?.pin ?? ''));
       res.json({ ok: true, ...result });
     } catch (err) {
+      if (err instanceof SecretCryptoUnavailableError) {
+        sendRouteError(res, err);
+        return;
+      }
       res.status(401).json({
         error: err instanceof Error ? err.message : 'Gagal membuka kunci aplikasi.',
       });
@@ -1070,6 +1184,10 @@ export function createBotApiRouter(
       const result = ownerSecurity.reauthOwner(String(req.body?.pin ?? ''));
       res.json({ ok: true, ...result });
     } catch (err) {
+      if (err instanceof SecretCryptoUnavailableError) {
+        sendRouteError(res, err);
+        return;
+      }
       res.status(401).json({
         error: err instanceof Error ? err.message : 'Verifikasi ulang PIN Owner gagal.',
       });
@@ -1090,6 +1208,10 @@ export function createBotApiRouter(
       });
       res.json({ ok: true, ...result });
     } catch (err) {
+      if (err instanceof SecretCryptoUnavailableError) {
+        sendRouteError(res, err);
+        return;
+      }
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Gagal mengganti PIN Owner.',
       });
@@ -1108,6 +1230,10 @@ export function createBotApiRouter(
         const result = ownerSecurity.regenerateRecoveryCodes(String(req.body?.pin ?? ''));
         res.json({ ok: true, ...result });
       } catch (err) {
+        if (err instanceof SecretCryptoUnavailableError) {
+          sendRouteError(res, err);
+          return;
+        }
         res.status(400).json({
           error: err instanceof Error ? err.message : 'Gagal membuat ulang kode pemulihan.',
         });
@@ -1137,6 +1263,10 @@ export function createBotApiRouter(
       });
       res.json({ ok: true, ...result });
     } catch (err) {
+      if (err instanceof SecretCryptoUnavailableError) {
+        sendRouteError(res, err);
+        return;
+      }
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Pemulihan PIN Owner gagal.',
       });
@@ -1187,10 +1317,16 @@ export function createBotApiRouter(
     }
     try {
       const rawScope = req.body?.scope as LanPermissionScope | undefined;
+      const rawBotId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : undefined;
+      const effectiveBotId = rawBotId ? assertLanBotScope(req, rawBotId) : req.lanDashboardToken?.botId;
+      if (effectiveBotId && manager && req.authUser) {
+        manager.assertBotOwnership(effectiveBotId, req.authUser.id);
+      }
       const issued = await lanDashboard.issueAccess({
         label: typeof req.body?.label === 'string' ? req.body.label : undefined,
         ttlMinutes: typeof req.body?.ttlMinutes === 'number' ? req.body.ttlMinutes : undefined,
-        botId: typeof req.body?.botId === 'string' ? req.body.botId : undefined,
+        botId: effectiveBotId || undefined,
+        issuedByUserId: req.authUser?.id,
         scope: normalizeLanScope(rawScope),
         autoStart: req.body?.autoStart !== false,
       });
@@ -1236,10 +1372,16 @@ export function createBotApiRouter(
       return;
     }
     try {
+      const rawBotId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : undefined;
+      const effectiveBotId = rawBotId ? assertLanBotScope(req, rawBotId) : req.lanDashboardToken?.botId;
+      if (effectiveBotId && manager && req.authUser) {
+        manager.assertBotOwnership(effectiveBotId, req.authUser.id);
+      }
       const result = await lanDashboard.createPairing({
         deviceLabel: typeof req.body?.deviceLabel === 'string' ? req.body.deviceLabel : undefined,
         scope: normalizeLanScope(req.body?.scope),
-        botId: typeof req.body?.botId === 'string' ? req.body.botId : undefined,
+        botId: effectiveBotId || undefined,
+        issuedByUserId: req.authUser?.id,
         ttlMinutes: typeof req.body?.ttlMinutes === 'number' ? req.body.ttlMinutes : undefined,
         autoStart: req.body?.autoStart !== false,
       });
@@ -1443,13 +1585,17 @@ export function createBotApiRouter(
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const unlocked = ownerSecurity.unlockOwner(String(req.body?.pin ?? ''));
-      const ownerAccount = userAuth ? userAuth.issueTokenForVerifiedPrimaryOwner() : null;
+      const ownerAccount = !req.isLanClient && userAuth ? userAuth.issueTokenForVerifiedPrimaryOwner() : null;
       res.json({
         ok: true,
         ...unlocked,
         ...(ownerAccount ? { user: ownerAccount.user, token: ownerAccount.token } : {}),
       });
     } catch (err) {
+      if (err instanceof SecretCryptoUnavailableError) {
+        sendRouteError(res, err);
+        return;
+      }
       res.status(401).json({
         error: err instanceof Error ? err.message : 'PIN Owner lokal salah.',
       });
@@ -1587,7 +1733,8 @@ export function createBotApiRouter(
       return;
     }
     try {
-      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      const rawBotId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      const botId = assertLanBotScope(req, rawBotId);
       if (botId && manager) {
         manager.assertBotOwnership(botId, req.authUser.id);
       }
@@ -1613,7 +1760,8 @@ export function createBotApiRouter(
       return;
     }
     try {
-      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      const rawBotId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      const botId = assertLanBotScope(req, rawBotId);
       if (botId && manager) {
         manager.assertBotOwnership(botId, req.authUser.id);
       }
@@ -1739,11 +1887,25 @@ export function createBotApiRouter(
 
   // --- Multi-Nomor Bot Manager ---
   router.get('/bots', (req: AuthenticatedRequest, res: Response) => {
+    const scopedBotId = req.lanDashboardToken?.botId?.trim() || '';
     if (manager) {
-      res.json(req.authUser ? manager.getSnapshotForUser(req.authUser.id) : manager.getSnapshot());
+      const snap = req.authUser ? manager.getSnapshotForUser(req.authUser.id) : manager.getSnapshot();
+      if (scopedBotId) {
+        res.json({
+          ...snap,
+          activeBotId: scopedBotId,
+          bots: snap.bots.filter((b) => b.id === scopedBotId),
+        });
+        return;
+      }
+      res.json(snap);
       return;
     }
     const single = getDefaultRuntime();
+    if (scopedBotId && single.getBotId() !== scopedBotId) {
+      res.status(403).json({ error: `Token LAN ini dibatasi hanya untuk bot "${scopedBotId}".` });
+      return;
+    }
     res.json({
       activeBotId: single.getBotId(),
       globalConfig: single.getConfig(),
@@ -1783,11 +1945,12 @@ export function createBotApiRouter(
 
   router.post('/bots/active', (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = String(req.body?.botId ?? '').trim();
-      if (!botId) {
+      const rawBotId = String(req.body?.botId ?? '').trim();
+      if (!rawBotId) {
         res.status(400).json({ error: 'botId is required.' });
         return;
       }
+      const botId = assertLanBotScope(req, rawBotId);
       if (!manager) {
         res.status(400).json({ error: 'MultiBotManager tidak aktif pada mode single runtime.' });
         return;
@@ -1800,6 +1963,9 @@ export function createBotApiRouter(
 
   router.post('/bots', (req: AuthenticatedRequest, res: Response) => {
     try {
+      if (req.lanDashboardToken?.botId) {
+        throw new BotAccessDeniedError('Token LAN terikat ke satu bot dan tidak dapat membuat bot baru.');
+      }
       if (!manager) {
         res.status(400).json({ error: 'MultiBotManager tidak aktif.' });
         return;
@@ -1828,7 +1994,7 @@ export function createBotApiRouter(
         res.status(400).json({ error: 'MultiBotManager tidak aktif.' });
         return;
       }
-      const botId = String(req.params.botId ?? '').trim();
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
       if (req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
       const updated = await manager.updateBot(botId, {
         label: typeof req.body?.label === 'string' ? req.body.label : undefined,
@@ -1849,7 +2015,7 @@ export function createBotApiRouter(
         res.status(400).json({ error: 'MultiBotManager tidak aktif.' });
         return;
       }
-      const botId = String(req.params.botId ?? '').trim();
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
       if (req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
       await manager.removeBot(botId);
       const snapshot = req.authUser
@@ -1863,7 +2029,7 @@ export function createBotApiRouter(
 
   router.post('/bots/:botId/start', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = String(req.params.botId ?? '').trim();
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
       if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
       const info = manager ? await manager.startBot(botId) : (await getDefaultRuntime().startBot(), getDefaultRuntime().getInfo());
       res.json(info);
@@ -1874,7 +2040,7 @@ export function createBotApiRouter(
 
   router.post('/bots/:botId/stop', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = String(req.params.botId ?? '').trim();
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
       if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
       const info = manager ? await manager.stopBot(botId) : (await getDefaultRuntime().stopBot(), getDefaultRuntime().getInfo());
       res.json(info);
@@ -1885,7 +2051,7 @@ export function createBotApiRouter(
 
   router.post('/bots/:botId/reconnect', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = String(req.params.botId ?? '').trim();
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
       if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
       const info = manager ? await manager.reconnectBot(botId) : (await getDefaultRuntime().reconnectBot(), getDefaultRuntime().getInfo());
       res.json(info);
@@ -1971,7 +2137,7 @@ export function createBotApiRouter(
 
   router.post('/bots/:botId/qr/request', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = String(req.params.botId ?? '').trim();
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
       if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
       const info = manager
         ? await manager.requestQrPairing(botId, false)
@@ -1984,7 +2150,7 @@ export function createBotApiRouter(
 
   router.post('/bots/:botId/qr/refresh', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = String(req.params.botId ?? '').trim();
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
       if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
       const info = manager
         ? await manager.requestQrPairing(botId, true)
@@ -1997,7 +2163,7 @@ export function createBotApiRouter(
 
   router.post('/bots/:botId/pairing-code', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = String(req.params.botId ?? '').trim();
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
       if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
       const phoneNumber = typeof req.body?.phoneNumber === 'string' ? req.body.phoneNumber : '';
       if (manager) {
@@ -2013,7 +2179,7 @@ export function createBotApiRouter(
 
   router.delete('/bots/:botId/session', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = String(req.params.botId ?? '').trim();
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
       if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
       const info = manager
         ? await manager.deleteBotSession(botId)
@@ -4005,8 +4171,17 @@ export function createBotApiRouter(
 
   router.get('/multi-account/automation/overview', async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const scopedBotId = req.lanDashboardToken?.botId?.trim() || '';
       if (manager) {
         const overview = await manager.getMultiAccountAutomationOverview(req.authUser?.id);
+        if (scopedBotId) {
+          res.json({
+            ...overview,
+            activeBotId: scopedBotId,
+            accounts: overview.accounts.filter((a) => a.botId === scopedBotId),
+          });
+          return;
+        }
         res.json(overview);
         return;
       }
@@ -4018,11 +4193,12 @@ export function createBotApiRouter(
 
   router.post('/multi-account/automation/default', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
-      if (!botId) {
+      const rawBotId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      if (!rawBotId) {
         res.status(400).json({ error: 'botId wajib dipilih.' });
         return;
       }
+      const botId = assertLanBotScope(req, rawBotId);
       if (manager) {
         manager.setDefaultBot(botId, req.authUser?.id);
         const overview = await manager.getMultiAccountAutomationOverview(req.authUser?.id);
@@ -4037,11 +4213,12 @@ export function createBotApiRouter(
 
   router.post('/multi-account/automation/toggle-enabled', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
-      if (!botId) {
+      const rawBotId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      if (!rawBotId) {
         res.status(400).json({ error: 'botId wajib dipilih.' });
         return;
       }
+      const botId = assertLanBotScope(req, rawBotId);
       if (!manager) {
         res.status(400).json({ error: 'Mode multi-bot manager belum aktif di server ini.' });
         return;
@@ -4059,7 +4236,8 @@ export function createBotApiRouter(
 
   router.put('/multi-account/automation/config', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      const rawBotId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      const botId = assertLanBotScope(req, rawBotId);
       const patch = (req.body?.patch ?? {}) as Partial<GroupFeatureSuiteConfig>;
       const actor = req.authUser?.username || 'Dashboard';
       let targetRuntime: WhatsAppBotRuntime;
@@ -5967,6 +6145,10 @@ export function createBotApiRouter(
       }
       res.json(result);
     } catch (err) {
+      if (err instanceof SecretCryptoUnavailableError) {
+        sendRouteError(res, err);
+        return;
+      }
       res.status(401).json({ error: err instanceof Error ? err.message : 'Webhook verification failed.' });
     }
   });

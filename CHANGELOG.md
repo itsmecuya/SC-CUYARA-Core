@@ -163,6 +163,22 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
 - **Status Verifikasi (`IMPLEMENTED & TESTED`, Belum Siap Rilis):**
   - Lulus `npm run lint` (`0` error), `npm run build` (`vite build`), dan **`309/309`** tes terpadu (`59/59` berkas tes termasuk `server/p0SecurityPrivacy.test.ts`). Build APK Android/R8, uji fisik perangkat, serta remediasi lanjutan **P1/P2** (`CORE-SECURITY-ACCESS-CONTROL-P1-01`) masih pending.
 
+### Remediasi Keamanan & Kontrol Akses P1 (`CORE-SECURITY-ACCESS-CONTROL-P1-01`)
+- **Penutupan Bypass Autentikasi & Otorisasi LAN `#DASBOR` (`server/apiController.ts`, `server.ts`, `server/localSecurityManager.ts`):**
+  - Menghapus bypass token LAN pada middleware kunci PIN Owner (`!req.lanDashboardToken`) dan `userAuth` (`|| req.lanDashboardToken`) sehingga token LAN tidak dapat melewati verifikasi PIN Owner lokal maupun login akun saat aktif.
+  - Mengikat token/pairing LAN ke `issuedByUserId` (`403 LAN_USER_MISMATCH`), memblokir penerbitan token Bearer `userAuth` dari `/api/auth/login-pin` via klien LAN, memperketat daftar mutasi `READ_ONLY`/`OPERATOR`/`isSensitiveOwnerRoute`, menerapkan isolasi `botId` melalui `assertLanBotScope`, mencegah eskalasi peran di `resolveBusinessContext`, serta menyamakan kebijakan `handleWsUpgrade` `/ws/bot` dengan REST API.
+- **Proteksi Anti-SSRF Printer Jaringan & IP Pinning (`server/businessPrinterEngine.ts`, `android/.../AndroidBotBridgeHost.kt`):**
+  - Membatasi target `TCP_LAN` secara ketat hanya pada subnet LAN privat RFC1918 (`10/8`, `172.16/12`, `192.168/16`) dan IPv6 ULA (`fc00::/7` di luar alamat metadata cloud) pada level parsing byte; memblokir loopback (`127.0.0.0/8`, `::1`, `localhost`), unspecified, link-local/metadata, multicast, CGNAT, notasi IP numerik non-kanonik, serta alamat transisi/terpetakan IPv6.
+  - Memeriksa seluruh hasil resolusi DNS secara fail-closed (`dns.lookup(..., { all: true, verbatim: true })` / `InetAddress.getAllByName`) dan menyematkan koneksi soket langsung ke IP kanonik tervalidasi untuk mencegah serangan DNS rebinding.
+- **Penghapusan Sesi Multi-Bot Secara Tuntas (`android/.../AppStorageLayout.kt`, `server/authManager.ts`, `server/whatsappRuntime.ts`, `server/multiBotManager.ts`):**
+  - Memvalidasi `botId` / `ownerUserId` dengan pola `^[a-zA-Z0-9_-]{1,64}$` dan penjagaan jalur kanonik; memperluas `AppStorageLayout.deleteAuthSession()` & `deleteBotAuthSession()` agar membersihkan `auth_info_baileys`, subdirektori `sessions/*`, dan file `session-*.lock` di seluruh bot `core_data/bots/*` dan `core_data/users/*/bots/*` tanpa menyentuh konfigurasi bersama atau sesi bot lain.
+  - Mengamankan `clearAllAuthFiles()`, `WhatsAppBotRuntime.deleteSession()`, dan `MultiBotManager.removeBot()` agar mengosongkan antrean tulis, membersihkan direktori warisan, dan menuliskan status `desiredState: 'STOPPED'` setelah pembersihan agar sesi terhapus tidak bangkit kembali saat restart.
+- **Fail-Safe Android Keystore Tanpa Fallback Plaintext Diam-Diam (`android/.../AndroidKeystoreSecretStore.kt`, `BotForegroundService.kt`, `LocalNodeRuntimeEngine.kt`, `server/secretCrypto.ts`, `server/aiSettingsManager.ts`, `server/localSecurityManager.ts`, `src/components/AuthGate.tsx`, `src/components/LocalSecurityLanPanel.tsx`, `src/App.tsx`):**
+  - Menghentikan penimpaan file `.keystore_core_master.enc` atau `.cuyara_master.key` ketika terjadi korupsi/kegagalan dekripsi dan menambahkan klasifikasi error eksplisit tanpa membocorkan rahasia.
+  - Meneruskan status Keystore (`CUYARA_STRICT_KEYSTORE="1"`, `CUYARA_KEYSTORE_STATUS`, `CUYARA_KEYSTORE_ERROR_CODE`) ke Node sehingga kegagalan Keystore pada mode strict langsung fail-closed (`HTTP 503`) tanpa pernah menulis `.cuyara_master.key` plaintext, serta menampilkan peringatan jelas pada API status dan antarmuka pengguna.
+- **Status Verifikasi (`IMPLEMENTED & NODE/WEB TESTED`, Kotlin Static Review, Belum Siap Rilis):**
+  - Lulus `npm run lint` (`0` error), Vite `npm run build`, dan **`301/301`** tes terpadu pada `58/58` berkas tes yang dapat dijalankan tanpa bundling aset (`embeddedRuntime.test.ts` & `fix007RuntimeAndSigning.test.ts` gagal 6/13 assertion hanya karena `android/app/src/main/assets/` tidak di-bundle ulang). Perubahan Kotlin telah ditinjau secara statis; kompilasi APK/R8 dan uji perangkat fisik tetap pending.
+
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |
 | :--- | :--- |

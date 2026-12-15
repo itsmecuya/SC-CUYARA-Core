@@ -145,33 +145,272 @@ function buildEscPosQrBytes(payload: string): Buffer {
   ]);
 }
 
-function isDisallowedMetadataOrPrivateRiskIp(ip: string): boolean {
-  const lower = ip.toLowerCase().trim();
-  if (!lower) return true;
-  if (lower === '0.0.0.0' || lower === '::') return true;
-  // Block link-local / cloud metadata (e.g., 169.254.169.254)
-  if (lower.startsWith('169.254.')) return true;
-  if (lower.startsWith('fe80:') || lower.startsWith('::ffff:169.254.')) return true;
-  // Block CGNAT Alibaba/carrier metadata 100.100.100.200
-  if (lower === '100.100.100.200') return true;
+function parseCanonicalIpv4Bytes(ip: string): [number, number, number, number] | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  const bytes: number[] = [];
+  for (const part of parts) {
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
+    const n = Number(part);
+    if (n < 0 || n > 255) return null;
+    bytes.push(n);
+  }
+  return [bytes[0], bytes[1], bytes[2], bytes[3]];
+}
+
+function parseIpv6ToBytes(rawIp: string): Uint8Array | null {
+  const cleaned = rawIp.trim().toLowerCase();
+  if (!cleaned || cleaned.includes('%')) return null;
+  const dblIdx = cleaned.indexOf('::');
+  if (dblIdx !== -1 && cleaned.indexOf('::', dblIdx + 2) !== -1) return null;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const tokens = side.split(':');
+    const hextets: number[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i];
+      if (!tok) return null;
+      if (tok.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        const v4 = parseCanonicalIpv4Bytes(tok);
+        if (!v4) return null;
+        hextets.push((v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+        hextets.push(parseInt(tok, 16));
+      }
+    }
+    return hextets;
+  };
+
+  let hextets: number[];
+  if (dblIdx === -1) {
+    const parsed = parseSide(cleaned);
+    if (!parsed || parsed.length !== 8) return null;
+    hextets = parsed;
+  } else {
+    const leftStr = cleaned.slice(0, dblIdx);
+    const rightStr = cleaned.slice(dblIdx + 2);
+    const left = parseSide(leftStr);
+    const right = parseSide(rightStr);
+    if (!left || !right) return null;
+    if (rightStr.includes('.') && leftStr.includes('.')) return null;
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    hextets = [...left, ...new Array<number>(missing).fill(0), ...right];
+  }
+
+  if (hextets.length !== 8) return null;
+  const out = new Uint8Array(16);
+  for (let i = 0; i < 8; i += 1) {
+    out[i * 2] = (hextets[i] >> 8) & 0xff;
+    out[i * 2 + 1] = hextets[i] & 0xff;
+  }
+  return out;
+}
+
+function isAllowedLanIpv4Bytes(bytes: [number, number, number, number]): { allowed: boolean; reason?: string } {
+  const [a, b, c, d] = bytes;
+  if (a === 127) {
+    return { allowed: false, reason: 'Alamat loopback IPv4 (127.0.0.0/8) diblokir.' };
+  }
+  if (a === 0) {
+    return { allowed: false, reason: 'Alamat unspecified IPv4 (0.0.0.0/8) diblokir.' };
+  }
+  if (a === 169 && b === 254) {
+    return { allowed: false, reason: 'Alamat link-local / metadata IPv4 (169.254.0.0/16) diblokir.' };
+  }
+  if (a === 100 && b >= 64 && b <= 127) {
+    return { allowed: false, reason: 'Alamat CGNAT / metadata (100.64.0.0/10) diblokir.' };
+  }
+  if (a >= 224) {
+    return { allowed: false, reason: 'Alamat multicast/reserved/broadcast IPv4 diblokir.' };
+  }
+  // Strict LAN Printer Allowlist: RFC1918 private LAN subnets only
+  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) {
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    reason: `IPv4 ${a}.${b}.${c}.${d} berada di luar subnet LAN privat printer (10/8, 172.16/12, 192.168/16).`,
+  };
+}
+
+function isAllowedLanIpAddress(rawIp: string): { allowed: boolean; canonicalIp: string; family: 4 | 6; reason?: string } {
+  let clean = String(rawIp ?? '').trim();
+  if (clean.startsWith('[') && clean.endsWith(']')) {
+    clean = clean.slice(1, -1);
+  }
+  const v4 = parseCanonicalIpv4Bytes(clean);
+  if (v4) {
+    const check = isAllowedLanIpv4Bytes(v4);
+    return {
+      allowed: check.allowed,
+      canonicalIp: v4.join('.'),
+      family: 4,
+      reason: check.reason,
+    };
+  }
+  const v6 = parseIpv6ToBytes(clean);
+  if (v6) {
+    const isAllZero = v6.every((b) => b === 0);
+    if (isAllZero) {
+      return { allowed: false, canonicalIp: clean.toLowerCase(), family: 6, reason: 'Alamat unspecified IPv6 (::) diblokir.' };
+    }
+    const isLoopbackV6 = v6.slice(0, 15).every((b) => b === 0) && v6[15] === 1;
+    if (isLoopbackV6) {
+      return { allowed: false, canonicalIp: clean.toLowerCase(), family: 6, reason: 'Alamat loopback IPv6 (::1) diblokir.' };
+    }
+    const isV4Mapped =
+      v6.slice(0, 10).every((b) => b === 0) && v6[10] === 0xff && v6[11] === 0xff;
+    if (isV4Mapped) {
+      const mapped: [number, number, number, number] = [v6[12], v6[13], v6[14], v6[15]];
+      const check = isAllowedLanIpv4Bytes(mapped);
+      return {
+        allowed: check.allowed,
+        canonicalIp: clean.toLowerCase(),
+        family: 6,
+        reason: check.allowed ? undefined : `IPv4-mapped IPv6 (${clean}) ditolak: ${check.reason}`,
+      };
+    }
+    const isV4Compatible = v6.slice(0, 12).every((b) => b === 0);
+    if (isV4Compatible) {
+      return { allowed: false, canonicalIp: clean.toLowerCase(), family: 6, reason: 'Alamat IPv4-compatible IPv6 diblokir.' };
+    }
+    if (v6[0] === 0xff) {
+      return { allowed: false, canonicalIp: clean.toLowerCase(), family: 6, reason: 'Alamat multicast IPv6 (ff00::/8) diblokir.' };
+    }
+    if (v6[0] === 0xfe && (v6[1] & 0xc0) === 0x80) {
+      return { allowed: false, canonicalIp: clean.toLowerCase(), family: 6, reason: 'Alamat link-local IPv6 (fe80::/10) diblokir.' };
+    }
+    // Block NAT64 (64:ff9b::/96), 6to4 (2002::/16), Teredo (2001:0000::/32)
+    if (
+      (v6[0] === 0x00 && v6[1] === 0x64 && v6[2] === 0xff && v6[3] === 0x9b) ||
+      (v6[0] === 0x20 && v6[1] === 0x02) ||
+      (v6[0] === 0x20 && v6[1] === 0x01 && v6[2] === 0x00 && v6[3] === 0x00)
+    ) {
+      return { allowed: false, canonicalIp: clean.toLowerCase(), family: 6, reason: 'Alamat IPv6 transisi/tunneling (NAT64/6to4/Teredo) diblokir.' };
+    }
+    // Block AWS IPv6 IMDS fd00:ec2::254
+    const isAwsV6Imds =
+      v6[0] === 0xfd &&
+      v6[1] === 0x00 &&
+      v6[2] === 0x0e &&
+      v6[3] === 0xc2 &&
+      v6.slice(4, 14).every((b) => b === 0) &&
+      v6[14] === 0x02 &&
+      v6[15] === 0x54;
+    if (isAwsV6Imds) {
+      return { allowed: false, canonicalIp: clean.toLowerCase(), family: 6, reason: 'Alamat metadata cloud IPv6 diblokir.' };
+    }
+    // Allow IPv6 Unique Local Address (fc00::/7) for local LAN printers
+    if ((v6[0] & 0xfe) === 0xfc) {
+      return { allowed: true, canonicalIp: clean.toLowerCase(), family: 6 };
+    }
+    return {
+      allowed: false,
+      canonicalIp: clean.toLowerCase(),
+      family: 6,
+      reason: `Alamat IPv6 ${clean} berada di luar rentang LAN ULA (fc00::/7).`,
+    };
+  }
+  return { allowed: false, canonicalIp: clean, family: 4, reason: 'Format IP tidak valid.' };
+}
+
+function isSuspiciousNumericIpv4Literal(host: string): boolean {
+  const lower = host.toLowerCase();
+  if (/^\d+$/.test(lower)) return true; // decimal integer IP e.g. 2130706433
+  if (/^0x[0-9a-f]+$/.test(lower)) return true; // hex integer IP e.g. 0x7f000001
+  const parts = lower.split('.');
+  if (parts.length >= 2 && parts.length <= 4 && parts.every((p) => /^(0x[0-9a-f]+|0[0-7]+|\d+)$/.test(p))) {
+    // Any short form (e.g. 127.1), hex segment, or leading-zero octal segment (e.g. 0177.0.0.1)
+    if (parts.length !== 4) return true;
+    if (parts.some((p) => p.startsWith('0x') || (p.length > 1 && p.startsWith('0')))) return true;
+  }
+  return false;
+}
+
+function isDisallowedPrinterHostname(lowerHost: string): boolean {
+  const clean = lowerHost.replace(/\.+$/, '');
+  if (!clean) return true;
+  if (
+    clean === 'localhost' ||
+    clean.endsWith('.localhost') ||
+    clean === 'localhost.localdomain' ||
+    clean.endsWith('.localhost.localdomain') ||
+    clean === 'ip6-localhost' ||
+    clean === 'ip6-loopback' ||
+    clean === 'metadata.google.internal' ||
+    clean === 'metadata' ||
+    clean === 'metadata.azure.internal' ||
+    clean === 'instance-data'
+  ) {
+    return true;
+  }
   return false;
 }
 
 export function validatePrinterTcpInputSync(
   hostRaw: string,
   portRaw: number | undefined
-): { host: string; port: number } {
-  const host = String(hostRaw ?? '').trim();
-  if (!host || host.length > 180 || /[\s/@\\]/.test(host)) {
-    throw new Error('Alamat IP / host printer TCP tidak valid.');
-  }
-  const lowerHost = host.toLowerCase();
+): { host: string; port: number; isIpLiteral: boolean; family?: 4 | 6 } {
+  const raw = String(hostRaw ?? '').trim();
   if (
-    lowerHost === 'metadata.google.internal' ||
-    lowerHost === 'metadata' ||
-    isDisallowedMetadataOrPrivateRiskIp(lowerHost)
+    !raw ||
+    raw.length > 180 ||
+    /[\s/@\\?#\x00-\x1f\x7f%]/.test(raw)
   ) {
+    throw new Error('Alamat IP / host printer TCP tidak valid atau mengandung karakter terlarang.');
+  }
+
+  const isBracketed = raw.startsWith('[') || raw.endsWith(']');
+  let host = raw;
+  if (isBracketed) {
+    if (!(raw.startsWith('[') && raw.endsWith(']'))) {
+      throw new Error('Format alamat IPv6 printer tidak valid (kurung siku tidak seimbang).');
+    }
+    host = raw.slice(1, -1).trim();
+    if (!parseIpv6ToBytes(host)) {
+      throw new Error('Format alamat IPv6 printer tidak valid.');
+    }
+  } else if (raw.includes(':')) {
+    // Reject embedded host:port strings while still permitting unbracketed canonical IPv6 literals
+    if (!parseIpv6ToBytes(raw)) {
+      throw new Error('Alamat host printer TCP tidak boleh menyertakan :port atau format IPv6 tidak valid.');
+    }
+  }
+
+  const lowerHost = host.toLowerCase();
+  if (isDisallowedPrinterHostname(lowerHost)) {
     throw new Error(`Target TCP printer "${host}" diblokir oleh kebijakan keamanan.`);
+  }
+
+  if (isSuspiciousNumericIpv4Literal(host)) {
+    throw new Error(`Format IP numerik non-kanonik ("${host}") diblokir oleh kebijakan keamanan.`);
+  }
+
+  const canonicalV4 = parseCanonicalIpv4Bytes(host);
+  const canonicalV6 = !canonicalV4 ? parseIpv6ToBytes(host) : null;
+  const isIpLiteral = Boolean(canonicalV4 || canonicalV6);
+
+  if (isIpLiteral) {
+    const check = isAllowedLanIpAddress(host);
+    if (!check.allowed) {
+      throw new Error(`Target TCP printer "${host}" diblokir: ${check.reason || 'alamat tidak diizinkan.'}`);
+    }
+  } else {
+    // Must be a syntactically valid DNS hostname (RFC 1123 labels)
+    const strippedTrailing = host.replace(/\.$/, '');
+    if (
+      !strippedTrailing ||
+      strippedTrailing.length > 180 ||
+      !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/.test(
+        strippedTrailing
+      )
+    ) {
+      throw new Error('Format hostname printer TCP tidak valid.');
+    }
   }
 
   const port = Math.floor(Number(portRaw ?? 9100));
@@ -179,33 +418,83 @@ export function validatePrinterTcpInputSync(
   if (!Number.isFinite(port) || port < 1 || port > 65535 || (port < 1024 && !allowedWellKnown.has(port))) {
     throw new Error(`Port TCP ${port} diblokir / tidak diizinkan. Gunakan port printer (9100/9101/9102/515/631) atau >= 1024.`);
   }
-  return { host, port };
+  return {
+    host,
+    port,
+    isIpLiteral,
+    family: canonicalV4 ? 4 : canonicalV6 ? 6 : undefined,
+  };
 }
+
+export type PrinterDnsLookupAllFn = (
+  hostname: string
+) => Promise<Array<{ address: string; family: number }>>;
 
 export async function validateSafePrinterTcpTarget(
   hostRaw: string,
-  portRaw: number
-): Promise<{ host: string; port: number }> {
-  const { host, port } = validatePrinterTcpInputSync(hostRaw, portRaw);
+  portRaw: number,
+  lookupAllFn?: PrinterDnsLookupAllFn
+): Promise<{ host: string; resolvedIp: string; family: 4 | 6; port: number }> {
+  const { host, port, isIpLiteral, family } = validatePrinterTcpInputSync(hostRaw, portRaw);
 
-  if (net.isIP(host) === 0) {
-    try {
-      const resolved = await dns.lookup(host);
-      if (isDisallowedMetadataOrPrivateRiskIp(resolved.address)) {
-        throw new Error(`Host "${host}" meresolusi ke IP yang diblokir (${resolved.address}).`);
-      }
-    } catch (err) {
-      if (err instanceof Error && err.message.includes('diblokir')) {
-        throw err;
-      }
-      // Allow DNS errors to surface on actual socket connect cleanly
+  if (isIpLiteral) {
+    const check = isAllowedLanIpAddress(host);
+    if (!check.allowed) {
+      throw new Error(`Target TCP printer "${host}" diblokir: ${check.reason}`);
+    }
+    return {
+      host,
+      resolvedIp: check.canonicalIp,
+      family: family ?? check.family,
+      port,
+    };
+  }
+
+  let records: Array<{ address: string; family: number }>;
+  try {
+    records = lookupAllFn
+      ? await lookupAllFn(host)
+      : await dns.lookup(host, { all: true, verbatim: true });
+  } catch (err) {
+    throw new Error(
+      `Resolusi DNS host printer "${host}" gagal (fail-closed): ${
+        err instanceof Error ? err.message : 'DNS lookup error'
+      }`
+    );
+  }
+
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error(`Host printer "${host}" tidak menghasilkan alamat IP yang valid.`);
+  }
+
+  let selected: { canonicalIp: string; family: 4 | 6 } | null = null;
+  for (const rec of records) {
+    const addr = String(rec?.address ?? '').trim();
+    const check = isAllowedLanIpAddress(addr);
+    if (!check.allowed) {
+      throw new Error(
+        `Host "${host}" meresolusi ke IP yang diblokir (${addr}): ${check.reason || 'tidak diizinkan.'}`
+      );
+    }
+    if (!selected) {
+      selected = { canonicalIp: check.canonicalIp, family: check.family };
     }
   }
-  return { host, port };
+
+  if (!selected) {
+    throw new Error(`Host printer "${host}" tidak memiliki alamat LAN yang valid.`);
+  }
+
+  return {
+    host,
+    resolvedIp: selected.canonicalIp,
+    family: selected.family,
+    port,
+  };
 }
 
 export async function sendRawTcpBuffer(
-  host: string,
+  hostOrIp: string,
   port: number,
   payload: Buffer,
   timeoutMs = 4500
@@ -224,7 +513,7 @@ export async function sendRawTcpBuffer(
       resolve({ ok, latencyMs: Math.max(1, Date.now() - start), error });
     };
 
-    const socket = net.createConnection({ host, port });
+    const socket = net.createConnection({ host: hostOrIp, port });
     socket.setTimeout(timeoutMs);
 
     socket.once('connect', () => {
@@ -242,28 +531,43 @@ export async function sendRawTcpBuffer(
     });
 
     socket.once('timeout', () => {
-      finish(false, `Koneksi TCP ke ${host}:${port} timeout (${timeoutMs} ms).`);
+      finish(false, `Koneksi TCP ke ${hostOrIp}:${port} timeout (${timeoutMs} ms).`);
     });
 
     socket.once('error', (err) => {
-      finish(false, `Koneksi TCP ke ${host}:${port} gagal: ${err.message}`);
+      finish(false, `Koneksi TCP ke ${hostOrIp}:${port} gagal: ${err.message}`);
     });
   });
+}
+
+export interface BusinessPrinterEngineDeps {
+  lookupAll?: PrinterDnsLookupAllFn;
+  sendTcp?: (
+    resolvedIp: string,
+    port: number,
+    payload: Buffer,
+    timeoutMs: number
+  ) => Promise<{ ok: boolean; latencyMs: number; error?: string }>;
 }
 
 export class BusinessPrinterEngine {
   private readonly engine: BusinessStoreEngine;
   private readonly logger: StructuredBotLogger;
   private readonly telemetryBus?: CoreTelemetryBus;
+  private readonly lookupAll?: PrinterDnsLookupAllFn;
+  private readonly sendTcp: NonNullable<BusinessPrinterEngineDeps['sendTcp']>;
 
   constructor(
     engine: BusinessStoreEngine,
     logger: StructuredBotLogger,
-    telemetryBus?: CoreTelemetryBus
+    telemetryBus?: CoreTelemetryBus,
+    deps?: BusinessPrinterEngineDeps
   ) {
     this.engine = engine;
     this.logger = logger;
     this.telemetryBus = telemetryBus;
+    this.lookupAll = deps?.lookupAll;
+    this.sendTcp = deps?.sendTcp ?? ((ip, port, payload, timeoutMs) => sendRawTcpBuffer(ip, port, payload, timeoutMs));
   }
 
   private emitTelemetry(
@@ -482,9 +786,13 @@ export class BusinessPrinterEngine {
       };
     }
 
-    // TCP_LAN real socket connect test (writes empty probe only)
-    const { host, port } = await validateSafePrinterTcpTarget(printer.tcpHost || '', printer.tcpPort || 9100);
-    const probe = await sendRawTcpBuffer(host, port, Buffer.alloc(0), 4000);
+    // TCP_LAN real socket connect test (writes empty probe only, pinned to validated resolved IP)
+    const { host, resolvedIp, port } = await validateSafePrinterTcpTarget(
+      printer.tcpHost || '',
+      printer.tcpPort || 9100,
+      this.lookupAll
+    );
+    const probe = await this.sendTcp(resolvedIp, port, Buffer.alloc(0), 4000);
     const updated =
       this.engine.updatePrinterRuntimeStatus(printer.id, {
         status: probe.ok ? 'ONLINE' : 'ERROR',
@@ -879,11 +1187,12 @@ export class BusinessPrinterEngine {
     const now = Date.now();
     if (printer.connectionType === 'TCP_LAN') {
       try {
-        const { host, port } = await validateSafePrinterTcpTarget(
+        const { resolvedIp, port } = await validateSafePrinterTcpTarget(
           printer.tcpHost || '',
-          printer.tcpPort || 9100
+          printer.tcpPort || 9100,
+          this.lookupAll
         );
-        const res = await sendRawTcpBuffer(host, port, escposBuffer, 5000);
+        const res = await this.sendTcp(resolvedIp, port, escposBuffer, 5000);
         if (res.ok) {
           job.status = 'PRINTED';
           job.printedAtMs = Date.now();

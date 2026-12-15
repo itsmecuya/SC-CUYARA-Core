@@ -282,12 +282,25 @@ test('End-to-end local Owner PIN, sensitive re-auth, #DASBOR LAN server, token r
         const hostSensJson = (await hostSensNoReauth.json()) as { code?: string };
         assert.equal(hostSensJson.code, 'OWNER_REAUTH_REQUIRED');
 
-        // 9. LAN client ALSO cannot bypass OWNER_REAUTH_REQUIRED on sensitive routes
+        // 9. LAN client ALSO cannot bypass Owner PIN (401) or OWNER_REAUTH_REQUIRED (403) on sensitive routes
+        const lanLockedRes = await fetch(`${lanBase}/api/bot/ai/settings`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-cuyara-dashboard-token': lanToken,
+          },
+          body: JSON.stringify({ enabled: false }),
+        });
+        assert.equal(lanLockedRes.status, 401);
+        const lanLockedJson = (await lanLockedRes.json()) as { code?: string };
+        assert.equal(lanLockedJson.code, 'OWNER_LOCKED');
+
         const lanSensNoReauth = await fetch(`${lanBase}/api/bot/ai/settings`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
             'x-cuyara-dashboard-token': lanToken,
+            'x-cuyara-owner-token': setupJson.ownerToken,
           },
           body: JSON.stringify({ enabled: false }),
         });

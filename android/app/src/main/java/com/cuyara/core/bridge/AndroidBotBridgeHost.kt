@@ -20,6 +20,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -99,27 +101,130 @@ class AndroidBotBridgeHost(
         }
     }
 
-    private fun validateTcpPrinterTarget(host: String, port: Int): String? {
-        val cleanHost = host.trim()
-        if (cleanHost.isEmpty()) return "Host/IP printer tidak boleh kosong."
-        if (port < 1 || port > 65535) return "Port TCP printer tidak valid ($port)."
-        if (port < 1024 && !ALLOWED_PRINTER_PRIVILEGED_PORTS.contains(port)) {
-            return "Port $port diblokir demi keamanan. Gunakan port printer standar (mis. 9100)."
-        }
+    private data class ValidatedTcpPrinterTarget(
+        val address: InetAddress?,
+        val error: String?
+    )
+
+    private fun isDisallowedLiteralSyntax(cleanHost: String): Boolean {
         val lower = cleanHost.lowercase()
-        if (lower == "169.254.169.254" || lower == "100.100.100.200" || lower == "metadata.google.internal") {
-            return "Host metadata internal diblokir demi keamanan."
+        val unbracketed = if (lower.startsWith("[") && lower.endsWith("]") && lower.length > 2) {
+            lower.substring(1, lower.length - 1)
+        } else {
+            lower
+        }
+        val stripped = unbracketed.trimEnd('.')
+        if (stripped.isEmpty()) return true
+        if (
+            stripped == "localhost" ||
+            stripped.endsWith(".localhost") ||
+            stripped == "localhost.localdomain" ||
+            stripped.endsWith(".localhost.localdomain") ||
+            stripped == "ip6-localhost" ||
+            stripped == "ip6-loopback" ||
+            stripped == "metadata.google.internal" ||
+            stripped == "metadata" ||
+            stripped == "metadata.azure.internal" ||
+            stripped == "instance-data"
+        ) {
+            return true
+        }
+        // Reject integer, hex, octal, and short IPv4 notations (e.g., 2130706433, 0x7f000001, 0177.0.0.1, 127.1)
+        if (Regex("^\\d+$").matches(unbracketed) || Regex("^0x[0-9a-f]+$").matches(unbracketed)) {
+            return true
+        }
+        val dotParts = unbracketed.split('.')
+        if (dotParts.size in 2..4 && dotParts.all { Regex("^(0x[0-9a-f]+|0[0-7]+|\\d+)$").matches(it) }) {
+            if (dotParts.size != 4) return true
+            if (dotParts.any { it.startsWith("0x") || (it.length > 1 && it.startsWith("0")) }) return true
+        }
+        return false
+    }
+
+    private fun isAllowedLanInetAddress(addr: InetAddress): Boolean {
+        if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress || addr.isMulticastAddress) {
+            return false
+        }
+        return when (addr) {
+            is Inet4Address -> {
+                val raw = addr.address
+                if (raw.size != 4) return false
+                val b0 = raw[0].toInt() and 0xFF
+                val b1 = raw[1].toInt() and 0xFF
+                b0 == 10 || (b0 == 172 && b1 in 16..31) || (b0 == 192 && b1 == 168)
+            }
+            is Inet6Address -> {
+                val raw = addr.address
+                if (raw.size != 16) return false
+                val b0 = raw[0].toInt() and 0xFF
+                val b1 = raw[1].toInt() and 0xFF
+                val b2 = raw[2].toInt() and 0xFF
+                val b3 = raw[3].toInt() and 0xFF
+                // Block IPv4-mapped / IPv4-compatible IPv6 if not normalized to Inet4Address
+                val isV4Compatible = (0..11).all { raw[it].toInt() == 0 }
+                val isV4Mapped = (0..9).all { raw[it].toInt() == 0 } &&
+                    (raw[10].toInt() and 0xFF) == 0xFF &&
+                    (raw[11].toInt() and 0xFF) == 0xFF
+                if (isV4Compatible || isV4Mapped) return false
+                // Block NAT64 (64:ff9b::/96), 6to4 (2002::/16), Teredo (2001::/32)
+                if ((b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B) ||
+                    (b0 == 0x20 && b1 == 0x02) ||
+                    (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00)
+                ) {
+                    return false
+                }
+                // Block AWS IPv6 IMDS fd00:ec2::254
+                val isAwsImds = b0 == 0xFD && b1 == 0x00 && b2 == 0x0E && b3 == 0xC2 &&
+                    (4..13).all { raw[it].toInt() == 0 } &&
+                    (raw[14].toInt() and 0xFF) == 0x02 &&
+                    (raw[15].toInt() and 0xFF) == 0x54
+                if (isAwsImds) return false
+                // Allow IPv6 ULA (fc00::/7) only
+                (b0 and 0xFE) == 0xFC
+            }
+            else -> false
+        }
+    }
+
+    private fun validateTcpPrinterTarget(host: String, port: Int): ValidatedTcpPrinterTarget {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty() || cleanHost.length > 180 || Regex("[\\s/@\\\\?#%\\x00-\\x1F\\x7F]").containsMatchIn(cleanHost)) {
+            return ValidatedTcpPrinterTarget(null, "Alamat IP / host printer TCP tidak valid atau mengandung karakter terlarang.")
+        }
+        if (port < 1 || port > 65535) {
+            return ValidatedTcpPrinterTarget(null, "Port TCP printer tidak valid ($port).")
+        }
+        if (port < 1024 && !ALLOWED_PRINTER_PRIVILEGED_PORTS.contains(port)) {
+            return ValidatedTcpPrinterTarget(null, "Port $port diblokir demi keamanan. Gunakan port printer standar (mis. 9100).")
+        }
+        if (isDisallowedLiteralSyntax(cleanHost)) {
+            return ValidatedTcpPrinterTarget(null, "Target TCP printer ($cleanHost) diblokir oleh kebijakan keamanan.")
+        }
+        val normalizedHost = if (cleanHost.startsWith("[") && cleanHost.endsWith("]") && cleanHost.length > 2) {
+            cleanHost.substring(1, cleanHost.length - 1)
+        } else {
+            cleanHost
         }
         return try {
-            val addr = InetAddress.getByName(cleanHost)
-            val ip = addr.hostAddress ?: ""
-            if (ip.startsWith("169.254.") || addr.isAnyLocalAddress || addr.isMulticastAddress) {
-                "Alamat IP printer ($ip) tidak diizinkan."
-            } else {
-                null
+            val allAddrs = InetAddress.getAllByName(normalizedHost)
+            if (allAddrs.isEmpty()) {
+                return ValidatedTcpPrinterTarget(null, "Host printer ($normalizedHost) tidak menghasilkan alamat IP yang valid.")
             }
-        } catch (_: Throwable) {
-            null
+            for (addr in allAddrs) {
+                if (!isAllowedLanInetAddress(addr)) {
+                    val ipLabel = addr.hostAddress ?: normalizedHost
+                    return ValidatedTcpPrinterTarget(
+                        null,
+                        "Alamat IP printer ($ipLabel) berada di luar jaringan LAN privat dan diblokir demi keamanan."
+                    )
+                }
+            }
+            ValidatedTcpPrinterTarget(allAddrs[0], null)
+        } catch (err: Throwable) {
+            ValidatedTcpPrinterTarget(
+                null,
+                "Resolusi DNS / validasi host printer gagal (fail-closed): ${err.message ?: "unknown error"}"
+            )
         }
     }
 
@@ -308,9 +413,13 @@ class AndroidBotBridgeHost(
                     val base64Payload = params.optString("base64Payload", "").trim()
                     val timeoutMs = params.optInt("timeoutMs", 4500).coerceIn(1000, 15000)
 
-                    val validationError = validateTcpPrinterTarget(host, port)
-                    if (validationError != null) {
-                        resolveRpc(requestId, ok = false, payload = JSONObject.quote(validationError))
+                    val validation = validateTcpPrinterTarget(host, port)
+                    if (validation.error != null || validation.address == null) {
+                        resolveRpc(
+                            requestId,
+                            ok = false,
+                            payload = JSONObject.quote(validation.error ?: "Target TCP printer tidak valid.")
+                        )
                         return
                     }
                     if (base64Payload.isEmpty()) {
@@ -321,7 +430,7 @@ class AndroidBotBridgeHost(
                     val startedAt = System.currentTimeMillis()
                     Socket().use { tcpSocket ->
                         tcpSocket.soTimeout = timeoutMs
-                        tcpSocket.connect(InetSocketAddress(host, port), timeoutMs)
+                        tcpSocket.connect(InetSocketAddress(validation.address, port), timeoutMs)
                         val out = tcpSocket.getOutputStream()
                         out.write(bytes)
                         out.flush()

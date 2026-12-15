@@ -134,27 +134,117 @@ class AppStorageLayout(context: Context) {
         return false
     }
 
-    fun deleteAuthSession(): Boolean {
+    companion object {
+        private val SCOPED_ID_REGEX = Regex("^[a-zA-Z0-9_-]{1,64}$")
+    }
+
+    fun isValidScopedId(id: String): Boolean = SCOPED_ID_REGEX.matches(id)
+
+    private fun isSafeChildOrEqual(root: File, target: File): Boolean {
+        return try {
+            val rootPath = root.canonicalFile.toPath()
+            val targetPath = target.canonicalFile.toPath()
+            targetPath == rootPath || targetPath.startsWith(rootPath)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun wipeBotDirectoryAuthArtifacts(botRoot: File): Boolean {
+        if (!botRoot.exists() || !botRoot.isDirectory) return true
+        if (!isSafeChildOrEqual(filesRoot, botRoot)) return false
         var allOk = true
-        if (authDir.exists()) {
-            allOk = allOk && authDir.deleteRecursively()
-        }
-        authDir.mkdirs()
 
-        val embeddedAuth = File(botDataDir, "auth_info_baileys")
-        if (embeddedAuth.exists()) {
-            allOk = allOk && embeddedAuth.deleteRecursively()
+        val directAuth = File(botRoot, "auth_info_baileys")
+        if (directAuth.exists()) {
+            allOk = directAuth.deleteRecursively() && allOk
         }
 
-        val sessionsDir = File(botDataDir, "sessions")
-        if (sessionsDir.exists() && sessionsDir.isDirectory) {
-            for (child in sessionsDir.listFiles() ?: emptyArray()) {
-                val nsAuth = File(child, "auth_info_baileys")
-                if (nsAuth.exists()) {
-                    allOk = allOk && nsAuth.deleteRecursively()
+        val nestedSessions = File(botRoot, "sessions")
+        if (nestedSessions.exists() && nestedSessions.isDirectory) {
+            for (child in nestedSessions.listFiles() ?: emptyArray()) {
+                if (!child.isDirectory) continue
+                val childAuth = File(child, "auth_info_baileys")
+                if (childAuth.exists()) {
+                    allOk = childAuth.deleteRecursively() && allOk
+                }
+                for (sub in child.listFiles() ?: emptyArray()) {
+                    if (sub.isFile && sub.name.startsWith("session-") && sub.name.endsWith(".lock")) {
+                        allOk = sub.delete() && allOk
+                    }
                 }
             }
         }
+
+        for (entry in botRoot.listFiles() ?: emptyArray()) {
+            if (entry.isFile && entry.name.startsWith("session-") && entry.name.endsWith(".lock")) {
+                allOk = entry.delete() && allOk
+            }
+        }
         return allOk
+    }
+
+    fun deleteBotAuthSession(botId: String, ownerUserId: String = "admin"): Boolean {
+        if (!isValidScopedId(botId) || !isValidScopedId(ownerUserId)) {
+            return false
+        }
+        var allOk = true
+        val targetRoot = when {
+            ownerUserId == "admin" && botId == "default" -> {
+                if (authDir.exists()) {
+                    allOk = authDir.deleteRecursively() && allOk
+                }
+                authDir.mkdirs()
+                botDataDir
+            }
+            ownerUserId == "admin" -> File(File(botDataDir, "bots"), botId)
+            else -> File(File(File(File(botDataDir, "users"), ownerUserId), "bots"), botId)
+        }
+        if (!isSafeChildOrEqual(filesRoot, targetRoot)) {
+            return false
+        }
+        allOk = wipeBotDirectoryAuthArtifacts(targetRoot) && allOk
+        return allOk
+    }
+
+    fun deleteAuthSession(): Boolean {
+        var allOk = true
+        if (authDir.exists()) {
+            allOk = authDir.deleteRecursively() && allOk
+        }
+        if (!authDir.exists()) {
+            allOk = authDir.mkdirs() && allOk
+        }
+
+        // Wipe default core_data auth, sessions/*, and session-*.lock files (without touching global-config/bots/users/owner-lock)
+        allOk = wipeBotDirectoryAuthArtifacts(botDataDir) && allOk
+
+        // Wipe multi-bot sessions under core_data/bots/<botId>/
+        val botsDir = File(botDataDir, "bots")
+        if (botsDir.exists() && botsDir.isDirectory) {
+            for (botChild in botsDir.listFiles() ?: emptyArray()) {
+                if (botChild.isDirectory) {
+                    allOk = wipeBotDirectoryAuthArtifacts(botChild) && allOk
+                }
+            }
+        }
+
+        // Wipe multi-tenant bot sessions under core_data/users/<userId>/bots/<botId>/
+        val usersDir = File(botDataDir, "users")
+        if (usersDir.exists() && usersDir.isDirectory) {
+            for (userChild in usersDir.listFiles() ?: emptyArray()) {
+                if (!userChild.isDirectory) continue
+                val userBotsDir = File(userChild, "bots")
+                if (userBotsDir.exists() && userBotsDir.isDirectory) {
+                    for (botChild in userBotsDir.listFiles() ?: emptyArray()) {
+                        if (botChild.isDirectory) {
+                            allOk = wipeBotDirectoryAuthArtifacts(botChild) && allOk
+                        }
+                    }
+                }
+            }
+        }
+
+        return allOk && !hasSavedAuthSession()
     }
 }

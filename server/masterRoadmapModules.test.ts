@@ -522,9 +522,20 @@ test('CORE-REMOTE-CONTROL-01 & CORE-AI-ASSISTANT-01: LAN scopes, pairing lifecyc
         const issued = (await issueRes.json()) as { token: string; record: { scope: string } };
         assert.equal(issued.record.scope, 'READ_ONLY');
 
-        // READ_ONLY token can GET /api/bots
-        const roRead = await fetch(`${lanBase}/api/bots`, {
+        // READ_ONLY token without Owner PIN token must be rejected (401 OWNER_LOCKED)
+        const roLocked = await fetch(`${lanBase}/api/bots`, {
           headers: { 'x-cuyara-dashboard-token': issued.token },
+        });
+        assert.equal(roLocked.status, 401);
+        const roLockedBody = (await roLocked.json()) as { code?: string };
+        assert.equal(roLockedBody.code, 'OWNER_LOCKED');
+
+        // READ_ONLY token WITH Owner session token can GET /api/bots
+        const roRead = await fetch(`${lanBase}/api/bots`, {
+          headers: {
+            'x-cuyara-dashboard-token': issued.token,
+            'x-cuyara-owner-token': setupJson.ownerToken,
+          },
         });
         assert.equal(roRead.status, 200);
 
@@ -534,6 +545,7 @@ test('CORE-REMOTE-CONTROL-01 & CORE-AI-ASSISTANT-01: LAN scopes, pairing lifecyc
           headers: {
             'Content-Type': 'application/json',
             'x-cuyara-dashboard-token': issued.token,
+            'x-cuyara-owner-token': setupJson.ownerToken,
           },
           body: JSON.stringify({ botId: 'default' }),
         });
@@ -569,9 +581,12 @@ test('CORE-REMOTE-CONTROL-01 & CORE-AI-ASSISTANT-01: LAN scopes, pairing lifecyc
         const claimed = (await claimRes.json()) as { token: string; record: { scope: string } };
         assert.equal(claimed.record.scope, 'OPERATOR');
 
-        // Paired OPERATOR token can read system telemetry
+        // Paired OPERATOR token WITH Owner session can read system telemetry
         const opTelemetry = await fetch(`${lanBase}/api/system/telemetry`, {
-          headers: { 'x-cuyara-dashboard-token': claimed.token },
+          headers: {
+            'x-cuyara-dashboard-token': claimed.token,
+            'x-cuyara-owner-token': setupJson.ownerToken,
+          },
         });
         assert.equal(opTelemetry.status, 200);
 
@@ -598,7 +613,10 @@ test('CORE-REMOTE-CONTROL-01 & CORE-AI-ASSISTANT-01: LAN scopes, pairing lifecyc
         assert.equal(revokePairRes.status, 200);
 
         const afterRevoke = await fetch(`${lanBase}/api/bots`, {
-          headers: { 'x-cuyara-dashboard-token': claimed.token },
+          headers: {
+            'x-cuyara-dashboard-token': claimed.token,
+            'x-cuyara-owner-token': setupJson.ownerToken,
+          },
         });
         assert.equal(afterRevoke.status, 401);
 

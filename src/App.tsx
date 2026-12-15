@@ -1552,8 +1552,9 @@ export default function App() {
     !isMock &&
     Boolean(
       ownerSecurity &&
-        !ownerSecurity.isLanClient &&
         (ownerSecurity.lockFileUnreadable ||
+          ownerSecurity.storageMode === 'KEYSTORE_FAILED' ||
+          ownerSecurity.keystoreAvailable === false ||
           (ownerSecurity.configured && ownerSecurity.locked))
     );
 

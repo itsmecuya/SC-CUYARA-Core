@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { StructuredBotLogger } from './logger.ts';
 import { StoreManager } from './storeManager.ts';
-import { sanitizeEscPosText } from './businessPrinterEngine.ts';
+import { BusinessPrinterEngine, sanitizeEscPosText, sendRawTcpBuffer } from './businessPrinterEngine.ts';
 import { startCuyaraServer } from '../server.ts';
 
 function makeTempDir(prefix: string): string {
@@ -70,14 +70,21 @@ async function startMockTcpPrinterServer(): Promise<{
   };
 }
 
-test('CORE-PRINTER-01: ESC/POS 58mm/80mm/Custom rendering, XSS-safe A4 invoice, SSRF blocking, loopback TCP dispatch, failure safety & reprint invariance', async () => {
+test('CORE-PRINTER-01: ESC/POS 58mm/80mm/Custom rendering, XSS-safe A4 invoice, SSRF loopback blocking, LAN TCP dispatch, failure safety & reprint invariance', async () => {
   const dir = makeTempDir('cuyara-prt-');
   const mockPrinter = await startMockTcpPrinterServer();
   try {
     const logger = new StructuredBotLogger();
     const mgr = new StoreManager(dir, logger);
     const engine = mgr.getEngine();
-    const printerEngine = mgr.getPrinterEngine();
+    const printerEngine = new BusinessPrinterEngine(engine, logger, undefined, {
+      sendTcp: async (resolvedIp, port, payload, timeoutMs) => {
+        if (resolvedIp === '192.168.1.55') {
+          return sendRawTcpBuffer('127.0.0.1', port, payload, timeoutMs);
+        }
+        return { ok: false, latencyMs: 1, error: 'connect ECONNREFUSED' };
+      },
+    });
     const store = engine.getActiveStore();
     const branch = engine.createStore({ name: 'Cabang Printer B', code: 'PRTB' }, 'owner', 'OWNER');
 
@@ -116,13 +123,30 @@ test('CORE-PRINTER-01: ESC/POS 58mm/80mm/Custom rendering, XSS-safe A4 invoice, 
     const stockBeforePrint = engine.findProductByQuery('PRT-LATTE', store.id)?.stock;
     assert.equal(stockBeforePrint, 8);
 
-    // Register real loopback TCP printer (58mm, QR + autoCut + cashDrawer)
+    // Loopback TCP printer (127.0.0.1) MUST be rejected under P1 SSRF policy
+    assert.throws(
+      () =>
+        printerEngine.upsertPrinter(
+          {
+            storeId: store.id,
+            name: 'Blocked Loopback Printer',
+            connectionType: 'TCP_LAN',
+            tcpHost: '127.0.0.1',
+            tcpPort: mockPrinter.port,
+          },
+          'owner',
+          'OWNER'
+        ),
+      /diblokir/i
+    );
+
+    // Register RFC1918 LAN TCP printer (58mm, QR + autoCut + cashDrawer)
     const tcpPrinter = printerEngine.upsertPrinter(
       {
         storeId: store.id,
         name: 'Kasir TCP 58mm',
         connectionType: 'TCP_LAN',
-        tcpHost: '127.0.0.1',
+        tcpHost: '192.168.1.55',
         tcpPort: mockPrinter.port,
         isDefault: true,
         template: {
@@ -161,7 +185,7 @@ test('CORE-PRINTER-01: ESC/POS 58mm/80mm/Custom rendering, XSS-safe A4 invoice, 
             storeId: store.id,
             name: 'Bad Port Printer',
             connectionType: 'TCP_LAN',
-            tcpHost: '127.0.0.1',
+            tcpHost: '192.168.1.55',
             tcpPort: 22,
           },
           'owner',
@@ -198,7 +222,7 @@ test('CORE-PRINTER-01: ESC/POS 58mm/80mm/Custom rendering, XSS-safe A4 invoice, 
     assert.equal(prevCustom.columns, 24);
     assert.ok(prevCustom.receiptText.split('\n').every((l) => l.length <= 24));
 
-    // Dispatch real TCP ESC/POS print job
+    // Dispatch real TCP ESC/POS print job (transport DI maps 192.168.1.55 to mockPrinter)
     const txBefore = engine.getCenterSnapshot(store.id).transactions.length;
     const ordersBefore = engine.getCenterSnapshot(store.id).orders.length;
 
@@ -251,14 +275,14 @@ test('CORE-PRINTER-01: ESC/POS 58mm/80mm/Custom rendering, XSS-safe A4 invoice, 
       /bukan milik toko|akses ditolak|tidak ditemukan/i
     );
 
-    // Unreachable TCP port: records FAILED gracefully without throwing or corrupting order/stock
+    // Unreachable LAN TCP port: records FAILED gracefully without throwing or corrupting order/stock
     const deadPrinter = printerEngine.upsertPrinter(
       {
         storeId: store.id,
         name: 'Offline TCP Printer',
         connectionType: 'TCP_LAN',
-        tcpHost: '127.0.0.1',
-        tcpPort: 59997,
+        tcpHost: '192.168.1.250',
+        tcpPort: 9100,
       },
       'owner',
       'OWNER'
@@ -278,9 +302,8 @@ test('CORE-PRINTER-01: ESC/POS 58mm/80mm/Custom rendering, XSS-safe A4 invoice, 
   }
 });
 
-test('CORE-PRINTER-02: HTTP /api/business/printers/* RBAC enforcement, TCP dispatch & Bluetooth ack flow', async () => {
+test('CORE-PRINTER-02: HTTP /api/business/printers/* RBAC enforcement, loopback SSRF rejection & Bluetooth ack flow', async () => {
   const dir = makeTempDir('cuyara-prt-http-');
-  const mockPrinter = await startMockTcpPrinterServer();
   const localRpcToken = crypto.randomBytes(16).toString('hex');
 
   await withEnv(
@@ -332,21 +355,47 @@ test('CORE-PRINTER-02: HTTP /api/business/printers/* RBAC enforcement, TCP dispa
         });
         assert.equal(cashierCreateRes.status, 403);
 
-        // 3. OWNER creates TCP printer & Bluetooth SPP printer
+        // 3. OWNER blocked from registering loopback TCP printer (400 SSRF rejection)
+        const loopbackCreateRes = await fetch(`${base}/api/business/printers`, {
+          method: 'POST',
+          headers: { ...baseHeaders, 'x-business-role': 'OWNER' },
+          body: JSON.stringify({
+            storeId,
+            name: 'Blocked Loopback TCP',
+            connectionType: 'TCP_LAN',
+            tcpHost: '127.0.0.1',
+            tcpPort: 9100,
+          }),
+        });
+        assert.equal(loopbackCreateRes.status, 400);
+
+        // 4. OWNER creates RFC1918 TCP printer, SYSTEM_PDF printer & Bluetooth SPP printer
         const tcpCreateRes = await fetch(`${base}/api/business/printers`, {
           method: 'POST',
           headers: { ...baseHeaders, 'x-business-role': 'OWNER' },
           body: JSON.stringify({
             storeId,
-            name: 'HTTP Loopback TCP',
+            name: 'Kasir LAN TCP',
             connectionType: 'TCP_LAN',
-            tcpHost: '127.0.0.1',
-            tcpPort: mockPrinter.port,
-            isDefault: true,
+            tcpHost: '192.168.1.55',
+            tcpPort: 9100,
           }),
         });
         assert.equal(tcpCreateRes.status, 200);
         const tcpData = (await tcpCreateRes.json()) as { printer: { id: string } };
+
+        const pdfCreateRes = await fetch(`${base}/api/business/printers`, {
+          method: 'POST',
+          headers: { ...baseHeaders, 'x-business-role': 'OWNER' },
+          body: JSON.stringify({
+            storeId,
+            name: 'A4 System PDF',
+            connectionType: 'SYSTEM_PDF',
+            isDefault: true,
+          }),
+        });
+        assert.equal(pdfCreateRes.status, 200);
+        const pdfData = (await pdfCreateRes.json()) as { printer: { id: string } };
 
         const btCreateRes = await fetch(`${base}/api/business/printers`, {
           method: 'POST',
@@ -362,9 +411,9 @@ test('CORE-PRINTER-02: HTTP /api/business/printers/* RBAC enforcement, TCP dispa
         assert.equal(btCreateRes.status, 200);
         const btData = (await btCreateRes.json()) as { printer: { id: string } };
 
-        // 4. Test connection on TCP loopback printer
+        // 5. Test connection on SYSTEM_PDF printer returns ONLINE
         const connRes = await fetch(
-          `${base}/api/business/printers/${encodeURIComponent(tcpData.printer.id)}/test-connection`,
+          `${base}/api/business/printers/${encodeURIComponent(pdfData.printer.id)}/test-connection`,
           {
             method: 'POST',
             headers: { ...baseHeaders, 'x-business-role': 'CASHIER' },
@@ -376,7 +425,7 @@ test('CORE-PRINTER-02: HTTP /api/business/printers/* RBAC enforcement, TCP dispa
         assert.equal(connJson.ok, true);
         assert.equal(connJson.printer.status, 'ONLINE');
 
-        // 5. AUDITOR blocked from printer:print (403)
+        // 6. AUDITOR blocked from printer:print (403)
         const auditorPrintRes = await fetch(
           `${base}/api/business/printers/${encodeURIComponent(tcpData.printer.id)}/test-print`,
           {
@@ -387,7 +436,7 @@ test('CORE-PRINTER-02: HTTP /api/business/printers/* RBAC enforcement, TCP dispa
         );
         assert.equal(auditorPrintRes.status, 403);
 
-        // 6. CASHIER permitted to test-print Bluetooth job (QUEUED) & acknowledge native completion (/ack)
+        // 7. CASHIER permitted to test-print Bluetooth job (QUEUED) & acknowledge native completion (/ack)
         const btPrintRes = await fetch(
           `${base}/api/business/printers/${encodeURIComponent(btData.printer.id)}/test-print`,
           {
@@ -419,6 +468,5 @@ test('CORE-PRINTER-02: HTTP /api/business/printers/* RBAC enforcement, TCP dispa
       }
     }
   );
-  await mockPrinter.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });

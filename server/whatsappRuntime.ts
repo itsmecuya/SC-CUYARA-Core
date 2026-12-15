@@ -5549,10 +5549,13 @@ export class WhatsAppBotRuntime {
   }
 
   async deleteSession(): Promise<void> {
+    this.clearTimers();
     this.sessionEverConnected = false;
     this.sameProcessDisconnectObserved = false;
     this.pendingStartupRecoveryCause = null;
     this.pendingDisconnectAtForRecoveryMs = null;
+    this.desiredState = 'STOPPED';
+    this.reconnectAttempts = 0;
     this.persistStoppedByUser(true);
     this.runtimeState = 'STOPPED';
     this.credsOwnerEpoch += 1;
@@ -5565,6 +5568,7 @@ export class WhatsAppBotRuntime {
       }
     }
     await this.closeCurrentSocket('Delete Session');
+    await this.flushPendingCredsSave();
     await this.authManager.flushWrites();
     this.authManager.clearAllAuthFiles();
     this.newsletterAutoFollow.resetForNewPairing();
@@ -5577,9 +5581,12 @@ export class WhatsAppBotRuntime {
     this.connectedName = null;
     this.connectedJid = null;
     this.connectedSinceMs = null;
+    this.lastDisconnectedAtMs = null;
+    this.lastDisconnectReason = null;
     this.lastError = null;
     this.connectionState = 'LOGGED_OUT';
     this.detailedState = 'logged_out';
+    this.persistLifecycleSnapshot();
     this.emitStatusUpdate();
     this.logger.push(
       'WARN',

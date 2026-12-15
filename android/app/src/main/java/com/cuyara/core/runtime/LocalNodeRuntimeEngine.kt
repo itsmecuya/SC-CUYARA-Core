@@ -26,6 +26,9 @@ class LocalNodeRuntimeEngine(
     private val extractor: RuntimeAssetExtractor,
     private val localAuthToken: String,
     private val keystoreMasterKeyBase64: String,
+    private val keystoreStatus: String = if (keystoreMasterKeyBase64.isNotBlank()) "OK" else "KEYSTORE_FAILED",
+    private val keystoreErrorCode: String = "NONE",
+    private val keystoreDiagnostic: String? = null,
     private val onStateChanged: (State, Int, String?) -> Unit
 ) {
 
@@ -349,6 +352,10 @@ class LocalNodeRuntimeEngine(
             put("crashLoopLocked", consecutiveRapidCrashes >= MAX_CONSECUTIVE_RAPID_CRASHES)
             put("cpuCores", Runtime.getRuntime().availableProcessors())
             put("freeStorageMb", freeStorageMb)
+            put("keystoreAvailable", keystoreStatus == "OK" && keystoreMasterKeyBase64.isNotBlank())
+            put("keystoreStatus", keystoreStatus)
+            put("keystoreErrorCode", keystoreErrorCode)
+            put("keystoreDiagnostic", keystoreDiagnostic ?: JSONObject.NULL)
             put("runtimeEngine", "Javet 6.0.4 (Node.js arm64-v8a)")
         }
     }
@@ -680,7 +687,13 @@ class LocalNodeRuntimeEngine(
             put("CUYARA_RUNTIME_INSTANCE_ID", instanceId)
             put("CUYARA_BOOT_REASON", effectiveBootReason)
             put("CUYARA_BOOT_RECOVERY_STATUS", bootRecoveryStatus)
-            if (keystoreMasterKeyBase64.isNotBlank()) {
+            put("CUYARA_STRICT_KEYSTORE", "1")
+            put("CUYARA_KEYSTORE_STATUS", keystoreStatus)
+            put("CUYARA_KEYSTORE_ERROR_CODE", keystoreErrorCode)
+            if (!keystoreDiagnostic.isNullOrBlank()) {
+                put("CUYARA_KEYSTORE_DIAGNOSTIC", keystoreDiagnostic)
+            }
+            if (keystoreStatus == "OK" && keystoreMasterKeyBase64.isNotBlank()) {
                 put("CUYARA_KEYSTORE_MASTER_KEY", keystoreMasterKeyBase64)
             }
             val deviceTzId = java.util.TimeZone.getDefault().id

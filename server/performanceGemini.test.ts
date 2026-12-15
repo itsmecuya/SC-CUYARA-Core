@@ -537,34 +537,66 @@ test('LAN clients have maskedKey redacted and cannot modify, test, delete, or re
         assert.equal(hostGetAi.lanRestricted, false);
         assert.ok(hostGetAi.providers.gemini.maskedKey.length > 0);
 
-        // LAN GET redacts maskedKey to '' on both /bot/ai/settings & /bot/gemini-auto-reply
+        // LAN GET without ownerToken fails closed (401 OWNER_LOCKED)
         const lanHeaders = {
           'Content-Type': 'application/json',
           'x-cuyara-dashboard-token': lanToken,
         };
+        const lanLockedRes = await fetch(`${lanBase}/api/bot/ai/settings`, { headers: lanHeaders });
+        assert.equal(lanLockedRes.status, 401);
+        assert.equal(((await lanLockedRes.json()) as { code?: string }).code, 'OWNER_LOCKED');
+
+        // LAN GET WITH ownerToken redacts maskedKey to '' on both /bot/ai/settings & /bot/gemini-auto-reply
+        const lanUnlockedHeaders = {
+          ...lanHeaders,
+          'x-cuyara-owner-token': setupJson.ownerToken,
+        };
         const lanGetAi = (await (
-          await fetch(`${lanBase}/api/bot/ai/settings`, { headers: lanHeaders })
+          await fetch(`${lanBase}/api/bot/ai/settings`, { headers: lanUnlockedHeaders })
         ).json()) as { lanRestricted?: boolean; providers: { gemini: { maskedKey: string; configured: boolean } } };
         assert.equal(lanGetAi.lanRestricted, true);
         assert.equal(lanGetAi.providers.gemini.configured, true);
         assert.equal(lanGetAi.providers.gemini.maskedKey, '');
 
         const lanGetAuto = (await (
-          await fetch(`${lanBase}/api/bot/gemini-auto-reply`, { headers: lanHeaders })
+          await fetch(`${lanBase}/api/bot/gemini-auto-reply`, { headers: lanUnlockedHeaders })
         ).json()) as { apiConfigured: boolean; maskedKey: string };
         assert.equal(lanGetAuto.apiConfigured, true);
         assert.equal(lanGetAuto.maskedKey, '');
 
-        // Even WITH reauth header, LAN cannot set apiKey, test, delete, or reset
+        // Even WITH reauth header, #dasbor OPERATOR token is blocked from AI config by LAN_SCOPE_FORBIDDEN,
+        // and even ADMIN_LAN is blocked from reading/setting/testing/deleting/resetting API keys (LAN_KEY_ACCESS_BLOCKED)
         const lanWithReauth = {
           ...lanHeaders,
           'x-cuyara-owner-token': setupJson.ownerToken,
           'x-cuyara-owner-reauth': setupJson.reauthToken,
         };
 
-        const lanPutKey = await fetch(`${lanBase}/api/bot/ai/settings`, {
+        const opPutKey = await fetch(`${lanBase}/api/bot/ai/settings`, {
           method: 'PUT',
           headers: lanWithReauth,
+          body: JSON.stringify({ provider: 'gemini', apiKey: makeFakeGeminiKey('EVIL') }),
+        });
+        assert.equal(opPutKey.status, 403);
+        assert.equal(((await opPutKey.json()) as { code?: string }).code, 'LAN_SCOPE_FORBIDDEN');
+
+        const issueAdminLan = await fetch(`${hostBase}/api/dashboard/lan/tokens`, {
+          method: 'POST',
+          headers: ownerAuthHeaders,
+          body: JSON.stringify({ label: 'Admin LAN Key Check', scope: 'ADMIN_LAN', autoStart: false }),
+        });
+        assert.equal(issueAdminLan.status, 200);
+        const adminLanToken = ((await issueAdminLan.json()) as { token: string }).token;
+        const adminLanWithReauth = {
+          'Content-Type': 'application/json',
+          'x-cuyara-dashboard-token': adminLanToken,
+          'x-cuyara-owner-token': setupJson.ownerToken,
+          'x-cuyara-owner-reauth': setupJson.reauthToken,
+        };
+
+        const lanPutKey = await fetch(`${lanBase}/api/bot/ai/settings`, {
+          method: 'PUT',
+          headers: adminLanWithReauth,
           body: JSON.stringify({ provider: 'gemini', apiKey: makeFakeGeminiKey('EVIL') }),
         });
         assert.equal(lanPutKey.status, 403);
@@ -572,7 +604,7 @@ test('LAN clients have maskedKey redacted and cannot modify, test, delete, or re
 
         const lanTestKey = await fetch(`${lanBase}/api/bot/ai/test`, {
           method: 'POST',
-          headers: lanWithReauth,
+          headers: adminLanWithReauth,
           body: JSON.stringify({ provider: 'gemini' }),
         });
         assert.equal(lanTestKey.status, 403);
@@ -580,14 +612,14 @@ test('LAN clients have maskedKey redacted and cannot modify, test, delete, or re
 
         const lanDelKey = await fetch(`${lanBase}/api/bot/ai/settings/gemini`, {
           method: 'DELETE',
-          headers: lanWithReauth,
+          headers: adminLanWithReauth,
         });
         assert.equal(lanDelKey.status, 403);
         assert.equal(((await lanDelKey.json()) as { code?: string }).code, 'LAN_KEY_ACCESS_BLOCKED');
 
         const lanReset = await fetch(`${lanBase}/api/bot/ai/reset`, {
           method: 'POST',
-          headers: lanWithReauth,
+          headers: adminLanWithReauth,
         });
         assert.equal(lanReset.status, 403);
         assert.equal(((await lanReset.json()) as { code?: string }).code, 'LAN_KEY_ACCESS_BLOCKED');

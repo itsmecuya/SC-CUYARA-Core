@@ -403,18 +403,27 @@ export class MultiBotManager {
     return scope;
   }
 
+  private assertValidScopedId(rawId: string, label: string): string {
+    const clean = String(rawId ?? '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(clean)) {
+      throw new Error(`Identifier ${label} tidak valid.`);
+    }
+    return clean;
+  }
+
   private getWorkspaceDirForBot(botId: string, ownerUserId = 'admin'): string {
-    const cleanUid = String(ownerUserId || 'admin').replace(/[^a-zA-Z0-9_-]/g, '_') || 'admin';
+    const safeBotId = this.assertValidScopedId(botId, 'botId');
+    const cleanUid = this.assertValidScopedId(ownerUserId || 'admin', 'ownerUserId');
     if (cleanUid !== 'admin') {
       const tenant = this.getTenantScope(cleanUid);
       const userBotsRoot = resolveSafeSubpath(tenant.rootDir, 'bots');
       fs.mkdirSync(userBotsRoot, { recursive: true });
-      return resolveSafeSubpath(userBotsRoot, botId);
+      return resolveSafeSubpath(userBotsRoot, safeBotId);
     }
-    if (botId === 'default') return this.storageRootDir;
+    if (safeBotId === 'default') return this.storageRootDir;
     const botsRoot = resolveSafeSubpath(this.storageRootDir, 'bots');
     fs.mkdirSync(botsRoot, { recursive: true });
-    return resolveSafeSubpath(botsRoot, botId);
+    return resolveSafeSubpath(botsRoot, safeBotId);
   }
 
   private createRuntimeForRecord(rec: StoredBotRecord): WhatsAppBotRuntime {
@@ -601,13 +610,14 @@ export class MultiBotManager {
   }
 
   assertBotOwnership(botId: string, userId: string): StoredBotRecord {
-    const rec = this.registryRecords.find((b) => b.id === botId);
+    const safeBotId = this.assertValidScopedId(botId, 'botId');
+    const rec = this.registryRecords.find((b) => b.id === safeBotId);
     if (!rec) {
-      throw new Error(`Bot "${botId}" tidak ditemukan.`);
+      throw new Error(`Bot "${safeBotId}" tidak ditemukan.`);
     }
     const owner = rec.ownerUserId || 'admin';
     if (owner !== userId) {
-      throw new BotAccessDeniedError(`Akses ditolak: bot "${botId}" bukan milik akun Anda.`);
+      throw new BotAccessDeniedError(`Akses ditolak: bot "${safeBotId}" bukan milik akun Anda.`);
     }
     return rec;
   }
@@ -892,46 +902,61 @@ export class MultiBotManager {
   }
 
   async deleteBotSession(botId: string): Promise<BotRuntimeInfo> {
-    const runtime = this.getRuntime(botId);
+    const safeBotId = this.assertValidScopedId(botId, 'botId');
+    const rec = this.registryRecords.find((b) => b.id === safeBotId);
+    if (!rec) {
+      throw new Error(`Bot "${safeBotId}" tidak ditemukan.`);
+    }
+    const runtime = this.runtimes.get(safeBotId);
+    if (!runtime) {
+      throw new Error(`Bot runtime "${safeBotId}" tidak ditemukan.`);
+    }
     await runtime.deleteSession();
+    this.lastBotStates.set(safeBotId, 'LOGGED_OUT');
     return runtime.getInfo();
   }
 
   async removeBot(botId: string): Promise<MultiBotSnapshot> {
-    if (botId === 'default') {
+    const safeBotId = this.assertValidScopedId(botId, 'botId');
+    if (safeBotId === 'default') {
       throw new Error('Bot Utama (default) tidak dapat dihapus; gunakan Delete Session jika ingin reset sesi.');
     }
-    const idx = this.registryRecords.findIndex((b) => b.id === botId);
+    const idx = this.registryRecords.findIndex((b) => b.id === safeBotId);
     if (idx === -1) {
-      throw new Error(`Bot "${botId}" tidak ditemukan.`);
+      throw new Error(`Bot "${safeBotId}" tidak ditemukan.`);
     }
 
     const rec = this.registryRecords[idx];
     const ownerUid = rec.ownerUserId || 'admin';
-    const runtime = this.runtimes.get(botId);
+    const runtime = this.runtimes.get(safeBotId);
     if (runtime) {
+      await runtime.deleteSession();
       await runtime.shutdown();
     }
-    const unsubs = this.runtimeUnsubs.get(botId) ?? [];
+    const unsubs = this.runtimeUnsubs.get(safeBotId) ?? [];
     for (const u of unsubs) u();
-    this.runtimeUnsubs.delete(botId);
-    this.runtimes.delete(botId);
+    this.runtimeUnsubs.delete(safeBotId);
+    this.runtimes.delete(safeBotId);
+    this.lastBotStates.delete(safeBotId);
     this.registryRecords.splice(idx, 1);
 
-    if (this.activeBotId === botId) {
+    if (this.activeBotId === safeBotId) {
       this.activeBotId = 'default';
     }
     this.saveRegistry();
 
-    const workspaceDir = this.getWorkspaceDirForBot(botId, ownerUid);
-    if (fs.existsSync(workspaceDir)) {
+    const workspaceDir = this.getWorkspaceDirForBot(safeBotId, ownerUid);
+    if (workspaceDir !== this.storageRootDir && fs.existsSync(workspaceDir)) {
       fs.rmSync(workspaceDir, { recursive: true, force: true });
+    }
+    if (workspaceDir !== this.storageRootDir && fs.existsSync(workspaceDir)) {
+      throw new Error(`Gagal menghapus seluruh direktori sesi bot "${safeBotId}".`);
     }
 
     const snap = this.getSnapshot();
     this.runtimes
       .get(this.activeBotId)
-      ?.logExternal('WARN', 'SYSTEM', `Bot "${botId}" dihapus permanen dari Multi-Bot.`);
+      ?.logExternal('WARN', 'SYSTEM', `Bot "${safeBotId}" dihapus permanen dari Multi-Bot.`);
     this.emitSnapshotUpdate();
     return snap;
   }

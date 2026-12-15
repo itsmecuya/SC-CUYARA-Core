@@ -64,6 +64,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const hasExistingAccount = Boolean(authStatus?.hasUsers);
   const hasLocalPin = Boolean(ownerSecurity?.configured || authStatus?.localOwnerConfigured);
   const lockFileUnreadable = Boolean(ownerSecurity?.lockFileUnreadable);
+  const keystoreFailed =
+    ownerSecurity?.storageMode === 'KEYSTORE_FAILED' ||
+    ownerSecurity?.keystoreAvailable === false;
+  const keystoreLocalFileWarning =
+    !keystoreFailed &&
+    ownerSecurity?.storageMode === 'LOCAL_KEY_FILE' &&
+    Boolean(ownerSecurity?.keystoreWarning);
   const hasAnyCredential = hasExistingAccount || hasLocalPin || lockFileUnreadable;
   const canSelfRegister = Boolean(
     authStatus?.authEnforced && authStatus.hasUsers && authStatus.allowSelfRegistration
@@ -655,6 +662,46 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
           ) : (
             <div className="space-y-4">
+              {keystoreFailed && (
+                <div className="rounded-xl border border-[#F43F5E]/55 bg-[#F43F5E]/12 p-3.5 text-xs space-y-1.5">
+                  <p className="font-semibold text-[#FB7185] flex items-center gap-2">
+                    <ShieldAlert className="h-4 w-4 shrink-0" />
+                    <span>
+                      Android Keystore Tidak Tersedia / Gagal
+                      {ownerSecurity?.keystoreErrorCode && ownerSecurity.keystoreErrorCode !== 'NONE'
+                        ? ` (${ownerSecurity.keystoreErrorCode})`
+                        : ''}
+                    </span>
+                  </p>
+                  <p className="text-[#94A3B8] leading-relaxed">
+                    {ownerSecurity?.keystoreWarning ||
+                      'Master key hardware Keystore tidak dapat dibuka. Operasi sensitif dan penyimpanan rahasia diblokir secara aman tanpa fallback plaintext.'}
+                  </p>
+                </div>
+              )}
+
+              {keystoreLocalFileWarning && (
+                <div className="rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/10 p-3 text-xs space-y-1">
+                  <p className="font-semibold text-[#FBBF24] flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>Mode Kunci File Lokal (Non-Keystore)</span>
+                  </p>
+                  <p className="text-[#94A3B8] leading-relaxed">{ownerSecurity?.keystoreWarning}</p>
+                </div>
+              )}
+
+              {isLanClient && hasLocalPin && (
+                <div className="rounded-xl border border-[#22D3EE]/35 bg-[#22D3EE]/10 p-3 text-xs space-y-1">
+                  <p className="font-semibold text-[#22D3EE] flex items-center gap-2">
+                    <Lock className="h-4 w-4 shrink-0" />
+                    <span>Verifikasi PIN Owner Diperlukan untuk Sesi LAN (#DASBOR)</span>
+                  </p>
+                  <p className="text-[#94A3B8] leading-relaxed">
+                    Token LAN telah tervalidasi, tetapi akses dashboard tetap memerlukan verifikasi PIN Owner lokal.
+                  </p>
+                </div>
+              )}
+
               {lockFileUnreadable && (
                 <div className="rounded-xl border border-[#F43F5E]/45 bg-[#F43F5E]/10 p-3.5 text-xs space-y-1.5">
                   <p className="font-semibold text-[#FB7185] flex items-center gap-2">

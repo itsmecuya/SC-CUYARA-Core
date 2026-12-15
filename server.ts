@@ -316,6 +316,7 @@ export async function startCuyaraServer(options?: {
         label: opts?.label,
         ttlMinutes: opts?.ttlMinutes,
         botId: opts?.botId,
+        issuedByUserId: opts?.issuedByUserId,
         scope: opts?.scope,
         pairingId: opts?.pairingId,
       });
@@ -360,6 +361,7 @@ export async function startCuyaraServer(options?: {
         deviceLabel: opts?.deviceLabel,
         scope: opts?.scope,
         botId: opts?.botId,
+        issuedByUserId: opts?.issuedByUserId,
         ttlMinutes: opts?.ttlMinutes,
       });
       emitLanTelemetry(
@@ -435,7 +437,10 @@ export async function startCuyaraServer(options?: {
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
-  const wsClients = new Map<WebSocket, { botId: string; userId: string | null; isAlive: boolean }>();
+  const wsClients = new Map<
+    WebSocket,
+    { botId: string; userId: string | null; scopedBotId: string | null; isAlive: boolean }
+  >();
 
   const broadcast = (
     event: { type: string; data: unknown; botId?: string },
@@ -446,6 +451,7 @@ export async function startCuyaraServer(options?: {
     for (const [client, meta] of wsClients.entries()) {
       if (client.readyState !== 1) continue;
       if (ownerUserId && meta.userId && meta.userId !== ownerUserId) continue;
+      if (meta.scopedBotId && targetBotId && meta.scopedBotId !== targetBotId) continue;
       if (!targetBotId || meta.botId === targetBotId) {
         client.send(encoded);
       }
@@ -465,7 +471,14 @@ export async function startCuyaraServer(options?: {
   const unsubMulti = multiBotManager.subscribeSnapshots((snap) => {
     for (const [client, meta] of wsClients.entries()) {
       if (client.readyState !== 1) continue;
-      const scopedSnap = meta.userId ? multiBotManager.getSnapshotForUser(meta.userId) : snap;
+      const baseSnap = meta.userId ? multiBotManager.getSnapshotForUser(meta.userId) : snap;
+      const scopedSnap = meta.scopedBotId
+        ? {
+            ...baseSnap,
+            activeBotId: meta.scopedBotId,
+            bots: baseSnap.bots.filter((b) => b.id === meta.scopedBotId),
+          }
+        : baseSnap;
       client.send(JSON.stringify({ type: 'bots', data: scopedSnap }));
     }
   });
@@ -491,48 +504,62 @@ export async function startCuyaraServer(options?: {
 
   wss.on(
     'connection',
-    (ws: WebSocket, _req: http.IncomingMessage, authUserId: string | null, resolvedBotId: string) => {
+    (
+      ws: WebSocket,
+      _req: http.IncomingMessage,
+      authUserId: string | null,
+      resolvedBotId: string,
+      scopedBotId: string | null
+    ) => {
       const targetRt = multiBotManager.getRuntime(resolvedBotId);
-    const activeBotId = targetRt.getBotId();
-    wsClients.set(ws, { botId: activeBotId, userId: authUserId, isAlive: true });
+      const activeBotId = targetRt.getBotId();
+      wsClients.set(ws, { botId: activeBotId, userId: authUserId, scopedBotId, isAlive: true });
 
-    ws.on('pong', () => {
-      const entry = wsClients.get(ws);
-      if (entry) entry.isAlive = true;
-    });
+      ws.on('pong', () => {
+        const entry = wsClients.get(ws);
+        if (entry) entry.isAlive = true;
+      });
 
-    const botsSnapshot = authUserId
-      ? multiBotManager.getSnapshotForUser(authUserId, activeBotId)
-      : multiBotManager.getSnapshot();
+      const baseSnapshot = authUserId
+        ? multiBotManager.getSnapshotForUser(authUserId, activeBotId)
+        : multiBotManager.getSnapshot();
+      const botsSnapshot = scopedBotId
+        ? {
+            ...baseSnapshot,
+            activeBotId: scopedBotId,
+            bots: baseSnapshot.bots.filter((b) => b.id === scopedBotId),
+          }
+        : baseSnapshot;
 
-    const initialContactsPage = targetRt.queryContactsPaginated({ limit: 50, offset: 0 });
-    const initialMediaPage = targetRt.queryCapturedMediaPaginated({ limit: 50, offset: 0 });
-    const initialTelemetry = multiBotManager
-      .getTelemetryBus()
-      .query({ botId: activeBotId, limit: 60 }).events;
+      const initialContactsPage = targetRt.queryContactsPaginated({ limit: 50, offset: 0 });
+      const initialMediaPage = targetRt.queryCapturedMediaPaginated({ limit: 50, offset: 0 });
+      const initialTelemetry = multiBotManager
+        .getTelemetryBus()
+        .query({ botId: activeBotId, limit: 60 }).events;
 
-    ws.send(
-      JSON.stringify({
-        type: 'snapshot',
-        botId: activeBotId,
-        data: {
-          info: targetRt.getInfo(),
-          config: targetRt.getConfig(),
-          qrData: targetRt.getInfo().lastQrData,
-          logs: targetRt.getLogs().slice(0, 100),
-          contacts: initialContactsPage.items,
-          contactsTotal: initialContactsPage.total,
-          media: initialMediaPage.items,
-          mediaTotal: initialMediaPage.total,
-          botsSnapshot,
-          telemetryEvents: initialTelemetry,
-        },
-      })
-    );
-    ws.on('close', () => {
-      wsClients.delete(ws);
-    });
-  });
+      ws.send(
+        JSON.stringify({
+          type: 'snapshot',
+          botId: activeBotId,
+          data: {
+            info: targetRt.getInfo(),
+            config: targetRt.getConfig(),
+            qrData: targetRt.getInfo().lastQrData,
+            logs: targetRt.getLogs().slice(0, 100),
+            contacts: initialContactsPage.items,
+            contactsTotal: initialContactsPage.total,
+            media: initialMediaPage.items,
+            mediaTotal: initialMediaPage.total,
+            botsSnapshot,
+            telemetryEvents: initialTelemetry,
+          },
+        })
+      );
+      ws.on('close', () => {
+        wsClients.delete(ws);
+      });
+    }
+  );
 
   handleWsUpgrade = (request, socket, head, fromLanServer) => {
     if (fromLanServer && !isPrivateLanIp(request.socket?.remoteAddress)) {
@@ -580,8 +607,8 @@ export async function startCuyaraServer(options?: {
       }
     }
 
-    // If local Owner lock is configured on host loopback (without LAN dashboard token), require owner token
-    if (!fromLanServer && !verifiedDashToken && ownerSecurity.isConfigured()) {
+    // Enforce Local Owner PIN lock consistently across both host loopback and LAN clients
+    if (ownerSecurity.isConfigured()) {
       const ownerHeader =
         typeof request.headers['x-cuyara-owner-token'] === 'string'
           ? request.headers['x-cuyara-owner-token'].trim()
@@ -595,10 +622,18 @@ export async function startCuyaraServer(options?: {
     }
 
     const requestedBotId = parsedUrl.searchParams.get('botId')?.trim() || '';
+    const lanScopedBotId = verifiedDashToken?.botId?.trim() || null;
+    if (lanScopedBotId && requestedBotId && requestedBotId !== lanScopedBotId) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     const enforced = userAuth.isAuthEnforced();
     let authedUserId: string | null = null;
+    let ticketBotId: string | null = null;
 
-    if (enforced && !verifiedDashToken) {
+    if (enforced) {
       const ticket = parsedUrl.searchParams.get('ticket');
       const authHeader = typeof request.headers.authorization === 'string' ? request.headers.authorization : '';
       const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -617,13 +652,31 @@ export async function startCuyaraServer(options?: {
         socket.destroy();
         return;
       }
+      if (lanScopedBotId && ticketResult?.botId && ticketResult.botId !== lanScopedBotId) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (
+        verifiedDashToken &&
+        ((verifiedDashToken.issuedByUserId && authedUser.id !== verifiedDashToken.issuedByUserId) ||
+          (!verifiedDashToken.issuedByUserId && authedUser.role !== 'ADMIN'))
+      ) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       authedUserId = authedUser.id;
+      ticketBotId = ticketResult?.botId?.trim() || null;
     }
 
-    let resolvedBotId = requestedBotId || (authedUserId ? '' : multiBotManager.getActiveBotId() || 'default');
+    const effectiveScopedBotId = lanScopedBotId || ticketBotId;
+    const effectiveRequestedBotId = requestedBotId || effectiveScopedBotId || '';
+    let resolvedBotId =
+      effectiveRequestedBotId || (authedUserId ? '' : multiBotManager.getActiveBotId() || 'default');
     try {
       if (authedUserId) {
-        const userRt = multiBotManager.getRuntimeForUser(requestedBotId || undefined, authedUserId);
+        const userRt = multiBotManager.getRuntimeForUser(effectiveRequestedBotId || undefined, authedUserId);
         resolvedBotId = userRt.getBotId();
       } else {
         resolvedBotId = multiBotManager.getRuntime(resolvedBotId).getBotId();
@@ -634,7 +687,7 @@ export async function startCuyaraServer(options?: {
         socket.destroy();
         return;
       }
-      if (enforced && !verifiedDashToken) {
+      if (enforced || verifiedDashToken || effectiveRequestedBotId) {
         socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
@@ -643,7 +696,7 @@ export async function startCuyaraServer(options?: {
     }
 
     wss.handleUpgrade(request, socket, head, (ws) => {
-      wss.emit('connection', ws, request, authedUserId, resolvedBotId);
+      wss.emit('connection', ws, request, authedUserId, resolvedBotId, effectiveScopedBotId);
     });
   };
 

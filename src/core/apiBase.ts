@@ -51,6 +51,10 @@ export interface LocalOwnerStatusPayload {
   failedAttempts: number;
   lockoutUntilMs: number | null;
   keystoreBacked: boolean;
+  storageMode?: 'ANDROID_KEYSTORE' | 'ENV_SECRET' | 'LOCAL_KEY_FILE' | 'KEYSTORE_FAILED';
+  keystoreAvailable?: boolean;
+  keystoreErrorCode?: string;
+  keystoreWarning?: string | null;
   localModePromptSetup: boolean;
   whatsappRecoveryPending: boolean;
   lockFileUnreadable?: boolean;

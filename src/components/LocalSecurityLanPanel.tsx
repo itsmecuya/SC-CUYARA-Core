@@ -10,12 +10,14 @@ import { controlApiClient } from '../core/controlApiClient';
 import type { LanPermissionScope } from '../core/autoReadStoryTypes';
 import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
 import {
+  AlertTriangle,
   CheckCircle2,
   Copy,
   KeyRound,
   Lock,
   Power,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Wifi,
@@ -324,9 +326,13 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                   Keamanan Owner Lokal
                 </h3>
                 <p className="text-[11px] text-[#94A3B8]">
-                  {ownerStatus?.keystoreBacked
-                    ? 'Terenkripsi Android Keystore (AES-256-GCM)'
-                    : 'Terenkripsi AES-256-GCM lokal · Validasi di runtime'}
+                  {ownerStatus?.storageMode === 'KEYSTORE_FAILED' || ownerStatus?.keystoreAvailable === false
+                    ? 'Android Keystore gagal — penyimpanan rahasia diblokir secara aman'
+                    : ownerStatus?.keystoreBacked
+                      ? 'Terenkripsi Android Keystore (AES-256-GCM)'
+                      : ownerStatus?.storageMode === 'LOCAL_KEY_FILE'
+                        ? 'Peringatan: Menggunakan master key file lokal (tanpa hardware Keystore)'
+                        : 'Terenkripsi AES-256-GCM lokal · Validasi di runtime'}
                 </p>
               </div>
             </div>
@@ -352,6 +358,37 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
               </button>
             </div>
           </div>
+
+          {ownerStatus &&
+            (ownerStatus.storageMode === 'KEYSTORE_FAILED' || ownerStatus.keystoreAvailable === false) && (
+              <div className="rounded-xl border border-[#F43F5E]/50 bg-[#F43F5E]/10 p-3 text-xs space-y-1">
+                <p className="font-semibold text-[#FB7185] flex items-center gap-1.5">
+                  <ShieldAlert className="h-4 w-4 shrink-0" />
+                  <span>
+                    Kegagalan Android Keystore
+                    {ownerStatus.keystoreErrorCode && ownerStatus.keystoreErrorCode !== 'NONE'
+                      ? ` (${ownerStatus.keystoreErrorCode})`
+                      : ''}
+                  </span>
+                </p>
+                <p className="text-[#94A3B8] leading-relaxed">
+                  {ownerStatus.keystoreWarning ||
+                    'Android Keystore gagal membuka master key. Sistem menolak fallback ke file plaintext dan memblokir perubahan rahasia.'}
+                </p>
+              </div>
+            )}
+
+          {ownerStatus &&
+            ownerStatus.storageMode === 'LOCAL_KEY_FILE' &&
+            ownerStatus.keystoreWarning && (
+              <div className="rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/10 p-3 text-xs space-y-1">
+                <p className="font-semibold text-[#FBBF24] flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>Mode Master Key File Lokal</span>
+                </p>
+                <p className="text-[#94A3B8] leading-relaxed">{ownerStatus.keystoreWarning}</p>
+              </div>
+            )}
 
           {ownerStatus && (
             <div className="grid grid-cols-3 gap-2 text-xs">

@@ -706,9 +706,36 @@ export class AuthSessionManager {
   clearAllAuthFiles(): void {
     this.clearEpoch += 1;
     this.backupRecoveryStatus = 'NONE';
+    this.lastAuthSaveAtMs = null;
+
+    this.releaseProcessLock();
+    if (fs.existsSync(this.lockFilePath)) {
+      fs.rmSync(this.lockFilePath, { force: true });
+    }
+
     if (fs.existsSync(this.sessionDir)) {
       fs.rmSync(this.sessionDir, { recursive: true, force: true });
     }
+
+    // Prevent legacy sibling directory from resurrecting deleted default sessions on restart
+    if (this.namespace === 'default' && path.basename(this.storageRootDir) === 'core_data') {
+      const legacyDir = path.join(path.dirname(this.storageRootDir), 'auth_info_baileys');
+      if (legacyDir !== this.sessionDir && fs.existsSync(legacyDir)) {
+        fs.rmSync(legacyDir, { recursive: true, force: true });
+      }
+    }
+
+    if (fs.existsSync(this.sessionDir)) {
+      throw new Error(`Gagal membersihkan direktori sesi auth (${this.sessionDir}).`);
+    }
+    if (fs.existsSync(this.lockFilePath)) {
+      throw new Error(`Gagal menghapus file kunci sesi (${this.lockFilePath}).`);
+    }
+
     fs.mkdirSync(this.sessionDir, { recursive: true });
+    const remaining = fs.readdirSync(this.sessionDir);
+    if (remaining.length > 0) {
+      throw new Error(`Direktori sesi auth masih menyisakan ${remaining.length} artefak setelah dihapus.`);
+    }
   }
 }

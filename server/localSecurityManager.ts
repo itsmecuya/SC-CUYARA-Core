@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveSafeSubpath } from './configManager.ts';
-import { SecretCrypto } from './secretCrypto.ts';
+import {
+  SecretCrypto,
+  SecretCryptoUnavailableError,
+  type SecretCryptoDiagnostics,
+  type SecretCryptoErrorCode,
+  type SecretCryptoStorageMode,
+} from './secretCrypto.ts';
 import type {
   LanPairingChallengeInfo,
   LanPermissionScope,
@@ -58,6 +64,10 @@ export interface LocalOwnerStatus {
   failedAttempts: number;
   lockoutUntilMs: number | null;
   keystoreBacked: boolean;
+  storageMode: SecretCryptoStorageMode;
+  keystoreAvailable: boolean;
+  keystoreErrorCode: SecretCryptoErrorCode;
+  keystoreWarning: string | null;
   localModePromptSetup: boolean;
   whatsappRecoveryPending: boolean;
   lockFileUnreadable?: boolean;
@@ -70,6 +80,7 @@ export interface StoredLanDashboardToken {
   tokenHash: string;
   tokenPreview: string;
   botId?: string;
+  issuedByUserId?: string;
   scope?: LanPermissionScope;
   pairingId?: string;
   createdAtMs: number;
@@ -84,6 +95,7 @@ export interface PublicLanDashboardToken {
   label: string;
   tokenPreview: string;
   botId?: string;
+  issuedByUserId?: string;
   scope: LanPermissionScope;
   pairingId?: string;
   createdAtMs: number;
@@ -131,6 +143,7 @@ export interface LanDashboardController {
     label?: string;
     ttlMinutes?: number;
     botId?: string;
+    issuedByUserId?: string;
     scope?: LanPermissionScope;
     pairingId?: string;
     autoStart?: boolean;
@@ -151,6 +164,7 @@ export interface LanDashboardController {
     deviceLabel?: string;
     scope?: LanPermissionScope;
     botId?: string;
+    issuedByUserId?: string;
     ttlMinutes?: number;
     autoStart?: boolean;
   }) => Promise<{ pairing: LanPairingChallengeInfo; status: LanDashboardStatusSnapshot }>;
@@ -409,6 +423,14 @@ export class LocalOwnerSecurityManager {
     this.lockFileUnreadable = false;
     this.lockFileError = null;
     if (!fs.existsSync(this.lockFilePath)) return null;
+    if (!this.cryptoBox.isAvailable()) {
+      const diag = this.cryptoBox.getDiagnostics();
+      this.lockFileUnreadable = true;
+      this.lockFileError =
+        diag.diagnostic ||
+        'Android Keystore tidak tersedia sehingga berkas keamanan Owner lokal (owner-lock.enc) tidak dapat dibuka.';
+      return null;
+    }
     try {
       const encrypted = fs.readFileSync(this.lockFilePath, 'utf8').trim();
       if (!encrypted) return null;
@@ -416,14 +438,21 @@ export class LocalOwnerSecurityManager {
         const rawJson = this.cryptoBox.decrypt(encrypted);
         const parsed = this.parseDecryptedState(rawJson);
         if (parsed) return parsed;
-      } catch {
-        // Attempt non-destructive migration if previously encrypted with fallback key file
-        const fallbackJson = SecretCrypto.decryptWithFallbackKeyFile(this.storageRootDir, encrypted);
-        if (fallbackJson) {
-          const migrated = this.parseDecryptedState(fallbackJson);
-          if (migrated) {
-            this.saveState(migrated);
-            return migrated;
+      } catch (err) {
+        if (err instanceof SecretCryptoUnavailableError) {
+          this.lockFileUnreadable = true;
+          this.lockFileError = err.message;
+          return null;
+        }
+        // Attempt non-destructive migration ONLY when hardware Android Keystore is genuinely active
+        if (this.cryptoBox.isKeystoreBacked() && this.cryptoBox.isAvailable()) {
+          const fallbackJson = SecretCrypto.decryptWithFallbackKeyFile(this.storageRootDir, encrypted);
+          if (fallbackJson) {
+            const migrated = this.parseDecryptedState(fallbackJson);
+            if (migrated) {
+              this.saveState(migrated);
+              return migrated;
+            }
           }
         }
       }
@@ -593,11 +622,15 @@ export class LocalOwnerSecurityManager {
   }
 
   isKeystoreBacked(): boolean {
-    return (process.env.CUYARA_KEYSTORE_MASTER_KEY || '').trim().length > 0;
+    return this.cryptoBox.isKeystoreBacked();
+  }
+
+  getCryptoDiagnostics(): SecretCryptoDiagnostics {
+    return this.cryptoBox.getDiagnostics();
   }
 
   shouldPromptFirstRunSetup(): boolean {
-    if (this.state || this.lockFileUnreadable || fs.existsSync(this.lockFilePath)) {
+    if (!this.cryptoBox.isAvailable() || this.state || this.lockFileUnreadable || fs.existsSync(this.lockFilePath)) {
       return false;
     }
     return (
@@ -634,7 +667,8 @@ export class LocalOwnerSecurityManager {
     reauthToken?: string | null
   ): LocalOwnerStatus {
     const configured = this.isConfigured();
-    const unlocked = configured ? this.isOwnerSessionValid(ownerToken) : true;
+    const cryptoDiag = this.cryptoBox.getDiagnostics();
+    const unlocked = configured ? this.isOwnerSessionValid(ownerToken) : cryptoDiag.available;
     const reauth = configured ? this.verifyReauth(reauthToken) : { valid: false, expiresAtMs: null };
     const remainingRecoveryCodes = this.state
       ? this.state.recoveryCodes.filter((c) => c.usedAtMs === null).length
@@ -644,8 +678,8 @@ export class LocalOwnerSecurityManager {
     );
     return {
       configured,
-      locked: (configured || this.lockFileUnreadable) && !unlocked,
-      unlocked: !this.lockFileUnreadable && unlocked,
+      locked: (configured || this.lockFileUnreadable || !cryptoDiag.available) && !unlocked,
+      unlocked: !this.lockFileUnreadable && cryptoDiag.available && unlocked,
       reauthValid: reauth.valid,
       reauthExpiresAtMs: reauth.expiresAtMs,
       displayName: this.state?.displayName ?? 'Owner CUYARA',
@@ -653,7 +687,11 @@ export class LocalOwnerSecurityManager {
       failedAttempts: this.failedAttempts,
       lockoutUntilMs:
         this.lockoutUntilMs && Date.now() < this.lockoutUntilMs ? this.lockoutUntilMs : null,
-      keystoreBacked: this.isKeystoreBacked(),
+      keystoreBacked: cryptoDiag.keystoreBacked,
+      storageMode: cryptoDiag.storageMode,
+      keystoreAvailable: cryptoDiag.available,
+      keystoreErrorCode: cryptoDiag.errorCode,
+      keystoreWarning: cryptoDiag.warning,
       localModePromptSetup: this.shouldPromptFirstRunSetup(),
       whatsappRecoveryPending: waPending,
       lockFileUnreadable: this.lockFileUnreadable,
@@ -669,6 +707,7 @@ export class LocalOwnerSecurityManager {
     recoveryCodes: string[];
     displayName: string;
   } {
+    this.cryptoBox.assertAvailable();
     if (this.state || this.lockFileUnreadable || fs.existsSync(this.lockFilePath)) {
       throw new Error(
         this.lockFileUnreadable
@@ -1039,22 +1078,38 @@ export class LanDashboardTokenManager {
     this.pairings = loaded.pairings;
   }
 
+  private storageLoadFailed = false;
+
   private loadState(): { tokens: StoredLanDashboardToken[]; pairings: LanPairingChallengeInfo[] } {
     if (!fs.existsSync(this.filePath)) return { tokens: [], pairings: [] };
+    if (!this.cryptoBox.isAvailable()) {
+      this.storageLoadFailed = true;
+      return { tokens: [], pairings: [] };
+    }
     try {
       const encrypted = fs.readFileSync(this.filePath, 'utf8').trim();
       if (!encrypted) return { tokens: [], pairings: [] };
       const parsed = JSON.parse(this.cryptoBox.decrypt(encrypted)) as Partial<StoredLanTokensFile>;
+      this.storageLoadFailed = false;
       return {
         tokens: Array.isArray(parsed.tokens) ? parsed.tokens.slice(0, 100) : [],
         pairings: Array.isArray(parsed.pairings) ? parsed.pairings.slice(0, 40) : [],
       };
     } catch {
+      this.storageLoadFailed = true;
       return { tokens: [], pairings: [] };
     }
   }
 
   private saveTokens(): void {
+    this.cryptoBox.assertAvailable();
+    if (this.storageLoadFailed && fs.existsSync(this.filePath)) {
+      throw new SecretCryptoUnavailableError(
+        'Berkas token LAN terenkripsi tidak dapat dibaca; penulisan diblokir agar daftar token yang ada tidak tertimpa.',
+        'DECRYPT_FAILED',
+        this.cryptoBox.getStorageMode()
+      );
+    }
     // Keep only most recent 50 tokens and 30 pairings to bound file size
     this.tokens = this.tokens.slice(0, 50);
     this.pairings = this.pairings.slice(0, 30);
@@ -1078,6 +1133,7 @@ export class LanDashboardTokenManager {
       label: rec.label,
       tokenPreview: rec.tokenPreview,
       botId: rec.botId,
+      issuedByUserId: rec.issuedByUserId,
       scope: normalizeLanScope(rec.scope),
       pairingId: rec.pairingId,
       createdAtMs: rec.createdAtMs,
@@ -1095,9 +1151,11 @@ export class LanDashboardTokenManager {
     label?: string;
     ttlMinutes?: number;
     botId?: string;
+    issuedByUserId?: string;
     scope?: LanPermissionScope;
     pairingId?: string;
   }): { token: string; record: PublicLanDashboardToken } {
+    this.cryptoBox.assertAvailable();
     const rawMin = Number(options?.ttlMinutes ?? DEFAULT_LAN_TOKEN_TTL_MIN);
     const ttlMinutes = Number.isFinite(rawMin)
       ? Math.max(MIN_LAN_TOKEN_TTL_MIN, Math.min(MAX_LAN_TOKEN_TTL_MIN, Math.floor(rawMin)))
@@ -1111,6 +1169,7 @@ export class LanDashboardTokenManager {
       tokenHash: sha256Hex(rawToken),
       tokenPreview: `${rawToken.slice(0, 8)}••••${rawToken.slice(-4)}`,
       botId: options?.botId?.trim() || undefined,
+      issuedByUserId: options?.issuedByUserId?.trim() || undefined,
       scope: normalizeLanScope(options?.scope),
       pairingId: options?.pairingId,
       createdAtMs: now,
@@ -1177,8 +1236,10 @@ export class LanDashboardTokenManager {
     deviceLabel?: string;
     scope?: LanPermissionScope;
     botId?: string;
+    issuedByUserId?: string;
     ttlMinutes?: number;
   }): LanPairingChallengeInfo {
+    this.cryptoBox.assertAvailable();
     const rawMin = Number(options?.ttlMinutes ?? DEFAULT_PAIRING_TTL_MIN);
     const ttlMin = Number.isFinite(rawMin) ? Math.max(2, Math.min(60, Math.floor(rawMin))) : DEFAULT_PAIRING_TTL_MIN;
     const now = Date.now();
@@ -1188,6 +1249,7 @@ export class LanDashboardTokenManager {
       deviceLabel: String(options?.deviceLabel ?? '').trim().slice(0, 60) || 'Perangkat LAN Baru',
       scope: normalizeLanScope(options?.scope),
       botId: options?.botId?.trim() || undefined,
+      issuedByUserId: options?.issuedByUserId?.trim() || undefined,
       status: 'PENDING',
       createdAtMs: now,
       expiresAtMs: now + ttlMin * 60_000,
@@ -1208,7 +1270,9 @@ export class LanDashboardTokenManager {
         mutated = true;
       }
     }
-    if (mutated) this.saveTokens();
+    if (mutated && this.cryptoBox.isAvailable() && !this.storageLoadFailed) {
+      this.saveTokens();
+    }
     return this.pairings.map((p) => ({ ...p }));
   }
 
@@ -1221,6 +1285,7 @@ export class LanDashboardTokenManager {
     record: PublicLanDashboardToken;
     pairing: LanPairingChallengeInfo;
   } {
+    this.cryptoBox.assertAvailable();
     const clientIpNorm = normalizeIp(input.clientIp);
     if (input.clientIp && !isPrivateLanIp(input.clientIp)) {
       throw new Error('Klaim pairing hanya diizinkan dari jaringan Wi-Fi / LAN lokal.');
@@ -1258,6 +1323,7 @@ export class LanDashboardTokenManager {
       label: `Pair: ${matched.deviceLabel}`,
       ttlMinutes: DEFAULT_LAN_TOKEN_TTL_MIN,
       botId: matched.botId,
+      issuedByUserId: matched.issuedByUserId,
       scope: matched.scope,
       pairingId: matched.pairingId,
     });

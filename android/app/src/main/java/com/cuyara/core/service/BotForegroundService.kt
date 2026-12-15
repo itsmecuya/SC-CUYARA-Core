@@ -205,17 +205,16 @@ class BotForegroundService : Service() {
         createNotificationChannel()
         registerConnectivityWatcher()
 
-        val keystoreMasterKeyBase64 = try {
-            AndroidKeystoreSecretStore(storageLayout).getOrCreateMasterKeyBase64()
-        } catch (_: Throwable) {
-            ""
-        }
+        val keystoreResolution = AndroidKeystoreSecretStore(storageLayout).resolveOrCreateMasterKey()
 
         runtimeEngine = LocalNodeRuntimeEngine(
             storage = storageLayout,
             extractor = assetExtractor,
             localAuthToken = localAuthToken,
-            keystoreMasterKeyBase64 = keystoreMasterKeyBase64,
+            keystoreMasterKeyBase64 = keystoreResolution.masterKeyBase64,
+            keystoreStatus = if (keystoreResolution.ok) "OK" else "KEYSTORE_FAILED",
+            keystoreErrorCode = keystoreResolution.errorCode.name,
+            keystoreDiagnostic = keystoreResolution.diagnosticMessage,
             onStateChanged = { state, port, errMsg ->
                 handleEngineStateChanged(state, port, errMsg)
             }

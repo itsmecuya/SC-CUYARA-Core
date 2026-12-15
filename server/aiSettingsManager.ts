@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveSafeSubpath } from './configManager.ts';
 import type { StructuredBotLogger } from './logger.ts';
-import { SecretCrypto } from './secretCrypto.ts';
+import {
+  SecretCrypto,
+  SecretCryptoUnavailableError,
+} from './secretCrypto.ts';
 import { validateSafeWebhookUrl } from './ecosystemServices.ts';
 import {
   clearGeminiClientCache,
@@ -80,16 +83,6 @@ function buildDefaultStoredSettings(): StoredAiSettingsFile {
       },
     },
   };
-}
-
-function isKeystoreBackedEnv(): boolean {
-  const b64 = (process.env.CUYARA_KEYSTORE_MASTER_KEY || '').trim();
-  if (!b64) return false;
-  try {
-    return Buffer.from(b64, 'base64').length === 32;
-  } catch {
-    return false;
-  }
 }
 
 export class AiSettingsManager {
@@ -264,9 +257,12 @@ export class AiSettingsManager {
           source: 'encrypted_store',
           maskedKey: entry.maskedKey || '',
           status: 'invalid_key',
-          lastError: `Kunci terenkripsi tidak dapat dibaca (${msg}). Simpan ulang Gemini API Key di Pengaturan AI.`,
+          lastError:
+            err instanceof SecretCryptoUnavailableError
+              ? err.message
+              : `Kunci terenkripsi tidak dapat dibaca (${msg}). Simpan ulang Gemini API Key di Pengaturan AI.`,
           lastCheckedAtMs: Date.now(),
-          keystoreBacked: isKeystoreBackedEnv(),
+          keystoreBacked: this.crypto.isKeystoreBacked(),
         };
       }
     }
@@ -290,7 +286,7 @@ export class AiSettingsManager {
       status,
       lastError,
       lastCheckedAtMs,
-      keystoreBacked: isKeystoreBackedEnv(),
+      keystoreBacked: this.crypto.isKeystoreBacked(),
     };
   }
 
@@ -329,6 +325,7 @@ export class AiSettingsManager {
       };
     }
 
+    const cryptoDiag = this.crypto.getDiagnostics();
     const geminiEntry = providers.gemini;
     return {
       activeProvider: this.state.activeProvider,
@@ -339,7 +336,10 @@ export class AiSettingsManager {
         this.state.activeProvider === 'gemini' &&
         !this.state.providers.gemini.encryptedKey &&
         envGemini,
-      keystoreBacked: isKeystoreBackedEnv(),
+      keystoreBacked: cryptoDiag.keystoreBacked,
+      storageMode: cryptoDiag.storageMode,
+      keystoreErrorCode: cryptoDiag.errorCode,
+      keystoreWarning: cryptoDiag.warning,
       lanRestricted: redactMaskedKey,
       geminiGlobalStatus: {
         configured: Boolean(this.state.enabled && geminiEntry.hasKey),
@@ -501,27 +501,28 @@ export class AiSettingsManager {
         });
         return decrypted;
       } catch (primaryErr) {
-        // Fallback migration: if Android Keystore master key was activated after a file-based key existed,
-        // decrypt with fallback key file and seamlessly re-encrypt with the active Keystore master key.
-        const recovered = SecretCrypto.decryptWithFallbackKeyFile(
-          this.storageRootDir,
-          cipherRef
-        );
-        if (recovered) {
-          entry.encryptedKey = this.crypto.encrypt(recovered);
-          entry.maskedKey = SecretCrypto.maskSecret(recovered);
-          this.decryptedKeyCache.set(providerId, {
-            cipherRef: entry.encryptedKey,
-            envKey,
-            plaintext: recovered,
-          });
-          this.save();
-          this.logger.push(
-            'INFO',
-            'AI',
-            `API Key AI (${providerId}) dimigrasikan ke kunci master terenkripsi terbaru secara otomatis.`
+        // Fallback migration ONLY when hardware-backed Android Keystore is genuinely active & available.
+        if (this.crypto.isKeystoreBacked() && this.crypto.isAvailable()) {
+          const recovered = SecretCrypto.decryptWithFallbackKeyFile(
+            this.storageRootDir,
+            cipherRef
           );
-          return recovered;
+          if (recovered) {
+            entry.encryptedKey = this.crypto.encrypt(recovered);
+            entry.maskedKey = SecretCrypto.maskSecret(recovered);
+            this.decryptedKeyCache.set(providerId, {
+              cipherRef: entry.encryptedKey,
+              envKey,
+              plaintext: recovered,
+            });
+            this.save();
+            this.logger.push(
+              'INFO',
+              'AI',
+              `API Key AI (${providerId}) dimigrasikan ke kunci master terenkripsi terbaru secara otomatis.`
+            );
+            return recovered;
+          }
         }
         this.decryptedKeyCache.delete(providerId);
         throw primaryErr;
