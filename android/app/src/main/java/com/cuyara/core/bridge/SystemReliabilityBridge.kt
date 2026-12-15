@@ -23,8 +23,6 @@ class SystemReliabilityBridge(
     private val onOpenAutostart: () -> Unit,
     private val onOpenOemBattery: () -> Unit,
     private val onOpenAppPermissions: () -> Unit,
-    private val onRequestLocation: () -> Unit,
-    private val onRefreshLocation: () -> Unit,
     private val onGetLocalRuntimeUrl: () -> String,
     private val onGetLocalAuthToken: () -> String,
     private val onGetLocalRuntimeStatusJson: () -> JSONObject,
@@ -89,16 +87,6 @@ class SystemReliabilityBridge(
     @JavascriptInterface
     fun openAppPermissionsSettings() {
         webView.post { onOpenAppPermissions() }
-    }
-
-    @JavascriptInterface
-    fun requestLocationPermission() {
-        webView.post { onRequestLocation() }
-    }
-
-    @JavascriptInterface
-    fun refreshLocation() {
-        webView.post { onRefreshLocation() }
     }
 
     @JavascriptInterface

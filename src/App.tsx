@@ -397,7 +397,6 @@ export default function App() {
   const [, setMediaTicketVersion] = useState(0);
   const autoOpenedWelcomeRef = useRef(false);
   const autoCheckedReliabilityRef = useRef(false);
-  const lastSyncedDeviceCtxRef = useRef<string>('');
 
   // Enforce Session Security Rule: never store WhatsApp session/auth/QR in browser localStorage.
   useEffect(() => {
@@ -629,45 +628,6 @@ export default function App() {
     }, 4 * 60_000);
     return () => window.clearInterval(timer);
   }, [isMock, authUser]);
-
-  useEffect(() => {
-    if (isMock || !(bridge instanceof WebBackendBotBridge) || !backendReachable) {
-      return;
-    }
-    if (authStatus?.authEnforced && authUser?.role !== 'ADMIN') {
-      return;
-    }
-    const label = reliabilityStatus.deviceLocationLabel || 'Lokasi tidak tersedia';
-    const granted = Boolean(reliabilityStatus.locationPermissionGranted);
-    const source: 'ANDROID_GEOCODER' | 'WEB_PREVIEW' | 'NONE' = reliabilityStatus.isNativeAndroid
-      ? granted
-        ? 'ANDROID_GEOCODER'
-        : 'NONE'
-      : granted
-      ? 'WEB_PREVIEW'
-      : 'NONE';
-    const signature = `${source}|${granted}|${label}`;
-    if (lastSyncedDeviceCtxRef.current === signature) {
-      return;
-    }
-    lastSyncedDeviceCtxRef.current = signature;
-    void controlApiClient
-      .updateDeviceContext({
-        locationLabel: label,
-        locationPermissionGranted: granted,
-        source,
-      })
-      .catch(() => {
-        lastSyncedDeviceCtxRef.current = '';
-      });
-  }, [
-    bridge,
-    isMock,
-    backendReachable,
-    reliabilityStatus.isNativeAndroid,
-    reliabilityStatus.locationPermissionGranted,
-    reliabilityStatus.deviceLocationLabel,
-  ]);
 
   useEffect(() => {
     if (!splashDismissed || autoCheckedReliabilityRef.current) {

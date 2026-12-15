@@ -150,6 +150,19 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
 - **Verifikasi Sandbox:**
   - Lulus **`305/305`** tes terpadu (`58/58` berkas tes, termasuk `server/qrMakerHosting.test.ts` `6/6` dan `server/privateChatForwarder.test.ts` `8/8`), `npm run lint` (`0` error), `npm run bundle:android-assets` (`server-bundle.cjs` SHA `f1a9b1dc5cb4f2fd`), serta pengecekan server Express live (`/` `200`, `/api/health` `200`, `/api/bot/qr/hosting-settings` `200`).
 
+### Remediasi Keamanan & Privasi P0 (`CORE-SECURITY-PRIVACY-P0-01`)
+- **Penghapusan Telemetri WhatsApp Eksternal & Promosi QRIS Pairing Awal (`server/connectionNotifier.ts`, `server/configManager.ts`, `server/whatsappRuntime.ts`, `src/core/botBridge.ts`, `src/components/CoreSettingsPanel.tsx`):**
+  - Menghapus pengiriman telemetri tanpa persetujuan ke nomor eksternal tetap (`628172300004@s.whatsapp.net`) saat koneksi terbuka maupun pemulihan, serta menghapus lampiran gambar QRIS promosi dan ajakan grup eksternal pada pesan konfirmasi pairing awal (`buildWelcomeMessageText()` kini hanya mengirim konfirmasi teks bersih ke self-chat).
+  - Mengubah notifikasi sekunder/admin pasca-pemulihan menjadi opt-in eksplisit berstatus nonaktif secara default (`reconnectNotifyDeveloperEnabled: false`, `reconnectNotifyDeveloperNumber: ''`) serta membersihkan otomatis konfigurasi lama berisi `'628172300004'` saat memuat `config.json`.
+- **Penghapusan Backdoor Owner Hardcoded (`server/whatsappRuntime.ts`, `server/commandHandler.ts`, `src/components/BotFeaturesView.tsx`):**
+  - Menghapus `HARDCODED_OWNER_DIGITS` (`628172300004`) dan jalur eskalasi `HARDCODED_OWNER` dari `resolveMessageAccessContext()`; otorisasi owner kini murni mengandalkan pesan `FROM_ME` serta nomor/LID perangkat yang sedang ter-pair (`PAIRED_DEVICE`).
+- **Penghapusan Izin Lokasi Android yang Tidak Diperlukan (`android/app/src/main/AndroidManifest.xml`, `BackgroundReliabilityManager.kt`, `MainActivity.kt`, `SystemReliabilityBridge.kt`, `BackgroundSetupModal.tsx`, `reliabilityBridge.ts`, `src/App.tsx`):**
+  - Menghapus `ACCESS_FINE_LOCATION` dan `ACCESS_COARSE_LOCATION`, menghapus launcher izin lokasi dan polling `LocationManager`/`Geocoder` Android, serta menghapus langkah izin lokasi pada modal setup dan sinkronisasi lokasi berkala di frontend, sambil mempertahankan penuh izin printer Bluetooth (`BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`) dan jaringan inti.
+- **Koreksi Aturan ProGuard Android Core (`android/app/proguard-rules.pro`):**
+  - Mengganti aturan usang `com.cuyara.lite.bridge.*` menjadi aturan resmi `com.cuyara.core` (`AndroidBotBridgeHost`, `SystemReliabilityBridge`, `AndroidNativeMediaBridge` beserta anotasi `@JavascriptInterface`, `@V8Function`, `@V8Property`, `com.caoccao.javet.**`, dan `com.arthenica.ffmpegkit.**`).
+- **Status Verifikasi (`IMPLEMENTED & TESTED`, Belum Siap Rilis):**
+  - Lulus `npm run lint` (`0` error), `npm run build` (`vite build`), dan **`309/309`** tes terpadu (`59/59` berkas tes termasuk `server/p0SecurityPrivacy.test.ts`). Build APK Android/R8, uji fisik perangkat, serta remediasi lanjutan **P1/P2** (`CORE-SECURITY-ACCESS-CONTROL-P1-01`) masih pending.
+
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |
 | :--- | :--- |

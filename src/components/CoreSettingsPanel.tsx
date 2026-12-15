@@ -50,7 +50,7 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
     config.reconnectNotifyOwnerNumber ?? ''
   );
   const [developerNotifyNumberDraft, setDeveloperNotifyNumberDraft] = useState(
-    config.reconnectNotifyDeveloperNumber ?? '628172300004'
+    config.reconnectNotifyDeveloperNumber ?? ''
   );
   const [notifySavedMsg, setNotifySavedMsg] = useState<string | null>(null);
 
@@ -68,8 +68,7 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
     setNotifySavedMsg(null);
     await applyBackendPatch({
       reconnectNotifyOwnerNumber: ownerNotifyNumberDraft.replace(/\D/g, ''),
-      reconnectNotifyDeveloperNumber:
-        developerNotifyNumberDraft.replace(/\D/g, '') || '628172300004',
+      reconnectNotifyDeveloperNumber: developerNotifyNumberDraft.replace(/\D/g, ''),
     });
     setNotifySavedMsg(
       isId
@@ -369,8 +368,8 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
             }
             subtitle={
               isId
-                ? 'Kirim laporan status CONNECTED otomatis ke Owner dan Developer setelah pemulihan dari offline, App Restart, atau Device Reboot (tidak dikirim saat pairing awal).'
-                : 'Automatically notify Owner and Developer on WhatsApp when the bot recovers from offline, App Restart, or Device Reboot (never during initial pairing).'
+                ? 'Kirim laporan status CONNECTED otomatis ke Owner setelah pemulihan dari offline, App Restart, atau Device Reboot (opsional untuk kontak sekunder).'
+                : 'Automatically notify Owner on WhatsApp when the bot recovers from offline, App Restart, or Device Reboot (optional secondary recipient).'
             }
             action={
               notifySavedMsg ? (
@@ -421,11 +420,11 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
               <div className="space-y-2.5 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
                 <label className="flex items-center justify-between gap-2 cursor-pointer">
                   <span className="text-xs font-semibold text-[#F1F5F9]">
-                    {isId ? 'Aktifkan Notifikasi Developer' : 'Notify Developer'}
+                    {isId ? 'Aktifkan Notifikasi Kontak Sekunder (Opsional)' : 'Notify Secondary Contact (Optional)'}
                   </span>
                   <input
                     type="checkbox"
-                    checked={config.reconnectNotifyDeveloperEnabled !== false}
+                    checked={config.reconnectNotifyDeveloperEnabled === true}
                     onChange={(e) =>
                       void applyBackendPatch({
                         reconnectNotifyDeveloperEnabled: e.target.checked,
@@ -440,8 +439,8 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
                     className="mb-1 block text-[11px] font-medium text-[#94A3B8]"
                   >
                     {isId
-                      ? 'Nomor WhatsApp Developer (default: 628172300004)'
-                      : 'Developer WhatsApp Number (default: 628172300004)'}
+                      ? 'Nomor WhatsApp Sekunder / Admin Tambahan (kosong = nonaktif)'
+                      : 'Secondary / Admin WhatsApp Number (blank = disabled)'}
                   </label>
                   <input
                     id="cuyara-reconnect-dev-number"
@@ -449,7 +448,7 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
                     inputMode="numeric"
                     value={developerNotifyNumberDraft}
                     onChange={(e) => setDeveloperNotifyNumberDraft(e.target.value)}
-                    placeholder="628172300004"
+                    placeholder="628xxxxxxxxxx"
                     className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-mono text-xs text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#10B981] focus:outline-none"
                   />
                 </div>
@@ -471,14 +470,14 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
                 variant="ghost"
                 disabled={savingConfig}
                 onClick={() => {
-                  setDeveloperNotifyNumberDraft('628172300004');
+                  setDeveloperNotifyNumberDraft('');
                   void applyBackendPatch({
-                    reconnectNotifyDeveloperEnabled: true,
-                    reconnectNotifyDeveloperNumber: '628172300004',
+                    reconnectNotifyDeveloperEnabled: false,
+                    reconnectNotifyDeveloperNumber: '',
                   });
                 }}
               >
-                {isId ? 'Reset Nomor Developer (628172300004)' : 'Reset Developer Default'}
+                {isId ? 'Nonaktifkan Kontak Sekunder' : 'Disable Secondary Contact'}
               </CoreActionButton>
             </div>
           </form>

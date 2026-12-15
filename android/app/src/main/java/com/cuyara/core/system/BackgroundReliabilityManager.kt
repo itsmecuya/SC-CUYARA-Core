@@ -7,10 +7,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.location.Address
-import android.location.Geocoder
-import android.location.Location
-import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -21,9 +17,6 @@ import com.cuyara.core.R
 import com.cuyara.core.storage.AppStorageLayout
 import org.json.JSONObject
 import java.io.File
-import java.util.Locale
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * Mengelola pemeriksaan dan peluncuran intent sistem Android untuk keandalan latar belakang CUYARA Core.
@@ -199,38 +192,11 @@ class BackgroundReliabilityManager(
     }
 
     fun isLocationPermissionGranted(): Boolean {
-        val coarse = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        val fine = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        return coarse || fine
-    }
-
-    fun hasAskedLocationPermission(): Boolean {
-        return readPrefs().optBoolean("locationPermissionAsked", false)
-    }
-
-    fun markLocationPermissionAsked() {
-        val prefs = readPrefs()
-        if (!prefs.optBoolean("locationPermissionAsked", false)) {
-            prefs.put("locationPermissionAsked", true)
-            writePrefs(prefs)
-        }
+        return false
     }
 
     fun getCachedLocationLabel(): String {
-        val raw = readPrefs().optString("deviceLocationLabel", "").trim()
-        return if (raw.isNotEmpty()) raw else "Lokasi tidak tersedia"
-    }
-
-    private fun saveCachedLocationLabel(label: String) {
-        val prefs = readPrefs()
-        prefs.put("deviceLocationLabel", label)
-        writePrefs(prefs)
+        return "Lokasi tidak tersedia"
     }
 
     fun getBackendUrl(): String {
@@ -252,118 +218,14 @@ class BackgroundReliabilityManager(
         return clean
     }
 
-    private fun formatAddressCityRegion(address: Address?): String? {
-        if (address == null) return null
-        val city = listOfNotNull(address.subAdminArea, address.locality, address.subLocality)
-            .map { it.trim() }
-            .firstOrNull { it.isNotEmpty() }
-        val region = listOfNotNull(address.adminArea, address.countryName)
-            .map { it.trim() }
-            .firstOrNull { it.isNotEmpty() && !it.equals(city, ignoreCase = true) }
-        val parts = listOfNotNull(city, region)
-        if (parts.isEmpty()) return null
-        return parts.joinToString(", ").take(96)
-    }
-
-    fun refreshDeviceLocationLabel(): String {
-        if (!isLocationPermissionGranted()) {
-            saveCachedLocationLabel("Lokasi tidak tersedia")
-            return "Lokasi tidak tersedia"
-        }
-
-        val lm = context.getSystemService(LocationManager::class.java)
-            ?: return getCachedLocationLabel()
-
-        val providers = listOf(
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-            LocationManager.PASSIVE_PROVIDER
-        )
-        var bestLoc: Location? = null
-        for (provider in providers) {
-            try {
-                if (!lm.isProviderEnabled(provider) && provider != LocationManager.PASSIVE_PROVIDER) {
-                    continue
-                }
-                @Suppress("MissingPermission")
-                val candidate = lm.getLastKnownLocation(provider)
-                if (candidate != null && (bestLoc == null || candidate.time > bestLoc.time)) {
-                    bestLoc = candidate
-                }
-            } catch (_: SecurityException) {
-                // Permission can change dynamically
-            } catch (_: Throwable) {
-                // Ignore provider errors cleanly
-            }
-        }
-
-        if (bestLoc == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val activeProvider = when {
-                lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-                lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-                else -> null
-            }
-            if (activeProvider != null) {
-                try {
-                    val locLatch = CountDownLatch(1)
-                    var freshLoc: Location? = null
-                    @Suppress("MissingPermission")
-                    lm.getCurrentLocation(
-                        activeProvider,
-                        null,
-                        context.mainExecutor
-                    ) { locResult ->
-                        freshLoc = locResult
-                        locLatch.countDown()
-                    }
-                    locLatch.await(1500, TimeUnit.MILLISECONDS)
-                    bestLoc = freshLoc
-                } catch (_: Throwable) {
-                    // Fallback gracefully to cached label
-                }
-            }
-        }
-
-        val loc = bestLoc ?: return getCachedLocationLabel()
-        if (!Geocoder.isPresent()) {
-            return getCachedLocationLabel()
-        }
-
-        val resolvedLabel = try {
-            val geocoder = Geocoder(context, Locale("id", "ID"))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                var asyncLabel: String? = null
-                val latch = CountDownLatch(1)
-                geocoder.getFromLocation(loc.latitude, loc.longitude, 1) { addresses ->
-                    asyncLabel = formatAddressCityRegion(addresses.firstOrNull())
-                    latch.countDown()
-                }
-                latch.await(1500, TimeUnit.MILLISECONDS)
-                asyncLabel
-            } else {
-                @Suppress("DEPRECATION")
-                val list = geocoder.getFromLocation(loc.latitude, loc.longitude, 1)
-                formatAddressCityRegion(list?.firstOrNull())
-            }
-        } catch (_: Throwable) {
-            null
-        }
-
-        if (!resolvedLabel.isNullOrBlank()) {
-            saveCachedLocationLabel(resolvedLabel)
-            return resolvedLabel
-        }
-        return getCachedLocationLabel()
-    }
-
     fun buildStatusJson(): JSONObject {
         val notificationsOk = isNotificationsEnabled()
         val batteryOk = isBatteryOptimizationIgnored()
         val autoRevokeOk = isAutoRevokeWhitelisted()
         val autostartConfirmed = isAutostartConfirmedByUser()
         val allRequired = notificationsOk && batteryOk && autostartConfirmed
-        val locationGranted = isLocationPermissionGranted()
-        val locationLabel = if (locationGranted) getCachedLocationLabel() else "Lokasi tidak tersedia"
+        val locationGranted = false
+        val locationLabel = "Lokasi tidak tersedia"
 
         return JSONObject().apply {
             put("isNativeAndroid", true)

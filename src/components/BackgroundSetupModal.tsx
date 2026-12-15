@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   ExternalLink,
   Lock,
-  MapPin,
   Power,
   ShieldAlert,
   ShieldCheck,
@@ -494,107 +493,6 @@ export const BackgroundSetupModal: React.FC<BackgroundSetupModalProps> = ({
                     <span>{isId ? 'Buka Izin Aplikasi' : 'Open App Permissions'}</span>
                     <ExternalLink className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
                   </button>
-                </div>
-              </div>
-
-              {/* 5. Optional Foreground City/Region Location */}
-              <div
-                className={`rounded-xl border p-4 transition-colors ${
-                  status.locationPermissionGranted
-                    ? 'border-[#10B981]/45 bg-[#0E1523]'
-                    : 'border-[#1E293B] bg-[#0E1523]'
-                }`}
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-start gap-3">
-                    <span
-                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
-                        status.locationPermissionGranted
-                          ? 'border-[#10B981]/50 bg-[#10B981]/15 text-[#34D399]'
-                          : 'border-[#1E293B] bg-[#131D2E] text-[#94A3B8]'
-                      }`}
-                    >
-                      <MapPin className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-semibold text-[#F1F5F9]">
-                          {isId
-                            ? '5. Izin Lokasi Kota/Wilayah (Opsional)'
-                            : '5. Foreground City/Region Location (Optional)'}
-                        </h3>
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                            status.locationPermissionGranted
-                              ? 'bg-[#10B981]/15 text-[#34D399]'
-                              : 'bg-[#1E293B] text-[#94A3B8]'
-                          }`}
-                        >
-                          {status.locationPermissionGranted
-                            ? isId
-                              ? 'AKTIF'
-                              : 'GRANTED'
-                            : isId
-                            ? 'OPSIONAL'
-                            : 'OPTIONAL'}
-                        </span>
-                      </div>
-                      <p className="text-xs leading-relaxed text-[#94A3B8]">
-                        {isId
-                          ? 'Hanya dipakai saat aplikasi dibuka untuk menampilkan nama kota/wilayah pada notifikasi status koneksi (tanpa koordinat GPS mentah & tanpa lokasi latar belakang).'
-                          : 'Used only in foreground to resolve city/region name for connection alerts (no raw GPS coordinates or background location).'}
-                      </p>
-                      {status.deviceLocationLabel && (
-                        <p
-                          className={`font-mono text-[11px] ${
-                            status.locationPermissionGranted ? 'text-[#34D399]' : 'text-[#FBBF24]'
-                          }`}
-                        >
-                          {isId ? 'Wilayah terdeteksi: ' : 'Detected region: '}
-                          {status.deviceLocationLabel}
-                        </p>
-                      )}
-                      {!status.locationPermissionGranted && (
-                        <p className="text-[11px] leading-relaxed text-[#FBBF24]">
-                          {isId
-                            ? 'Jika izin ditolak, notifikasi koneksi tetap berjalan dengan label "Lokasi tidak tersedia". Anda dapat mengaktifkannya kapan saja lewat Pengaturan Aplikasi > Izin > Lokasi.'
-                            : 'If denied, connection alerts still work using "Lokasi tidak tersedia". You can enable it anytime in App Settings > Permissions > Location.'}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => adapter.requestLocationPermission?.()}
-                      className={`inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-semibold ${
-                        status.locationPermissionGranted
-                          ? 'border-[#10B981]/50 bg-[#10B981]/10 text-[#34D399]'
-                          : 'border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] hover:border-[#10B981]/60'
-                      }`}
-                    >
-                      <span>
-                        {status.locationPermissionGranted
-                          ? isId
-                            ? 'Lokasi Aktif'
-                            : 'Location Active'
-                          : isId
-                          ? 'Aktifkan Izin Lokasi'
-                          : 'Enable Location'}
-                      </span>
-                    </button>
-                    {!status.locationPermissionGranted && (
-                      <button
-                        type="button"
-                        onClick={() => adapter.openAppPermissionsSettings()}
-                        className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#10B981]/60 hover:text-[#F1F5F9]"
-                      >
-                        <span>{isId ? 'Setelan Aplikasi' : 'App Settings'}</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
                 </div>
               </div>
             </div>

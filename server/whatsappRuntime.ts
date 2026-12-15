@@ -550,12 +550,10 @@ const STICKER_COMMANDS = new Set([
   'sa',
 ]);
 
-export const HARDCODED_OWNER_DIGITS = ['628172300004'] as const;
-
 export interface ResolvedMessageAccessContext {
   isOwner: boolean;
   senderDigits: string;
-  matchedOwnerReason: 'FROM_ME' | 'HARDCODED_OWNER' | 'PAIRED_DEVICE' | 'NON_OWNER';
+  matchedOwnerReason: 'FROM_ME' | 'PAIRED_DEVICE' | 'NON_OWNER';
 }
 
 export async function resolveMessageAccessContext(
@@ -569,11 +567,6 @@ export async function resolveMessageAccessContext(
 
   const identity = await resolveKeyIdentity(sock, msg.key);
   const senderDigits = identity.digits[0] || '';
-
-  const normalizedHardcoded = HARDCODED_OWNER_DIGITS.map((d) => normalizePhoneDigits(d)).filter(Boolean);
-  if (identity.digits.some((d) => normalizedHardcoded.includes(d))) {
-    return { isOwner: true, senderDigits, matchedOwnerReason: 'HARDCODED_OWNER' };
-  }
 
   const ownerJids = [sock?.user?.id, sock?.user?.lid]
     .filter((j): j is string => Boolean(j))
@@ -1172,7 +1165,6 @@ export class WhatsAppBotRuntime {
     this.connectionNotifier = new ConnectionNotifier({
       storageRootDir: this.storageRootDir,
       sharedRootDir: options?.sharedRootDir || this.storageRootDir,
-      paymentManager: this.paymentManager,
       logger: this.logger,
       rememberSentId,
       onMessageSent: () => {
@@ -6462,7 +6454,6 @@ export class WhatsAppBotRuntime {
           isSocketActive: isStillOpen,
           botLabel: this.botLabel,
           sensorNomor: currentCfg.sensorNomor,
-          getDeviceLocationLabel: () => this.getDeviceLocationLabel(),
           recoveryCause,
           recoveryEventKey,
           offlineDurationMs,
@@ -6470,8 +6461,8 @@ export class WhatsAppBotRuntime {
           notificationConfig: {
             ownerEnabled: currentCfg.reconnectNotifyOwnerEnabled ?? true,
             ownerNumber: currentCfg.reconnectNotifyOwnerNumber ?? '',
-            developerEnabled: currentCfg.reconnectNotifyDeveloperEnabled ?? true,
-            developerNumber: currentCfg.reconnectNotifyDeveloperNumber ?? '628172300004',
+            developerEnabled: currentCfg.reconnectNotifyDeveloperEnabled === true,
+            developerNumber: currentCfg.reconnectNotifyDeveloperNumber ?? '',
             forwardTargetMode: currentCfg.forwardTargetMode,
             forwardTargetJid: currentCfg.forwardTargetJid,
           },

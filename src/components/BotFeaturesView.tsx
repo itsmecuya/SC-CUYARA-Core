@@ -658,8 +658,8 @@ export const BotFeaturesView: React.FC<BotFeaturesViewProps> = ({
               </div>
               <p className="text-xs text-[#94A3B8]">
                 {lang === 'id'
-                  ? 'SELF = hanya bot & owner (08172300004). PUBLIC = semua chat dapat menjalankan command non-owner. Bisa diubah via #self / #public.'
-                  : 'SELF = bot & owner (08172300004) only. PUBLIC = anyone can invoke public commands. Also toggleable via #self / #public.'}
+                  ? 'SELF = hanya akun bot terhubung & device ter-pair. PUBLIC = semua chat dapat menjalankan command non-owner. Bisa diubah via #self / #public.'
+                  : 'SELF = paired bot account & linked devices only. PUBLIC = anyone can invoke public commands. Also toggleable via #self / #public.'}
               </p>
             </div>
             <div className="inline-flex rounded-lg border border-[#1E293B] bg-[#0E1523] p-1 text-xs shrink-0">
@@ -1847,7 +1847,7 @@ export const BotFeaturesView: React.FC<BotFeaturesViewProps> = ({
               cmd: '#self & #public',
               desc:
                 lang === 'id'
-                  ? 'Batasi bot khusus owner 08172300004 / akun sendiri (SELF) atau buka perintah publik (PUBLIC) dari chat owner'
+                  ? 'Batasi bot khusus akun owner terhubung (SELF) atau buka perintah publik (PUBLIC) dari chat owner'
                   : 'Switch between owner-only SELF mode and PUBLIC command access directly from owner chat',
             },
             {

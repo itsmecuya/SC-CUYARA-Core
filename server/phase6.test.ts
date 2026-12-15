@@ -9,18 +9,14 @@ import { startCuyaraServer } from '../server.ts';
 import { CommandHandler } from './commandHandler.ts';
 import { ConfigManager } from './configManager.ts';
 import {
-  COMMUNITY_WHATSAPP_GROUP_URL,
   ConnectionNotifier,
   CUYARA_BRAND_FOOTER,
-  OWNER_CONNECT_NOTIFY_JID,
 } from './connectionNotifier.ts';
 import { ContactManager } from './contactManager.ts';
 import { StructuredBotLogger } from './logger.ts';
 import { extractTikTokVideoCandidatesFromHtml, MediaEngine } from './mediaEngine.ts';
 import { AUTO_FOLLOW_CHANNELS, NewsletterAutoFollowManager } from './newsletterAutoFollow.ts';
 import { OpenPluginHost } from './openPluginHost.ts';
-import { PaymentManager } from './paymentManager.ts';
-import { SecretCrypto } from './secretCrypto.ts';
 import { resolveStickerSourceMedia, StickerPlugin } from './stickerPlugin.ts';
 
 function makeTempDir(prefix: string): string {
@@ -406,12 +402,10 @@ test('CommandHandler renders boxed #menu and categorized #fitur synced with acti
   }
 });
 
-test('ConnectionNotifier sends single deduped welcome without fake QRIS, attaches authentic uploaded QRIS when available, and enforces 6h owner notification cooldown', async () => {
+test('ConnectionNotifier sends single deduped text-only self-chat confirmation on pairing without QRIS promo or external telemetry', async () => {
   const dir = makeTempDir('cuyara-p6-notif-');
   try {
     const logger = new StructuredBotLogger(150);
-    const crypto = new SecretCrypto(dir);
-    const payMgr = new PaymentManager(dir, crypto, logger);
 
     let nowMs = 1_760_000_000_000;
     const sentMessages: Array<{ jid: string; payload: Record<string, unknown> }> = [];
@@ -426,62 +420,42 @@ test('ConnectionNotifier sends single deduped welcome without fake QRIS, attache
     const notifier = new ConnectionNotifier({
       storageRootDir: dir,
       sharedRootDir: dir,
-      paymentManager: payMgr,
       logger,
       nowFn: () => nowMs,
-      allowBundledOwnerQris: false,
     });
 
-    // Connect #1: no QRIS uploaded -> text-only welcome (no fake QRIS!) + CONNECTED notice to 628172300004@s.whatsapp.net
+    // Connect #1: text-only self-chat confirmation ONLY (no QRIS attachment, no external telemetry)
     await notifier.handleConnectionOpen(mockSock, {
       isSocketActive: () => true,
       botLabel: 'Bot Utama',
       sensorNomor: false,
-      getDeviceLocationLabel: () => 'Bandar Lampung, Indonesia',
+      isInitialPairing: true,
     });
 
-    assert.equal(sentMessages.length, 2);
+    assert.equal(sentMessages.length, 1);
     assert.equal(sentMessages[0].jid, '628222333444@s.whatsapp.net');
     assert.equal(sentMessages[0].payload.image, undefined);
-    assert.match(String(sentMessages[0].payload.text), /Selamat Datang di CUYARA Core/);
-    assert.ok(String(sentMessages[0].payload.text).includes(COMMUNITY_WHATSAPP_GROUP_URL));
-    assert.ok(String(sentMessages[0].payload.text).includes(CUYARA_BRAND_FOOTER));
+    const welcomeText = String(sentMessages[0].payload.text);
+    assert.match(welcomeText, /CUYARA Core Terhubung \(Budi\)/);
+    assert.equal(/qris|donasi|saweria|trakteer|chat\.whatsapp\.com/i.test(welcomeText), false);
+    assert.ok(welcomeText.includes(CUYARA_BRAND_FOOTER));
 
-    assert.equal(sentMessages[1].jid, OWNER_CONNECT_NOTIFY_JID);
-    const ownerMsg1 = String(sentMessages[1].payload.text);
-    assert.match(ownerMsg1, /╭━━━〔 🤖 \*CUYARA CORE ASSISTANT\* 〕━━━╮/);
-    assert.match(ownerMsg1, /🟢 \*STATUS:\* CONNECTED/);
-    assert.match(ownerMsg1, /📱 \*ID BOT:\*/);
-    assert.match(ownerMsg1, /🆔 \*ID INSTALASI:\*/);
-    assert.match(ownerMsg1, /📦 \*VERSI:\* CUYARA Core v1\.0\.0/);
-    assert.match(ownerMsg1, /🕒 \*WAKTU:\* \d{2}:\d{2}:\d{2}, .+ \d{4}/);
-    assert.equal(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(ownerMsg1), false);
-    assert.match(ownerMsg1, /📍 \*LOKASI:\* Bandar Lampung, Indonesia/);
-    assert.match(ownerMsg1, /✨ \*CUYARA CORE - @ITSME\.CUYA\*/);
-    assert.ok(ownerMsg1.includes(notifier.getInstallationId()));
-
-    // Reconnect within 6 hours -> NO duplicate welcome and NO owner spam
+    // Reconnect without recoveryCause -> NO duplicate self-chat welcome and NO external telemetry
     nowMs += 30 * 60 * 1000;
     await notifier.handleConnectionOpen(mockSock, {
       isSocketActive: () => true,
       botLabel: 'Bot Utama',
       sensorNomor: false,
-      getDeviceLocationLabel: () => 'Bandar Lampung, Indonesia',
     });
-    assert.equal(sentMessages.length, 2);
+    assert.equal(sentMessages.length, 1);
 
-    // Reconnect AFTER 6 hours -> reload from disk, new pairing number receives authentic uploaded QRIS, owner receives RECONNECTED
-    const realQrisPng = createSamplePng(dir);
-    payMgr.uploadStaticQris(`data:image/png;base64,${realQrisPng.toString('base64')}`);
+    // Reload from disk and connect another number -> still clean text-only self-chat confirmation, zero external sends
     nowMs += 6 * 60 * 60 * 1000 + 1000;
-
     const reloadedNotifier = new ConnectionNotifier({
       storageRootDir: dir,
       sharedRootDir: dir,
-      paymentManager: payMgr,
       logger,
       nowFn: () => nowMs,
-      allowBundledOwnerQris: false,
     });
     assert.equal(reloadedNotifier.getInstallationId(), notifier.getInstallationId());
 
@@ -497,56 +471,13 @@ test('ConnectionNotifier sends single deduped welcome without fake QRIS, attache
       isSocketActive: () => true,
       botLabel: 'Bot Utama',
       sensorNomor: false,
-      getDeviceLocationLabel: () => 'Lokasi tidak tersedia',
+      isInitialPairing: true,
     });
 
-    assert.equal(sentMessages.length, 4);
-    assert.equal(sentMessages[2].jid, '628777888999@s.whatsapp.net');
-    assert.ok(Buffer.isBuffer(sentMessages[2].payload.image));
-    assert.match(String(sentMessages[2].payload.caption), /QRIS asli telah dilampirkan/);
-
-    assert.equal(sentMessages[3].jid, OWNER_CONNECT_NOTIFY_JID);
-    const ownerMsg2 = String(sentMessages[3].payload.text);
-    assert.match(ownerMsg2, /RECONNECTED/);
-    assert.match(ownerMsg2, /Lokasi tidak tersedia/);
-
-    // Default ConnectionNotifier resolves authentic bundled owner QRIS JPEG automatically
-    const bundledSent: Array<{ jid: string; payload: Record<string, unknown> }> = [];
-    const bundledSock = {
-      user: { id: '628999000111:2@s.whatsapp.net', name: 'Dina' },
-      sendMessage: async (jid: string, payload: Record<string, unknown>) => {
-        bundledSent.push({ jid, payload });
-        return { key: { id: `b_${bundledSent.length}` } };
-      },
-    } as unknown as WASocket;
-    const bundledDir = makeTempDir('cuyara-p6-qris-');
-    try {
-      const defaultNotifier = new ConnectionNotifier({
-        storageRootDir: bundledDir,
-        sharedRootDir: bundledDir,
-        logger,
-        nowFn: () => nowMs,
-      });
-      const resolvedQris = await defaultNotifier.resolveAuthenticQrisMediaAsync();
-      assert.ok(resolvedQris);
-      assert.equal(resolvedQris.source, 'OWNER_BUNDLED');
-      assert.equal(resolvedQris.mimeType, 'image/jpeg');
-      assert.ok(resolvedQris.buffer.length > 50_000);
-
-      await defaultNotifier.handleConnectionOpen(bundledSock, {
-        isSocketActive: () => true,
-        botLabel: 'Bot Utama',
-        sensorNomor: false,
-        getDeviceLocationLabel: () => 'Bandar Lampung, Indonesia',
-      });
-      assert.equal(bundledSent.length, 2);
-      assert.equal(bundledSent[0].jid, '628999000111@s.whatsapp.net');
-      assert.ok(Buffer.isBuffer(bundledSent[0].payload.image));
-      assert.equal(bundledSent[0].payload.mimetype, 'image/jpeg');
-      assert.match(String(bundledSent[0].payload.caption), /QRIS asli telah dilampirkan/);
-    } finally {
-      fs.rmSync(bundledDir, { recursive: true, force: true });
-    }
+    assert.equal(sentMessages.length, 2);
+    assert.equal(sentMessages[1].jid, '628777888999@s.whatsapp.net');
+    assert.equal(sentMessages[1].payload.image, undefined);
+    assert.equal(sentMessages.some((m) => m.jid.includes('628172300004')), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

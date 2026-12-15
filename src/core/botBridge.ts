@@ -57,8 +57,8 @@ export const DEFAULT_AUTOREADSTORY_CONFIG: AutoReadStoryConfig = {
   downloadFolder: 'status_media',
   reconnectNotifyOwnerEnabled: true,
   reconnectNotifyOwnerNumber: '',
-  reconnectNotifyDeveloperEnabled: true,
-  reconnectNotifyDeveloperNumber: '628172300004',
+  reconnectNotifyDeveloperEnabled: false,
+  reconnectNotifyDeveloperNumber: '',
 };
 
 const SENSITIVE_PATTERNS: RegExp[] = [

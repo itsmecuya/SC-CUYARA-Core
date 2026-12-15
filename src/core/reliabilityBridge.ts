@@ -60,8 +60,6 @@ export interface NativeSystemReliabilityBridge {
   openAutostartSettings(): void;
   openOemBatterySettings(): void;
   openAppPermissionsSettings(): void;
-  requestLocationPermission?(): void;
-  refreshLocation?(): void;
   confirmAutostartEnabled(confirmed: boolean): string;
   completeSetup(): string;
   getBackendUrl?(): string;
@@ -125,8 +123,6 @@ export interface SystemReliabilityAdapter {
   openAutostartSettings(): BackgroundReliabilityStatus;
   openOemBatterySettings(): BackgroundReliabilityStatus;
   openAppPermissionsSettings(): BackgroundReliabilityStatus;
-  requestLocationPermission?(): BackgroundReliabilityStatus;
-  refreshLocation?(): BackgroundReliabilityStatus;
   confirmAutostartEnabled(confirmed: boolean): BackgroundReliabilityStatus;
   completeSetup(): BackgroundReliabilityStatus;
   setPreviewManufacturer?(manufacturer: string): BackgroundReliabilityStatus;
@@ -474,14 +470,6 @@ export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
         nativeBridge.openAppPermissionsSettings();
         return getStatus();
       },
-      requestLocationPermission() {
-        nativeBridge.requestLocationPermission?.();
-        return getStatus();
-      },
-      refreshLocation() {
-        nativeBridge.refreshLocation?.();
-        return getStatus();
-      },
       confirmAutostartEnabled(confirmed: boolean) {
         const next = parseNativeJson(nativeBridge.confirmAutostartEnabled(confirmed));
         emit(next);
@@ -572,16 +560,6 @@ export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
     },
     openAppPermissionsSettings() {
       return commitPreview({ autoRevokeWhitelisted: true });
-    },
-    requestLocationPermission() {
-      const nextGranted = !previewState.locationPermissionGranted;
-      return commitPreview({
-        locationPermissionGranted: nextGranted,
-        deviceLocationLabel: nextGranted ? 'Bandar Lampung, Indonesia' : 'Lokasi tidak tersedia',
-      });
-    },
-    refreshLocation() {
-      return previewState;
     },
     confirmAutostartEnabled(confirmed: boolean) {
       return commitPreview({

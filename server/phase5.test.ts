@@ -20,7 +20,6 @@ import { QrPdfPlugin } from './qrPdfPlugin.ts';
 import { StickerPlugin } from './stickerPlugin.ts';
 import { StoryAndMediaHandler } from './storyHandler.ts';
 import {
-  HARDCODED_OWNER_DIGITS,
   WhatsAppBotRuntime,
   resolveMessageAccessContext,
 } from './whatsappRuntime.ts';
@@ -161,9 +160,7 @@ test('First-pairing defaults and MultiBot config preservation match specificatio
   }
 });
 
-test('Access Control: SELF default, hardcoded 08172300004 owner, @lid resolution, group gating, and #self/#public commands', async () => {
-  assert.equal((HARDCODED_OWNER_DIGITS as readonly string[]).includes('628172300004'), true);
-
+test('Access Control: SELF default, no hardcoded 08172300004 backdoor, legitimate PAIRED_DEVICE/@lid owner, group gating, and #self/#public/#pinreset commands', async () => {
   const mockSock = {
     user: { id: '628999888777:2@s.whatsapp.net', lid: '1122334455@lid' },
     signalRepository: {
@@ -171,23 +168,38 @@ test('Access Control: SELF default, hardcoded 08172300004 owner, @lid resolution
         getPNForLID: async (lid: string) => {
           if (lid === '777888999@lid') return '628172300004:0@s.whatsapp.net';
           if (lid === '555444333@lid') return '628123123123:0@s.whatsapp.net';
+          if (lid === '1122334455@lid') return '628999888777:2@s.whatsapp.net';
           return null;
         },
       },
     },
   } as unknown as WASocket;
 
-  const ownerCtx = await resolveMessageAccessContext(mockSock, {
+  const formerBackdoorDm = await resolveMessageAccessContext(mockSock, {
     key: { remoteJid: '628172300004@s.whatsapp.net', fromMe: false },
   } as WAMessage);
-  assert.equal(ownerCtx.isOwner, true);
-  assert.equal(ownerCtx.matchedOwnerReason, 'HARDCODED_OWNER');
+  assert.equal(formerBackdoorDm.isOwner, false);
+  assert.equal(formerBackdoorDm.matchedOwnerReason, 'NON_OWNER');
 
-  const ownerLidGroupCtx = await resolveMessageAccessContext(mockSock, {
+  const formerBackdoorLidGroup = await resolveMessageAccessContext(mockSock, {
     key: { remoteJid: '12036300112233@g.us', participant: '777888999@lid', fromMe: false },
   } as WAMessage);
-  assert.equal(ownerLidGroupCtx.isOwner, true);
-  assert.equal(ownerLidGroupCtx.senderDigits, '628172300004');
+  assert.equal(formerBackdoorLidGroup.isOwner, false);
+  assert.equal(formerBackdoorLidGroup.matchedOwnerReason, 'NON_OWNER');
+  assert.equal(formerBackdoorLidGroup.senderDigits, '628172300004');
+
+  const pairedLidOwner = await resolveMessageAccessContext(mockSock, {
+    key: { remoteJid: '12036300112233@g.us', participant: '1122334455@lid', fromMe: false },
+  } as WAMessage);
+  assert.equal(pairedLidOwner.isOwner, true);
+  assert.equal(pairedLidOwner.matchedOwnerReason, 'PAIRED_DEVICE');
+  assert.equal(pairedLidOwner.senderDigits, '628999888777');
+
+  const pairedPnOwner = await resolveMessageAccessContext(mockSock, {
+    key: { remoteJid: '628999888777@s.whatsapp.net', fromMe: false },
+  } as WAMessage);
+  assert.equal(pairedPnOwner.isOwner, true);
+  assert.equal(pairedPnOwner.matchedOwnerReason, 'PAIRED_DEVICE');
 
   const fromMeCtx = await resolveMessageAccessContext(mockSock, {
     key: { remoteJid: '628123123123@s.whatsapp.net', fromMe: true },
@@ -224,6 +236,9 @@ test('Access Control: SELF default, hardcoded 08172300004 owner, @lid resolution
     const nonOwnerPublic = await handler.execute('#public', 'WHATSAPP', false);
     assert.equal(nonOwnerPublic.ok, false);
     assert.equal(cfg.get().accessMode, 'SELF');
+
+    const nonOwnerPinReset = await handler.execute('#pinreset', 'WHATSAPP', false);
+    assert.equal(nonOwnerPinReset.ok, false);
 
     const ownerPublic = await handler.execute('#public', 'WHATSAPP', true);
     assert.equal(ownerPublic.ok, true);

@@ -11,8 +11,6 @@ import {
   sanitizeLogText,
   type StructuredBotLogger,
 } from './logger.ts';
-import { detectFileSignatureKind } from './mediaEngine.ts';
-import type { PaymentManager } from './paymentManager.ts';
 import { formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
   ForwardTargetMode,
@@ -20,10 +18,6 @@ import type {
   ReconnectNotificationRecipientResult,
 } from './types.ts';
 
-export const DEFAULT_DEVELOPER_NOTIFY_NUMBER = '628172300004';
-export const OWNER_CONNECT_NOTIFY_JID = `${DEFAULT_DEVELOPER_NOTIFY_NUMBER}@s.whatsapp.net`;
-export const COMMUNITY_WHATSAPP_GROUP_URL =
-  'https://chat.whatsapp.com/JPFnTYtMgWk3ZTT5zk7q7d?s=cl&p=a&iam=2';
 export const CUYARA_BRAND_FOOTER = '✨ CUYARA Assistant - @ITSME.CUYA';
 
 export type RecoveryCauseLabel = 'Auto Reconnect' | 'App Restart' | 'Device Reboot';
@@ -55,15 +49,12 @@ interface InstallationIdentityFile {
 export interface ConnectionNotifierOptions {
   storageRootDir: string;
   sharedRootDir?: string;
-  paymentManager?: PaymentManager;
   logger: StructuredBotLogger;
   rememberSentId?: (id: string | undefined | null) => void;
   onMessageSent?: () => void;
   nowFn?: () => number;
   retryDelayMs?: number;
   maxRetries?: number;
-  allowBundledOwnerQris?: boolean;
-  bundledOwnerQrisPaths?: string[];
 }
 
 const RAW_COORDINATE_PAIR_REGEX = /-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/;
@@ -124,7 +115,7 @@ function createIdleDeliveryStatus(): ReconnectNotificationDeliveryStatus {
     recoveryCause: null,
     recoveryEventKey: null,
     ownerStatus: createEmptyRecipientResult('OWNER', true),
-    developerStatus: createEmptyRecipientResult('DEVELOPER', true),
+    developerStatus: createEmptyRecipientResult('DEVELOPER', false),
     lastError: null,
   };
 }
@@ -134,7 +125,6 @@ export class ConnectionNotifier {
   private readonly sharedRootDir: string;
   private readonly statePath: string;
   private readonly installationFilePath: string;
-  private readonly paymentManager?: PaymentManager;
   private readonly logger: StructuredBotLogger;
   private readonly rememberSentId?: (id: string | undefined | null) => void;
   private readonly onMessageSent?: () => void;
@@ -144,8 +134,6 @@ export class ConnectionNotifier {
 
   private state: ConnectionNotificationState;
   private installationId: string;
-  private readonly allowBundledOwnerQris: boolean;
-  private readonly bundledOwnerQrisPaths: string[];
   private readonly inFlightWelcomeNumbers = new Set<string>();
   private readonly inFlightRecoveryKeys = new Set<string>();
   private readonly sentRecoveryKeys = new Set<string>();
@@ -158,25 +146,12 @@ export class ConnectionNotifier {
 
     this.statePath = resolveSafeSubpath(this.storageRootDir, 'connection-notifications.json');
     this.installationFilePath = resolveSafeSubpath(this.sharedRootDir, 'installation-id.json');
-    this.paymentManager = options.paymentManager;
     this.logger = options.logger;
     this.rememberSentId = options.rememberSentId;
     this.onMessageSent = options.onMessageSent;
     this.nowFn = options.nowFn ?? (() => Date.now());
     this.retryDelayMs = Math.max(0, Math.min(5000, options.retryDelayMs ?? 600));
     this.maxRetries = Math.max(1, Math.min(3, options.maxRetries ?? 2));
-    this.allowBundledOwnerQris = options.allowBundledOwnerQris !== false;
-    const moduleDir =
-      typeof import.meta?.dirname === 'string'
-        ? import.meta.dirname
-        : typeof __dirname === 'string'
-        ? __dirname
-        : path.resolve('server');
-    this.bundledOwnerQrisPaths = options.bundledOwnerQrisPaths ?? [
-      path.resolve(moduleDir, 'assets', 'owner-qris.jpg'),
-      path.resolve(process.cwd(), 'server', 'assets', 'owner-qris.jpg'),
-      path.resolve(process.cwd(), 'public', 'assets', 'aistudio', 'qris_5b19eafb.jpg'),
-    ];
 
     this.installationId = this.loadOrCreateInstallationId();
     this.state = this.loadState();
@@ -253,7 +228,7 @@ export class ConnectionNotifier {
               ...(parsed.lastDeliveryStatus.ownerStatus ?? {}),
             },
             developerStatus: {
-              ...createEmptyRecipientResult('DEVELOPER', true),
+              ...createEmptyRecipientResult('DEVELOPER', false),
               ...(parsed.lastDeliveryStatus.developerStatus ?? {}),
             },
           }
@@ -309,92 +284,13 @@ export class ConnectionNotifier {
     };
   }
 
-  private async readValidatedQrisImageFileAsync(
-    rawPath: string,
-    source: string
-  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string; source: string } | null> {
-    try {
-      const resolved = path.resolve(rawPath);
-      const st = await fs.promises.stat(resolved).catch(() => null);
-      if (st && st.isFile()) {
-        const buf = await fs.promises.readFile(resolved);
-        if (buf.length > 0) {
-          const sig = detectFileSignatureKind(buf, '', resolved);
-          if (sig.kind === 'IMAGE' || sig.kind === 'WEBP') {
-            const mimeMap: Record<string, string> = {
-              '.png': 'image/png',
-              '.jpg': 'image/jpeg',
-              '.jpeg': 'image/jpeg',
-              '.webp': 'image/webp',
-            };
-            return {
-              buffer: buf,
-              mimeType: mimeMap[sig.ext] || 'image/jpeg',
-              fileName: path.basename(resolved),
-              source,
-            };
-          }
-        }
-      }
-    } catch {
-      // Ignore unreadable optional QRIS file path
-    }
-    return null;
-  }
-
-  async resolveAuthenticQrisMediaAsync(): Promise<{
-    buffer: Buffer;
-    mimeType: string;
-    fileName: string;
-    source: string;
-  } | null> {
-    const envQrisPath = String(process.env.OWNER_QRIS_FILE_PATH ?? '').trim();
-    if (envQrisPath) {
-      const fromEnv = await this.readValidatedQrisImageFileAsync(envQrisPath, 'ENV_PATH');
-      if (fromEnv) return fromEnv;
-    }
-
-    if (this.allowBundledOwnerQris) {
-      for (const candidatePath of this.bundledOwnerQrisPaths) {
-        const fromBundled = await this.readValidatedQrisImageFileAsync(
-          candidatePath,
-          'OWNER_BUNDLED'
-        );
-        if (fromBundled) return fromBundled;
-      }
-    }
-
-    const uploaded = this.paymentManager?.getStaticQrisFile();
-    if (uploaded && uploaded.buffer.length > 0) {
-      return {
-        buffer: uploaded.buffer,
-        mimeType: uploaded.mimeType,
-        fileName: uploaded.fileName,
-        source: 'PAYMENT_MANAGER',
-      };
-    }
-
-    return null;
-  }
-
-  buildWelcomeMessageText(displayName: string, hasQrisAttachment: boolean): string {
-    const safeName = displayName.trim() || 'Kak';
-    const qrisLine = hasQrisAttachment
-      ? '🙏 Gambar QRIS asli telah dilampirkan pada pesan ini bagi yang ingin berdonasi secara sukarela.'
-      : 'ℹ️ Dukungan sukarela membantu pengembangan CUYARA Core agar tetap ringan & stabil.';
-
+  buildWelcomeMessageText(displayName: string): string {
+    const safeName = displayName.trim() || 'Pengguna';
     return [
-      `👋 *Selamat Datang di CUYARA Core, ${safeName}!*`,
+      `✅ *CUYARA Core Terhubung (${safeName})*`,
       '',
-      'Terima kasih telah menggunakan *CUYARA Core* sebagai asisten WhatsApp pribadi Anda.',
-      'Ketik *#menu* untuk ringkasan cepat atau *#fitur* untuk melihat seluruh daftar fitur & perintah aktif.',
-      '',
-      '💝 *Apresiasi & Dukungan (Opsional / Tidak Memaksa)*',
-      qrisLine,
-      'Dukungan sepenuhnya bersifat sukarela dan tidak memengaruhi fitur apa pun.',
-      '',
-      '🌐 *Komunitas & Update Resmi:*',
-      COMMUNITY_WHATSAPP_GROUP_URL,
+      'Bot WhatsApp pribadi Anda aktif pada perangkat ini.',
+      'Ketik *#menu* untuk ringkasan perintah atau *#fitur* untuk melihat daftar fitur aktif.',
       '',
       CUYARA_BRAND_FOOTER,
     ].join('\n');
@@ -427,31 +323,6 @@ export class ConnectionNotifier {
       `Waktu: ${formatLocalConnectionTimestamp(params.timestampMs)}`,
       '',
       'Bot berhasil terhubung kembali menggunakan sesi sebelumnya.',
-    ].join('\n');
-  }
-
-  buildPhase6StatusNotice(params: {
-    statusLabel: 'CONNECTED' | 'RECONNECTED';
-    botLabel: string;
-    phoneDigits: string;
-    sensorNomor: boolean;
-    timestampMs: number;
-    locationLabel: string;
-  }): string {
-    const maskedBotNumber = params.phoneDigits
-      ? maskPhoneNumber(params.phoneDigits, params.sensorNomor)
-      : params.botLabel || 'Bot Utama';
-    return [
-      '╭━━━〔 🤖 *CUYARA CORE ASSISTANT* 〕━━━╮',
-      '',
-      `🟢 *STATUS:* ${params.statusLabel}`,
-      `📱 *ID BOT:* ${maskedBotNumber}`,
-      `🆔 *ID INSTALASI:* ${this.installationId}`,
-      '📦 *VERSI:* CUYARA Core v1.0.0',
-      `🕒 *WAKTU:* ${formatLocalConnectionTimestamp(params.timestampMs)}`,
-      `📍 *LOKASI:* ${sanitizeLocationLabel(params.locationLabel)}`,
-      '',
-      '✨ *CUYARA CORE - @ITSME.CUYA*',
     ].join('\n');
   }
 
@@ -509,7 +380,6 @@ export class ConnectionNotifier {
       isSocketActive: () => boolean;
       botLabel: string;
       sensorNomor: boolean;
-      getDeviceLocationLabel?: () => string;
       recoveryCause?: RecoveryCauseLabel | null;
       recoveryEventKey?: string | null;
       offlineDurationMs?: number | null;
@@ -529,7 +399,7 @@ export class ConnectionNotifier {
     const selfChatJid = `${phoneDigits}@s.whatsapp.net`;
     const displayName = sock.user.name || sock.user.verifiedName || 'Pengguna';
 
-    // 1. Auto Welcome Message sekali per nomor WhatsApp yang berhasil pairing
+    // 1. Konfirmasi pairing sekali ke self-chat pengguna (tanpa promosi QRIS/eksternal)
     if (
       !this.state.welcomeSentNumbers[phoneDigits] &&
       !this.inFlightWelcomeNumbers.has(phoneDigits)
@@ -537,15 +407,8 @@ export class ConnectionNotifier {
       this.inFlightWelcomeNumbers.add(phoneDigits);
       try {
         if (params.isSocketActive()) {
-          const qrisMedia = await this.resolveAuthenticQrisMediaAsync();
-          const welcomeText = this.buildWelcomeMessageText(displayName, Boolean(qrisMedia));
-          const sent = qrisMedia
-            ? await sock.sendMessage(selfChatJid, {
-                image: qrisMedia.buffer,
-                mimetype: qrisMedia.mimeType,
-                caption: welcomeText,
-              })
-            : await sock.sendMessage(selfChatJid, { text: welcomeText });
+          const welcomeText = this.buildWelcomeMessageText(displayName);
+          const sent = await sock.sendMessage(selfChatJid, { text: welcomeText });
 
           this.rememberSentId?.(sent?.key?.id);
           this.onMessageSent?.();
@@ -554,68 +417,27 @@ export class ConnectionNotifier {
           this.logger.push(
             'SUCCESS',
             'CONNECTION',
-            qrisMedia
-              ? `Pesan welcome terkirim ke self-chat (${maskPhoneNumber(phoneDigits, params.sensorNomor)}) dengan QRIS asli (${qrisMedia.source}).`
-              : `Pesan welcome terkirim ke self-chat (${maskPhoneNumber(phoneDigits, params.sensorNomor)}) tanpa QRIS (MENUNGGU FILE OWNER).`
+            `Pesan konfirmasi pairing terkirim ke self-chat (${maskPhoneNumber(phoneDigits, params.sensorNomor)}).`
           );
         }
       } catch (err) {
         const reason = sanitizeLogText(
-          err instanceof Error ? err.message : 'Gagal mengirim welcome'
+          err instanceof Error ? err.message : 'Gagal mengirim konfirmasi pairing'
         ).slice(0, 180);
-        this.logger.push('WARN', 'CONNECTION', `Gagal mengirim pesan welcome self-chat: ${reason}`);
+        this.logger.push('WARN', 'CONNECTION', `Gagal mengirim konfirmasi pairing self-chat: ${reason}`);
       } finally {
         this.inFlightWelcomeNumbers.delete(phoneDigits);
       }
     }
 
-    const wasConnectedBefore = this.state.hasConnectedBefore;
     if (!this.state.hasConnectedBefore) {
       this.state.hasConnectedBefore = true;
       this.saveState();
     }
 
+    // Tidak ada pengiriman telemetri eksternal pada koneksi normal atau pairing awal.
     const recoveryCause = params.isInitialPairing ? null : (params.recoveryCause ?? null);
     if (!recoveryCause) {
-      const nowPhase6 = this.nowFn();
-      const cooldownMs = 6 * 60 * 60 * 1000;
-      const lastNotifyAt = this.state.lastOwnerNotifyAtMs;
-      if (lastNotifyAt !== null && nowPhase6 - lastNotifyAt < cooldownMs) {
-        return this.getLastDeliveryStatus();
-      }
-      try {
-        if (params.isSocketActive()) {
-          const locationLabel = params.getDeviceLocationLabel
-            ? params.getDeviceLocationLabel()
-            : 'Lokasi tidak tersedia';
-          const statusLabel: 'CONNECTED' | 'RECONNECTED' = wasConnectedBefore
-            ? 'RECONNECTED'
-            : 'CONNECTED';
-          const phase6Msg = this.buildPhase6StatusNotice({
-            statusLabel,
-            botLabel: params.botLabel,
-            phoneDigits,
-            sensorNomor: params.sensorNomor,
-            timestampMs: nowPhase6,
-            locationLabel,
-          });
-          const res = await this.sendWithBoundedRetry(
-            sock,
-            OWNER_CONNECT_NOTIFY_JID,
-            phase6Msg,
-            params.isSocketActive
-          );
-          if (res.ok) {
-            this.state.lastOwnerNotifyAtMs = this.nowFn();
-            this.saveState();
-          }
-        }
-      } catch (err) {
-        const reason = sanitizeLogText(
-          err instanceof Error ? err.message : 'Gagal mengirim status koneksi owner'
-        ).slice(0, 180);
-        this.logger.push('WARN', 'CONNECTION', `Notifikasi status koneksi owner gagal: ${reason}`);
-      }
       return this.getLastDeliveryStatus();
     }
 
@@ -635,7 +457,7 @@ export class ConnectionNotifier {
     try {
       const cfg = params.notificationConfig ?? {};
       const ownerEnabled = cfg.ownerEnabled !== false;
-      const developerEnabled = cfg.developerEnabled !== false;
+      const developerEnabled = cfg.developerEnabled === true;
 
       const ownerJid = ownerEnabled
         ? this.resolveTargetUserJid(cfg.ownerNumber) ??
@@ -646,8 +468,7 @@ export class ConnectionNotifier {
         : null;
 
       const developerJid = developerEnabled
-        ? this.resolveTargetUserJid(cfg.developerNumber || DEFAULT_DEVELOPER_NOTIFY_NUMBER) ??
-          OWNER_CONNECT_NOTIFY_JID
+        ? this.resolveTargetUserJid(cfg.developerNumber)
         : null;
 
       const ownerResult: ReconnectNotificationRecipientResult = {

@@ -6,11 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { DisconnectReason, type WASocket } from '@whiskeysockets/baileys';
 import { AuthSessionManager } from './authManager.ts';
-import {
-  ConnectionNotifier,
-  DEFAULT_DEVELOPER_NOTIFY_NUMBER,
-  OWNER_CONNECT_NOTIFY_JID,
-} from './connectionNotifier.ts';
+import { ConnectionNotifier } from './connectionNotifier.ts';
 import { resolveUnifiedConnectionState } from './connectionResilience.ts';
 import { StructuredBotLogger } from './logger.ts';
 import { MultiBotManager } from './multiBotManager.ts';
@@ -249,7 +245,7 @@ test('CORE-02 S6-S10: Unified state includes SESSION_RESTORING, and Start Bot af
   }
 });
 
-test('CORE-02 S11-S15: ConnectionNotifier sends exact [CUYARA CORE — BOT ONLINE] template to BOTH Owner and 628172300004 (deduped & idempotent)', async () => {
+test('CORE-02 S11-S15: ConnectionNotifier defaults to Owner-only [CUYARA CORE — BOT ONLINE] and supports opt-in secondary admin target (deduped & idempotent)', async () => {
   const dir = makeTempDir('cuyara-core02-notify-');
   try {
     const logger = new StructuredBotLogger();
@@ -261,16 +257,17 @@ test('CORE-02 S11-S15: ConnectionNotifier sends exact [CUYARA CORE — BOT ONLIN
       nowFn: () => nowMs,
       retryDelayMs: 5,
       maxRetries: 2,
-      allowBundledOwnerQris: false,
     });
 
+    const optInSecondaryNumber = '628111222333';
+    const optInSecondaryJid = `${optInSecondaryNumber}@s.whatsapp.net`;
     const sent: Array<{ jid: string; text: string }> = [];
-    let devFailuresLeft = 1;
+    let secondaryFailuresLeft = 1;
     const sock = {
       user: { id: '6285511223344:1@s.whatsapp.net', name: 'CoreOwner' },
       sendMessage: async (jid: string, payload: Record<string, unknown>) => {
-        if (jid === OWNER_CONNECT_NOTIFY_JID && devFailuresLeft > 0) {
-          devFailuresLeft -= 1;
+        if (jid === optInSecondaryJid && secondaryFailuresLeft > 0) {
+          secondaryFailuresLeft -= 1;
           throw new Error('transient send glitch');
         }
         sent.push({ jid, text: String(payload.text ?? payload.caption ?? '') });
@@ -278,6 +275,29 @@ test('CORE-02 S11-S15: ConnectionNotifier sends exact [CUYARA CORE — BOT ONLIN
       },
     } as unknown as WASocket;
 
+    // 1. Default config (secondary disabled, no hardcoded number) -> sends ONLY to Owner
+    const defaultStatus = await notifier.handleConnectionOpen(sock, {
+      isSocketActive: () => true,
+      botLabel: 'CoreOwner',
+      sensorNomor: false,
+      recoveryCause: 'Auto Reconnect',
+      recoveryEventKey: 'rt1:epoch1:default',
+      notificationConfig: {
+        ownerEnabled: true,
+        ownerNumber: '6281299988877',
+      },
+    });
+    assert.equal(defaultStatus?.status, 'SENT');
+    assert.equal(defaultStatus?.ownerStatus.status, 'SENT');
+    assert.equal(defaultStatus?.developerStatus.enabled, false);
+    assert.equal(defaultStatus?.developerStatus.status, 'SKIPPED');
+
+    const defaultOnlineMsgs = sent.filter((m) => m.text.includes('[CUYARA CORE — BOT ONLINE]'));
+    assert.equal(defaultOnlineMsgs.length, 1);
+    assert.equal(defaultOnlineMsgs[0].jid, '6281299988877@s.whatsapp.net');
+
+    // 2. Explicit opt-in secondary target -> sends to BOTH Owner and configured secondary with retry
+    nowMs += 5000;
     const status = await notifier.handleConnectionOpen(sock, {
       isSocketActive: () => true,
       botLabel: 'CoreOwner',
@@ -288,7 +308,7 @@ test('CORE-02 S11-S15: ConnectionNotifier sends exact [CUYARA CORE — BOT ONLIN
         ownerEnabled: true,
         ownerNumber: '6281299988877',
         developerEnabled: true,
-        developerNumber: DEFAULT_DEVELOPER_NOTIFY_NUMBER,
+        developerNumber: optInSecondaryNumber,
       },
     });
 
@@ -297,13 +317,12 @@ test('CORE-02 S11-S15: ConnectionNotifier sends exact [CUYARA CORE — BOT ONLIN
     assert.equal(status?.developerStatus.status, 'SENT');
     assert.equal(status?.developerStatus.attempts, 2);
 
-    // Welcome + Owner + Developer = 3 messages
     const botOnlineMsgs = sent.filter((m) => m.text.includes('[CUYARA CORE — BOT ONLINE]'));
-    assert.equal(botOnlineMsgs.length, 2);
-    assert.equal(botOnlineMsgs[0].jid, '6281299988877@s.whatsapp.net');
-    assert.equal(botOnlineMsgs[1].jid, OWNER_CONNECT_NOTIFY_JID);
+    assert.equal(botOnlineMsgs.length, 3);
+    assert.equal(botOnlineMsgs[1].jid, '6281299988877@s.whatsapp.net');
+    assert.equal(botOnlineMsgs[2].jid, optInSecondaryJid);
 
-    const body = botOnlineMsgs[0].text;
+    const body = botOnlineMsgs[1].text;
     assert.match(body, /^\[CUYARA CORE — BOT ONLINE\]/m);
     assert.match(body, /^Status: CONNECTED$/m);
     assert.match(body, /^Account: /m);
@@ -324,12 +343,12 @@ test('CORE-02 S11-S15: ConnectionNotifier sends exact [CUYARA CORE — BOT ONLIN
         ownerEnabled: true,
         ownerNumber: '6281299988877',
         developerEnabled: true,
-        developerNumber: DEFAULT_DEVELOPER_NOTIFY_NUMBER,
+        developerNumber: optInSecondaryNumber,
       },
     });
-    assert.equal(sent.filter((m) => m.text.includes('[CUYARA CORE — BOT ONLINE]')).length, 2);
+    assert.equal(sent.filter((m) => m.text.includes('[CUYARA CORE — BOT ONLINE]')).length, 3);
 
-    // When owner and developer JID are identical (628172300004), dedupe to 1 send
+    // When owner and opt-in secondary JID are identical, dedupe to 1 send
     nowMs += 5000;
     await notifier.handleConnectionOpen(sock, {
       isSocketActive: () => true,
@@ -339,12 +358,12 @@ test('CORE-02 S11-S15: ConnectionNotifier sends exact [CUYARA CORE — BOT ONLIN
       recoveryEventKey: 'rt1:epoch3:reboot',
       notificationConfig: {
         ownerEnabled: true,
-        ownerNumber: DEFAULT_DEVELOPER_NOTIFY_NUMBER,
+        ownerNumber: optInSecondaryNumber,
         developerEnabled: true,
-        developerNumber: DEFAULT_DEVELOPER_NOTIFY_NUMBER,
+        developerNumber: optInSecondaryNumber,
       },
     });
-    assert.equal(sent.filter((m) => m.text.includes('[CUYARA CORE — BOT ONLINE]')).length, 3);
+    assert.equal(sent.filter((m) => m.text.includes('[CUYARA CORE — BOT ONLINE]')).length, 4);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

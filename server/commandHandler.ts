@@ -234,8 +234,8 @@ export const REGISTERED_COMMANDS: CommandDefinitionInfo[] = [
   {
     name: 'self',
     aliases: ['self'],
-    descriptionId: 'Ubah mode akses bot menjadi SELF (hanya pemilik bot 08172300004 & device ter-pair)',
-    descriptionEn: 'Switch bot access mode to SELF (owner 08172300004 & paired device only)',
+    descriptionId: 'Ubah mode akses bot menjadi SELF (hanya akun pemilik bot & device ter-pair)',
+    descriptionEn: 'Switch bot access mode to SELF (paired account owner & linked device only)',
     usage: '#self',
   },
   {

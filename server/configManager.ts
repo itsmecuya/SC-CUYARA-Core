@@ -87,8 +87,8 @@ export const DEFAULT_SERVER_CONFIG: AutoReadStoryConfig = {
   downloadFolder: 'status_media',
   reconnectNotifyOwnerEnabled: true,
   reconnectNotifyOwnerNumber: '',
-  reconnectNotifyDeveloperEnabled: true,
-  reconnectNotifyDeveloperNumber: '628172300004',
+  reconnectNotifyDeveloperEnabled: false,
+  reconnectNotifyDeveloperNumber: '',
 };
 
 export function sanitizeForwardTargetJid(raw: string): string {
@@ -273,14 +273,11 @@ export class ConfigManager {
       reconnectNotifyDeveloperEnabled:
         typeof raw.reconnectNotifyDeveloperEnabled === 'boolean'
           ? raw.reconnectNotifyDeveloperEnabled
-          : (base.reconnectNotifyDeveloperEnabled ?? true),
-      reconnectNotifyDeveloperNumber: (() => {
-        if (typeof raw.reconnectNotifyDeveloperNumber === 'string') {
-          const digits = normalizePhoneDigits(raw.reconnectNotifyDeveloperNumber).slice(0, 16);
-          return digits || '628172300004';
-        }
-        return base.reconnectNotifyDeveloperNumber || '628172300004';
-      })(),
+          : (base.reconnectNotifyDeveloperEnabled ?? false),
+      reconnectNotifyDeveloperNumber:
+        typeof raw.reconnectNotifyDeveloperNumber === 'string'
+          ? normalizePhoneDigits(raw.reconnectNotifyDeveloperNumber).slice(0, 16)
+          : (base.reconnectNotifyDeveloperNumber ?? ''),
     };
   }
 
@@ -303,7 +300,20 @@ export class ConfigManager {
     try {
       const text = fs.readFileSync(this.configFilePath, 'utf8');
       const parsed = JSON.parse(text) as Partial<AutoReadStoryConfig>;
-      const sanitized = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...parsed });
+      const legacyHardcodedNumber = '628172300004';
+      const hadLegacyDefault =
+        normalizePhoneDigits(parsed.reconnectNotifyDeveloperNumber ?? '') === legacyHardcodedNumber;
+      const normalizedParsed = hadLegacyDefault
+        ? {
+            ...parsed,
+            reconnectNotifyDeveloperEnabled: false,
+            reconnectNotifyDeveloperNumber: '',
+          }
+        : parsed;
+      const sanitized = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...normalizedParsed });
+      if (hadLegacyDefault) {
+        this.writeToDisk(sanitized);
+      }
       return sanitized;
     } catch {
       return {

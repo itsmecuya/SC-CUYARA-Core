@@ -52,7 +52,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appUpdateManager: AppUpdateManager
     private lateinit var systemBridge: SystemReliabilityBridge
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
-    private val locationExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     @Volatile
     private var boundService: BotForegroundService? = null
@@ -122,11 +121,6 @@ class MainActivity : AppCompatActivity() {
             if (::systemBridge.isInitialized) {
                 systemBridge.dispatchStatusToWeb()
             }
-        }
-
-    private val locationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
-            refreshLocationAsyncAndDispatch()
         }
 
     private val bluetoothPermissionLauncher =
@@ -214,8 +208,6 @@ class MainActivity : AppCompatActivity() {
             onOpenAutostart = { reliabilityManager.openAutostartSettings(this) },
             onOpenOemBattery = { reliabilityManager.openOemBatterySettings(this) },
             onOpenAppPermissions = { reliabilityManager.openAppPermissionsSettings(this) },
-            onRequestLocation = { requestLocationPermissionOrSettings() },
-            onRefreshLocation = { refreshLocationAsyncAndDispatch() },
             onGetLocalRuntimeUrl = { boundService?.getLocalRuntimeUrl() ?: "" },
             onGetLocalAuthToken = { boundService?.getLocalAuthToken() ?: "" },
             onGetLocalRuntimeStatusJson = {
@@ -280,10 +272,6 @@ class MainActivity : AppCompatActivity() {
         if (!fgsStarted && loadedEntryUrl == null) {
             loadedEntryUrl = BotWebViewClient.APP_ENTRY_URL
             webView.loadUrl(BotWebViewClient.APP_ENTRY_URL)
-        }
-
-        if (reliabilityManager.isLocationPermissionGranted()) {
-            refreshLocationAsyncAndDispatch()
         }
     }
 
@@ -369,11 +357,7 @@ class MainActivity : AppCompatActivity() {
             if (snapshot != null) {
                 systemBridge.dispatchLocalRuntimeToWeb(snapshot.toString())
             }
-            if (::reliabilityManager.isInitialized && reliabilityManager.isLocationPermissionGranted()) {
-                refreshLocationAsyncAndDispatch()
-            } else {
-                systemBridge.dispatchStatusToWeb()
-            }
+            systemBridge.dispatchStatusToWeb()
         }
     }
 
@@ -413,42 +397,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshLocationAsyncAndDispatch() {
-        if (!::reliabilityManager.isInitialized || !::systemBridge.isInitialized) return
-        locationExecutor.execute {
-            reliabilityManager.refreshDeviceLocationLabel()
-            systemBridge.dispatchStatusToWeb()
-        }
-    }
-
-    private fun requestLocationPermissionOrSettings() {
-        if (reliabilityManager.isLocationPermissionGranted()) {
-            refreshLocationAsyncAndDispatch()
-            return
-        }
-        val shouldAsk =
-            !reliabilityManager.hasAskedLocationPermission() ||
-                ActivityCompat.shouldShowRequestPermissionRationale(
-                    this,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ) ||
-                ActivityCompat.shouldShowRequestPermissionRationale(
-                    this,
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                )
-        if (shouldAsk) {
-            reliabilityManager.markLocationPermissionAsked()
-            locationPermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                )
-            )
-            return
-        }
-        reliabilityManager.openAppDetailsSettings(this)
-    }
-
     private fun requestBluetoothPermissionsOrSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val missing = listOf(
@@ -458,16 +406,11 @@ class MainActivity : AppCompatActivity() {
                 ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
             }
             if (missing.isEmpty()) return
-            val shouldAsk = missing.any { perm ->
-                ActivityCompat.shouldShowRequestPermissionRationale(this, perm)
-            } || !reliabilityManager.hasAskedLocationPermission()
-            if (shouldAsk || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                try {
-                    bluetoothPermissionLauncher.launch(missing.toTypedArray())
-                    return
-                } catch (_: Throwable) {
-                    // Fallback to app settings below
-                }
+            try {
+                bluetoothPermissionLauncher.launch(missing.toTypedArray())
+                return
+            } catch (_: Throwable) {
+                // Fallback to app settings below
             }
             reliabilityManager.openAppDetailsSettings(this)
         }
@@ -517,7 +460,6 @@ class MainActivity : AppCompatActivity() {
             serviceBound = false
         }
         boundService = null
-        locationExecutor.shutdownNow()
         if (::appUpdateManager.isInitialized) {
             appUpdateManager.dispose()
         }
