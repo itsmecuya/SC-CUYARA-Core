@@ -90,6 +90,34 @@ export interface NativeSystemReliabilityBridge {
   cancelAppUpdateDownload?(): string;
   installDownloadedApk?(): string;
   openUnknownSourcesSettings?(): boolean;
+  getPermissionsStatusJson?(): string;
+  requestLocationPermission?(): void;
+  requestBluetoothPermission?(): void;
+}
+
+export type AppPermissionState =
+  | 'GRANTED'
+  | 'DENIED'
+  | 'PERMANENTLY_DENIED'
+  | 'NOT_REQUESTED'
+  | 'UNAVAILABLE';
+
+export interface AppPermissionItemStatus {
+  state: AppPermissionState;
+  granted: boolean;
+  required: boolean;
+  supported?: boolean;
+  fineGranted?: boolean;
+  coarseGranted?: boolean;
+}
+
+export interface AppPermissionsSnapshot {
+  isNativeAndroid: boolean;
+  androidSdk: number;
+  notifications: AppPermissionItemStatus;
+  location: AppPermissionItemStatus;
+  bluetooth: AppPermissionItemStatus;
+  batteryOptimization: AppPermissionItemStatus;
 }
 
 export type AppUpdateNativeState =
@@ -140,6 +168,7 @@ declare global {
     __cuyaraOnReliabilityChanged?: (status: BackgroundReliabilityStatus) => void;
     __cuyaraOnLocalRuntimeChanged?: (status: Record<string, unknown>) => void;
     __cuyaraOnAppUpdateProgress?: (progress: AppUpdateProgressPayload) => void;
+    __cuyaraOnPermissionsChanged?: (permissions: AppPermissionsSnapshot) => void;
   }
 }
 
@@ -610,5 +639,87 @@ export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
         listeners.delete(listener);
       };
     },
+  };
+}
+
+export function getDefaultPermissionsSnapshot(
+  isNativeAndroid = false
+): AppPermissionsSnapshot {
+  return {
+    isNativeAndroid,
+    androidSdk: isNativeAndroid ? 33 : 0,
+    notifications: {
+      state: isNativeAndroid ? 'NOT_REQUESTED' : 'UNAVAILABLE',
+      granted: false,
+      required: true,
+    },
+    location: {
+      state: isNativeAndroid ? 'NOT_REQUESTED' : 'UNAVAILABLE',
+      granted: false,
+      required: false,
+      fineGranted: false,
+      coarseGranted: false,
+    },
+    bluetooth: {
+      state: isNativeAndroid ? 'NOT_REQUESTED' : 'UNAVAILABLE',
+      granted: false,
+      required: false,
+      supported: isNativeAndroid,
+    },
+    batteryOptimization: {
+      state: isNativeAndroid ? 'NOT_REQUESTED' : 'UNAVAILABLE',
+      granted: false,
+      required: true,
+    },
+  };
+}
+
+export function readAppPermissionsStatus(): AppPermissionsSnapshot {
+  const nativeBridge =
+    typeof window !== 'undefined' ? window.__CuyaraCoreSystemBridge : undefined;
+  if (!nativeBridge?.getPermissionsStatusJson) {
+    return getDefaultPermissionsSnapshot(Boolean(nativeBridge));
+  }
+  try {
+    const raw = JSON.parse(nativeBridge.getPermissionsStatusJson()) as Partial<AppPermissionsSnapshot>;
+    const base = getDefaultPermissionsSnapshot(true);
+    return {
+      isNativeAndroid: true,
+      androidSdk: typeof raw.androidSdk === 'number' ? raw.androidSdk : base.androidSdk,
+      notifications: { ...base.notifications, ...raw.notifications },
+      location: { ...base.location, ...raw.location },
+      bluetooth: { ...base.bluetooth, ...raw.bluetooth },
+      batteryOptimization: { ...base.batteryOptimization, ...raw.batteryOptimization },
+    };
+  } catch {
+    return getDefaultPermissionsSnapshot(true);
+  }
+}
+
+export function requestNativeLocationPermission(): void {
+  if (typeof window !== 'undefined') {
+    window.__CuyaraCoreSystemBridge?.requestLocationPermission?.();
+  }
+}
+
+export function requestNativeBluetoothPermission(): void {
+  if (typeof window !== 'undefined') {
+    window.__CuyaraCoreSystemBridge?.requestBluetoothPermission?.();
+  }
+}
+
+export function subscribeAppPermissions(
+  listener: (snapshot: AppPermissionsSnapshot) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const prev = window.__cuyaraOnPermissionsChanged;
+  window.__cuyaraOnPermissionsChanged = (snap) => {
+    prev?.(snap);
+    listener(snap);
+  };
+  return () => {
+    if (window.__cuyaraOnPermissionsChanged) {
+      window.__cuyaraOnPermissionsChanged = prev;
+    }
   };
 }

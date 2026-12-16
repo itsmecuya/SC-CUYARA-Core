@@ -121,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
             if (::systemBridge.isInitialized) {
                 systemBridge.dispatchStatusToWeb()
+                systemBridge.dispatchPermissionsStatusToWeb()
             }
         }
 
@@ -128,6 +129,15 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
             if (::systemBridge.isInitialized) {
                 systemBridge.dispatchStatusToWeb()
+                systemBridge.dispatchPermissionsStatusToWeb()
+            }
+        }
+
+    private val locationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+            if (::systemBridge.isInitialized) {
+                systemBridge.dispatchStatusToWeb()
+                systemBridge.dispatchPermissionsStatusToWeb()
             }
         }
 
@@ -236,7 +246,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             },
-            onRestartLocalRuntime = { boundService?.restartLocalRuntime() }
+            onRestartLocalRuntime = { boundService?.restartLocalRuntime() },
+            onGetPermissionsStatusJson = { buildPermissionsStatusJson() },
+            onRequestLocationPermission = { requestLocationPermissionsOrSettings() },
+            onRequestBluetoothPermission = { requestBluetoothPermissionsOrSettings() }
         )
         webView.addJavascriptInterface(systemBridge, SystemReliabilityBridge.JS_INTERFACE_NAME)
 
@@ -388,6 +401,7 @@ class MainActivity : AppCompatActivity() {
                 systemBridge.dispatchLocalRuntimeToWeb(snapshot.toString())
             }
             systemBridge.dispatchStatusToWeb()
+            systemBridge.dispatchPermissionsStatusToWeb()
         }
     }
 
@@ -443,6 +457,111 @@ class MainActivity : AppCompatActivity() {
                 // Fallback to app settings below
             }
             reliabilityManager.openAppDetailsSettings(this)
+        }
+    }
+
+    private fun requestLocationPermissionsOrSettings() {
+        val coarseGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val fineGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (coarseGranted || fineGranted) {
+            systemBridge.dispatchPermissionsStatusToWeb()
+            return
+        }
+        val prefs = getSharedPreferences("cuyara_permissions_center", Context.MODE_PRIVATE)
+        val alreadyAsked = prefs.getBoolean("location_asked", false)
+        val showRationale =
+            ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_COARSE_LOCATION) ||
+                ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_FINE_LOCATION)
+        if (!alreadyAsked || showRationale) {
+            prefs.edit().putBoolean("location_asked", true).apply()
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            )
+            return
+        }
+        reliabilityManager.openAppDetailsSettings(this)
+    }
+
+    private fun buildPermissionsStatusJson(): JSONObject {
+        val prefs = getSharedPreferences("cuyara_permissions_center", Context.MODE_PRIVATE)
+        val notificationsGranted = reliabilityManager.isNotificationsEnabled()
+        val batteryIgnored = reliabilityManager.isBatteryOptimizationIgnored()
+
+        val coarseGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val fineGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val locationGranted = coarseGranted || fineGranted
+        val locationAsked = prefs.getBoolean("location_asked", false)
+        val locationRationale =
+            ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_COARSE_LOCATION) ||
+                ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_FINE_LOCATION)
+        val locationState = when {
+            locationGranted -> "GRANTED"
+            locationAsked && !locationRationale -> "PERMANENTLY_DENIED"
+            locationAsked -> "DENIED"
+            else -> "NOT_REQUESTED"
+        }
+
+        val bluetoothSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val bluetoothGranted = if (bluetoothSupported) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val notifState = when {
+            notificationsGranted -> "GRANTED"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                reliabilityManager.hasAskedNotificationPermission() &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.POST_NOTIFICATIONS) ->
+                "PERMANENTLY_DENIED"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                reliabilityManager.hasAskedNotificationPermission() -> "DENIED"
+            else -> "NOT_REQUESTED"
+        }
+
+        return JSONObject().apply {
+            put("isNativeAndroid", true)
+            put("androidSdk", Build.VERSION.SDK_INT)
+            put("notifications", JSONObject().apply {
+                put("state", notifState)
+                put("granted", notificationsGranted)
+                put("required", true)
+            })
+            put("location", JSONObject().apply {
+                put("state", locationState)
+                put("granted", locationGranted)
+                put("fineGranted", fineGranted)
+                put("coarseGranted", coarseGranted)
+                put("required", false)
+            })
+            put("bluetooth", JSONObject().apply {
+                put("state", if (bluetoothGranted) "GRANTED" else "DENIED")
+                put("granted", bluetoothGranted)
+                put("required", false)
+                put("supported", bluetoothSupported)
+            })
+            put("batteryOptimization", JSONObject().apply {
+                put("state", if (batteryIgnored) "GRANTED" else "DENIED")
+                put("granted", batteryIgnored)
+                put("required", true)
+            })
         }
     }
 

@@ -26,7 +26,10 @@ class SystemReliabilityBridge(
     private val onGetLocalRuntimeUrl: () -> String,
     private val onGetLocalAuthToken: () -> String,
     private val onGetLocalRuntimeStatusJson: () -> JSONObject,
-    private val onRestartLocalRuntime: () -> Unit
+    private val onRestartLocalRuntime: () -> Unit,
+    private val onGetPermissionsStatusJson: () -> JSONObject = { JSONObject() },
+    private val onRequestLocationPermission: () -> Unit = {},
+    private val onRequestBluetoothPermission: () -> Unit = {}
 ) {
     companion object {
         const val JS_INTERFACE_NAME = "__CuyaraCoreSystemBridge"
@@ -87,6 +90,21 @@ class SystemReliabilityBridge(
     @JavascriptInterface
     fun openAppPermissionsSettings() {
         webView.post { onOpenAppPermissions() }
+    }
+
+    @JavascriptInterface
+    fun getPermissionsStatusJson(): String {
+        return onGetPermissionsStatusJson().toString()
+    }
+
+    @JavascriptInterface
+    fun requestLocationPermission() {
+        webView.post { onRequestLocationPermission() }
+    }
+
+    @JavascriptInterface
+    fun requestBluetoothPermission() {
+        webView.post { onRequestBluetoothPermission() }
     }
 
     @JavascriptInterface
@@ -231,6 +249,13 @@ class SystemReliabilityBridge(
 
     fun dispatchAppUpdateProgressToWeb(progressJson: String) {
         val js = "window.__cuyaraOnAppUpdateProgress && window.__cuyaraOnAppUpdateProgress($progressJson);"
+        webView.post {
+            webView.evaluateJavascript(js, null)
+        }
+    }
+
+    fun dispatchPermissionsStatusToWeb(permissionsJson: String = onGetPermissionsStatusJson().toString()) {
+        val js = "window.__cuyaraOnPermissionsChanged && window.__cuyaraOnPermissionsChanged($permissionsJson);"
         webView.post {
             webView.evaluateJavascript(js, null)
         }

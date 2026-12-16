@@ -68,6 +68,7 @@ import {
 } from 'lucide-react';
 import type { BotLogEntry } from '../core/autoReadStoryTypes';
 import { AssetImageSettingsPanel } from './AssetImageSettingsPanel';
+import { AppPermissionsPanel } from './AppPermissionsPanel';
 
 export type SystemControlTab =
   | 'monitor'
@@ -76,6 +77,7 @@ export type SystemControlTab =
   | 'analytics'
   | 'migration'
   | 'settings'
+  | 'permissions'
   | 'assets'
   | 'security'
   | 'webhooks';
@@ -471,6 +473,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     { id: 'recovery', label: isId ? 'Pemulihan' : 'Recovery', icon: LifeBuoy },
     { id: 'migration', label: isId ? 'Migrasi' : 'Migration', icon: FolderLock },
     { id: 'settings', label: isId ? 'Setelan' : 'Settings', icon: Settings },
+    { id: 'permissions', label: isId ? 'Izin Aplikasi' : 'Permissions', icon: ShieldCheck },
     { id: 'assets', label: isId ? 'Aset Gambar' : 'Assets', icon: ImageIcon },
     { id: 'analytics', label: isId ? 'Analitik' : 'Analytics', icon: BarChart3 },
     { id: 'security', label: isId ? 'Keamanan' : 'Security', icon: ShieldCheck },
@@ -1995,6 +1998,9 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* TAB: PERMISSIONS */}
+      {currentTab === 'permissions' && <AppPermissionsPanel isId={isId} />}
 
       {/* TAB: ASSETS */}
       {!isMock && currentTab === 'assets' && <AssetImageSettingsPanel isId={isId} />}

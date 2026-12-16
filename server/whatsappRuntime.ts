@@ -7205,6 +7205,13 @@ export class WhatsAppBotRuntime {
   }
 
   private finalizeConnectionOpen(sock: WASocket, epoch: number, intent: StartIntent): void {
+    if (
+      epoch !== this.socketEpoch ||
+      this.runtimeShuttingDown ||
+      this.stoppedByUser
+    ) {
+      return;
+    }
     this.clearTimers();
     this.pairingSocketPendingCode = false;
     this.pairingCodeIssuedEpoch = null;

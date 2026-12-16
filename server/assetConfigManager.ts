@@ -90,7 +90,7 @@ export const ASSET_CONFIG_DEFINITIONS: AssetConfigDefinition[] = [
     key: 'CUYARA_QRIS_IMAGE_URL',
     label: 'QRIS Donasi Resmi (@ITSME.CUYA)',
     description: 'URL gambar QRIS autentik untuk perintah #donasi (opsional jika Static QRIS diunggah lokal)',
-    localFallbackRelPath: null,
+    localFallbackRelPath: 'server/assets/menu/qris.jpg',
     category: 'PAYMENT',
   },
 ];
@@ -209,13 +209,21 @@ export class AssetConfigManager {
 
   private resolveLocalAssetPath(relPath: string | null): string | null {
     if (!relPath) return null;
-    const candidate = path.resolve(this.projectRootDir, relPath);
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-      return candidate;
+    const normalizedRel = path.posix.normalize(relPath.replace(/\\/g, '/'));
+    if (normalizedRel.includes('..') || !normalizedRel.startsWith('server/assets/menu/')) {
+      return null;
     }
-    const cwdCandidate = path.resolve(process.cwd(), relPath);
-    if (fs.existsSync(cwdCandidate) && fs.statSync(cwdCandidate).isFile()) {
-      return cwdCandidate;
+    const baseDirs = [this.projectRootDir, process.cwd()];
+    for (const root of baseDirs) {
+      const allowedRoot = path.resolve(root, 'server/assets/menu');
+      const candidate = path.resolve(root, normalizedRel);
+      if (
+        (candidate === allowedRoot || candidate.startsWith(allowedRoot + path.sep)) &&
+        fs.existsSync(candidate) &&
+        fs.statSync(candidate).isFile()
+      ) {
+        return candidate;
+      }
     }
     return null;
   }
@@ -312,16 +320,17 @@ export class AssetConfigManager {
               : hasLocal
                 ? 'LOCAL_FALLBACK'
                 : 'UNCONFIGURED';
+        const localPreviewPath = hasLocal ? `/api/bot/assets/${def.key}/local` : null;
         return {
           key: def.key,
           label: def.label,
           description: def.description,
           category: def.category,
           url: resolved.url,
-          defaultUrl: '',
+          defaultUrl: localPreviewPath ?? '',
           source,
           hasLocalFallback: hasLocal,
-          localPreviewPath: hasLocal ? `/api/assets/preview/${def.key}` : null,
+          localPreviewPath,
           lastCheckStatus: resolved.url
             ? check?.status ?? 'UNKNOWN'
             : hasLocal
@@ -370,6 +379,27 @@ export class AssetConfigManager {
     }
     this.state.updatedAtMs = Date.now();
     this.saveState();
+    return this.getSnapshot();
+  }
+
+  /**
+   * Pulihkan hanya 8 aset default kategori MENU (non-QRIS) ke aset lokal bawaan.
+   * Konfigurasi CUYARA_QRIS_IMAGE_URL tidak pernah diubah oleh metode ini.
+   */
+  restoreMenuDefaults(): AssetConfigSnapshot {
+    for (const def of ASSET_CONFIG_DEFINITIONS) {
+      if (def.category === 'MENU') {
+        delete this.state.urls[def.key];
+        delete this.state.checks[def.key];
+      }
+    }
+    this.state.updatedAtMs = Date.now();
+    this.saveState();
+    this.logger?.push(
+      'INFO',
+      'SYSTEM',
+      'Seluruh 8 aset menu non-QRIS dikembalikan ke default lokal (konfigurasi QRIS tetap dipertahankan).'
+    );
     return this.getSnapshot();
   }
 
@@ -495,6 +525,45 @@ export class AssetConfigManager {
     return {
       upload,
       snapshot: this.getSnapshot(),
+    };
+  }
+
+  /**
+   * Unggah aset default lokal ke CDN (https://cdn.zass.in/).
+   * Jika URL CDN yang ada sudah REACHABLE dan force=false, lewati unggah ulang.
+   */
+  async uploadDefaultToCdn(
+    key: AssetConfigKey,
+    options?: { force?: boolean }
+  ): Promise<{
+    skipped: boolean;
+    reason?: string;
+    upload?: ImageUploadResult;
+    snapshot: AssetConfigSnapshot;
+  }> {
+    const existing = this.resolveConfiguredUrl(key);
+    const check = this.state.checks[key];
+    if (!options?.force && existing.url && check?.status === 'REACHABLE') {
+      return {
+        skipped: true,
+        reason: 'URL CDN yang tersimpan sudah valid dan dapat diakses.',
+        snapshot: this.getSnapshot(),
+      };
+    }
+    const local = this.getLocalAssetBuffer(key);
+    if (!local) {
+      throw new Error(`Aset lokal default untuk ${key} tidak tersedia.`);
+    }
+    const res = await this.uploadAndBindAsset({
+      key,
+      buffer: local.buffer,
+      fileName: path.basename(local.filePath),
+      mimeType: local.mimeType,
+    });
+    return {
+      skipped: false,
+      upload: res.upload,
+      snapshot: res.snapshot,
     };
   }
 }

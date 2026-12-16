@@ -149,13 +149,31 @@ test('P0 Security: Former hardcoded number 628172300004 cannot bypass owner auth
   assert.equal(legitPairedLid.matchedOwnerReason, 'PAIRED_DEVICE');
 });
 
-test('P0 Android: AndroidManifest omits location permissions and ProGuard targets com.cuyara.core classes', () => {
+test('P0 Android: Location permissions are optional opt-in only (no background tracking, no startup auto-request) and ProGuard targets com.cuyara.core classes', () => {
   const manifestPath = path.resolve(process.cwd(), 'android/app/src/main/AndroidManifest.xml');
   const manifest = fs.readFileSync(manifestPath, 'utf8');
-  assert.equal(manifest.includes('ACCESS_FINE_LOCATION'), false);
-  assert.equal(manifest.includes('ACCESS_COARSE_LOCATION'), false);
+  // Owner decision: ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION are allowed as optional opt-in permissions.
+  // Background location tracking is strictly forbidden.
+  assert.equal(manifest.includes('ACCESS_BACKGROUND_LOCATION'), false);
   assert.equal(manifest.includes('BLUETOOTH_CONNECT'), true);
   assert.equal(manifest.includes('BLUETOOTH_SCAN'), true);
+
+  const mainActivityPath = path.resolve(
+    process.cwd(),
+    'android/app/src/main/java/com/cuyara/core/MainActivity.kt'
+  );
+  const mainActivity = fs.readFileSync(mainActivityPath, 'utf8');
+  // Location permission must only be requested via explicit bridge call, never launched inside onCreate/onResume.
+  const onCreateBlock = mainActivity.split('override fun onCreate(')[1]?.split('private fun showBootSplashHtml')[0] ?? '';
+  assert.equal(onCreateBlock.includes('locationPermissionLauncher.launch'), false);
+  assert.equal(/^\s*requestLocationPermissionsOrSettings\(/m.test(onCreateBlock), false);
+  assert.equal(onCreateBlock.includes('onRequestLocationPermission = { requestLocationPermissionsOrSettings() }'), true);
+  const onResumeBlock = mainActivity.split('override fun onResume()')[1]?.split('override fun onPause()')[0] ?? '';
+  assert.equal(onResumeBlock.includes('locationPermissionLauncher.launch'), false);
+  assert.equal(onResumeBlock.includes('requestLocationPermissionsOrSettings'), false);
+  // Explicit handler must exist and handle permanently-denied fallback to Android settings
+  assert.equal(mainActivity.includes('requestLocationPermissionsOrSettings'), true);
+  assert.equal(mainActivity.includes('PERMANENTLY_DENIED'), true);
 
   const proguardPath = path.resolve(process.cwd(), 'android/app/proguard-rules.pro');
   const proguard = fs.readFileSync(proguardPath, 'utf8');

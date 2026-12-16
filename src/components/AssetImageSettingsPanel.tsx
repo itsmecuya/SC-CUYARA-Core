@@ -247,6 +247,92 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
     }
   };
 
+  const handleRestoreAllMenuDefaults = async () => {
+    setBusyKey('__restore_all__');
+    setFeedback(null);
+    try {
+      const resp = await fetch(getApiUrl('/api/bot/assets/restore-defaults'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      const body = (await resp.json().catch(() => null)) as AssetConfigSnapshot & { error?: string };
+      if (!resp.ok) {
+        throw new Error(body?.error || `HTTP ${resp.status}`);
+      }
+      setSnapshot(body);
+      const nextDrafts: Record<string, string> = {};
+      for (const item of body.items) {
+        nextDrafts[item.key] = item.url;
+      }
+      setDraftUrls(nextDrafts);
+      setBrokenPreviewKeys({});
+      setFeedback({
+        tone: 'ok',
+        text: isId
+          ? 'Seluruh 8 aset menu non-QRIS berhasil dipulihkan ke default lokal. Konfigurasi QRIS tetap aman.'
+          : 'All 8 non-QRIS menu assets restored to local defaults. QRIS configuration preserved.',
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : isId
+              ? 'Gagal memulihkan default aset.'
+              : 'Failed to restore defaults.',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleUploadDefaultToCdn = async (key: string) => {
+    setBusyKey(key);
+    setFeedback(null);
+    try {
+      const resp = await fetch(getApiUrl(`/api/bot/assets/${encodeURIComponent(key)}/upload-default`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ force: false }),
+      });
+      const body = (await resp.json().catch(() => null)) as {
+        skipped?: boolean;
+        reason?: string;
+        upload?: { hostedUrl: string; providerLabel: string };
+        snapshot?: AssetConfigSnapshot;
+        error?: string;
+      };
+      if (!resp.ok) {
+        throw new Error(body?.error || `HTTP ${resp.status}`);
+      }
+      if (body.snapshot) setSnapshot(body.snapshot);
+      if (body.upload?.hostedUrl) {
+        setDraftUrls((prev) => ({ ...prev, [key]: body.upload!.hostedUrl }));
+      }
+      setFeedback({
+        tone: 'ok',
+        text: body.skipped
+          ? body.reason || (isId ? 'URL CDN sudah valid.' : 'CDN URL already valid.')
+          : isId
+            ? `${key} diunggah ke ${body.upload?.providerLabel ?? 'cdn.zass.in'} dan disimpan.`
+            : `${key} uploaded to CDN and saved.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : isId
+              ? 'Upload CDN gagal; aset lokal tetap aktif otomatis.'
+              : 'CDN upload failed; local fallback remains active.',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#0E1523] p-5">
@@ -261,15 +347,26 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
               : 'Manage centralized HTTPS URLs for menu banners, category thumbnails, and authentic donation QRIS.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadSnapshot()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#334155] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/50 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          {isId ? 'Muat Ulang' : 'Reload'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleRestoreAllMenuDefaults()}
+            disabled={loading || busyKey === '__restore_all__'}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#10B981]/40 bg-[#10B981]/10 px-3 py-1.5 text-xs font-semibold text-[#34D399] hover:bg-[#10B981]/20 disabled:opacity-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            {isId ? 'Pulihkan Semua Default Aset' : 'Restore All Menu Defaults'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadSnapshot()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#334155] bg-[#131D2E] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] hover:border-[#10B981]/50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            {isId ? 'Muat Ulang' : 'Reload'}
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -334,12 +431,34 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="truncate text-sm font-semibold text-[#F1F5F9]">{item.label}</h4>
-                      <span className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${statusTone}`}>
-                        {item.lastCheckStatus}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${
+                            item.source === 'CUSTOM' || item.source === 'ENV'
+                              ? 'border-[#10B981]/40 bg-[#10B981]/10 text-[#34D399]'
+                              : item.source === 'LOCAL_FALLBACK'
+                                ? 'border-[#06B6D4]/40 bg-[#06B6D4]/10 text-[#22D3EE]'
+                                : 'border-[#F43F5E]/40 bg-[#F43F5E]/10 text-[#FDA4AF]'
+                          }`}
+                        >
+                          {item.source === 'CUSTOM' || item.source === 'ENV'
+                            ? 'CDN'
+                            : item.source === 'LOCAL_FALLBACK'
+                              ? 'DEFAULT LOCAL'
+                              : 'NOT CONFIGURED'}
+                        </span>
+                        <span className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${statusTone}`}>
+                          {item.lastCheckStatus}
+                        </span>
+                      </div>
                     </div>
                     <p className="font-mono text-[10px] text-[#22D3EE]">{item.key}</p>
                     <p className="text-[11px] text-[#94A3B8]">{item.description}</p>
+                    {item.hasLocalFallback && !item.url && item.defaultUrl && (
+                      <p className="font-mono text-[10px] text-[#64748B]">
+                        {isId ? 'Default lokal aktif:' : 'Active local default:'} {item.defaultUrl}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -348,7 +467,11 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
                     type="url"
                     value={draft}
                     onChange={(e) => setDraftUrls((prev) => ({ ...prev, [item.key]: e.target.value }))}
-                    placeholder="https://cdn.zass.in/..."
+                    placeholder={
+                      item.hasLocalFallback && item.defaultUrl
+                        ? `Default lokal (${item.defaultUrl}) · atau https://cdn.zass.in/...`
+                        : 'https://cdn.zass.in/...'
+                    }
                     className="w-full rounded-lg border border-[#334155] bg-[#070B12] px-3 py-2 font-mono text-xs text-[#F1F5F9] placeholder:text-[#475569] focus:border-[#10B981] focus:outline-none"
                   />
                   {item.lastCheckError && (
@@ -385,6 +508,17 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
                       <Upload className="h-3 w-3" />
                       {isId ? 'Upload' : 'Upload'}
                     </button>
+                    {item.hasLocalFallback && item.category === 'MENU' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleUploadDefaultToCdn(item.key)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#22D3EE]/40 bg-[#06B6D4]/10 px-2.5 py-1.5 text-[11px] font-medium text-[#22D3EE] hover:bg-[#06B6D4]/20 disabled:opacity-50"
+                      >
+                        <Upload className="h-3 w-3" />
+                        {isId ? 'Upload ke CDN' : 'Upload Default'}
+                      </button>
+                    )}
                     <input
                       ref={(el) => {
                         fileInputRefs.current[item.key] = el;

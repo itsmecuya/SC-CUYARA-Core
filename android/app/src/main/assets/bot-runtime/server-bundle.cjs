@@ -265709,7 +265709,7 @@ var ASSET_CONFIG_DEFINITIONS = [
     key: "CUYARA_QRIS_IMAGE_URL",
     label: "QRIS Donasi Resmi (@ITSME.CUYA)",
     description: "URL gambar QRIS autentik untuk perintah #donasi (opsional jika Static QRIS diunggah lokal)",
-    localFallbackRelPath: null,
+    localFallbackRelPath: "server/assets/menu/qris.jpg",
     category: "PAYMENT"
   }
 ];
@@ -265764,13 +265764,17 @@ var AssetConfigManager = class {
   }
   resolveLocalAssetPath(relPath) {
     if (!relPath) return null;
-    const candidate = import_node_path6.default.resolve(this.projectRootDir, relPath);
-    if (import_node_fs7.default.existsSync(candidate) && import_node_fs7.default.statSync(candidate).isFile()) {
-      return candidate;
+    const normalizedRel = import_node_path6.default.posix.normalize(relPath.replace(/\\/g, "/"));
+    if (normalizedRel.includes("..") || !normalizedRel.startsWith("server/assets/menu/")) {
+      return null;
     }
-    const cwdCandidate = import_node_path6.default.resolve(process.cwd(), relPath);
-    if (import_node_fs7.default.existsSync(cwdCandidate) && import_node_fs7.default.statSync(cwdCandidate).isFile()) {
-      return cwdCandidate;
+    const baseDirs = [this.projectRootDir, process.cwd()];
+    for (const root of baseDirs) {
+      const allowedRoot = import_node_path6.default.resolve(root, "server/assets/menu");
+      const candidate = import_node_path6.default.resolve(root, normalizedRel);
+      if ((candidate === allowedRoot || candidate.startsWith(allowedRoot + import_node_path6.default.sep)) && import_node_fs7.default.existsSync(candidate) && import_node_fs7.default.statSync(candidate).isFile()) {
+        return candidate;
+      }
     }
     return null;
   }
@@ -265843,16 +265847,17 @@ var AssetConfigManager = class {
         const hasLocal = Boolean(this.resolveLocalAssetPath(def.localFallbackRelPath));
         const check = this.state.checks[def.key];
         const source = resolved.source === "CUSTOM" ? "CUSTOM" : resolved.source === "ENV" ? "ENV" : hasLocal ? "LOCAL_FALLBACK" : "UNCONFIGURED";
+        const localPreviewPath = hasLocal ? `/api/bot/assets/${def.key}/local` : null;
         return {
           key: def.key,
           label: def.label,
           description: def.description,
           category: def.category,
           url: resolved.url,
-          defaultUrl: "",
+          defaultUrl: localPreviewPath ?? "",
           source,
           hasLocalFallback: hasLocal,
-          localPreviewPath: hasLocal ? `/api/assets/preview/${def.key}` : null,
+          localPreviewPath,
           lastCheckStatus: resolved.url ? check?.status ?? "UNKNOWN" : hasLocal ? "REACHABLE" : "UNCONFIGURED",
           lastCheckedAtMs: check?.checkedAtMs ?? null,
           lastCheckError: check?.error ?? null,
@@ -265895,6 +265900,26 @@ var AssetConfigManager = class {
     }
     this.state.updatedAtMs = Date.now();
     this.saveState();
+    return this.getSnapshot();
+  }
+  /**
+   * Pulihkan hanya 8 aset default kategori MENU (non-QRIS) ke aset lokal bawaan.
+   * Konfigurasi CUYARA_QRIS_IMAGE_URL tidak pernah diubah oleh metode ini.
+   */
+  restoreMenuDefaults() {
+    for (const def of ASSET_CONFIG_DEFINITIONS) {
+      if (def.category === "MENU") {
+        delete this.state.urls[def.key];
+        delete this.state.checks[def.key];
+      }
+    }
+    this.state.updatedAtMs = Date.now();
+    this.saveState();
+    this.logger?.push(
+      "INFO",
+      "SYSTEM",
+      "Seluruh 8 aset menu non-QRIS dikembalikan ke default lokal (konfigurasi QRIS tetap dipertahankan)."
+    );
     return this.getSnapshot();
   }
   async testAssetUrl(key, candidateUrl) {
@@ -265996,6 +266021,36 @@ var AssetConfigManager = class {
     return {
       upload,
       snapshot: this.getSnapshot()
+    };
+  }
+  /**
+   * Unggah aset default lokal ke CDN (https://cdn.zass.in/).
+   * Jika URL CDN yang ada sudah REACHABLE dan force=false, lewati unggah ulang.
+   */
+  async uploadDefaultToCdn(key, options) {
+    const existing = this.resolveConfiguredUrl(key);
+    const check = this.state.checks[key];
+    if (!options?.force && existing.url && check?.status === "REACHABLE") {
+      return {
+        skipped: true,
+        reason: "URL CDN yang tersimpan sudah valid dan dapat diakses.",
+        snapshot: this.getSnapshot()
+      };
+    }
+    const local = this.getLocalAssetBuffer(key);
+    if (!local) {
+      throw new Error(`Aset lokal default untuk ${key} tidak tersedia.`);
+    }
+    const res = await this.uploadAndBindAsset({
+      key,
+      buffer: local.buffer,
+      fileName: import_node_path6.default.basename(local.filePath),
+      mimeType: local.mimeType
+    });
+    return {
+      skipped: false,
+      upload: res.upload,
+      snapshot: res.snapshot
     };
   }
 };
@@ -349509,6 +349564,9 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     }
   }
   finalizeConnectionOpen(sock, epoch, intent) {
+    if (epoch !== this.socketEpoch || this.runtimeShuttingDown || this.stoppedByUser) {
+      return;
+    }
     this.clearTimers();
     this.pairingSocketPendingCode = false;
     this.pairingCodeIssuedEpoch = null;
@@ -359414,6 +359472,33 @@ _(Balas #stoppromo jika tidak ingin menerima promo)_`;
     const mgr = resolveRuntime(req).getAssetConfigManager();
     res.setHeader("Cache-Control", "no-store");
     res.json(mgr.getSnapshot());
+  });
+  router.post("/bot/assets/restore-defaults", (req, res) => {
+    try {
+      const mgr = resolveRuntime(req).getAssetConfigManager();
+      res.json(mgr.restoreMenuDefaults());
+    } catch (err2) {
+      res.status(500).json({
+        error: err2 instanceof Error ? err2.message : "Gagal memulihkan default aset menu."
+      });
+    }
+  });
+  router.post("/bot/assets/:key/upload-default", async (req, res) => {
+    try {
+      const key = String(req.params.key ?? "").trim();
+      if (!isValidAssetConfigKey(key)) {
+        res.status(400).json({ error: "Kunci aset tidak valid." });
+        return;
+      }
+      const force = Boolean(req.body?.force);
+      const mgr = resolveRuntime(req).getAssetConfigManager();
+      const result = await mgr.uploadDefaultToCdn(key, { force });
+      res.json(result);
+    } catch (err2) {
+      res.status(502).json({
+        error: err2 instanceof Error ? err2.message : "Gagal mengunggah aset default ke CDN."
+      });
+    }
   });
   router.get("/bot/assets/:key/local", (req, res) => {
     const key = String(req.params.key ?? "").trim();

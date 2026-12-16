@@ -208,10 +208,23 @@ test('CORE-02 S6-S10: Unified state includes SESSION_RESTORING, and Start Bot af
     fs.writeFileSync(path.join(authDir, 'creds.json'), creds, 'utf8');
     fs.writeFileSync(path.join(authDir, 'creds.json.bak'), creds, 'utf8');
 
+    const waitForState = async (
+      predicate: () => boolean,
+      label: string,
+      maxWaitMs = 2000
+    ): Promise<void> => {
+      const deadline = Date.now() + maxWaitMs;
+      while (Date.now() < deadline) {
+        if (predicate()) return;
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      assert.ok(predicate(), `Timed out waiting for ${label} (state=${rt.getInfo().connectionState})`);
+    };
+
     // Connect initially
     await rt.startBot();
     sockets[0].emitConnectionUpdate({ connection: 'open' });
-    await new Promise((r) => setTimeout(r, 20));
+    await waitForState(() => rt.getInfo().connectionState === 'CONNECTED', 'initial CONNECTED');
     assert.equal(rt.getInfo().connectionState, 'CONNECTED');
 
     // Turn internet OFF -> close socket via EAI_AGAIN/connectionLost
@@ -232,7 +245,7 @@ test('CORE-02 S6-S10: Unified state includes SESSION_RESTORING, and Start Bot af
     assert.equal(sockets.length, 2);
     assert.equal(rt.getInfo().unifiedConnectionState, 'SESSION_RESTORING');
     sockets[1].emitConnectionUpdate({ connection: 'open' });
-    await new Promise((r) => setTimeout(r, 25));
+    await waitForState(() => rt.getInfo().connectionState === 'CONNECTED', 'reconnected CONNECTED');
 
     const info = rt.getInfo();
     assert.equal(info.connectionState, 'CONNECTED');

@@ -7352,6 +7352,35 @@ export function createBotApiRouter(
     res.json(mgr.getSnapshot());
   });
 
+  router.post('/bot/assets/restore-defaults', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mgr = resolveRuntime(req).getAssetConfigManager();
+      res.json(mgr.restoreMenuDefaults());
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal memulihkan default aset menu.',
+      });
+    }
+  });
+
+  router.post('/bot/assets/:key/upload-default', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const key = String(req.params.key ?? '').trim();
+      if (!isValidAssetConfigKey(key)) {
+        res.status(400).json({ error: 'Kunci aset tidak valid.' });
+        return;
+      }
+      const force = Boolean(req.body?.force);
+      const mgr = resolveRuntime(req).getAssetConfigManager();
+      const result = await mgr.uploadDefaultToCdn(key, { force });
+      res.json(result);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Gagal mengunggah aset default ke CDN.',
+      });
+    }
+  });
+
   router.get('/bot/assets/:key/local', (req: AuthenticatedRequest, res: Response) => {
     const key = String(req.params.key ?? '').trim();
     if (!isValidAssetConfigKey(key)) {
