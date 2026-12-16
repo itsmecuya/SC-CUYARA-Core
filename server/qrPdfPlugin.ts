@@ -24,10 +24,12 @@ import {
 } from './nativeCommandRunner.ts';
 import type { SecretCrypto } from './secretCrypto.ts';
 import {
+  isBaileysMediaPayload,
   prepareBaileysMediaTempEnvironment,
   prepareMediaDownloadTempEnvironment,
   registerTempFallbackRoot,
   TempDirectoryError,
+  withScopedBaileysTempWorkspace,
   withTempWorkspace,
 } from './tempDirectoryManager.ts';
 import { formatIndonesianDateTime } from './timeFormat.ts';
@@ -1453,14 +1455,12 @@ export class QrPdfPlugin {
     if (!remoteJid) return false;
 
     const sendReply = async (content: Parameters<WASocket['sendMessage']>[1]) => {
-      if (
-        content &&
-        typeof content === 'object' &&
-        ('image' in content || 'document' in content || 'video' in content || 'audio' in content || 'sticker' in content)
-      ) {
-        prepareBaileysMediaTempEnvironment('qrpdf-media-upload', { botId: this.callbacks.botId });
-      }
-      const sent = await sock.sendMessage(remoteJid, content, { quoted: msg });
+      const sent = isBaileysMediaPayload(content)
+        ? await withScopedBaileysTempWorkspace(
+            { feature: 'qrpdf-media-upload', botId: this.callbacks.botId },
+            async () => await sock.sendMessage(remoteJid, content, { quoted: msg })
+          )
+        : await sock.sendMessage(remoteJid, content, { quoted: msg });
       this.callbacks.rememberSentId(sent?.key?.id);
       this.callbacks.patchStats((prev) => ({
         ...prev,
@@ -1497,12 +1497,15 @@ export class QrPdfPlugin {
           });
           return true;
         }
-        prepareMediaDownloadTempEnvironment('qrmedia-download', { botId: this.callbacks.botId });
-        const rawBuf = await downloadMediaMessage(
-          mediaTarget.targetMsg,
-          'buffer',
-          {},
-          { logger: this.baileysSilentLogger, reuploadRequest: sock.updateMediaMessage }
+        const rawBuf = await withScopedBaileysTempWorkspace(
+          { feature: 'qrmedia-download', botId: this.callbacks.botId },
+          async () =>
+            await downloadMediaMessage(
+              mediaTarget.targetMsg,
+              'buffer',
+              {},
+              { logger: this.baileysSilentLogger, reuploadRequest: sock.updateMediaMessage }
+            )
         );
         if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
           throw new Error('Gagal mengunduh media untuk QR Media.');
@@ -1545,12 +1548,15 @@ export class QrPdfPlugin {
           });
           return true;
         }
-        prepareMediaDownloadTempEnvironment('pdf-media-download', { botId: this.callbacks.botId });
-        const rawBuf = await downloadMediaMessage(
-          mediaTarget.targetMsg,
-          'buffer',
-          {},
-          { logger: this.baileysSilentLogger, reuploadRequest: sock.updateMediaMessage }
+        const rawBuf = await withScopedBaileysTempWorkspace(
+          { feature: 'pdf-media-download', botId: this.callbacks.botId },
+          async () =>
+            await downloadMediaMessage(
+              mediaTarget.targetMsg,
+              'buffer',
+              {},
+              { logger: this.baileysSilentLogger, reuploadRequest: sock.updateMediaMessage }
+            )
         );
         if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
           throw new Error('Gagal mengunduh media/dokumen untuk konversi PDF.');

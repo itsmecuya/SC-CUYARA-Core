@@ -1,5 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { getActiveJobTraceContext } from './incidentDiagnostics.ts';
@@ -103,6 +105,91 @@ let globalObserver: TempObservabilityObserver | null = null;
 let lastResolvedTempRoot: string | null = null;
 const registeredFallbackRoots: string[] = [];
 const activeWorkspaces = new Map<string, ActiveTempWorkspaceInfo>();
+const rawNativeOsTmpdir = os.tmpdir.bind(os);
+const baileysTempScopeStorage = new AsyncLocalStorage<string>();
+let osTmpdirBridgeInstalled = false;
+
+function isUsableExistingDirectory(dirPath: string | null | undefined): dirPath is string {
+  const raw = String(dirPath ?? '').trim();
+  if (!raw || !path.isAbsolute(raw)) return false;
+  if (isForbiddenPublicOrSystemTempPath(raw)) return false;
+  try {
+    return fs.existsSync(raw) && fs.statSync(raw).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function resolvedOsTmpdirBridge(): string {
+  const scopedWorkspacePath = baileysTempScopeStorage.getStore();
+  if (scopedWorkspacePath) {
+    try {
+      if (!fs.existsSync(scopedWorkspacePath)) {
+        fs.mkdirSync(scopedWorkspacePath, { recursive: true, mode: 0o700 });
+      }
+      return scopedWorkspacePath;
+    } catch {
+      // Fall back to verified temp root if scoped dir became unavailable
+    }
+  }
+
+  if (lastResolvedTempRoot && !isUsableExistingDirectory(lastResolvedTempRoot)) {
+    lastResolvedTempRoot = null;
+  }
+
+  const nativeRaw = String(rawNativeOsTmpdir() ?? '').trim();
+  const envTmp = String(process.env.TMPDIR ?? process.env.TEMP ?? process.env.TMP ?? '').trim();
+  const resolvedEnvTmp =
+    envTmp && path.isAbsolute(envTmp) && !isForbiddenPublicOrSystemTempPath(envTmp)
+      ? path.resolve(envTmp)
+      : '';
+
+  // Embedded Node/Javet guard: if process.env.TMPDIR points to a verified private dir
+  // while native os.tmpdir() ignores process.env (e.g. still returning '/tmp'), return resolvedEnvTmp.
+  if (resolvedEnvTmp && nativeRaw !== resolvedEnvTmp && isUsableExistingDirectory(resolvedEnvTmp)) {
+    return resolvedEnvTmp;
+  }
+
+  if (nativeRaw && !isForbiddenPublicOrSystemTempPath(nativeRaw)) {
+    return nativeRaw;
+  }
+
+  if (lastResolvedTempRoot) {
+    return lastResolvedTempRoot;
+  }
+
+  try {
+    return ensureTempRoot({ feature: 'os-tmpdir-autofallback', syncProcessEnv: false });
+  } catch {
+    return resolvedEnvTmp || nativeRaw;
+  }
+}
+
+export function installOsTmpdirBridge(): boolean {
+  if (osTmpdirBridgeInstalled && os.tmpdir === resolvedOsTmpdirBridge) {
+    return true;
+  }
+  try {
+    const desc = Object.getOwnPropertyDescriptor(os, 'tmpdir');
+    if (desc && !desc.writable && !desc.configurable) {
+      return false;
+    }
+    os.tmpdir = resolvedOsTmpdirBridge;
+    try {
+      syncBuiltinESMExports();
+    } catch {
+      // Best-effort ESM live-binding sync on embedded Node runtimes
+    }
+    osTmpdirBridgeInstalled = os.tmpdir === resolvedOsTmpdirBridge;
+    return osTmpdirBridgeInstalled;
+  } catch {
+    return false;
+  }
+}
+
+export function getActiveScopedBaileysTempDir(): string | undefined {
+  return baileysTempScopeStorage.getStore();
+}
 
 export function setTempDirectoryObserver(observer: TempObservabilityObserver | null): void {
   globalObserver = observer;
@@ -262,6 +349,7 @@ export function isForbiddenPublicOrSystemTempPath(candidatePath: string): boolea
     const lower = normalized.toLowerCase();
 
     if (lower === '/') return true;
+    if (isAndroidRuntimeEnvironment() && lower === '/tmp') return true;
     if (lower === '/data/local/tmp' || lower.startsWith('/data/local/tmp/')) return true;
     if (lower === '/sdcard' || lower.startsWith('/sdcard/')) return true;
     if (lower === '/mnt/sdcard' || lower.startsWith('/mnt/sdcard/')) return true;
@@ -327,6 +415,19 @@ export function validateWritableDirectory(
     );
   }
 
+  const enforceLeastPrivilegeOwnerDir = (dir: string, stat?: fs.Stats) => {
+    try {
+      const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+      if (!stat || uid === null || stat.uid === uid) {
+        if (!stat || (stat.mode & 0o077) !== 0) {
+          fs.chmodSync(dir, 0o700);
+        }
+      }
+    } catch {
+      // Best-effort permission tightening on POSIX filesystems
+    }
+  };
+
   if (fs.existsSync(resolved)) {
     let existingStat: fs.Stats;
     try {
@@ -341,6 +442,7 @@ export function validateWritableDirectory(
         { targetPath: resolved, feature }
       );
     }
+    enforceLeastPrivilegeOwnerDir(resolved, existingStat);
   } else {
     try {
       fs.mkdirSync(resolved, { recursive: true, mode: 0o700 });
@@ -360,6 +462,7 @@ export function validateWritableDirectory(
         { targetPath: resolved, feature }
       );
     }
+    enforceLeastPrivilegeOwnerDir(resolved, stat);
   }
 
   if (isForbiddenPublicOrSystemTempPath(resolved)) {
@@ -391,7 +494,7 @@ export function validateWritableDirectory(
 
 function getSafeOsTmpdirRaw(): string {
   try {
-    return String(os.tmpdir() ?? '').trim();
+    return String(rawNativeOsTmpdir() ?? '').trim();
   } catch {
     return '';
   }
@@ -529,6 +632,7 @@ export function ensureTempRoot(options?: ResolveTempRootOptions): string {
     process.env.TMPDIR = validatedRoot;
     process.env.TEMP = validatedRoot;
     process.env.TMP = validatedRoot;
+    installOsTmpdirBridge();
   }
 
   if (lastResolvedTempRoot !== validatedRoot) {
@@ -758,7 +862,7 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
   const feature = options?.feature || 'media';
   const botId = options?.botId ?? activeTrace?.botId;
   const jobId = options?.jobId || activeTrace?.jobId || crypto.randomUUID().slice(0, 12);
-  const rootDir = ensureTempRoot({
+  let rootDir = ensureTempRoot({
     tempRoot: options?.tempRoot,
     feature,
     botId,
@@ -771,35 +875,69 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
   const createdAtMs = Date.now();
   let workspacePath = '';
 
-  try {
-    fs.mkdirSync(rootDir, { recursive: true, mode: 0o700 });
-    workspacePath = fs.mkdtempSync(path.join(rootDir, normalizedPrefix));
+  const createInRoot = (targetRoot: string): string => {
+    fs.mkdirSync(targetRoot, { recursive: true, mode: 0o700 });
+    const created = fs.mkdtempSync(path.join(targetRoot, normalizedPrefix));
     try {
-      fs.chmodSync(workspacePath, 0o700);
+      fs.chmodSync(created, 0o700);
     } catch {
       // Ignore chmod failure on platforms/FS without POSIX permissions
     }
+    return created;
+  };
+
+  try {
+    workspacePath = createInRoot(rootDir);
   } catch (err) {
-    const wrapped = classifyFsFailure(
-      err,
-      path.join(rootDir, normalizedPrefix),
-      'membuat workspace sementara',
-      feature
-    );
-    emitTempEvent(
-      {
-        event: 'TEMP_OPERATION_FAILED',
-        feature,
-        botId,
-        jobId,
-        tempRoot: rootDir,
-        success: false,
-        errorCode: wrapped.code,
-        errorMessage: wrapped.message,
-      },
-      options?.observer
-    );
-    throw wrapped;
+    const errno = extractErrnoCode(err);
+    const canRecoverFallback =
+      !options?.tempRoot &&
+      (options?.ignoreEnvOverride || !String(process.env.CUYARA_TEMP_DIR ?? '').trim()) &&
+      (errno === 'EACCES' || errno === 'EPERM' || errno === 'EROFS' || errno === 'ENOENT');
+
+    let recovered = false;
+    if (canRecoverFallback) {
+      lastResolvedTempRoot = null;
+      try {
+        const fallbackRoot = ensureTempRoot({
+          feature,
+          botId,
+          syncProcessEnv: options?.syncProcessEnv,
+          strictEnvTempDir: options?.strictEnvTempDir,
+          ignoreEnvOverride: options?.ignoreEnvOverride,
+        });
+        if (fallbackRoot !== rootDir) {
+          rootDir = fallbackRoot;
+          workspacePath = createInRoot(rootDir);
+          recovered = true;
+        }
+      } catch {
+        // Report original root error cleanly below if fallback recovery also failed
+      }
+    }
+
+    if (!recovered) {
+      const wrapped = classifyFsFailure(
+        err,
+        path.join(rootDir, normalizedPrefix),
+        'membuat workspace sementara',
+        feature
+      );
+      emitTempEvent(
+        {
+          event: 'TEMP_OPERATION_FAILED',
+          feature,
+          botId,
+          jobId,
+          tempRoot: rootDir,
+          success: false,
+          errorCode: wrapped.code,
+          errorMessage: wrapped.message,
+        },
+        options?.observer
+      );
+      throw wrapped;
+    }
   }
 
   const resolvedWorkspacePath = path.resolve(workspacePath);
@@ -1036,22 +1174,88 @@ export function prepareMediaDownloadTempEnvironment(
   feature = 'whatsapp-media-download',
   options?: { botId?: string; tempRoot?: string }
 ): string {
-  return ensureTempRoot({
+  const root = ensureTempRoot({
     feature,
     botId: options?.botId,
     tempRoot: options?.tempRoot,
   });
+  installOsTmpdirBridge();
+  return root;
 }
 
 export function prepareBaileysMediaTempEnvironment(
   feature = 'whatsapp-baileys-media',
   options?: { botId?: string; tempRoot?: string }
 ): string {
-  return ensureTempRoot({
+  const root = ensureTempRoot({
     feature,
     botId: options?.botId,
     tempRoot: options?.tempRoot,
   });
+  installOsTmpdirBridge();
+  return root;
+}
+
+export function isBaileysMediaPayload(content: unknown): boolean {
+  if (!content || typeof content !== 'object') return false;
+  const record = content as Record<string, unknown>;
+  return (
+    'image' in record ||
+    'video' in record ||
+    'audio' in record ||
+    'sticker' in record ||
+    'document' in record ||
+    'ptv' in record ||
+    'product' in record
+  );
+}
+
+export async function withScopedBaileysTempWorkspace<T>(
+  options: CreateTempWorkspaceOptions | string,
+  fn: (workspace: TempWorkspace) => Promise<T> | T
+): Promise<T> {
+  installOsTmpdirBridge();
+  const opts: CreateTempWorkspaceOptions =
+    typeof options === 'string' ? { feature: options } : options;
+  return await withTempWorkspace(opts, async (workspace) => {
+    return await baileysTempScopeStorage.run(workspace.path, () => fn(workspace));
+  });
+}
+
+const BAILEYS_MEDIA_TEMP_WRAPPED = Symbol.for('cuyara.baileysMediaTempWrapped');
+
+export function wrapBaileysSocketMediaTemp<
+  TSocket extends { sendMessage?: (...args: never[]) => Promise<unknown> } | null | undefined,
+>(sock: TSocket, options?: { botId?: string; tempRoot?: string }): TSocket {
+  if (!sock || typeof sock.sendMessage !== 'function') return sock;
+  const flagged = sock as unknown as Record<symbol, unknown>;
+  if (flagged[BAILEYS_MEDIA_TEMP_WRAPPED]) return sock;
+
+  const rawSendMessage = sock.sendMessage.bind(sock) as (
+    ...args: unknown[]
+  ) => Promise<unknown>;
+  const wrappedSendMessage = async (...args: unknown[]) => {
+    const content = args[1];
+    if (!isBaileysMediaPayload(content)) {
+      return await rawSendMessage(...args);
+    }
+    if (getActiveScopedBaileysTempDir()) {
+      prepareBaileysMediaTempEnvironment('baileys-send-media', options);
+      return await rawSendMessage(...args);
+    }
+    return await withScopedBaileysTempWorkspace(
+      { feature: 'baileys-send-media', botId: options?.botId, tempRoot: options?.tempRoot },
+      async () => await rawSendMessage(...args)
+    );
+  };
+
+  Object.defineProperty(sock, BAILEYS_MEDIA_TEMP_WRAPPED, {
+    value: true,
+    enumerable: false,
+    configurable: true,
+  });
+  sock.sendMessage = wrappedSendMessage as NonNullable<TSocket>['sendMessage'];
+  return sock;
 }
 
 export function cleanupStaleTempWorkspaces(

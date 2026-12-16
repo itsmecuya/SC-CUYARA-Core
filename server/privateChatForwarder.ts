@@ -50,8 +50,8 @@ import {
   areSameForwardTargetJid,
 } from './forwardingCore.ts';
 import {
-  prepareBaileysMediaTempEnvironment,
-  prepareMediaDownloadTempEnvironment,
+  isBaileysMediaPayload,
+  withScopedBaileysTempWorkspace,
 } from './tempDirectoryManager.ts';
 import { extractEventTimestampMs, formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
@@ -861,20 +861,23 @@ export class PrivateChatForwarder {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        prepareMediaDownloadTempEnvironment('private-forward-download', { botId: this.callbacks.botId });
-        const buf = this.callbacks.downloadMediaFn
-          ? await this.callbacks.downloadMediaFn(msg, sock)
-          : await downloadMediaMessage(
-              msg,
-              'buffer',
-              {},
-              reuploadFn
-                ? {
-                    logger: this.baileysSilentLogger,
-                    reuploadRequest: reuploadFn,
-                  }
-                : undefined
-            );
+        const buf = await withScopedBaileysTempWorkspace(
+          { feature: 'private-forward-download', botId: this.callbacks.botId },
+          async () =>
+            this.callbacks.downloadMediaFn
+              ? await this.callbacks.downloadMediaFn(msg, sock)
+              : await downloadMediaMessage(
+                  msg,
+                  'buffer',
+                  {},
+                  reuploadFn
+                    ? {
+                        logger: this.baileysSilentLogger,
+                        reuploadRequest: reuploadFn,
+                      }
+                    : undefined
+                )
+        );
         if (Buffer.isBuffer(buf) && buf.length > 0) {
           return buf;
         }
@@ -906,14 +909,12 @@ export class PrivateChatForwarder {
     targetJid: string,
     payload: AnyMessageContent
   ): Promise<string | null> {
-    if (
-      payload &&
-      typeof payload === 'object' &&
-      ('image' in payload || 'video' in payload || 'audio' in payload || 'sticker' in payload || 'document' in payload)
-    ) {
-      prepareBaileysMediaTempEnvironment('private-forward-upload', { botId: this.callbacks.botId });
-    }
-    const sent = await sock.sendMessage(targetJid, payload);
+    const sent = isBaileysMediaPayload(payload)
+      ? await withScopedBaileysTempWorkspace(
+          { feature: 'private-forward-upload', botId: this.callbacks.botId },
+          async () => await sock.sendMessage(targetJid, payload)
+        )
+      : await sock.sendMessage(targetJid, payload);
     const sentId = sent?.key?.id ?? null;
     this.callbacks.rememberSentId(sentId);
     this.callbacks.patchStats((prev) => ({

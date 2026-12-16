@@ -176,6 +176,8 @@ import {
   ensureTempRoot,
   prepareBaileysMediaTempEnvironment,
   registerTempFallbackRoot,
+  withScopedBaileysTempWorkspace,
+  wrapBaileysSocketMediaTemp,
 } from './tempDirectoryManager.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
@@ -2887,13 +2889,16 @@ export class WhatsAppBotRuntime {
     if (!targetJid || targetJid.startsWith('@')) {
       throw new Error('Target JID/nomor WhatsApp tidak valid.');
     }
-    prepareBaileysMediaTempEnvironment('sticker-audio-upload', { botId: this.botId });
     const videoBuf = fs.readFileSync(file.absPath);
-    const sent = await this.activeSocket.sendMessage(targetJid, {
-      video: videoBuf,
-      mimetype: 'video/mp4',
-      caption: `${file.record.title} · ${file.record.durationSec}s`,
-    });
+    const sent = await withScopedBaileysTempWorkspace(
+      { feature: 'sticker-audio-upload', botId: this.botId },
+      async () =>
+        await this.activeSocket!.sendMessage(targetJid, {
+          video: videoBuf,
+          mimetype: 'video/mp4',
+          caption: `${file.record.title} · ${file.record.durationSec}s`,
+        })
+    );
     this.commandHandler.rememberBotSentId(sent?.key?.id);
     this.stats = { ...this.stats, messagesOut: (this.stats.messagesOut ?? 0) + 1 };
     this.emitStatusUpdate();
@@ -6166,21 +6171,24 @@ export class WhatsAppBotRuntime {
     }
 
     const privacyCfg = sanitizePrivacySettings(this.configManager.get().privacySettings);
-    const sock = this.socketFactory({
-      version,
-      auth: {
-        creds: state.creds,
-        keys: makeCacheableSignalKeyStore(state.keys, this.silentBaileysLogger),
-      },
-      logger: this.silentBaileysLogger,
-      browser: Browsers.ubuntu('Chrome'),
-      syncFullHistory: false,
-      markOnlineOnConnect: privacyCfg.markOnlineOnConnect,
-      generateHighQualityLinkPreview: false,
-      connectTimeoutMs: 25_000,
-      keepAliveIntervalMs: 30_000,
-      qrTimeout: QR_EXPIRY_WINDOW_MS,
-    });
+    const sock = wrapBaileysSocketMediaTemp(
+      this.socketFactory({
+        version,
+        auth: {
+          creds: state.creds,
+          keys: makeCacheableSignalKeyStore(state.keys, this.silentBaileysLogger),
+        },
+        logger: this.silentBaileysLogger,
+        browser: Browsers.ubuntu('Chrome'),
+        syncFullHistory: false,
+        markOnlineOnConnect: privacyCfg.markOnlineOnConnect,
+        generateHighQualityLinkPreview: false,
+        connectTimeoutMs: 25_000,
+        keepAliveIntervalMs: 30_000,
+        qrTimeout: QR_EXPIRY_WINDOW_MS,
+      }),
+      { botId: this.botId }
+    );
 
     this.activeSocket = sock;
     this.bindSocketEventHandlers(sock, epoch, intent, saveCreds);
@@ -6196,6 +6204,7 @@ export class WhatsAppBotRuntime {
     intent: StartIntent,
     saveCreds: () => Promise<void>
   ): void {
+    wrapBaileysSocketMediaTemp(sock, { botId: this.botId });
     this.activeSocket = sock;
     this.credsOwnerEpoch = epoch;
 
@@ -8989,16 +8998,19 @@ export class WhatsAppBotRuntime {
             format,
           });
           const destJid = resolveOwnerPrivateChatJid(sock) || remoteJid;
-          prepareBaileysMediaTempEnvironment('chatbackup-document-upload', { botId: this.botId });
-          const sentDoc = await sock.sendMessage(destJid, {
-            document: Buffer.from(
-              typeof out.content === 'string' ? out.content : JSON.stringify(out.content, null, 2),
-              'utf8'
-            ),
-            fileName: out.fileName,
-            mimetype: out.mimeType,
-            caption: `💾 Local ChatBackup (${detailed.subject || remoteJid}) · ${out.messageCount} pesan terekam.\n${out.honestScopeNote}`,
-          });
+          const sentDoc = await withScopedBaileysTempWorkspace(
+            { feature: 'chatbackup-document-upload', botId: this.botId },
+            async () =>
+              await sock.sendMessage(destJid, {
+                document: Buffer.from(
+                  typeof out.content === 'string' ? out.content : JSON.stringify(out.content, null, 2),
+                  'utf8'
+                ),
+                fileName: out.fileName,
+                mimetype: out.mimeType,
+                caption: `💾 Local ChatBackup (${detailed.subject || remoteJid}) · ${out.messageCount} pesan terekam.\n${out.honestScopeNote}`,
+              })
+          );
           this.commandHandler.rememberBotSentId(sentDoc?.key?.id);
           if (destJid !== remoteJid) {
             await sendReply(`✅ Backup lokal grup (*${out.messageCount}* pesan) dikirim ke chat pribadi Owner.`);

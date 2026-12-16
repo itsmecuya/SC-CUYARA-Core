@@ -959,7 +959,8 @@ export const controlApiClient = {
     }),
 
   // Private Chat Forwarder
-  getPrivateForwarder: () => apiJson<PrivateForwarderSnapshot>('/api/bot/private-forwarder'),
+  getPrivateForwarder: (requestInit?: { signal?: AbortSignal }) =>
+    apiJson<PrivateForwarderSnapshot>('/api/bot/private-forwarder', requestInit),
   updatePrivateForwarder: (input: {
     enabled?: boolean;
     mediaFilter?: Partial<PrivateForwardMediaFilter>;
@@ -1517,7 +1518,8 @@ export const controlApiClient = {
       `/api/system/incidents/overview${q ? `?${q}` : ''}`
     );
   },
-  getWhatsAppPrivacyStatus: () => apiJson<WhatsAppPrivacyStatusSnapshot>('/api/bot/privacy'),
+  getWhatsAppPrivacyStatus: (requestInit?: { signal?: AbortSignal }) =>
+    apiJson<WhatsAppPrivacyStatusSnapshot>('/api/bot/privacy', requestInit),
   updateWhatsAppPrivacySettings: (patch: Partial<WhatsAppPrivacySettings>) =>
     apiJson<WhatsAppPrivacyStatusSnapshot>('/api/bot/privacy', {
       method: 'PUT',
@@ -1642,7 +1644,8 @@ export const controlApiClient = {
     ),
 
   // AI Provider Settings (Encrypted API Keys)
-  getAiSettings: () => apiJson<AiProviderPublicSettings>('/api/bot/ai/settings'),
+  getAiSettings: (requestInit?: { signal?: AbortSignal }) =>
+    apiJson<AiProviderPublicSettings>('/api/bot/ai/settings', requestInit),
   updateAiSettings: (input: {
     activeProvider?: AiProviderId;
     enabled?: boolean;
@@ -1734,7 +1737,8 @@ export const controlApiClient = {
     }),
 
   // Payment Settings & Static / Dynamic QRIS
-  getPaymentSettings: () => apiJson<PaymentSettingsPublic>('/api/bot/payments'),
+  getPaymentSettings: (requestInit?: { signal?: AbortSignal }) =>
+    apiJson<PaymentSettingsPublic>('/api/bot/payments', requestInit),
   updatePaymentGeneral: (input: {
     botScope?: 'GLOBAL' | 'SPECIFIC';
     assignedBotId?: string;
@@ -2075,8 +2079,8 @@ export const controlApiClient = {
     ),
 
   // WhatsApp Channel Auto-Follow
-  getNewsletterStatus: () =>
-    apiJson<NewsletterAutoFollowSnapshot>('/api/bot/newsletter'),
+  getNewsletterStatus: (requestInit?: { signal?: AbortSignal }) =>
+    apiJson<NewsletterAutoFollowSnapshot>('/api/bot/newsletter', requestInit),
   runNewsletterAutoFollow: () =>
     apiJson<NewsletterAutoFollowSnapshot>('/api/bot/newsletter/run', { method: 'POST' }),
   addNewsletterChannel: (target: string) =>
@@ -2349,8 +2353,8 @@ export const controlApiClient = {
     ),
 
   // Personal Reminder & To-Do
-  getPersonalReminders: () =>
-    apiJson<PersonalReminderTodoSnapshot>('/api/bot/personal-reminders'),
+  getPersonalReminders: (requestInit?: { signal?: AbortSignal }) =>
+    apiJson<PersonalReminderTodoSnapshot>('/api/bot/personal-reminders', requestInit),
   updatePersonalReminderSettings: (patch: {
     ownerNotificationJid?: string;
     defaultChannel?: PersonalReminderChannel;
@@ -2431,16 +2435,19 @@ export const controlApiClient = {
     ),
 
   // Personal Vault / Save Anything
-  getPersonalVault: (filter?: {
-    q?: string;
-    itemType?: PersonalVaultItemType | 'ALL';
-    category?: string;
-    tag?: string;
-    sender?: string;
-    favoriteOnly?: boolean;
-    dateFromYmd?: string;
-    dateToYmd?: string;
-  }) => {
+  getPersonalVault: (
+    filter?: {
+      q?: string;
+      itemType?: PersonalVaultItemType | 'ALL';
+      category?: string;
+      tag?: string;
+      sender?: string;
+      favoriteOnly?: boolean;
+      dateFromYmd?: string;
+      dateToYmd?: string;
+    },
+    requestInit?: { signal?: AbortSignal }
+  ) => {
     const params = new URLSearchParams();
     if (filter?.q) params.set('q', filter.q);
     if (filter?.itemType && filter.itemType !== 'ALL') params.set('itemType', filter.itemType);
@@ -2451,7 +2458,7 @@ export const controlApiClient = {
     if (filter?.dateFromYmd) params.set('dateFromYmd', filter.dateFromYmd);
     if (filter?.dateToYmd) params.set('dateToYmd', filter.dateToYmd);
     const qs = params.toString();
-    return apiJson<PersonalVaultSnapshot>(`/api/bot/vault${qs ? `?${qs}` : ''}`);
+    return apiJson<PersonalVaultSnapshot>(`/api/bot/vault${qs ? `?${qs}` : ''}`, requestInit);
   },
   saveManualVaultItem: (input: {
     itemType?: PersonalVaultItemType;
@@ -3511,8 +3518,8 @@ export const controlApiClient = {
     apiJson<{ auditLogs: RemoteAuditEntry[] }>(
       `/api/remote/audit?limit=${encodeURIComponent(limit)}`
     ),
-  getSystemOpsSummary: () =>
-    apiJson<SystemOpsSummarySnapshot>('/api/system/ops-summary'),
+  getSystemOpsSummary: (requestInit?: { signal?: AbortSignal }) =>
+    apiJson<SystemOpsSummarySnapshot>('/api/system/ops-summary', requestInit),
   recoverBotConnection: (botId?: string) =>
     apiJson<{
       ok: boolean;

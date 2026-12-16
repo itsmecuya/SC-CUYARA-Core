@@ -15,7 +15,7 @@ import {
   extractMessageSummary,
   unwrapMessageContainers,
 } from './messageMonitor.ts';
-import { prepareMediaDownloadTempEnvironment } from './tempDirectoryManager.ts';
+import { withScopedBaileysTempWorkspace } from './tempDirectoryManager.ts';
 import { extractEventTimestampMs, formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
   PersonalVaultContactInfo,
@@ -553,20 +553,23 @@ export class PersonalVaultManager {
         message: targetMessageContent,
       };
       try {
-        prepareMediaDownloadTempEnvironment('vault-media-download', { botId: this.botId });
-        const buf = params.downloadMediaFn
-          ? await params.downloadMediaFn(syntheticMsg, sock)
-          : await downloadMediaMessage(
-              syntheticMsg,
-              'buffer',
-              {},
-              sock && typeof sock.updateMediaMessage === 'function'
-                ? {
-                    logger: this.baileysSilentLogger,
-                    reuploadRequest: (m) => sock.updateMediaMessage(m),
-                  }
-                : undefined
-            );
+        const buf = await withScopedBaileysTempWorkspace(
+          { feature: 'vault-media-download', botId: this.botId },
+          async () =>
+            params.downloadMediaFn
+              ? await params.downloadMediaFn(syntheticMsg, sock)
+              : await downloadMediaMessage(
+                  syntheticMsg,
+                  'buffer',
+                  {},
+                  sock && typeof sock.updateMediaMessage === 'function'
+                    ? {
+                        logger: this.baileysSilentLogger,
+                        reuploadRequest: (m) => sock.updateMediaMessage(m),
+                      }
+                    : undefined
+                )
+        );
         if (Buffer.isBuffer(buf) && buf.length > 0) {
           media = this.persistMediaBuffer(
             id,

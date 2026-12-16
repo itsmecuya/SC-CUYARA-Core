@@ -506,7 +506,12 @@ test('REG 9 & 10: Sticker, photo, video, status downloader, postStory, and PDF p
     const mediaSends = sendAsserts.filter((s) => s.kind !== 'text');
     assert.ok(mediaSends.length >= 6, `Expected at least 6 media sends, got ${mediaSends.length}`);
     for (const s of mediaSends) {
-      assert.equal(s.tmpdirAtSend, tempRoot);
+      assert.ok(
+        s.tmpdirAtSend === tempRoot ||
+          (s.tmpdirAtSend.startsWith(`${tempRoot}${path.sep}`) &&
+            path.basename(s.tmpdirAtSend).startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)),
+        `Expected os.tmpdir() at Baileys upload to be inside ${tempRoot}, got ${s.tmpdirAtSend}`
+      );
     }
 
     // Also test ensureTempRoot when tempRoot is deleted mid-flight

@@ -30,8 +30,7 @@ import {
   unwrapMessageContainers,
 } from './messageMonitor.ts';
 import {
-  prepareBaileysMediaTempEnvironment,
-  prepareMediaDownloadTempEnvironment,
+  withScopedBaileysTempWorkspace,
 } from './tempDirectoryManager.ts';
 import {
   extractEventTimestampMs,
@@ -697,13 +696,16 @@ export class StoryAndMediaHandler {
           message: `Mengirim media ${kind} (${downloaded.item.sizeLabel}) ke tujuan aktif`,
         });
       }
-      prepareBaileysMediaTempEnvironment('story-media-upload', { botId: this.callbacks.botId });
       if (kind === 'IMAGE') {
-        const sent = await sock.sendMessage(destJid, {
-          image: downloaded.buffer,
-          caption,
-          mimetype: downloaded.item.mimeType || 'image/jpeg',
-        });
+        const sent = await withScopedBaileysTempWorkspace(
+          { feature: 'story-media-upload', botId: this.callbacks.botId },
+          async () =>
+            await sock.sendMessage(destJid, {
+              image: downloaded.buffer,
+              caption,
+              mimetype: downloaded.item.mimeType || 'image/jpeg',
+            })
+        );
         sentId = sent?.key?.id;
         this.callbacks.rememberSentId(sentId);
         this.callbacks.patchStats((prev) => ({
@@ -711,12 +713,16 @@ export class StoryAndMediaHandler {
           messagesOut: (prev.messagesOut ?? 0) + 1,
         }));
       } else if (kind === 'VIDEO') {
-        const sent = await sock.sendMessage(destJid, {
-          video: downloaded.buffer,
-          caption,
-          mimetype: downloaded.item.mimeType || 'video/mp4',
-          gifPlayback: Boolean(downloaded.gifPlayback),
-        });
+        const sent = await withScopedBaileysTempWorkspace(
+          { feature: 'story-media-upload', botId: this.callbacks.botId },
+          async () =>
+            await sock.sendMessage(destJid, {
+              video: downloaded.buffer,
+              caption,
+              mimetype: downloaded.item.mimeType || 'video/mp4',
+              gifPlayback: Boolean(downloaded.gifPlayback),
+            })
+        );
         sentId = sent?.key?.id;
         this.callbacks.rememberSentId(sentId);
         this.callbacks.patchStats((prev) => ({
@@ -732,11 +738,15 @@ export class StoryAndMediaHandler {
             messagesOut: (prev.messagesOut ?? 0) + 1,
           }));
         }
-        const sent = await sock.sendMessage(destJid, {
-          audio: downloaded.buffer,
-          mimetype: downloaded.item.mimeType || 'audio/ogg; codecs=opus',
-          ptt: Boolean(downloaded.ptt),
-        });
+        const sent = await withScopedBaileysTempWorkspace(
+          { feature: 'story-media-upload', botId: this.callbacks.botId },
+          async () =>
+            await sock.sendMessage(destJid, {
+              audio: downloaded.buffer,
+              mimetype: downloaded.item.mimeType || 'audio/ogg; codecs=opus',
+              ptt: Boolean(downloaded.ptt),
+            })
+        );
         sentId = sent?.key?.id;
         this.callbacks.rememberSentId(sentId);
         this.callbacks.patchStats((prev) => ({
@@ -1344,20 +1354,23 @@ export class StoryAndMediaHandler {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        prepareMediaDownloadTempEnvironment('story-media-download', { botId: this.callbacks.botId });
-        const buffer = this.callbacks.downloadMediaFn
-          ? await this.callbacks.downloadMediaFn(msg, sock)
-          : await downloadMediaMessage(
-              msg,
-              'buffer',
-              {},
-              reuploadFn
-                ? {
-                    logger: this.baileysSilentLogger,
-                    reuploadRequest: reuploadFn,
-                  }
-                : undefined
-            );
+        const buffer = await withScopedBaileysTempWorkspace(
+          { feature: 'story-media-download', botId: this.callbacks.botId },
+          async () =>
+            this.callbacks.downloadMediaFn
+              ? await this.callbacks.downloadMediaFn(msg, sock)
+              : await downloadMediaMessage(
+                  msg,
+                  'buffer',
+                  {},
+                  reuploadFn
+                    ? {
+                        logger: this.baileysSilentLogger,
+                        reuploadRequest: reuploadFn,
+                      }
+                    : undefined
+                )
+        );
 
         if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
           if (attempt < maxAttempts) {
@@ -1495,41 +1508,45 @@ export class StoryAndMediaHandler {
       );
       this.callbacks.rememberSentId(sent?.key?.id);
     } else {
-      prepareBaileysMediaTempEnvironment('post-story-media-upload', { botId: this.callbacks.botId });
       const mediaBuf = Buffer.from(payload.mediaBase64!, 'base64');
-      if (payload.type === 'IMAGE') {
-        const sent = await sock.sendMessage(
-          'status@broadcast',
-          {
-            image: mediaBuf,
-            caption: textPart || undefined,
-            mimetype: payload.mediaMimeType || 'image/jpeg',
-          },
-          { statusJidList }
-        );
-        this.callbacks.rememberSentId(sent?.key?.id);
-      } else if (payload.type === 'VIDEO') {
-        const sent = await sock.sendMessage(
-          'status@broadcast',
-          {
-            video: mediaBuf,
-            caption: textPart || undefined,
-            mimetype: payload.mediaMimeType || 'video/mp4',
-          },
-          { statusJidList }
-        );
-        this.callbacks.rememberSentId(sent?.key?.id);
-      } else {
-        const sent = await sock.sendMessage(
-          'status@broadcast',
-          {
-            audio: mediaBuf,
-            mimetype: payload.mediaMimeType || 'audio/mp4',
-          },
-          { statusJidList }
-        );
-        this.callbacks.rememberSentId(sent?.key?.id);
-      }
+      await withScopedBaileysTempWorkspace(
+        { feature: 'post-story-media-upload', botId: this.callbacks.botId },
+        async () => {
+          if (payload.type === 'IMAGE') {
+            const sent = await sock.sendMessage(
+              'status@broadcast',
+              {
+                image: mediaBuf,
+                caption: textPart || undefined,
+                mimetype: payload.mediaMimeType || 'image/jpeg',
+              },
+              { statusJidList }
+            );
+            this.callbacks.rememberSentId(sent?.key?.id);
+          } else if (payload.type === 'VIDEO') {
+            const sent = await sock.sendMessage(
+              'status@broadcast',
+              {
+                video: mediaBuf,
+                caption: textPart || undefined,
+                mimetype: payload.mediaMimeType || 'video/mp4',
+              },
+              { statusJidList }
+            );
+            this.callbacks.rememberSentId(sent?.key?.id);
+          } else {
+            const sent = await sock.sendMessage(
+              'status@broadcast',
+              {
+                audio: mediaBuf,
+                mimetype: payload.mediaMimeType || 'audio/mp4',
+              },
+              { statusJidList }
+            );
+            this.callbacks.rememberSentId(sent?.key?.id);
+          }
+        }
+      );
     }
 
     this.callbacks.patchStats((prev) => ({

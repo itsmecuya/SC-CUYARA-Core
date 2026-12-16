@@ -28,8 +28,10 @@ import {
   runMediaCommand,
 } from './nativeCommandRunner.ts';
 import {
+  isBaileysMediaPayload,
   prepareBaileysMediaTempEnvironment,
   prepareMediaDownloadTempEnvironment,
+  withScopedBaileysTempWorkspace,
   withTempWorkspace,
 } from './tempDirectoryManager.ts';
 import type { BotActivityStats } from './types.ts';
@@ -998,21 +1000,24 @@ export class StickerPlugin {
     if (this.callbacks.downloadMediaFn) {
       return this.callbacks.downloadMediaFn(sock, targetMsg);
     }
-    prepareMediaDownloadTempEnvironment('sticker-media-download', { botId: this.callbacks.botId });
     const reuploadFn =
       typeof sock?.updateMediaMessage === 'function'
         ? (m: WAMessage) => sock.updateMediaMessage(m)
         : undefined;
-    const buf = await downloadMediaMessage(
-      targetMsg,
-      'buffer',
-      {},
-      reuploadFn
-        ? {
-            logger: this.baileysSilentLogger,
-            reuploadRequest: reuploadFn,
-          }
-        : undefined
+    const buf = await withScopedBaileysTempWorkspace(
+      { feature: 'sticker-media-download', botId: this.callbacks.botId },
+      async () =>
+        await downloadMediaMessage(
+          targetMsg,
+          'buffer',
+          {},
+          reuploadFn
+            ? {
+                logger: this.baileysSilentLogger,
+                reuploadRequest: reuploadFn,
+              }
+            : undefined
+        )
     );
     if (!Buffer.isBuffer(buf) || buf.length === 0) {
       throw new Error('Media kosong atau gagal didekripsi dari WhatsApp.');
@@ -1030,14 +1035,12 @@ export class StickerPlugin {
     if (!remoteJid) return false;
 
     const sendReply = async (content: Parameters<WASocket['sendMessage']>[1]) => {
-      if (
-        content &&
-        typeof content === 'object' &&
-        ('sticker' in content || 'image' in content || 'video' in content || 'audio' in content || 'document' in content)
-      ) {
-        prepareBaileysMediaTempEnvironment('sticker-media-upload', { botId: this.callbacks.botId });
-      }
-      const sent = await sock.sendMessage(remoteJid, content, { quoted: msg });
+      const sent = isBaileysMediaPayload(content)
+        ? await withScopedBaileysTempWorkspace(
+            { feature: 'sticker-media-upload', botId: this.callbacks.botId },
+            async () => await sock.sendMessage(remoteJid, content, { quoted: msg })
+          )
+        : await sock.sendMessage(remoteJid, content, { quoted: msg });
       this.callbacks.rememberSentId(sent?.key?.id);
       this.callbacks.patchStats((prev) => ({
         ...prev,
@@ -1443,8 +1446,10 @@ export class StickerPlugin {
 
         // Mode opt-in (--webp): Stiker WebP (EXIF CUYARA) + Audio PTT OGG/Opus terpisah
         const sendStickerThenPtt = async (stickerBuf: Buffer, pttBuf?: Buffer | null, emptyAudioNote?: string) => {
-          prepareBaileysMediaTempEnvironment('sticker-webp-upload', { botId: this.callbacks.botId });
-          const sentSticker = await sock.sendMessage(remoteJid, { sticker: stickerBuf }, { quoted: msg });
+          const sentSticker = await withScopedBaileysTempWorkspace(
+            { feature: 'sticker-webp-upload', botId: this.callbacks.botId },
+            async () => await sock.sendMessage(remoteJid, { sticker: stickerBuf }, { quoted: msg })
+          );
           this.callbacks.rememberSentId(sentSticker?.key?.id);
           this.callbacks.patchStats((prev) => ({
             ...prev,
@@ -1453,15 +1458,18 @@ export class StickerPlugin {
           }));
 
           if (pttBuf && pttBuf.length > 0) {
-            prepareBaileysMediaTempEnvironment('sticker-ptt-upload', { botId: this.callbacks.botId });
-            const sentPtt = await sock.sendMessage(
-              remoteJid,
-              {
-                audio: pttBuf,
-                mimetype: 'audio/ogg; codecs=opus',
-                ptt: true,
-              },
-              { quoted: sentSticker ?? msg }
+            const sentPtt = await withScopedBaileysTempWorkspace(
+              { feature: 'sticker-ptt-upload', botId: this.callbacks.botId },
+              async () =>
+                await sock.sendMessage(
+                  remoteJid,
+                  {
+                    audio: pttBuf,
+                    mimetype: 'audio/ogg; codecs=opus',
+                    ptt: true,
+                  },
+                  { quoted: sentSticker ?? msg }
+                )
             );
             this.callbacks.rememberSentId(sentPtt?.key?.id);
             this.callbacks.patchStats((prev) => ({

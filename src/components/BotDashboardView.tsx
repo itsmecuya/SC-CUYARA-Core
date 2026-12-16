@@ -204,13 +204,14 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
     if (info.isMock || !backendReachable) return;
     let active = true;
     const controller = new AbortController();
+    const signalInit = { signal: controller.signal };
     void Promise.all([
-      controlApiClient.getPrivateForwarder().catch(() => null),
-      controlApiClient.getPaymentSettings().catch(() => null),
-      controlApiClient.getAiSettings().catch(() => null),
-      controlApiClient.getPersonalReminders().catch(() => null),
-      controlApiClient.getPersonalVault().catch(() => null),
-      controlApiClient.getSystemOpsSummary().catch(() => null),
+      controlApiClient.getPrivateForwarder(signalInit).catch(() => null),
+      controlApiClient.getPaymentSettings(signalInit).catch(() => null),
+      controlApiClient.getAiSettings(signalInit).catch(() => null),
+      controlApiClient.getPersonalReminders(signalInit).catch(() => null),
+      controlApiClient.getPersonalVault(undefined, signalInit).catch(() => null),
+      controlApiClient.getSystemOpsSummary(signalInit).catch(() => null),
     ]).then(([forwarder, payments, ai, reminders, vault, ops]) => {
       if (!active || controller.signal.aborted) return;
       setReadinessData({ forwarder, payments, ai, reminders, vault });

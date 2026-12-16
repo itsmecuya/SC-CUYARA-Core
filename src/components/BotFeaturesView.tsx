@@ -126,21 +126,25 @@ export const BotFeaturesView: React.FC<BotFeaturesViewProps> = ({
   >(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
-  const loadNewsletterSnapshot = async () => {
+  const loadNewsletterSnapshot = async (signal?: AbortSignal) => {
     try {
-      const snap = await controlApiClient.getNewsletterStatus();
-      setNewsletterSnapshot(snap);
+      const snap = await controlApiClient.getNewsletterStatus(signal ? { signal } : undefined);
+      if (!signal?.aborted) {
+        setNewsletterSnapshot(snap);
+      }
     } catch {
-      // Runtime might still be booting
+      // Runtime might still be booting or view unmounted
     }
   };
 
-  const loadPrivacySnapshot = async () => {
+  const loadPrivacySnapshot = async (signal?: AbortSignal) => {
     try {
-      const snap = await controlApiClient.getWhatsAppPrivacyStatus();
-      setPrivacySnapshot(snap);
+      const snap = await controlApiClient.getWhatsAppPrivacyStatus(signal ? { signal } : undefined);
+      if (!signal?.aborted) {
+        setPrivacySnapshot(snap);
+      }
     } catch {
-      // Mock preview or booting runtime
+      // Mock preview, booting runtime, or view unmounted
     }
   };
 
@@ -154,8 +158,14 @@ export const BotFeaturesView: React.FC<BotFeaturesViewProps> = ({
   }, [config.customCommandPrefix]);
 
   useEffect(() => {
-    void loadNewsletterSnapshot();
-    void loadPrivacySnapshot();
+    const controller = new AbortController();
+    void loadNewsletterSnapshot(controller.signal);
+    void loadPrivacySnapshot(controller.signal);
+    return () => {
+      const err = new Error('BotFeaturesView unmounted');
+      err.name = 'AbortError';
+      controller.abort(err);
+    };
   }, [config.autoFollowChannel]);
 
   const featureRows: Array<{

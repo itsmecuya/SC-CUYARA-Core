@@ -6,9 +6,11 @@ interface ErrorBoundaryProps {
   title?: string;
   description?: string;
   retryLabel?: string;
+  backToDashboardLabel?: string;
   resetKey?: string | number;
   fullScreen?: boolean;
   onReset?: () => void;
+  onBackToDashboard?: () => void;
 }
 
 interface ErrorBoundaryState {
@@ -83,7 +85,19 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             )}
           </div>
         </div>
-        <div className="mt-4 flex justify-end">
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          {this.props.onBackToDashboard && (
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false, errorMessage: '' });
+                this.props.onBackToDashboard?.();
+              }}
+              className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#1E293B] bg-[#131D2E] px-4 py-2 text-xs font-semibold text-[#F1F5F9] transition-colors hover:border-[#10B981]/50"
+            >
+              <span>{this.props.backToDashboardLabel ?? 'Kembali ke Dashboard'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={this.handleRetry}

@@ -1,5 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AnalyticsSnapshot,
   AutoReadStoryConfig,
@@ -88,30 +87,18 @@ import {
 } from './components/StatusPrimitives';
 import { BotDashboardView } from './components/BotDashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { RouteSuspenseGuard } from './components/RouteSuspenseGuard';
 import { GitHubGlyph } from './components/GitHubRepoPreview';
 import type { SystemControlTab } from './components/SystemControlView';
 import { WelcomePopupModal } from './components/WelcomePopupModal';
 import { UpdateAvailableModal } from './components/UpdateAvailableModal';
 import { BackgroundSetupModal } from './components/BackgroundSetupModal';
+import {
+  computeNextNavigationState,
+  createRetryableLazyComponent,
+} from './core/navigationRecovery';
 
-function lazyNamed<
-  TModule extends Record<string, unknown>,
-  TKey extends keyof TModule,
->(
-  loader: () => Promise<TModule>,
-  exportName: TKey
-) {
-  return lazy(async () => {
-    const mod = await loader();
-    return {
-      default: mod[exportName] as React.ComponentType<
-        React.ComponentProps<
-          TModule[TKey] extends React.ComponentType<infer P> ? React.ComponentType<P> : never
-        >
-      >,
-    };
-  });
-}
+const lazyNamed = createRetryableLazyComponent;
 
 const PairingSessionView = lazyNamed(() => import('./components/PairingSessionView'), 'PairingSessionView');
 const BotFeaturesView = lazyNamed(() => import('./components/BotFeaturesView'), 'BotFeaturesView');
@@ -135,21 +122,6 @@ const PaymentSettingsView = lazyNamed(() => import('./components/PaymentSettings
 const PersonalReminderTodoView = lazyNamed(() => import('./components/PersonalReminderTodoView'), 'PersonalReminderTodoView');
 const PersonalVaultView = lazyNamed(() => import('./components/PersonalVaultView'), 'PersonalVaultView');
 const StudentWorkspaceView = lazyNamed(() => import('./components/StudentWorkspaceView'), 'StudentWorkspaceView');
-
-function RouteLoadingFallback({ language }: { language: 'id' | 'en' }) {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-2xl border border-[#1E293B] bg-[#0E1523]/90 p-8 text-center"
-    >
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#10B981]/30 border-t-[#10B981]" />
-      <p className="font-mono text-xs text-[#94A3B8]">
-        {language === 'id' ? 'Memuat modul halaman...' : 'Loading workspace module...'}
-      </p>
-    </div>
-  );
-}
 import {
   createSystemReliabilityBridge,
   shouldShowMandatorySetupGate,
@@ -278,8 +250,6 @@ function getSafeLocalStorage(): Storage | null {
 }
 
 export default function App() {
-  const prefersReducedMotion = useReducedMotion();
-
   const bridgeRef = useRef<ReturnType<typeof createBotRuntimeBridge> | null>(null);
   if (!bridgeRef.current) {
     bridgeRef.current = createBotRuntimeBridge();
@@ -373,13 +343,53 @@ export default function App() {
     message: string;
   } | null>(null);
   const [activeSection, setActiveSection] = useState<NavSectionId>('dashboard');
+  const [navEpoch, setNavEpoch] = useState(0);
   const [qrToolsInitialTab, setQrToolsInitialTab] = useState<
     'qr' | 'pdf' | 'sticker-audio' | 'group' | 'ai' | undefined
   >(undefined);
-  const handleOpenGlobalAiSettings = () => {
-    setQrToolsInitialTab('ai');
-    setActiveSection('qr-pdf-tools');
-  };
+  const activeSectionRef = useRef<NavSectionId>('dashboard');
+  activeSectionRef.current = activeSection;
+  const qrToolsInitialTabRef = useRef(qrToolsInitialTab);
+  qrToolsInitialTabRef.current = qrToolsInitialTab;
+  const navEpochRef = useRef(0);
+  navEpochRef.current = navEpoch;
+  const emptyBotsRedirectAppliedRef = useRef(false);
+
+  const navigateToSection = useCallback(
+    (
+      targetSection: NavSectionId,
+      options?: {
+        qrToolsTab?: 'qr' | 'pdf' | 'sticker-audio' | 'group' | 'ai';
+      }
+    ) => {
+      const next = computeNextNavigationState({
+        currentSection: activeSectionRef.current,
+        targetSection,
+        currentEpoch: navEpochRef.current,
+        currentQrInitialTab: qrToolsInitialTabRef.current,
+        nextQrInitialTab: options?.qrToolsTab,
+      });
+      setActiveSection(next.activeSection);
+      setNavEpoch(next.navEpoch);
+      setMobileNavOpen(next.mobileNavOpen);
+      setQrToolsInitialTab(next.qrToolsInitialTab);
+      if (next.clearPendingRiskyAction) {
+        setPendingRiskyAction(null);
+      }
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        try {
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        } catch {
+          // Ignore scroll error on embedded WebViews
+        }
+      }
+    },
+    []
+  );
+
+  const handleOpenGlobalAiSettings = useCallback(() => {
+    navigateToSection('qr-pdf-tools', { qrToolsTab: 'ai' });
+  }, [navigateToSection]);
   const handleUpdateCorePrefs = useCallback((patch: Partial<CoreUiPreferences>) => {
     setCorePrefs(saveCorePreferences(patch));
   }, []);
@@ -393,10 +403,13 @@ export default function App() {
     },
     [corePrefs.technicalDrawerDefaultTab]
   );
-  const handleOpenSystemControlTab = useCallback((tab: SystemControlTab) => {
-    setSystemControlTab(tab);
-    setActiveSection('system-control');
-  }, []);
+  const handleOpenSystemControlTab = useCallback(
+    (tab: SystemControlTab) => {
+      setSystemControlTab(tab);
+      navigateToSection('system-control');
+    },
+    [navigateToSection]
+  );
   const [pairingMode, setPairingMode] = useState<PairingMode>('QR');
   const [pairingPhoneNumber, setPairingPhoneNumber] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -955,9 +968,13 @@ export default function App() {
       const snap = await controlApiClient.getMultiBotsSnapshot();
       setBotsSnapshot(snap);
       if (snap.bots.length === 0) {
-        setActiveSection('bots');
+        if (!emptyBotsRedirectAppliedRef.current && activeSectionRef.current === 'dashboard') {
+          emptyBotsRedirectAppliedRef.current = true;
+          navigateToSection('bots');
+        }
         return;
       }
+      emptyBotsRedirectAppliedRef.current = false;
       if (snap.activeBotId) {
         activeBotIdRef.current = snap.activeBotId;
         setActiveBotId(snap.activeBotId);
@@ -968,7 +985,7 @@ export default function App() {
     } catch {
       // Single-runtime mode or backend offline
     }
-  }, [authStatus?.authEnforced, authUser, bridge, isMock]);
+  }, [authStatus?.authEnforced, authUser, bridge, isMock, navigateToSection]);
 
   const handleRetryBackendConnection = useCallback(async () => {
     if (isMock || !(bridge instanceof WebBackendBotBridge)) return;
@@ -1224,9 +1241,9 @@ export default function App() {
           ? `WhatsApp berhasil terhubung${formatted ? ` (${formatted})` : ''}! Sesi disimpan aman dan bot siap digunakan.`
           : `WhatsApp connected${formatted ? ` (${formatted})` : ''}! Session saved securely and bot is ready.`
       );
-      setActiveSection('dashboard');
+      navigateToSection('dashboard');
     }
-  }, [info.connectionState, info.sessionExists, info.connectedPhone, activeSection, config.sensorNomor, config.language]);
+  }, [info.connectionState, info.sessionExists, info.connectedPhone, activeSection, config.sensorNomor, config.language, navigateToSection]);
 
   const handleStart = async () => {
     setActionFeedback(null);
@@ -1295,7 +1312,7 @@ export default function App() {
             ? 'Belum ada nomor WhatsApp yang tertaut. Pilih Scan QR Code atau Pairing Code di bawah untuk menghubungkan WhatsApp terlebih dahulu.'
             : 'No WhatsApp account is linked yet. Choose QR Code or Pairing Code below to link your account first.'
         );
-        setActiveSection('pairing');
+        navigateToSection('pairing');
         return;
       }
 
@@ -1799,7 +1816,7 @@ export default function App() {
         open={onboardingOpen}
         language={lang}
         onClose={() => setOnboardingOpen(false)}
-        onJumpToSection={(sec) => setActiveSection(sec)}
+        onJumpToSection={(sec) => navigateToSection(sec)}
       />
 
       <BackgroundSetupModal
@@ -1880,7 +1897,7 @@ export default function App() {
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => setActiveSection(item.id)}
+                      onClick={() => navigateToSection(item.id)}
                       className={`flex w-full min-h-[40px] items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] ${
                         active
                           ? 'bg-[#10B981]/14 text-[#F1F5F9] border border-[#10B981]/40 shadow-[0_0_16px_rgba(16,185,129,0.12)]'
@@ -1994,10 +2011,7 @@ export default function App() {
                         <button
                           key={item.id}
                           type="button"
-                          onClick={() => {
-                            setActiveSection(item.id);
-                            setMobileNavOpen(false);
-                          }}
+                          onClick={() => navigateToSection(item.id)}
                           className={`flex w-full min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${
                             active
                               ? 'bg-[#10B981]/14 text-[#F1F5F9] border border-[#10B981]/40'
@@ -2187,7 +2201,7 @@ export default function App() {
                   setUpdateModalOpen(true);
                 } else {
                   void handleCheckForUpdates(true);
-                  setActiveSection('github');
+                  navigateToSection('github');
                 }
               }}
               aria-label={
@@ -2562,19 +2576,40 @@ export default function App() {
           })()}
 
         <main className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
-          <ErrorBoundary resetKey={`${activeSection}:${activeBotId}`}>
-            <Suspense fallback={<RouteLoadingFallback language={lang} />}>
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={activeSection}
-                  className="min-w-0 w-full space-y-6"
-                  initial={prefersReducedMotion ? undefined : { opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-                  transition={{ duration: prefersReducedMotion ? 0.05 : 0.16, ease: [0.16, 1, 0.3, 1] }}
-                >
+          <ErrorBoundary
+            resetKey={`${activeSection}:${activeBotId}:${navEpoch}`}
+            title={
+              lang === 'id'
+                ? 'Halaman gagal ditampilkan'
+                : 'Failed to render page'
+            }
+            description={
+              lang === 'id'
+                ? 'Terjadi kesalahan saat memuat atau merender halaman ini. Sesi WhatsApp dan data Anda tetap aman.'
+                : 'An error occurred while loading or rendering this section. Your WhatsApp session remains safe.'
+            }
+            retryLabel={lang === 'id' ? 'Muat Ulang Halaman' : 'Reload Page'}
+            backToDashboardLabel={lang === 'id' ? 'Kembali ke Dashboard' : 'Back to Dashboard'}
+            onReset={() => setNavEpoch((prev) => prev + 1)}
+            onBackToDashboard={() => navigateToSection('dashboard')}
+          >
+            <Suspense
+              fallback={
+                <RouteSuspenseGuard
+                  key={`suspense-${activeSection}-${navEpoch}`}
+                  language={lang}
+                  onRetry={() => setNavEpoch((prev) => prev + 1)}
+                  onBackToDashboard={() => navigateToSection('dashboard')}
+                />
+              }
+            >
+              <div
+                key={`${activeSection}:${activeBotId}`}
+                data-active-section={activeSection}
+                className="min-w-0 w-full space-y-6"
+              >
               {activeSection === 'dashboard' && (
-                <ErrorBoundary resetKey={activeBotId}>
+                <ErrorBoundary resetKey={`${activeBotId}:${navEpoch}`}>
                   <BotDashboardView
                     info={info}
                     infoHydrated={infoHydrated}
@@ -2608,7 +2643,7 @@ export default function App() {
                       setReliabilityStatus(reliabilityAdapter.getStatus());
                       setReliabilityOpen(true);
                     }}
-                    onNavigate={(section) => setActiveSection(section)}
+                    onNavigate={(section) => navigateToSection(section)}
                   />
                 </ErrorBoundary>
               )}
@@ -2623,7 +2658,7 @@ export default function App() {
                   sensorNomor={config.sensorNomor}
                   onRefreshMultiBots={refreshMultiBots}
                   onSelectActiveBot={handleSelectActiveBot}
-                  onNavigatePairing={() => setActiveSection('pairing')}
+                  onNavigatePairing={() => navigateToSection('pairing')}
                 />
               )}
 
@@ -2649,7 +2684,7 @@ export default function App() {
                   onDismissRedirectNotice={() => setPairingRedirectNotice(null)}
                   onBackToDashboard={() => {
                     setPairingRedirectNotice(null);
-                    setActiveSection('dashboard');
+                    navigateToSection('dashboard');
                   }}
                 />
               )}
@@ -2850,8 +2885,7 @@ export default function App() {
                   activeBotId={activeBotId}
                   reliabilityAdapter={reliabilityAdapter}
                   onOpenPdfConverter={() => {
-                    setQrToolsInitialTab('pdf');
-                    setActiveSection('qr-pdf-tools');
+                    navigateToSection('qr-pdf-tools', { qrToolsTab: 'pdf' });
                   }}
                 />
               )}
@@ -2885,7 +2919,7 @@ export default function App() {
                     setReliabilityStatus(reliabilityAdapter.getStatus());
                     setReliabilityOpen(true);
                   }}
-                  onOpenAbout={() => setActiveSection('about')}
+                  onOpenAbout={() => navigateToSection('about')}
                   batteryMode={config.batteryMode ?? 'BALANCED'}
                   onChangeBatteryMode={(batteryMode) => handleUpdateConfig({ batteryMode })}
                   onSyncConfigState={refreshBridgeState}
@@ -2946,8 +2980,7 @@ export default function App() {
                   }}
                 />
               )}
-                </motion.div>
-              </AnimatePresence>
+              </div>
             </Suspense>
           </ErrorBoundary>
         </main>

@@ -1,5 +1,6 @@
 package com.cuyara.core.runtime
 
+import android.system.Os
 import android.util.Log
 import com.caoccao.javet.enums.V8AwaitMode
 import com.caoccao.javet.exceptions.JavetExecutionException
@@ -441,6 +442,13 @@ class LocalNodeRuntimeEngine(
                 } else {
                     updateState(if (isRecoveryBoot) State.RESTARTING else State.STARTING, 0, null)
 
+                    storage.ensureDirectories()
+                    val verifiedTempDir = resolveWritablePrivateTempDir(
+                        preferred = storage.nodeTempDir,
+                        fallbackDir = File(storage.botDataDir, "tmp")
+                    )
+                    applyNativeProcessTempEnvironment(verifiedTempDir, storage.botDataDir)
+
                     val options = NodeRuntimeOptions()
                     nodeRuntime = V8Host.getNodeInstance().createV8Runtime(options)
                     nodeRuntime.allowEval(true)
@@ -455,12 +463,6 @@ class LocalNodeRuntimeEngine(
                         hostObj.bind(mediaBridge)
                         nodeRuntime.globalObject.set("__cuyaraAndroidHost", hostObj)
                     }
-
-                    storage.ensureDirectories()
-                    val verifiedTempDir = resolveWritablePrivateTempDir(
-                        preferred = storage.nodeTempDir,
-                        fallbackDir = File(storage.botDataDir, "tmp")
-                    )
 
                     val envBootstrapJs = buildEnvBootstrapScript(
                         instanceId = myInstanceId,
@@ -608,6 +610,39 @@ class LocalNodeRuntimeEngine(
         return err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
     }
 
+    private fun enforceOwnerOnlyDirectoryPermissions(dir: File) {
+        try {
+            dir.setReadable(true, true)
+            dir.setWritable(true, true)
+            dir.setExecutable(true, true)
+        } catch (_: Throwable) {
+            // Best-effort owner-only permissions via Java File API
+        }
+        try {
+            Os.chmod(dir.absolutePath, 0b111_000_000) // 0700 least privilege
+        } catch (err: Throwable) {
+            Log.w(TAG, "Unable to chmod 0700 on ${dir.absolutePath}: ${err.message}")
+        }
+    }
+
+    private fun applyNativeProcessTempEnvironment(tempDir: File, dataDir: File) {
+        val envPairs = listOf(
+            "TMPDIR" to tempDir.absolutePath,
+            "TEMP" to tempDir.absolutePath,
+            "TMP" to tempDir.absolutePath,
+            "CUYARA_TEMP_DIR" to tempDir.absolutePath,
+            "HOME" to dataDir.absolutePath,
+            "BOT_STORAGE_DIR" to dataDir.absolutePath
+        )
+        for ((key, value) in envPairs) {
+            try {
+                Os.setenv(key, value, true)
+            } catch (err: Throwable) {
+                Log.w(TAG, "Native Os.setenv($key) failed: ${err.message}")
+            }
+        }
+    }
+
     private fun resolveWritablePrivateTempDir(preferred: File, fallbackDir: File): File {
         for (candidate in listOf(preferred, fallbackDir)) {
             try {
@@ -615,9 +650,14 @@ class LocalNodeRuntimeEngine(
                     candidate.mkdirs()
                 }
                 if (candidate.exists() && candidate.isDirectory) {
+                    enforceOwnerOnlyDirectoryPermissions(candidate)
                     val probe = File(candidate, ".cuyara_probe_${System.nanoTime()}")
-                    if (probe.createNewFile()) {
-                        probe.delete()
+                    probe.writeText("ok")
+                    probe.setReadable(true, true)
+                    probe.setWritable(true, true)
+                    val readBack = probe.readText()
+                    probe.delete()
+                    if (readBack == "ok") {
                         return candidate
                     }
                 }
@@ -735,6 +775,19 @@ class LocalNodeRuntimeEngine(
               for (const [k, v] of Object.entries(envMap)) {
                 process.env[k] = String(v);
               }
+              try {
+                const osMod = require('node:os');
+                const modBuiltin = require('node:module');
+                const targetTmp = String(envMap.TMPDIR || '');
+                if (osMod && typeof osMod.tmpdir === 'function' && targetTmp && osMod.tmpdir() !== targetTmp) {
+                  osMod.tmpdir = function cuyaraBootstrapTmpdir() {
+                    return process.env.TMPDIR || targetTmp;
+                  };
+                  if (modBuiltin && typeof modBuiltin.syncBuiltinESMExports === 'function') {
+                    modBuiltin.syncBuiltinESMExports();
+                  }
+                }
+              } catch (_) {}
               try { process.chdir($quotedCwd); } catch (_) {}
               if (!globalThis.__cuyaraErrorHooksInstalled) {
                 globalThis.__cuyaraErrorHooksInstalled = true;

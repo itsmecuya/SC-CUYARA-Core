@@ -8,7 +8,7 @@ import { validateSafeWebhookUrl } from './ecosystemServices.ts';
 import type { StructuredBotLogger } from './logger.ts';
 import { SecretCrypto } from './secretCrypto.ts';
 import { detectImageExtensionFromBuffer, formatRupiah } from './storeManager.ts';
-import { prepareBaileysMediaTempEnvironment } from './tempDirectoryManager.ts';
+import { withScopedBaileysTempWorkspace } from './tempDirectoryManager.ts';
 import { formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
   BankAccountEntry,
@@ -1041,15 +1041,18 @@ export class PaymentManager {
           ]
             .filter(Boolean)
             .join('\n');
-          prepareBaileysMediaTempEnvironment('qris-static-upload', { botId });
-          const sent = await sock.sendMessage(
-            remoteJid,
-            {
-              image: staticFile.buffer,
-              mimetype: staticFile.mimeType,
-              caption,
-            },
-            { quoted: msg }
+          const sent = await withScopedBaileysTempWorkspace(
+            { feature: 'qris-static-upload', botId },
+            async () =>
+              await sock.sendMessage(
+                remoteJid,
+                {
+                  image: staticFile.buffer,
+                  mimetype: staticFile.mimeType,
+                  caption,
+                },
+                { quoted: msg }
+              )
           );
           rememberSentId(sent?.key?.id);
           this.logger.push('SUCCESS', 'PAYMENT', `[bot:${botId}] QRIS Statis terkirim ke WhatsApp.`);
@@ -1117,15 +1120,18 @@ export class PaymentManager {
       ]
         .filter(Boolean)
         .join('\n');
-      prepareBaileysMediaTempEnvironment('qris-dynamic-upload', { botId });
-      const sent = await sock.sendMessage(
-        remoteJid,
-        {
-          image: created.qrImageBuffer,
-          mimetype: 'image/png',
-          caption,
-        },
-        { quoted: msg }
+      const sent = await withScopedBaileysTempWorkspace(
+        { feature: 'qris-dynamic-upload', botId },
+        async () =>
+          await sock.sendMessage(
+            remoteJid,
+            {
+              image: created.qrImageBuffer,
+              mimetype: 'image/png',
+              caption,
+            },
+            { quoted: msg }
+          )
       );
       rememberSentId(sent?.key?.id);
       this.logger.push(
