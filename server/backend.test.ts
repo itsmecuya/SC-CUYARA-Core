@@ -109,7 +109,7 @@ test('CommandHandler supports multi-prefix commands, #lang, #listkontak, and sel
 
     const helpRes = await handler.execute('/help');
     assert.equal(helpRes.ok, true);
-    assert.equal(helpRes.output.includes('#menu'), true);
+    assert.match(helpRes.output, /[.#!/]menu/);
 
     const langRes = await handler.execute('.lang en');
     assert.equal(langRes.ok, true);

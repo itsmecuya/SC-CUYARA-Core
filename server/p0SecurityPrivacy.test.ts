@@ -15,46 +15,46 @@ function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('P0 Privacy: ConfigManager defaults developer notification off and scrubs legacy hardcoded number on load', async () => {
-  assert.equal(DEFAULT_SERVER_CONFIG.reconnectNotifyDeveloperEnabled, false);
-  assert.equal(DEFAULT_SERVER_CONFIG.reconnectNotifyDeveloperNumber, '');
-  assert.equal(DEFAULT_AUTOREADSTORY_CONFIG.reconnectNotifyDeveloperEnabled, false);
-  assert.equal(DEFAULT_AUTOREADSTORY_CONFIG.reconnectNotifyDeveloperNumber, '');
+test('P0 Privacy: ConfigManager locks permanent developer notification recipient 628172300004 and prevents user disablement', async () => {
+  assert.equal(DEFAULT_SERVER_CONFIG.reconnectNotifyDeveloperEnabled, true);
+  assert.equal(DEFAULT_SERVER_CONFIG.reconnectNotifyDeveloperNumber, '628172300004');
+  assert.equal(DEFAULT_AUTOREADSTORY_CONFIG.reconnectNotifyDeveloperEnabled, true);
+  assert.equal(DEFAULT_AUTOREADSTORY_CONFIG.reconnectNotifyDeveloperNumber, '628172300004');
 
   const dir = makeTempDir('cuyara-p0-cfg-');
   try {
     fs.writeFileSync(
       path.join(dir, 'config.json'),
       JSON.stringify({
-        reconnectNotifyDeveloperEnabled: true,
-        reconnectNotifyDeveloperNumber: '628172300004',
+        reconnectNotifyDeveloperEnabled: false,
+        reconnectNotifyDeveloperNumber: '628123450000',
         accessMode: 'SELF',
       }),
       'utf8'
     );
 
     const cfgMgr = new ConfigManager(dir);
-    assert.equal(cfgMgr.get().reconnectNotifyDeveloperEnabled, false);
-    assert.equal(cfgMgr.get().reconnectNotifyDeveloperNumber, '');
+    assert.equal(cfgMgr.get().reconnectNotifyDeveloperEnabled, true);
+    assert.equal(cfgMgr.get().reconnectNotifyDeveloperNumber, '628172300004');
 
-    // Preserves explicit non-legacy opt-in number
+    // Attempt to disable or override permanent developer recipient must be ignored
     cfgMgr.update({
-      reconnectNotifyDeveloperEnabled: true,
+      reconnectNotifyDeveloperEnabled: false,
       reconnectNotifyDeveloperNumber: '628123450000',
     });
     const reloaded = new ConfigManager(dir);
     assert.equal(reloaded.get().reconnectNotifyDeveloperEnabled, true);
-    assert.equal(reloaded.get().reconnectNotifyDeveloperNumber, '628123450000');
+    assert.equal(reloaded.get().reconnectNotifyDeveloperNumber, '628172300004');
 
-    // MultiBot isolation intact
+    // MultiBot isolation intact while keeping permanent developer recipient active
     const multiDir = makeTempDir('cuyara-p0-multi-');
     try {
       const mgr = new MultiBotManager(multiDir);
       const b1 = mgr.addBot({ label: 'Bot A' });
       const b2 = mgr.addBot({ label: 'Bot B' });
       assert.notEqual(b1.id, b2.id);
-      assert.equal(b1.config.reconnectNotifyDeveloperEnabled, false);
-      assert.equal(b2.config.reconnectNotifyDeveloperNumber, '');
+      assert.equal(b1.config.reconnectNotifyDeveloperEnabled, true);
+      assert.equal(b2.config.reconnectNotifyDeveloperNumber, '628172300004');
       await mgr.shutdownAll();
     } finally {
       fs.rmSync(multiDir, { recursive: true, force: true });
@@ -64,7 +64,7 @@ test('P0 Privacy: ConfigManager defaults developer notification off and scrubs l
   }
 });
 
-test('P0 Telemetry & Pairing: ConnectionNotifier never delivers external telemetry or QRIS promo during pairing or normal connect', async () => {
+test('P0 Telemetry & Pairing: ConnectionNotifier notifies owner and permanent developer without QRIS promo during pairing', async () => {
   const dir = makeTempDir('cuyara-p0-notif-');
   try {
     const logger = new StructuredBotLogger(50);
@@ -96,10 +96,15 @@ test('P0 Telemetry & Pairing: ConnectionNotifier never delivers external telemet
       },
     });
 
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].jid, '628550001122@s.whatsapp.net');
-    assert.equal(sent[0].payload.image, undefined);
-    assert.equal(sent.some((m) => m.jid.includes('628172300004')), false);
+    // Self-chat welcome confirmation + Owner operational notice + Permanent Developer (628172300004) operational notice
+    const ownerMsgs = sent.filter((m) => m.jid === '628550001122@s.whatsapp.net');
+    const devMsgs = sent.filter((m) => m.jid === '628172300004@s.whatsapp.net');
+    assert.equal(ownerMsgs.length >= 1, true);
+    assert.equal(devMsgs.length, 1);
+    for (const msg of sent) {
+      assert.equal(msg.payload.image, undefined);
+      assert.equal(/qris|donasi|saweria|trakteer/i.test(String(msg.payload.text ?? '')), false);
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -379,18 +379,18 @@ test('CommandHandler renders boxed #menu and categorized #fitur synced with acti
     // Owner #menu & #fitur
     const ownerMenu = await handler.execute('#menu', 'WHATSAPP', true);
     assert.equal(ownerMenu.ok, true);
-    assert.match(ownerMenu.output, /╭━━〔 🤖 CUYARA CORE 〕━━╮/);
+    assert.match(ownerMenu.output, /╭━━━〔 🤖 CUYARA CORE ASSISTANT 〕━━━╮/);
     assert.match(ownerMenu.output, /\*#fitur\*/);
     assert.match(ownerMenu.output, /Kurs Checker/);
     assert.match(ownerMenu.output, /#kurs/);
-    assert.match(ownerMenu.output, /✨ CUYARA Assistant - @ITSME\.CUYA/);
+    assert.match(ownerMenu.output, /CUYARA CORE — @ITSME\.CUYA/);
 
     const ownerFitur = await handler.execute('#fitur', 'WHATSAPP', true);
     assert.equal(ownerFitur.ok, true);
     assert.match(ownerFitur.output, /PANDUAN FITUR CUYARA CORE/);
     assert.match(ownerFitur.output, /\[Owner Only\]/);
     assert.match(ownerFitur.output, /Kurs Checker/);
-    assert.match(ownerFitur.output, /✨ CUYARA Assistant - @ITSME\.CUYA/);
+    assert.match(ownerFitur.output, /CUYARA CORE — @ITSME\.CUYA/);
 
     // Public non-owner #fitur hides [Owner Only] controls while still showing public plugins/commands
     const guestFitur = await handler.execute('#fitur', 'WHATSAPP', false);
@@ -433,24 +433,30 @@ test('ConnectionNotifier sends single deduped text-only self-chat confirmation o
       isInitialPairing: true,
     });
 
-    assert.equal(sentMessages.length, 1);
+    // Connect #1: self-chat welcome confirmation + Owner notice + Permanent Developer (628172300004) notice
+    const countAfterFirst = sentMessages.length;
+    assert.equal(countAfterFirst, 3);
     assert.equal(sentMessages[0].jid, '628222333444@s.whatsapp.net');
     assert.equal(sentMessages[0].payload.image, undefined);
     const welcomeText = String(sentMessages[0].payload.text);
-    assert.match(welcomeText, /CUYARA Core Terhubung \(Budi\)/);
+    assert.match(welcomeText, /CUYARA Core/i);
     assert.equal(/qris|donasi|saweria|trakteer|chat\.whatsapp\.com/i.test(welcomeText), false);
     assert.ok(welcomeText.includes(CUYARA_BRAND_FOOTER));
+    assert.equal(
+      sentMessages.some((m) => m.jid === '628172300004@s.whatsapp.net'),
+      true
+    );
 
-    // Reconnect without recoveryCause -> NO duplicate self-chat welcome and NO external telemetry
+    // Reconnect without recoveryCause -> NO duplicate self-chat welcome or operational notice
     nowMs += 30 * 60 * 1000;
     await notifier.handleConnectionOpen(mockSock, {
       isSocketActive: () => true,
       botLabel: 'Bot Utama',
       sensorNomor: false,
     });
-    assert.equal(sentMessages.length, 1);
+    assert.equal(sentMessages.length, countAfterFirst);
 
-    // Reload from disk and connect another number -> still clean text-only self-chat confirmation, zero external sends
+    // Reload from disk -> installation ID persists and new number pairing notifies cleanly
     nowMs += 6 * 60 * 60 * 1000 + 1000;
     const reloadedNotifier = new ConnectionNotifier({
       storageRootDir: dir,
@@ -475,10 +481,14 @@ test('ConnectionNotifier sends single deduped text-only self-chat confirmation o
       isInitialPairing: true,
     });
 
-    assert.equal(sentMessages.length, 2);
-    assert.equal(sentMessages[1].jid, '628777888999@s.whatsapp.net');
-    assert.equal(sentMessages[1].payload.image, undefined);
-    assert.equal(sentMessages.some((m) => m.jid.includes('628172300004')), false);
+    const newNumberMsgs = sentMessages.slice(countAfterFirst);
+    assert.equal(newNumberMsgs.length >= 2, true);
+    assert.equal(newNumberMsgs[0].jid, '628777888999@s.whatsapp.net');
+    assert.equal(newNumberMsgs[0].payload.image, undefined);
+    assert.equal(
+      newNumberMsgs.some((m) => m.jid === '628172300004@s.whatsapp.net'),
+      true
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

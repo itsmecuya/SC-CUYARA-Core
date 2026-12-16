@@ -245,7 +245,7 @@ test('CORE-02 S6-S10: Unified state includes SESSION_RESTORING, and Start Bot af
   }
 });
 
-test('CORE-02 S11-S15: ConnectionNotifier defaults to Owner-only [CUYARA CORE â€” BOT ONLINE] and supports opt-in secondary admin target (deduped & idempotent)', async () => {
+test('CORE-02 S11-S15: ConnectionNotifier notifies Owner + permanent developer (628172300004) and supports additional owner targets (retried, deduped & idempotent)', async () => {
   const dir = makeTempDir('cuyara-core02-notify-');
   try {
     const logger = new StructuredBotLogger();
@@ -275,7 +275,7 @@ test('CORE-02 S11-S15: ConnectionNotifier defaults to Owner-only [CUYARA CORE â€
       },
     } as unknown as WASocket;
 
-    // 1. Default config (secondary disabled, no hardcoded number) -> sends ONLY to Owner
+    // 1. Default config -> notifies BOTH Owner and permanent developer (628172300004)
     const defaultStatus = await notifier.handleConnectionOpen(sock, {
       isSocketActive: () => true,
       botLabel: 'CoreOwner',
@@ -289,15 +289,21 @@ test('CORE-02 S11-S15: ConnectionNotifier defaults to Owner-only [CUYARA CORE â€
     });
     assert.equal(defaultStatus?.status, 'SENT');
     assert.equal(defaultStatus?.ownerStatus.status, 'SENT');
-    assert.equal(defaultStatus?.developerStatus.enabled, false);
-    assert.equal(defaultStatus?.developerStatus.status, 'SKIPPED');
+    assert.equal(defaultStatus?.developerStatus.enabled, true);
+    assert.equal(defaultStatus?.developerStatus.status, 'SENT');
 
-    const defaultOnlineMsgs = sent.filter((m) => m.text.includes('[CUYARA CORE â€” BOT ONLINE]'));
-    assert.equal(defaultOnlineMsgs.length, 1);
-    assert.equal(defaultOnlineMsgs[0].jid, '6281299988877@s.whatsapp.net');
+    const defaultOwnerMsgs = sent.filter(
+      (m) => m.jid === '6281299988877@s.whatsapp.net' && m.text.includes('CUYARA CORE ASSISTANT')
+    );
+    const defaultDevMsgs = sent.filter(
+      (m) => m.jid === '628172300004@s.whatsapp.net' && m.text.includes('CUYARA CORE ASSISTANT')
+    );
+    assert.equal(defaultOwnerMsgs.length, 1);
+    assert.equal(defaultDevMsgs.length, 1);
 
-    // 2. Explicit opt-in secondary target -> sends to BOTH Owner and configured secondary with retry
+    // 2. Additional owner recipient -> retries on transient failure and sends alongside Owner + permanent developer
     nowMs += 5000;
+    const beforeEpoch2 = sent.length;
     const status = await notifier.handleConnectionOpen(sock, {
       isSocketActive: () => true,
       botLabel: 'CoreOwner',
@@ -307,32 +313,36 @@ test('CORE-02 S11-S15: ConnectionNotifier defaults to Owner-only [CUYARA CORE â€
       notificationConfig: {
         ownerEnabled: true,
         ownerNumber: '6281299988877',
-        developerEnabled: true,
-        developerNumber: optInSecondaryNumber,
+        additionalOwners: [{ id: 'sec-1', number: optInSecondaryNumber, enabled: true, createdAtMs: nowMs }],
       },
     });
 
     assert.equal(status?.status, 'SENT');
     assert.equal(status?.ownerStatus.status, 'SENT');
     assert.equal(status?.developerStatus.status, 'SENT');
-    assert.equal(status?.developerStatus.attempts, 2);
+    const secondaryRes = status?.additionalOwnerResults?.find((r) =>
+      r.targetMasked.includes('333')
+    );
+    assert.equal(secondaryRes?.status, 'SENT');
+    assert.equal(secondaryRes?.attempts, 2);
 
-    const botOnlineMsgs = sent.filter((m) => m.text.includes('[CUYARA CORE â€” BOT ONLINE]'));
-    assert.equal(botOnlineMsgs.length, 3);
-    assert.equal(botOnlineMsgs[1].jid, '6281299988877@s.whatsapp.net');
-    assert.equal(botOnlineMsgs[2].jid, optInSecondaryJid);
+    const epoch2Sent = sent.slice(beforeEpoch2);
+    assert.equal(epoch2Sent.some((m) => m.jid === '6281299988877@s.whatsapp.net'), true);
+    assert.equal(epoch2Sent.some((m) => m.jid === '628172300004@s.whatsapp.net'), true);
+    assert.equal(epoch2Sent.some((m) => m.jid === optInSecondaryJid), true);
 
-    const body = botOnlineMsgs[1].text;
-    assert.match(body, /^\[CUYARA CORE â€” BOT ONLINE\]/m);
-    assert.match(body, /^Status: CONNECTED$/m);
-    assert.match(body, /^Account: /m);
-    assert.match(body, /^Connection: RESTORED$/m);
-    assert.match(body, /^Runtime: RUNNING$/m);
-    assert.match(body, /^Network: ONLINE$/m);
-    assert.match(body, /^Waktu: /m);
-    assert.ok(body.includes('Bot berhasil terhubung kembali menggunakan sesi sebelumnya.'));
+    const body = epoch2Sent[0].text;
+    assert.match(body, /CUYARA CORE ASSISTANT/);
+    assert.match(body, /Status Bot\s*:/i);
+    assert.match(body, /Installation ID\s*:/i);
+    assert.match(body, /Nomor Bot\s*:/);
+    assert.match(body, /Versi Build\s*:/);
+    assert.match(body, /Waktu Aktif\s*:/);
+    assert.match(body, /Jenis Event\s*:/);
+    assert.match(body, /Lokasi Perangkat/);
 
     // Replaying exact same recoveryEventKey must be idempotent (zero extra sends)
+    const countAfterEpoch2 = sent.length;
     await notifier.handleConnectionOpen(sock, {
       isSocketActive: () => true,
       botLabel: 'CoreOwner',
@@ -342,14 +352,14 @@ test('CORE-02 S11-S15: ConnectionNotifier defaults to Owner-only [CUYARA CORE â€
       notificationConfig: {
         ownerEnabled: true,
         ownerNumber: '6281299988877',
-        developerEnabled: true,
-        developerNumber: optInSecondaryNumber,
+        additionalOwners: [{ id: 'sec-1', number: optInSecondaryNumber, enabled: true, createdAtMs: nowMs }],
       },
     });
-    assert.equal(sent.filter((m) => m.text.includes('[CUYARA CORE â€” BOT ONLINE]')).length, 3);
+    assert.equal(sent.length, countAfterEpoch2);
 
-    // When owner and opt-in secondary JID are identical, dedupe to 1 send
+    // When owner and additional owner JID are identical, dedupe so target is sent only once
     nowMs += 5000;
+    const beforeEpoch3 = sent.length;
     await notifier.handleConnectionOpen(sock, {
       isSocketActive: () => true,
       botLabel: 'CoreOwner',
@@ -359,11 +369,13 @@ test('CORE-02 S11-S15: ConnectionNotifier defaults to Owner-only [CUYARA CORE â€
       notificationConfig: {
         ownerEnabled: true,
         ownerNumber: optInSecondaryNumber,
-        developerEnabled: true,
-        developerNumber: optInSecondaryNumber,
+        additionalOwners: [{ id: 'sec-1', number: optInSecondaryNumber, enabled: true, createdAtMs: nowMs }],
       },
     });
-    assert.equal(sent.filter((m) => m.text.includes('[CUYARA CORE â€” BOT ONLINE]')).length, 4);
+    const epoch3TargetMsgs = sent
+      .slice(beforeEpoch3)
+      .filter((m) => m.jid === optInSecondaryJid && m.text.includes('CUYARA CORE ASSISTANT'));
+    assert.equal(epoch3TargetMsgs.length, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

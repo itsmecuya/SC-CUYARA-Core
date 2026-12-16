@@ -72,7 +72,7 @@ test('Phase 9: prefixless start-of-message commands work across case variants & 
       const res = await handler.execute(variant, 'WHATSAPP', true);
       assert.equal(res.ok, true, `Expected "${variant}" to succeed`);
       assert.equal(res.output.includes('CUYARA'), true, `Expected menu output for "${variant}"`);
-      assert.equal(res.output.includes('#menu'), true, `Expected menu reference for "${variant}"`);
+      assert.equal(/[.#!/]menu/i.test(res.output), true, `Expected menu reference for "${variant}"`);
     }
 
     // All legacy prefixes remain functional across cases
