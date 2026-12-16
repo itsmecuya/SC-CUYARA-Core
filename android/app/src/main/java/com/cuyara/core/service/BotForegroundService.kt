@@ -273,6 +273,8 @@ class BotForegroundService : Service() {
             startRuntimeHealthWatchdog()
             if (intent?.action == ACTION_SYNC_NETWORK) {
                 syncActiveNetworkNow("intent_sync_network", force = true)
+            } else {
+                syncActiveNetworkNow("service_start_sync", force = false)
             }
         }
         return START_STICKY
@@ -539,7 +541,11 @@ class BotForegroundService : Service() {
             } finally {
                 conn?.disconnect()
             }
-            if (!delivered) {
+            if (delivered) {
+                if (epoch == recoveryEpoch) {
+                    pendingRecoveryFuture = null
+                }
+            } else {
                 scheduleNetworkStateRetry(epoch, online, transport, reason, attempt)
             }
         }

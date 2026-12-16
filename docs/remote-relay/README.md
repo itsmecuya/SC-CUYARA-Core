@@ -8,8 +8,8 @@ Arsitektur **Remote Control Internet** CUYARA Core menggunakan **Outbound Revers
   - **10ms CPU time** per invocation.
   - **Durable Objects WebSocket Hibernation** (`compatibility_date >= 2024-04-03` dengan `new_sqlite_classes` di `wrangler.toml`):
     - Heartbeat idle berjalan setiap **45 detik** (`~1.920 ping/hari`) menggunakan frame statis `{"type":"ping"}` → `{"type":"pong"}` via `setWebSocketAutoResponse` sehingga Durable Object tetap terhibernasi dengan **0ms billing/CPU wakeup** saat dashboard tidak dibuka.
-    - Sisa **>95% kuota harian** tersedia penuh untuk trafik HTTP & WebSocket sinkronisasi dashboard saat Anda mengaksesnya dari jarak jauh.
-    - Batas aman relay: maksimal **8 MiB** per payload HTTP dan timeout respons host **25 detik**.
+    - Saat koneksi internet/relay gagal berkepanjangan, backoff reconnect meningkat bertahap hingga **120 detik** (dan langsung reset saat jaringan HP pulih/berpindah Wi-Fi ↔ seluler).
+    - Batas aman relay: maksimal **8 MiB** per payload HTTP dengan **chunking otomatis (`<= 440 KB` per frame base64)** agar tetap patuh pada batas keras **1 MiB per pesan WebSocket Cloudflare Workers/DO**, serta timeout respons host **25 detik**.
 - **Opsi B (Self-Hosted Built-in Relay Hub)**:
   - Jalankan instance CUYARA Node.js di perangkat/server gratis milik sendiri dengan env `CUYARA_RELAY_HUB_ENABLED=true` dan `CUYARA_RELAY_SECRET=<rahasia>`. Endpoint aktif di `/ws/relay-host` dan `/remote/:hostId/`.
 

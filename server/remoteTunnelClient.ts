@@ -5,10 +5,31 @@ import type { RemoteControlManager } from './remoteControlManager.ts';
 import { sanitizeLogText } from './logger.ts';
 
 const INITIAL_BACKOFF_MS = 1_500;
-const MAX_BACKOFF_MS = 60_000;
+const MAX_BACKOFF_MS = 120_000;
 const HEARTBEAT_INTERVAL_MS = 45_000;
 const PONG_TIMEOUT_MS = 15_000;
-const MAX_HTTP_RESPONSE_BYTES = 10 * 1024 * 1024;
+const REGISTER_ACK_TIMEOUT_MS = 10_000;
+const MAX_HTTP_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MAX_RELAY_BODY_BYTES = 8 * 1024 * 1024;
+const CHUNK_THRESHOLD_B64_CHARS = 520_000;
+const CHUNK_B64_SIZE = 440_000;
+const MAX_PENDING_WS_FRAMES_PER_STREAM = 64;
+const MAX_PENDING_WS_BYTES_PER_STREAM = 512 * 1024;
+
+interface ChunkedHttpRequestBuffer {
+  method: string;
+  path: string;
+  headers: Record<string, unknown>;
+  clientIp: string;
+  chunks: string[];
+  totalB64Len: number;
+}
+
+interface PendingLocalWsEntry {
+  frames: Array<{ data: Buffer | string; isBinary: boolean }>;
+  bytes: number;
+  closeFrame?: { code: number; reason: string };
+}
 
 export interface RemoteTunnelClientOptions {
   remoteManager: RemoteControlManager;
@@ -51,9 +72,12 @@ export class RemoteTunnelClient {
 
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private registerAckTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly localWsStreams = new Map<string, WebSocket>();
+  private readonly pendingLocalWsFrames = new Map<string, PendingLocalWsEntry>();
+  private readonly pendingChunkedRequests = new Map<string, ChunkedHttpRequestBuffer>();
   private stopped = false;
   private networkOnline = true;
   private lastTransportSignature: string | null = null;
@@ -98,10 +122,11 @@ export class RemoteTunnelClient {
     }
 
     if (this.stopped || !cfg.enabled || cfg.mode !== 'RELAY_TUNNEL' || !cfg.relayUrl) {
-      this.teardownSocketOnly();
+      const disabledByOwner = !cfg.enabled || cfg.mode === 'DISABLED';
+      this.teardownSocketOnly(disabledByOwner);
       this.clearReconnectTimer();
       this.permanentAuthError = null;
-      if (!cfg.enabled || cfg.mode === 'DISABLED') {
+      if (disabledByOwner) {
         this.remoteManager.updateTunnelTelemetry({
           state: 'DISABLED',
           connected: false,
@@ -251,15 +276,41 @@ export class RemoteTunnelClient {
     }
   }
 
-  private teardownSocketOnly(): void {
+  private clearRegisterAckTimer(): void {
+    if (this.registerAckTimer !== null) {
+      clearTimeout(this.registerAckTimer);
+      this.registerAckTimer = null;
+    }
+  }
+
+  private teardownSocketOnly(disabledByOwner = false): void {
     this.clearPongTimer();
+    this.clearRegisterAckTimer();
+    this.pendingChunkedRequests.clear();
+    this.pendingLocalWsFrames.clear();
     if (this.heartbeatTimer !== null) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+    if (disabledByOwner && this.socket && this.socket.readyState === WebSocket.OPEN) {
+      for (const streamId of this.localWsStreams.keys()) {
+        try {
+          this.socket.send(
+            JSON.stringify({
+              type: 'ws_close',
+              streamId,
+              code: 4001,
+              reason: 'REMOTE_DISABLED',
+            })
+          );
+        } catch {
+          // Ignore send error during shutdown
+        }
+      }
+    }
     for (const localWs of this.localWsStreams.values()) {
       try {
-        localWs.close(1001, 'TUNNEL_CLOSED');
+        localWs.close(disabledByOwner ? 4001 : 1001, disabledByOwner ? 'REMOTE_DISABLED' : 'TUNNEL_CLOSED');
       } catch {
         localWs.terminate();
       }
@@ -380,6 +431,22 @@ export class RemoteTunnelClient {
         ws.terminate();
         return;
       }
+      this.clearRegisterAckTimer();
+      this.registerAckTimer = setTimeout(() => {
+        if (this.socket === ws && attemptSeq === this.connectAttemptSeq) {
+          this.remoteManager.updateTunnelTelemetry({
+            lastError: 'Relay tidak merespons handshake register_ack tepat waktu — menyambung ulang.',
+          });
+          try {
+            ws.terminate();
+          } catch {
+            // Ignore
+          }
+        }
+      }, REGISTER_ACK_TIMEOUT_MS);
+      if (typeof (this.registerAckTimer as { unref?: () => void }).unref === 'function') {
+        (this.registerAckTimer as { unref: () => void }).unref();
+      }
       ws.send(
         JSON.stringify({
           type: 'register',
@@ -426,13 +493,16 @@ export class RemoteTunnelClient {
       }
 
       if (msg.type === 'register_ack') {
+        this.clearRegisterAckTimer();
         if (msg.ok) {
+          const connectedAt = Date.now();
           this.backoffAttempt = 0;
           this.permanentAuthError = null;
           this.remoteManager.updateTunnelTelemetry({
             state: 'CONNECTED',
             connected: true,
-            connectedSinceMs: Date.now(),
+            connectedSinceMs: connectedAt,
+            lastConnectedAtMs: connectedAt,
             lastError: null,
             nextRetryDelayMs: null,
           });
@@ -470,6 +540,56 @@ export class RemoteTunnelClient {
         return;
       }
 
+      if (msg.type === 'http_request_start') {
+        const reqId = String(msg.reqId ?? '');
+        if (reqId) {
+          this.pendingChunkedRequests.set(reqId, {
+            method: String(msg.method ?? 'GET').toUpperCase(),
+            path: String(msg.path ?? '/'),
+            headers:
+              msg.headers && typeof msg.headers === 'object'
+                ? (msg.headers as Record<string, unknown>)
+                : {},
+            clientIp: String(msg.clientIp ?? ''),
+            chunks: [],
+            totalB64Len: 0,
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'http_request_chunk') {
+        const reqId = String(msg.reqId ?? '');
+        const entry = this.pendingChunkedRequests.get(reqId);
+        if (!entry) return;
+        const chunkB64 = typeof msg.chunkB64 === 'string' ? msg.chunkB64 : '';
+        entry.totalB64Len += chunkB64.length;
+        if (Math.ceil((entry.totalB64Len * 3) / 4) > MAX_RELAY_BODY_BYTES) {
+          this.pendingChunkedRequests.delete(reqId);
+          this.sendHttpResponseFrames(ws, reqId, 413, { 'content-type': 'application/json' }, Buffer.from(JSON.stringify({ error: 'Payload permintaan melebihi batas 8 MB relay.' })));
+          return;
+        }
+        entry.chunks.push(chunkB64);
+        return;
+      }
+
+      if (msg.type === 'http_request_end') {
+        const reqId = String(msg.reqId ?? '');
+        const entry = this.pendingChunkedRequests.get(reqId);
+        this.pendingChunkedRequests.delete(reqId);
+        if (entry) {
+          void this.handleTunneledHttpRequest(ws, {
+            reqId,
+            method: entry.method,
+            path: entry.path,
+            headers: entry.headers,
+            clientIp: entry.clientIp,
+            bodyB64: entry.chunks.join(''),
+          });
+        }
+        return;
+      }
+
       if (msg.type === 'http_request' || msg.type === 'http_req') {
         void this.handleTunneledHttpRequest(ws, msg);
         return;
@@ -483,14 +603,29 @@ export class RemoteTunnelClient {
       if (msg.type === 'ws_frame' || msg.type === 'ws_data') {
         const streamId = String(msg.streamId ?? '');
         const localWs = this.localWsStreams.get(streamId);
-        if (localWs && localWs.readyState === WebSocket.OPEN) {
-          const isBinary = Boolean(msg.isBinary);
-          if (isBinary && typeof msg.dataB64 === 'string') {
-            localWs.send(Buffer.from(msg.dataB64, 'base64'), { binary: true });
-          } else if (typeof msg.data === 'string') {
-            localWs.send(msg.data, { binary: false });
-          } else if (typeof msg.dataB64 === 'string') {
-            localWs.send(Buffer.from(msg.dataB64, 'base64').toString('utf8'), { binary: false });
+        if (!localWs) return;
+        const isBinary = Boolean(msg.isBinary);
+        let payload: Buffer | string | null = null;
+        if (isBinary && typeof msg.dataB64 === 'string') {
+          payload = Buffer.from(msg.dataB64, 'base64');
+        } else if (typeof msg.data === 'string') {
+          payload = msg.data;
+        } else if (typeof msg.dataB64 === 'string') {
+          payload = Buffer.from(msg.dataB64, 'base64').toString('utf8');
+        }
+        if (payload === null) return;
+        if (localWs.readyState === WebSocket.OPEN) {
+          localWs.send(payload, { binary: isBinary });
+        } else if (localWs.readyState === WebSocket.CONNECTING) {
+          const pending = this.pendingLocalWsFrames.get(streamId) ?? { frames: [], bytes: 0 };
+          const payloadSize = typeof payload === 'string' ? Buffer.byteLength(payload, 'utf8') : payload.length;
+          if (
+            pending.frames.length < MAX_PENDING_WS_FRAMES_PER_STREAM &&
+            pending.bytes + payloadSize <= MAX_PENDING_WS_BYTES_PER_STREAM
+          ) {
+            pending.frames.push({ data: payload, isBinary });
+            pending.bytes += payloadSize;
+            this.pendingLocalWsFrames.set(streamId, pending);
           }
         }
         return;
@@ -500,12 +635,21 @@ export class RemoteTunnelClient {
         const streamId = String(msg.streamId ?? '');
         const localWs = this.localWsStreams.get(streamId);
         if (localWs) {
+          const closeCode = Number(msg.code) || 1000;
+          const closeReason = String(msg.reason ?? '').slice(0, 120);
+          if (localWs.readyState === WebSocket.CONNECTING) {
+            const pending = this.pendingLocalWsFrames.get(streamId) ?? { frames: [], bytes: 0 };
+            pending.closeFrame = { code: closeCode, reason: closeReason };
+            this.pendingLocalWsFrames.set(streamId, pending);
+            return;
+          }
           this.localWsStreams.delete(streamId);
+          this.pendingLocalWsFrames.delete(streamId);
           this.remoteManager.updateTunnelTelemetry({
             activeTunneledWsStreams: this.localWsStreams.size,
           });
           try {
-            localWs.close(Number(msg.code) || 1000, String(msg.reason ?? '').slice(0, 120));
+            localWs.close(closeCode, closeReason);
           } catch {
             localWs.terminate();
           }
@@ -526,7 +670,13 @@ export class RemoteTunnelClient {
 
     ws.on('close', (code, reason) => {
       if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) return;
+      const wasConnected = this.remoteManager.getTunnelStatus().connected;
       this.teardownSocketOnly();
+      if (wasConnected) {
+        this.remoteManager.updateTunnelTelemetry({
+          lastDisconnectedAtMs: Date.now(),
+        });
+      }
       const reasonText = sanitizeLogText(reason?.toString() || `code ${code}`);
 
       if (code === 4003 || this.permanentAuthError) {
@@ -602,6 +752,55 @@ export class RemoteTunnelClient {
     }
   }
 
+  private sendHttpResponseFrames(
+    tunnelWs: WebSocket,
+    reqId: string,
+    status: number,
+    headers: Record<string, string>,
+    body: Buffer
+  ): void {
+    if (tunnelWs.readyState !== WebSocket.OPEN) return;
+    const bodyB64 = body.length > 0 ? body.toString('base64') : '';
+    if (bodyB64.length <= CHUNK_THRESHOLD_B64_CHARS) {
+      tunnelWs.send(
+        JSON.stringify({
+          type: 'http_response',
+          reqId,
+          status,
+          headers,
+          bodyB64,
+        })
+      );
+      return;
+    }
+    tunnelWs.send(
+      JSON.stringify({
+        type: 'http_response_start',
+        reqId,
+        status,
+        headers,
+      })
+    );
+    for (let offset = 0; offset < bodyB64.length; offset += CHUNK_B64_SIZE) {
+      if (tunnelWs.readyState !== WebSocket.OPEN) return;
+      tunnelWs.send(
+        JSON.stringify({
+          type: 'http_response_chunk',
+          reqId,
+          chunkB64: bodyB64.slice(offset, offset + CHUNK_B64_SIZE),
+        })
+      );
+    }
+    if (tunnelWs.readyState === WebSocket.OPEN) {
+      tunnelWs.send(
+        JSON.stringify({
+          type: 'http_response_end',
+          reqId,
+        })
+      );
+    }
+  }
+
   private async handleTunneledHttpRequest(
     tunnelWs: WebSocket,
     msg: Record<string, unknown>
@@ -610,14 +809,12 @@ export class RemoteTunnelClient {
     if (!reqId) return;
     const localPort = this.getLocalPort();
     if (!localPort || localPort <= 0) {
-      tunnelWs.send(
-        JSON.stringify({
-          type: 'http_response',
-          reqId,
-          status: 503,
-          headers: { 'content-type': 'application/json' },
-          bodyB64: Buffer.from(JSON.stringify({ error: 'Local server not ready' })).toString('base64'),
-        })
+      this.sendHttpResponseFrames(
+        tunnelWs,
+        reqId,
+        503,
+        { 'content-type': 'application/json' },
+        Buffer.from(JSON.stringify({ error: 'Local server not ready' }))
       );
       return;
     }
@@ -708,30 +905,22 @@ export class RemoteTunnelClient {
         req.end();
       });
 
-      if (tunnelWs.readyState === WebSocket.OPEN) {
-        tunnelWs.send(
-          JSON.stringify({
-            type: 'http_response',
-            reqId,
-            status: localRes.status,
-            headers: localRes.headers,
-            bodyB64: localRes.body.toString('base64'),
-          })
-        );
-      }
+      this.sendHttpResponseFrames(
+        tunnelWs,
+        reqId,
+        localRes.status,
+        localRes.headers,
+        localRes.body
+      );
     } catch (err) {
-      if (tunnelWs.readyState === WebSocket.OPEN) {
-        const errMsg = err instanceof Error ? err.message : 'Local dispatch error';
-        tunnelWs.send(
-          JSON.stringify({
-            type: 'http_response',
-            reqId,
-            status: 502,
-            headers: { 'content-type': 'application/json' },
-            bodyB64: Buffer.from(JSON.stringify({ error: errMsg })).toString('base64'),
-          })
-        );
-      }
+      const errMsg = err instanceof Error ? err.message : 'Local dispatch error';
+      this.sendHttpResponseFrames(
+        tunnelWs,
+        reqId,
+        502,
+        { 'content-type': 'application/json' },
+        Buffer.from(JSON.stringify({ error: errMsg }))
+      );
     } finally {
       this.activeHttpRequests = Math.max(0, this.activeHttpRequests - 1);
       this.remoteManager.updateTunnelTelemetry({
@@ -781,6 +970,27 @@ export class RemoteTunnelClient {
       activeTunneledWsStreams: this.localWsStreams.size,
     });
 
+    localWs.on('open', () => {
+      const pending = this.pendingLocalWsFrames.get(streamId);
+      if (!pending) return;
+      this.pendingLocalWsFrames.delete(streamId);
+      for (const frame of pending.frames) {
+        if (localWs.readyState !== WebSocket.OPEN) break;
+        localWs.send(frame.data, { binary: frame.isBinary });
+      }
+      if (pending.closeFrame) {
+        this.localWsStreams.delete(streamId);
+        this.remoteManager.updateTunnelTelemetry({
+          activeTunneledWsStreams: this.localWsStreams.size,
+        });
+        try {
+          localWs.close(pending.closeFrame.code, pending.closeFrame.reason);
+        } catch {
+          localWs.terminate();
+        }
+      }
+    });
+
     localWs.on('message', (data, isBinary) => {
       if (tunnelWs.readyState !== WebSocket.OPEN) return;
       tunnelWs.send(
@@ -796,6 +1006,7 @@ export class RemoteTunnelClient {
 
     localWs.on('close', (code, reason) => {
       this.localWsStreams.delete(streamId);
+      this.pendingLocalWsFrames.delete(streamId);
       this.remoteManager.updateTunnelTelemetry({
         activeTunneledWsStreams: this.localWsStreams.size,
       });
@@ -813,6 +1024,7 @@ export class RemoteTunnelClient {
 
     localWs.on('error', () => {
       this.localWsStreams.delete(streamId);
+      this.pendingLocalWsFrames.delete(streamId);
       this.remoteManager.updateTunnelTelemetry({
         activeTunneledWsStreams: this.localWsStreams.size,
       });

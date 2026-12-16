@@ -53,15 +53,34 @@ function getTunnelTroubleshootingHint(lastError: string | null | undefined): str
   if (lower.includes('offline') || lower.includes('dijeda')) {
     return 'Saran: Koneksi internet HP host sedang terputus. Tunnel akan otomatis menyambung kembali begitu Wi-Fi atau data seluler aktif.';
   }
+  if (lower.includes('register_ack') || lower.includes('handshake')) {
+    return 'Saran: Handshake ke Relay Worker lambat/terhenti. Periksa URL Worker atau tekan Reconnect Tunnel.';
+  }
   if (
     lower.includes('enotfound') ||
     lower.includes('econnrefused') ||
     lower.includes('etimedout') ||
-    lower.includes('timeout')
+    lower.includes('timeout') ||
+    lower.includes('1006')
   ) {
     return 'Saran: Periksa kembali URL Worker Relay dan pastikan jaringan HP host memiliki akses internet keluar.';
   }
   return null;
+}
+
+function formatRemotePairingStatusLabel(status: string): string {
+  switch (status) {
+    case 'PENDING':
+      return 'Menunggu pindai / klaim';
+    case 'CLAIMED':
+      return 'Berhasil diklaim';
+    case 'REVOKED':
+      return 'Dicabut';
+    case 'EXPIRED':
+      return 'Kedaluwarsa';
+    default:
+      return status;
+  }
 }
 
 export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
@@ -1240,6 +1259,14 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                       </strong>
                     </span>
                     <span>
+                      Koneksi terakhir:{' '}
+                      <strong className="text-[#F1F5F9]">
+                        {remoteStatus.tunnel.lastConnectedAtMs
+                          ? formatIndonesianDateTime(remoteStatus.tunnel.lastConnectedAtMs)
+                          : '—'}
+                      </strong>
+                    </span>
+                    <span>
                       Ping terakhir:{' '}
                       <strong className="text-[#F1F5F9]">
                         {remoteStatus.tunnel.lastPingMs
@@ -1247,6 +1274,14 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                           : '—'}
                       </strong>
                     </span>
+                    {remoteStatus.tunnel.lastDisconnectedAtMs && !remoteStatus.tunnel.connected && (
+                      <span>
+                        Terputus terakhir:{' '}
+                        <strong className="text-[#FCA5A5]">
+                          {formatIndonesianTimeOnly(remoteStatus.tunnel.lastDisconnectedAtMs)}
+                        </strong>
+                      </span>
+                    )}
                     {remoteStatus.tunnel.lastAttemptAtMs && !remoteStatus.tunnel.connected && (
                       <span>
                         Upaya terakhir:{' '}
@@ -1534,7 +1569,7 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                                 </span>
                               </div>
                               <p className="text-[10px] text-[#94A3B8]">
-                                Status: {p.status} · Berakhir {formatIndonesianTimeOnly(p.expiresAtMs)}
+                                Status: {formatRemotePairingStatusLabel(p.status)} · Berakhir {formatIndonesianTimeOnly(p.expiresAtMs)}
                               </p>
                             </div>
                           </div>

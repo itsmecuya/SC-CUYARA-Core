@@ -1583,6 +1583,13 @@ export function createBotApiRouter(
       res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
       return;
     }
+    if (req.isRemoteClient) {
+      res.status(403).json({
+        error: 'Pengubahan PIN Owner hanya diizinkan langsung di HP host, bukan dari perangkat Remote internet.',
+        code: 'HOST_ONLY_OWNER_PIN',
+      });
+      return;
+    }
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const result = ownerSecurity.changeOwnerPin({
@@ -1608,6 +1615,13 @@ export function createBotApiRouter(
     (req: AuthenticatedRequest, res: Response) => {
       if (!ownerSecurity) {
         res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
+        return;
+      }
+      if (req.isRemoteClient) {
+        res.status(403).json({
+          error: 'Regenerasi kode pemulihan PIN Owner hanya diizinkan langsung di HP host.',
+          code: 'HOST_ONLY_OWNER_PIN',
+        });
         return;
       }
       if (!checkAuthRateLimit(req, res)) return;
@@ -1938,10 +1952,10 @@ export function createBotApiRouter(
           typeof body.e2eVerification === 'boolean' ? body.e2eVerification : undefined,
         allowLocalRelay,
       });
-      remoteTunnelClient?.syncWithConfig();
       if (!updatedConfig.enabled) {
         options?.onSessionInvalidated?.({ reason: 'REMOTE_DISABLED' });
       }
+      remoteTunnelClient?.syncWithConfig();
       emitRemoteTelemetry(
         'REMOTE_RELAY_CONFIG_UPDATED',
         `Konfigurasi remote diperbarui (mode=${updatedConfig.mode}, aktif=${updatedConfig.enabled}).`,
@@ -2136,10 +2150,25 @@ export function createBotApiRouter(
       return;
     }
     const requestedDeviceId =
-      !req.remoteDevice && typeof req.body?.deviceId === 'string'
-        ? req.body.deviceId.trim()
-        : '';
-    const targetDeviceId = req.remoteDevice?.deviceId || requestedDeviceId;
+      typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+    let targetDeviceId = '';
+    if (req.remoteDevice) {
+      targetDeviceId = requestedDeviceId || req.remoteDevice.deviceId;
+      if (targetDeviceId !== req.remoteDevice.deviceId) {
+        if (normalizeRemoteScope(req.remoteDevice.scope) !== 'REMOTE_ADMIN') {
+          res.status(403).json({
+            error: 'Merotasi token perangkat remote lain memerlukan scope REMOTE_ADMIN.',
+            code: 'REMOTE_SCOPE_FORBIDDEN',
+            scope: req.remoteDevice.scope,
+          });
+          return;
+        }
+        if (!requireAdmin(req, res)) return;
+      }
+    } else {
+      if (!requireAdmin(req, res)) return;
+      targetDeviceId = requestedDeviceId;
+    }
     if (!targetDeviceId) {
       res.status(400).json({ error: 'ID perangkat remote diperlukan untuk rotasi token.' });
       return;
@@ -3501,6 +3530,13 @@ export function createBotApiRouter(
 
   router.post('/bot/plugins/custom', async (req: AuthenticatedRequest, res: Response) => {
     if (!requireAdmin(req, res)) return;
+    if (req.isRemoteClient) {
+      res.status(403).json({
+        error: 'Instalasi plugin kustom hanya diizinkan langsung di HP host Owner, bukan melalui akses Remote internet.',
+        code: 'HOST_ONLY_PLUGIN_INSTALL',
+      });
+      return;
+    }
     try {
       const body = req.body as {
         id?: string;
@@ -3539,6 +3575,13 @@ export function createBotApiRouter(
 
   router.delete('/bot/plugins/custom/:id', async (req: AuthenticatedRequest, res: Response) => {
     if (!requireAdmin(req, res)) return;
+    if (req.isRemoteClient) {
+      res.status(403).json({
+        error: 'Penghapusan plugin kustom hanya diizinkan langsung di HP host Owner.',
+        code: 'HOST_ONLY_PLUGIN_INSTALL',
+      });
+      return;
+    }
     try {
       const id = String(req.params.id ?? '').trim();
       res.json(await resolveRuntime(req).removeCustomPlugin(id));

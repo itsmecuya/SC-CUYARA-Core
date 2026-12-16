@@ -4,8 +4,17 @@ import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 
 const MAX_RELAY_BODY_BYTES = 8 * 1024 * 1024;
+const CHUNK_THRESHOLD_B64_CHARS = 520_000;
+const CHUNK_B64_SIZE = 440_000;
 const HTTP_PROXY_TIMEOUT_MS = 25_000;
 const MAX_PENDING_PER_HOST = 64;
+
+interface ChunkedHttpResponseBuffer {
+  status: number;
+  headers: Record<string, string>;
+  chunks: string[];
+  totalB64Len: number;
+}
 
 interface RegisteredRelayHost {
   hostId: string;
@@ -22,6 +31,7 @@ interface RegisteredRelayHost {
       timer: ReturnType<typeof setTimeout>;
     }
   >;
+  pendingChunkedResponses: Map<string, ChunkedHttpResponseBuffer>;
   clientWsStreams: Map<string, WebSocket>;
 }
 
@@ -240,6 +250,7 @@ export class RemoteRelayHub {
             connectedAtMs: Date.now(),
             lastHeartbeatAtMs: Date.now(),
             pendingHttp: new Map(),
+            pendingChunkedResponses: new Map(),
             clientWsStreams: new Map(),
           };
           this.hosts.set(hostId, registeredHost);
@@ -260,8 +271,64 @@ export class RemoteRelayHub {
           return;
         }
 
+        if (msg.type === 'http_response_start') {
+          const reqId = String(msg.reqId ?? '');
+          if (reqId && registeredHost.pendingHttp.has(reqId)) {
+            registeredHost.pendingChunkedResponses.set(reqId, {
+              status: Number(msg.status) || 200,
+              headers:
+                msg.headers && typeof msg.headers === 'object'
+                  ? (msg.headers as Record<string, string>)
+                  : {},
+              chunks: [],
+              totalB64Len: 0,
+            });
+          }
+          return;
+        }
+
+        if (msg.type === 'http_response_chunk') {
+          const reqId = String(msg.reqId ?? '');
+          const entry = registeredHost.pendingChunkedResponses.get(reqId);
+          if (!entry) return;
+          const chunkB64 = typeof msg.chunkB64 === 'string' ? msg.chunkB64 : '';
+          entry.totalB64Len += chunkB64.length;
+          if (Math.ceil((entry.totalB64Len * 3) / 4) > MAX_RELAY_BODY_BYTES) {
+            registeredHost.pendingChunkedResponses.delete(reqId);
+            const pending = registeredHost.pendingHttp.get(reqId);
+            if (pending) {
+              clearTimeout(pending.timer);
+              registeredHost.pendingHttp.delete(reqId);
+              pending.reject(new Error('RELAY_BODY_TOO_LARGE'));
+            }
+            return;
+          }
+          entry.chunks.push(chunkB64);
+          return;
+        }
+
+        if (msg.type === 'http_response_end') {
+          const reqId = String(msg.reqId ?? '');
+          const entry = registeredHost.pendingChunkedResponses.get(reqId);
+          registeredHost.pendingChunkedResponses.delete(reqId);
+          const pending = registeredHost.pendingHttp.get(reqId);
+          if (pending && entry) {
+            clearTimeout(pending.timer);
+            registeredHost.pendingHttp.delete(reqId);
+            pending.resolve({
+              type: 'http_response',
+              reqId,
+              status: entry.status,
+              headers: entry.headers,
+              bodyB64: entry.chunks.join(''),
+            });
+          }
+          return;
+        }
+
         if (msg.type === 'http_response') {
           const reqId = String(msg.reqId ?? '');
+          registeredHost.pendingChunkedResponses.delete(reqId);
           const pending = registeredHost.pendingHttp.get(reqId);
           if (pending) {
             clearTimeout(pending.timer);
@@ -506,27 +573,54 @@ export class RemoteRelayHub {
     const reqId = `hr_${crypto.randomBytes(8).toString('hex')}`;
     const clientIp = String(req.socket?.remoteAddress ?? 'remote');
 
-    const payload: RelayHttpRequestPayload = {
-      type: 'http_request',
-      reqId,
-      method: String(req.method ?? 'GET').toUpperCase(),
-      path: forwardPath,
-      headers: flattenRequestHeaders(req.headers),
-      bodyB64: bodyBuf.toString('base64'),
-      clientIp,
-    };
+    const bodyB64 = bodyBuf.toString('base64');
+    const method = String(req.method ?? 'GET').toUpperCase();
+    const headers = flattenRequestHeaders(req.headers);
 
     try {
       const response = await new Promise<RelayHttpResponsePayload>((resolve, reject) => {
         const timer = setTimeout(() => {
           host.pendingHttp.delete(reqId);
+          host.pendingChunkedResponses.delete(reqId);
           reject(new Error('REMOTE_TUNNEL_TIMEOUT'));
         }, HTTP_PROXY_TIMEOUT_MS);
         if (typeof (timer as { unref?: () => void }).unref === 'function') {
           (timer as { unref: () => void }).unref();
         }
         host.pendingHttp.set(reqId, { resolve, reject, timer });
-        host.socket.send(JSON.stringify(payload));
+        if (bodyB64.length <= CHUNK_THRESHOLD_B64_CHARS) {
+          const payload: RelayHttpRequestPayload = {
+            type: 'http_request',
+            reqId,
+            method,
+            path: forwardPath,
+            headers,
+            bodyB64,
+            clientIp,
+          };
+          host.socket.send(JSON.stringify(payload));
+        } else {
+          host.socket.send(
+            JSON.stringify({
+              type: 'http_request_start',
+              reqId,
+              method,
+              path: forwardPath,
+              headers,
+              clientIp,
+            })
+          );
+          for (let offset = 0; offset < bodyB64.length; offset += CHUNK_B64_SIZE) {
+            host.socket.send(
+              JSON.stringify({
+                type: 'http_request_chunk',
+                reqId,
+                chunkB64: bodyB64.slice(offset, offset + CHUNK_B64_SIZE),
+              })
+            );
+          }
+          host.socket.send(JSON.stringify({ type: 'http_request_end', reqId }));
+        }
       });
 
       const outHeaders: Record<string, string> = {};
@@ -535,8 +629,13 @@ export class RemoteRelayHub {
           outHeaders[k] = v;
         }
       }
-      res.writeHead(response.status || 200, outHeaders);
-      res.end(response.bodyB64 ? Buffer.from(response.bodyB64, 'base64') : Buffer.alloc(0));
+      const status = response.status || 200;
+      res.writeHead(status, outHeaders);
+      if (status === 204 || status === 205 || status === 304) {
+        res.end();
+      } else {
+        res.end(response.bodyB64 ? Buffer.from(response.bodyB64, 'base64') : Buffer.alloc(0));
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       res.writeHead(msg === 'REMOTE_TUNNEL_TIMEOUT' ? 504 : 502, {

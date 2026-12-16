@@ -253,6 +253,8 @@ export class RemoteControlManager {
     relayUrl: '',
     remoteDashboardUrl: null,
     connectedSinceMs: null,
+    lastConnectedAtMs: null,
+    lastDisconnectedAtMs: null,
     lastAttemptAtMs: null,
     lastPingMs: null,
     latencyMs: null,
@@ -728,9 +730,11 @@ export class RemoteControlManager {
     }
 
     let matched: RemotePairingChallengeInfo | null = null;
+    let expiredMutated = false;
     for (const p of this.state.pairings) {
       if (p.status === 'PENDING' && now >= p.expiresAtMs) {
         p.status = 'EXPIRED';
+        expiredMutated = true;
         continue;
       }
       const pClean = p.pairingCode.replace(/[^A-Z0-9]/g, '').toUpperCase();
@@ -747,7 +751,7 @@ export class RemoteControlManager {
       this.claimFailures.set(ipHint, { attempts: nextAttempts, lockedUntilMs });
 
       // Increment failed attempts on active pending challenges so an attacker cannot keep guessing indefinitely
-      let mutated = false;
+      let mutated = expiredMutated;
       for (const p of this.state.pairings) {
         if (p.status === 'PENDING') {
           p.failedAttempts += 1;

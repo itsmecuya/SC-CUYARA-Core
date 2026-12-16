@@ -33,7 +33,10 @@ const HOP_BY_HOP_HEADERS = new Set([
 ]);
 
 const MAX_RELAY_BODY_BYTES = 8 * 1024 * 1024;
+const CHUNK_THRESHOLD_B64_CHARS = 520_000; // ~390 KiB binary -> safely < 1 MiB Cloudflare WS frame limit
+const CHUNK_B64_SIZE = 440_000;
 const HTTP_PROXY_TIMEOUT_MS = 25_000;
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 const HOST_ID_REGEX = /^[a-z0-9-]{4,48}$/;
 
 function normalizeHostId(raw) {
@@ -102,6 +105,7 @@ export class RelayHostRoom {
     this.state = state;
     this.env = env;
     this.pendingHttp = new Map();
+    this.pendingChunkedResponses = new Map();
     this.legacyHostSocket = null;
     this.legacyClientWs = new Map();
 
@@ -150,13 +154,18 @@ export class RelayHostRoom {
       const hostSockets = this.state.getWebSockets('host');
       for (const ws of hostSockets) {
         const meta = this.getSocketMeta(ws);
-        if (meta && meta.registered) {
+        const readyOk = typeof ws.readyState === 'number' ? ws.readyState === 1 : true;
+        if (readyOk && meta && meta.registered) {
           return ws;
         }
       }
       return null;
     }
-    if (this.legacyHostSocket && this.getSocketMeta(this.legacyHostSocket)?.registered) {
+    if (
+      this.legacyHostSocket &&
+      (typeof this.legacyHostSocket.readyState !== 'number' || this.legacyHostSocket.readyState === 1) &&
+      this.getSocketMeta(this.legacyHostSocket)?.registered
+    ) {
       return this.legacyHostSocket;
     }
     return null;
@@ -326,6 +335,7 @@ export class RelayHostRoom {
     return await new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pendingHttp.delete(reqId);
+        this.pendingChunkedResponses.delete(reqId);
         resolve(
           new Response(
             JSON.stringify({
@@ -339,15 +349,38 @@ export class RelayHostRoom {
       }, HTTP_PROXY_TIMEOUT_MS);
 
       this.pendingHttp.set(reqId, { resolve, timer });
-      this.sendToHost(hostSocket, {
-        type: 'http_request',
-        reqId,
-        method,
-        path: forwardedPath,
-        headers,
-        bodyB64: rawBody.byteLength > 0 ? arrayBufferToBase64(rawBody) : '',
-        clientIp,
-      });
+      const bodyB64 = rawBody.byteLength > 0 ? arrayBufferToBase64(rawBody) : '';
+      if (bodyB64.length <= CHUNK_THRESHOLD_B64_CHARS) {
+        this.sendToHost(hostSocket, {
+          type: 'http_request',
+          reqId,
+          method,
+          path: forwardedPath,
+          headers,
+          bodyB64,
+          clientIp,
+        });
+      } else {
+        this.sendToHost(hostSocket, {
+          type: 'http_request_start',
+          reqId,
+          method,
+          path: forwardedPath,
+          headers,
+          clientIp,
+        });
+        for (let offset = 0; offset < bodyB64.length; offset += CHUNK_B64_SIZE) {
+          this.sendToHost(hostSocket, {
+            type: 'http_request_chunk',
+            reqId,
+            chunkB64: bodyB64.slice(offset, offset + CHUNK_B64_SIZE),
+          });
+        }
+        this.sendToHost(hostSocket, {
+          type: 'http_request_end',
+          reqId,
+        });
+      }
     });
   }
 
@@ -429,6 +462,7 @@ export class RelayHostRoom {
           );
         }
         this.pendingHttp.clear();
+        this.pendingChunkedResponses.clear();
         for (const clientWs of this.getAllClientSockets()) {
           try {
             clientWs.close(1013, 'HOST_OFFLINE');
@@ -482,14 +516,16 @@ export class RelayHostRoom {
         return;
       }
 
-      // Close previous host socket(s) gracefully on reconnect
+      // Mark new host socket registered BEFORE closing replaced sockets so getActiveHostSocket() never drops active streams
+      const socketsToClose = [];
       for (const existingWs of this.getAllHostSockets()) {
         if (existingWs !== ws) {
-          try {
-            existingWs.close(1000, 'REPLACED_BY_RECONNECT');
-          } catch {
-            // Ignore
+          const existingMeta = this.getSocketMeta(existingWs);
+          if (existingMeta) {
+            existingMeta.registered = false;
+            this.setSocketMeta(existingWs, existingMeta);
           }
+          socketsToClose.push(existingWs);
         }
       }
 
@@ -500,6 +536,14 @@ export class RelayHostRoom {
         this.legacyHostSocket = ws;
       }
       this.sendToHost(ws, { type: 'register_ack', ok: true, hostId: meta.hostId });
+
+      for (const oldWs of socketsToClose) {
+        try {
+          oldWs.close(1000, 'REPLACED_BY_RECONNECT');
+        } catch {
+          // Ignore
+        }
+      }
       return;
     }
 
@@ -520,10 +564,77 @@ export class RelayHostRoom {
       return;
     }
 
+    if (msg.type === 'http_response_start' && msg.reqId) {
+      const reqId = String(msg.reqId);
+      if (this.pendingHttp.has(reqId)) {
+        this.pendingChunkedResponses.set(reqId, {
+          status: Number(msg.status) || 200,
+          headers: msg.headers && typeof msg.headers === 'object' ? msg.headers : {},
+          chunks: [],
+          totalB64Len: 0,
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'http_response_chunk' && msg.reqId) {
+      const reqId = String(msg.reqId);
+      const entry = this.pendingChunkedResponses.get(reqId);
+      if (!entry) return;
+      const chunkB64 = typeof msg.chunkB64 === 'string' ? msg.chunkB64 : '';
+      entry.totalB64Len += chunkB64.length;
+      if (Math.ceil((entry.totalB64Len * 3) / 4) > MAX_RELAY_BODY_BYTES) {
+        this.pendingChunkedResponses.delete(reqId);
+        const pending = this.pendingHttp.get(reqId);
+        if (pending) {
+          this.pendingHttp.delete(reqId);
+          clearTimeout(pending.timer);
+          pending.resolve(
+            new Response(
+              JSON.stringify({ ok: false, error: 'Respons host melebihi batas 8 MB relay.' }),
+              { status: 502, headers: { 'content-type': 'application/json' } }
+            )
+          );
+        }
+        return;
+      }
+      entry.chunks.push(chunkB64);
+      return;
+    }
+
+    if (msg.type === 'http_response_end' && msg.reqId) {
+      const reqId = String(msg.reqId);
+      const entry = this.pendingChunkedResponses.get(reqId);
+      this.pendingChunkedResponses.delete(reqId);
+      const pending = this.pendingHttp.get(reqId);
+      if (!pending || !entry) return;
+      this.pendingHttp.delete(reqId);
+      clearTimeout(pending.timer);
+      const outHeaders = new Headers();
+      for (const [k, v] of Object.entries(entry.headers)) {
+        const lower = k.toLowerCase();
+        if (!HOP_BY_HOP_HEADERS.has(lower)) {
+          outHeaders.set(k, Array.isArray(v) ? v.join(', ') : String(v));
+        }
+      }
+      const status = entry.status || 200;
+      const fullB64 = entry.chunks.join('');
+      const bytes =
+        !NULL_BODY_STATUSES.has(status) && fullB64 ? base64ToUint8Array(fullB64) : null;
+      pending.resolve(
+        new Response(bytes && bytes.byteLength > 0 ? bytes : null, {
+          status,
+          headers: outHeaders,
+        })
+      );
+      return;
+    }
+
     if ((msg.type === 'http_response' || msg.type === 'http_res') && msg.reqId) {
       const pending = this.pendingHttp.get(msg.reqId);
       if (!pending) return;
       this.pendingHttp.delete(msg.reqId);
+      this.pendingChunkedResponses.delete(String(msg.reqId));
       clearTimeout(pending.timer);
       const outHeaders = new Headers();
       if (msg.headers && typeof msg.headers === 'object') {
@@ -534,10 +645,12 @@ export class RelayHostRoom {
           }
         }
       }
-      const bytes = msg.bodyB64 ? base64ToUint8Array(msg.bodyB64) : null;
+      const status = Number(msg.status) || 502;
+      const bytes =
+        !NULL_BODY_STATUSES.has(status) && msg.bodyB64 ? base64ToUint8Array(msg.bodyB64) : null;
       pending.resolve(
-        new Response(bytes, {
-          status: Number(msg.status) || 502,
+        new Response(bytes && bytes.byteLength > 0 ? bytes : null, {
+          status,
           headers: outHeaders,
         })
       );

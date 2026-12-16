@@ -2520,6 +2520,8 @@ export interface RemoteTunnelStatusInfo {
   relayUrl: string;
   remoteDashboardUrl: string | null;
   connectedSinceMs: number | null;
+  lastConnectedAtMs: number | null;
+  lastDisconnectedAtMs: number | null;
   lastAttemptAtMs: number | null;
   lastPingMs: number | null;
   latencyMs: number | null;

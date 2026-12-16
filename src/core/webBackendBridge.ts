@@ -8,6 +8,9 @@ import {
   getWsUrl,
   isLocalEmbeddedAndroidMode,
   isLocalEmbeddedRuntimeReady,
+  notifyDashboardTokenInvalid,
+  notifyOwnerLocked,
+  notifyRemoteTokenInvalid,
   notifyUnauthorized,
 } from './apiBase';
 import {
@@ -436,12 +439,41 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
         }
       };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (this.ws === socket) {
           this.ws = null;
         }
         this.closeSocketCleanly(socket);
         this.setWsConnected(false);
+        if (event.code === 4001) {
+          const reason = String(event.reason || '').trim();
+          if (reason.startsWith('REMOTE_')) {
+            const friendly =
+              reason === 'REMOTE_TOKEN_ROTATED'
+                ? 'Token perangkat remote telah diputar. Masukkan token baru atau lakukan pairing ulang.'
+                : reason === 'REMOTE_DISABLED'
+                  ? 'Akses Remote Control internet telah dinonaktifkan oleh Owner di HP host.'
+                  : 'Akses perangkat remote ini telah dicabut atau kedaluwarsa.';
+            notifyRemoteTokenInvalid(friendly);
+            return;
+          }
+          if (reason.startsWith('LAN_') || reason.startsWith('DASHBOARD_')) {
+            notifyDashboardTokenInvalid(
+              'Token Local Web Dashboard (#DASBOR) tidak valid, kedaluwarsa, atau dicabut.'
+            );
+            return;
+          }
+          if (
+            reason === 'OWNER_LOCKED' ||
+            reason === 'OWNER_PIN_CHANGED' ||
+            reason === 'OWNER_PIN_RECOVERED'
+          ) {
+            notifyOwnerLocked();
+            return;
+          }
+          notifyUnauthorized();
+          return;
+        }
         if (!this.disposed && targetEpoch === this.botContextEpoch) {
           this.scheduleWsReconnect(2000);
         }

@@ -898,7 +898,8 @@ test('Cloudflare Worker Relay (cloudflare-worker-relay.mjs): authenticates, norm
   };
 
   // Wire a Node HTTP + WS server bridging real sockets to workerMod.default.fetch
-  const workerWss = new WebSocketServer({ noServer: true });
+  let maxWorkerWsFrameBytes = 0;
+  const workerWss = new WebSocketServer({ noServer: true, maxPayload: 1_048_576 });
   const workerHttpServer = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
@@ -943,6 +944,13 @@ test('Cloudflare Worker Relay (cloudflare-worker-relay.mjs): authenticates, norm
 
     workerWss.handleUpgrade(req, socket, head, (nodeWs) => {
       clientPeer.onMessageForward = (data: unknown) => {
+        const frameBytes =
+          typeof data === 'string'
+            ? Buffer.byteLength(data, 'utf8')
+            : (data as Uint8Array).byteLength;
+        if (frameBytes > maxWorkerWsFrameBytes) {
+          maxWorkerWsFrameBytes = frameBytes;
+        }
         if (nodeWs.readyState === WebSocket.OPEN) {
           nodeWs.send(typeof data === 'string' ? data : Buffer.from(data as Uint8Array));
         }
@@ -955,6 +963,12 @@ test('Cloudflare Worker Relay (cloudflare-worker-relay.mjs): authenticates, norm
         }
       };
       nodeWs.on('message', (data, isBinary) => {
+        const frameBytes = isBinary
+          ? (data as Buffer).length
+          : Buffer.byteLength(data.toString(), 'utf8');
+        if (frameBytes > maxWorkerWsFrameBytes) {
+          maxWorkerWsFrameBytes = frameBytes;
+        }
         const textOrBuf = isBinary ? new Uint8Array(data as Buffer) : data.toString();
         if (
           typeof textOrBuf === 'string' &&
@@ -984,9 +998,28 @@ test('Cloudflare Worker Relay (cloudflare-worker-relay.mjs): authenticates, norm
       ws.send(`echo:${msg.toString()}`);
     });
   });
-  const localTargetServer = http.createServer((req, res) => {
+  const localTargetServer = http.createServer(async (req, res) => {
     lastLocalSeenClientIp = String(req.headers['x-cuyara-remote-client-ip'] || '');
     lastLocalSeenSpoofHeader = String(req.headers['x-cuyara-remote-tunnel-internal'] || '');
+    if (req.url === '/api/empty-204') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.url === '/api/large-echo' && req.method === 'POST') {
+      const reqChunks: Buffer[] = [];
+      for await (const c of req) reqChunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      const reqBody = Buffer.concat(reqChunks).toString('utf8');
+      const paddedResponse = JSON.stringify({
+        ok: true,
+        receivedBytes: Buffer.byteLength(reqBody, 'utf8'),
+        echoSample: reqBody.slice(0, 64),
+        largePad: 'Z'.repeat(1_250_000),
+      });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(paddedResponse);
+      return;
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, path: req.url, clientIp: lastLocalSeenClientIp }));
   });
@@ -1057,27 +1090,72 @@ test('Cloudflare Worker Relay (cloudflare-worker-relay.mjs): authenticates, norm
       assert.equal(lastLocalSeenClientIp, '203.0.113.42');
       assert.equal(lastLocalSeenSpoofHeader, 'internal-secret-999');
 
-      // 5. Tunneled client WebSocket over Cloudflare Worker DO
+      // 5. Tunneled client WebSocket over Cloudflare Worker DO (including early frame queue)
       const clientWs = new WebSocket(`ws://127.0.0.1:${workerPort}/remote/hp-cf-test/ws/bot`);
-      const wsReply = await new Promise<string>((resolve, reject) => {
+      clientWs.on('open', () => {
+        clientWs.send('early-frame-cf');
+      });
+      const wsReplies = await new Promise<string[]>((resolve, reject) => {
+        const collected: string[] = [];
         const timer = setTimeout(() => reject(new Error('CF WS timeout')), 5000);
         clientWs.on('message', (data) => {
           const text = data.toString();
+          collected.push(text);
           if (text.includes('local-host')) {
             clientWs.send('halo-cf');
-          } else if (text === 'echo:halo-cf') {
+          }
+          if (collected.includes('echo:early-frame-cf') && collected.includes('echo:halo-cf')) {
             clearTimeout(timer);
-            resolve(text);
+            resolve(collected);
           }
         });
         clientWs.on('error', reject);
       });
-      assert.equal(wsReply, 'echo:halo-cf');
+      assert.ok(wsReplies.includes('echo:early-frame-cf'));
+      assert.ok(wsReplies.includes('echo:halo-cf'));
+
+      // 6. Chunked > 1 MiB HTTP payload relay stays strictly < 1 MiB per WS frame on Workers/DO
+      const largeBody = JSON.stringify({ blob: 'A'.repeat(1_150_000) });
+      const largeRes = await fetch(`${workerBaseUrl}/remote/hp-cf-test/api/large-echo`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: largeBody,
+      });
+      assert.equal(largeRes.status, 200);
+      const largeJson = (await largeRes.json()) as {
+        ok: boolean;
+        receivedBytes: number;
+        largePad: string;
+      };
+      assert.equal(largeJson.ok, true);
+      assert.equal(largeJson.receivedBytes, Buffer.byteLength(largeBody, 'utf8'));
+      assert.equal(largeJson.largePad.length, 1_250_000);
+      assert.ok(
+        maxWorkerWsFrameBytes > 0 && maxWorkerWsFrameBytes < 1_048_576,
+        `Expected all DO WS frames < 1 MiB, saw ${maxWorkerWsFrameBytes}`
+      );
+
+      // 7. Null-body 204 response does not throw TypeError in Workers Response
+      const emptyRes = await fetch(`${workerBaseUrl}/remote/hp-cf-test/api/empty-204`);
+      assert.equal(emptyRes.status, 204);
+
+      // 8. Host reconnect replacement keeps room healthy and records timestamps
+      const beforeReconnectCount = rc.getTunnelStatus().lastConnectedAtMs;
+      assert.ok(typeof beforeReconnectCount === 'number' && beforeReconnectCount > 0);
+      tunnelClient.reconnectNow();
+      await waitForCondition(
+        () =>
+          rc.getTunnelStatus().connected === true &&
+          (rc.getTunnelStatus().lastConnectedAtMs ?? 0) >= (beforeReconnectCount ?? 0)
+      );
+      const postReconnectCheck = await fetch(`${workerBaseUrl}/remote/hp-cf-test/api/after-reconnect`);
+      assert.equal(postReconnectCheck.status, 200);
+
       clientWs.close();
       tunnelClient.stop();
     });
   } finally {
-    tunnelClient?.stop();
+    (tunnelClient as InstanceType<typeof RemoteTunnelClient> | null)?.stop();
     workerWss.close();
     targetWss.close();
     workerHttpServer.close();
@@ -1179,7 +1257,7 @@ test('RemoteTunnelClient: pauses when offline, recovers on WIFI->CELLULAR switch
       client.stop();
     });
   } finally {
-    client?.stop();
+    (client as InstanceType<typeof RemoteTunnelClient> | null)?.stop();
     hub.close();
     hubServer.close();
   }
@@ -1209,15 +1287,327 @@ test('Security Hygiene: sanitizeLogText redacts cyr_ remote tokens & secrets, an
     const pairings = mgr.listPairings(false);
     assert.equal(pairings.length, 30);
 
-    // Expire a pairing manually and assert claim rejects expired challenge
+    // Expire an internal pairing challenge and assert claim rejects AND persists EXPIRED status
     const first = pairings[0];
-    first.expiresAtMs = Date.now() - 1000;
+    const internalMgr = mgr as unknown as {
+      state: { pairings: Array<{ pairingId: string; expiresAtMs: number; status: string }> };
+    };
+    const internalTarget = internalMgr.state.pairings.find((p) => p.pairingId === first.pairingId);
+    assert.ok(internalTarget);
+    internalTarget.expiresAtMs = Date.now() - 1000;
     assert.throws(() =>
       mgr.claimPairingChallenge({
         pairingCode: first.pairingCode,
         deviceName: 'Late Device',
       })
     );
+    const reloadedAfterExpire = new RemoteControlManager(dir);
+    const reloadedPairing = reloadedAfterExpire
+      .listPairings(false)
+      .find((p) => p.pairingId === first.pairingId);
+    assert.equal(reloadedPairing?.status, 'EXPIRED');
   });
+});
+
+test('Remote RBAC & Security Refinement: cross-device token rotation, HOST_ONLY barriers, and REMOTE_DISABLED eviction', async () => {
+  const { RemoteRelayHub } = await import('./remoteRelayHub.ts');
+  const http = await import('node:http');
+  const dir = makeTempDir('cuyara-rc-rbac-');
+  const localRpcToken = crypto.randomBytes(16).toString('hex');
+  const masterKey = crypto.randomBytes(32).toString('base64');
+
+  const relayHub = new RemoteRelayHub();
+  const relayHttp = http.createServer((req, res) => {
+    void relayHub.handleHttpRequest(req, res).then((handled) => {
+      if (!handled) {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+  });
+  relayHttp.on('upgrade', (req, socket, head) => {
+    if (!relayHub.handleUpgrade(req, socket, head)) {
+      socket.destroy();
+    }
+  });
+  await new Promise<void>((resolve) => relayHttp.listen(0, '127.0.0.1', resolve));
+  const relayPort = (relayHttp.address() as { port: number }).port;
+
+  let hostServer: Awaited<ReturnType<typeof startCuyaraServer>> | null = null;
+  try {
+    await withEnv(
+      {
+        CUYARA_ANDROID_LOCAL_RUNTIME: '1',
+        CUYARA_LOCAL_OWNER_SECURITY: '1',
+        CUYARA_REQUIRE_AUTH: 'true',
+        CUYARA_LOCAL_RPC_TOKEN: localRpcToken,
+        CUYARA_KEYSTORE_MASTER_KEY: masterKey,
+        CUYARA_ALLOW_LOCAL_RELAY: '1',
+      },
+      async () => {
+        hostServer = await startCuyaraServer({
+          port: 0,
+          host: '127.0.0.1',
+          storageDir: dir,
+          skipViteMiddleware: true,
+        });
+        const hostBase = `http://127.0.0.1:${hostServer.port}`;
+        const localHdr = {
+          'Content-Type': 'application/json',
+          'x-cuyara-local-token': localRpcToken,
+        };
+        const adminPass = 'AdminSec#2026!';
+        const userPass = 'UserSec#2026!';
+        const pin = '246810';
+
+        const bootRes = await fetch(`${hostBase}/api/auth/bootstrap-admin`, {
+          method: 'POST',
+          headers: localHdr,
+          body: JSON.stringify({
+            username: 'owneradmin',
+            displayName: 'Owner Admin',
+            password: adminPass,
+            pin,
+          }),
+        });
+        assert.equal(bootRes.status, 200);
+        const bootJson = (await bootRes.json()) as {
+          token: string;
+          ownerToken: string;
+          reauthToken: string;
+        };
+
+        // Create a regular non-admin USER account
+        const createUserRes = await fetch(`${hostBase}/api/auth/users`, {
+          method: 'POST',
+          headers: {
+            ...localHdr,
+            Authorization: `Bearer ${bootJson.token}`,
+            'x-cuyara-owner-token': bootJson.ownerToken,
+            'x-cuyara-owner-reauth': bootJson.reauthToken,
+          },
+          body: JSON.stringify({
+            username: 'staffbiasa',
+            displayName: 'Staff Biasa',
+            password: userPass,
+            role: 'USER',
+          }),
+        });
+        assert.equal(createUserRes.status, 200);
+
+        const userLoginRes = await fetch(`${hostBase}/api/auth/login`, {
+          method: 'POST',
+          headers: localHdr,
+          body: JSON.stringify({ username: 'staffbiasa', password: userPass }),
+        });
+        assert.equal(userLoginRes.status, 200);
+        const userLoginJson = (await userLoginRes.json()) as { token: string };
+
+        // Enable tunnel to local relay
+        const cfgRes = await fetch(`${hostBase}/api/remote/relay/config`, {
+          method: 'POST',
+          headers: {
+            ...localHdr,
+            Authorization: `Bearer ${bootJson.token}`,
+            'x-cuyara-owner-token': bootJson.ownerToken,
+            'x-cuyara-owner-reauth': bootJson.reauthToken,
+          },
+          body: JSON.stringify({
+            mode: 'RELAY_TUNNEL',
+            enabled: true,
+            relayUrl: `http://127.0.0.1:${relayPort}`,
+            hostId: 'hp-rbac-test',
+            relaySecret: 'super-secret-rbac-2026',
+            allowLocalRelay: true,
+          }),
+        });
+        assert.equal(cfgRes.status, 200);
+        await waitForCondition(
+          () =>
+            Boolean(hostServer?.remoteControl.getTunnelStatus().connected) &&
+            relayHub.hasConnectedHost('hp-rbac-test')
+        );
+
+        const tunnelBase = `http://127.0.0.1:${relayPort}/remote/hp-rbac-test`;
+
+        // Create two remote pairings: REMOTE_ADMIN and OPERATOR
+        const adminPairRes = await fetch(`${hostBase}/api/remote/pairings`, {
+          method: 'POST',
+          headers: {
+            ...localHdr,
+            Authorization: `Bearer ${bootJson.token}`,
+            'x-cuyara-owner-token': bootJson.ownerToken,
+            'x-cuyara-owner-reauth': bootJson.reauthToken,
+          },
+          body: JSON.stringify({ deviceLabel: 'Admin Laptop', scope: 'REMOTE_ADMIN' }),
+        });
+        const adminPairJson = (await adminPairRes.json()) as { pairing: { pairingCode: string } };
+
+        const opPairRes = await fetch(`${hostBase}/api/remote/pairings`, {
+          method: 'POST',
+          headers: {
+            ...localHdr,
+            Authorization: `Bearer ${bootJson.token}`,
+            'x-cuyara-owner-token': bootJson.ownerToken,
+            'x-cuyara-owner-reauth': bootJson.reauthToken,
+          },
+          body: JSON.stringify({ deviceLabel: 'Operator HP', scope: 'OPERATOR' }),
+        });
+        const opPairJson = (await opPairRes.json()) as { pairing: { pairingCode: string } };
+
+        const claimAdmin = (await (
+          await fetch(`${tunnelBase}/api/remote/pairings/claim`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pairingCode: adminPairJson.pairing.pairingCode }),
+          })
+        ).json()) as { token: string; device: { deviceId: string } };
+
+        const claimOp = (await (
+          await fetch(`${tunnelBase}/api/remote/pairings/claim`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pairingCode: opPairJson.pairing.pairingCode }),
+          })
+        ).json()) as { token: string; device: { deviceId: string } };
+
+        const remoteAdminHeaders = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${bootJson.token}`,
+          'x-cuyara-remote-token': claimAdmin.token,
+          'x-cuyara-owner-token': bootJson.ownerToken,
+          'x-cuyara-owner-reauth': bootJson.reauthToken,
+        };
+        const remoteOpHeaders = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${bootJson.token}`,
+          'x-cuyara-remote-token': claimOp.token,
+          'x-cuyara-owner-token': bootJson.ownerToken,
+        };
+
+        // 1. Regular non-admin USER on host CANNOT rotate remote device tokens (403)
+        const userRotateRes = await fetch(`${hostBase}/api/remote/auth/rotate`, {
+          method: 'POST',
+          headers: {
+            ...localHdr,
+            Authorization: `Bearer ${userLoginJson.token}`,
+            'x-cuyara-owner-token': bootJson.ownerToken,
+          },
+          body: JSON.stringify({ deviceId: claimOp.device.deviceId }),
+        });
+        assert.equal(userRotateRes.status, 403);
+
+        // 2. OPERATOR remote device CANNOT rotate another device's token (403)
+        const opCrossRotate = await fetch(`${tunnelBase}/api/remote/auth/rotate`, {
+          method: 'POST',
+          headers: remoteOpHeaders,
+          body: JSON.stringify({ deviceId: claimAdmin.device.deviceId }),
+        });
+        assert.equal(opCrossRotate.status, 403);
+
+        // 3. REMOTE_ADMIN CAN rotate another remote device's token cleanly
+        const adminCrossRotate = await fetch(`${tunnelBase}/api/remote/auth/rotate`, {
+          method: 'POST',
+          headers: remoteAdminHeaders,
+          body: JSON.stringify({ deviceId: claimOp.device.deviceId }),
+        });
+        assert.equal(adminCrossRotate.status, 200);
+        const adminRotateJson = (await adminCrossRotate.json()) as {
+          token: string;
+          device: { deviceId: string };
+        };
+        assert.equal(adminRotateJson.device.deviceId, claimOp.device.deviceId);
+        assert.notEqual(adminRotateJson.token, claimOp.token);
+
+        // 4. HOST_ONLY sensitive routes remain blocked even for REMOTE_ADMIN with valid reauth
+        const remotePinChange = await fetch(`${tunnelBase}/api/security/owner/change-pin`, {
+          method: 'POST',
+          headers: remoteAdminHeaders,
+          body: JSON.stringify({ currentPin: pin, newPin: '998877' }),
+        });
+        assert.equal(remotePinChange.status, 403);
+        assert.equal(
+          ((await remotePinChange.json()) as { code?: string }).code,
+          'HOST_ONLY_OWNER_PIN'
+        );
+
+        const remotePluginInstall = await fetch(`${tunnelBase}/api/bot/plugins/custom`, {
+          method: 'POST',
+          headers: remoteAdminHeaders,
+          body: JSON.stringify({
+            id: 'remote-evil',
+            name: 'Remote Evil',
+            code: 'module.exports = {};',
+            acceptUntrustedRisk: true,
+          }),
+        });
+        assert.equal(remotePluginInstall.status, 403);
+        assert.equal(
+          ((await remotePluginInstall.json()) as { code?: string }).code,
+          'HOST_ONLY_PLUGIN_INSTALL'
+        );
+
+        // 5. Disabling remote access closes active remote WS (4001 REMOTE_DISABLED) and rejects HTTP
+        const wsTicketJson = (await (
+          await fetch(`${tunnelBase}/api/auth/ws-ticket`, {
+            method: 'POST',
+            headers: remoteAdminHeaders,
+            body: JSON.stringify({}),
+          })
+        ).json()) as { ticket: string };
+
+        const remoteWs = new WebSocket(
+          `ws://127.0.0.1:${relayPort}/remote/hp-rbac-test/ws/bot?rt=${encodeURIComponent(
+            claimAdmin.token
+          )}&ot=${encodeURIComponent(bootJson.ownerToken)}&ticket=${encodeURIComponent(
+            wsTicketJson.ticket
+          )}`
+        );
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('Remote WS open timeout')), 5000);
+          remoteWs.on('message', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          remoteWs.on('error', reject);
+        });
+
+        const wsClosedPromise = new Promise<{ code: number; reason: string }>((resolve) => {
+          remoteWs.on('close', (code, reason) => resolve({ code, reason: reason.toString() }));
+        });
+
+        const disableRes = await fetch(`${hostBase}/api/remote/relay/config`, {
+          method: 'POST',
+          headers: {
+            ...localHdr,
+            Authorization: `Bearer ${bootJson.token}`,
+            'x-cuyara-owner-token': bootJson.ownerToken,
+            'x-cuyara-owner-reauth': bootJson.reauthToken,
+          },
+          body: JSON.stringify({ mode: 'DISABLED', enabled: false }),
+        });
+        assert.equal(disableRes.status, 200);
+        const closedInfo = await wsClosedPromise;
+        assert.equal(closedInfo.code, 4001);
+        assert.equal(closedInfo.reason, 'REMOTE_DISABLED');
+
+        const disabledHttpRes = await fetch(`${hostBase}/api/system/ops-summary`, {
+          headers: remoteAdminHeaders,
+        });
+        assert.equal(disabledHttpRes.status, 403);
+        assert.equal(
+          ((await disabledHttpRes.json()) as { code?: string }).code,
+          'REMOTE_DISABLED'
+        );
+      }
+    );
+  } finally {
+    if (hostServer) {
+      await (hostServer as Awaited<ReturnType<typeof startCuyaraServer>>).close();
+    }
+    relayHub.close();
+    relayHttp.closeAllConnections?.();
+    relayHttp.close();
+  }
 });
 

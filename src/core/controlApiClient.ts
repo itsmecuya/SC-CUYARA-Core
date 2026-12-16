@@ -514,6 +514,8 @@ async function executeControlApiRequest<T>(params: {
           }
         } else if (res.status === 403 && errCode === 'OWNER_REAUTH_REQUIRED') {
           notifyOwnerReauthRequired(errMsg);
+        } else if (res.status === 403 && errCode === 'REMOTE_DISABLED' && !allowAuth401) {
+          notifyRemoteTokenInvalid(errMsg);
         }
 
         if (classified.domain === 'BACKEND' && classified.affectsBackendReachability) {
