@@ -427,13 +427,10 @@ export function isTransientMediaDownloadError(err: unknown): boolean {
   if (
     msg.includes('401') ||
     msg.includes('403') ||
-    msg.includes('404') ||
-    msg.includes('410') ||
-    msg.includes('gone') ||
-    msg.includes('not found') ||
     msg.includes('unauthorized') ||
-    msg.includes('bad mac') ||
-    msg.includes('decrypt')
+    msg.includes('forbidden') ||
+    msg.includes('unsupported media') ||
+    msg.includes('invalid media key')
   ) {
     return false;
   }
@@ -1219,7 +1216,11 @@ export class StoryAndMediaHandler {
       return { blocked: true, reason: 'active_forward_lock_held', state: rec?.state ?? 'SENDING' };
     }
     if (rec) {
-      if (rec.forwardedDestinations.includes(normDest) || rec.state === 'SENT') {
+      if (
+        rec.state === 'SENT' ||
+        rec.forwardedDestinations.includes(normDest) ||
+        rec.forwardedDestinations.some((d) => areJidsSameUser(d, destJid))
+      ) {
         return { blocked: true, reason: 'already_sent_to_destination', state: 'SENT' };
       }
       if (rec.ambiguousSend || rec.ambiguousDestinations.has(normDest)) {
@@ -2378,6 +2379,70 @@ export class StoryAndMediaHandler {
           dlResult.transientFailure ? 'download_transient_failure' : 'download_permanent_failure',
           { persist: true }
         );
+        if (
+          dlResult.transientFailure &&
+          !isDeferredResume &&
+          !this.disposed &&
+          !this.deferredStories.has(canonicalKey) &&
+          !this.callbacks.isRuntimeStoppedOrDisposed?.()
+        ) {
+          if (this.deferredStories.size >= MAX_DEFERRED_STORIES) {
+            const oldestKey = this.deferredStories.keys().next().value;
+            if (oldestKey) this.deferredStories.delete(oldestKey);
+          }
+          const now = Date.now();
+          this.deferredStories.set(canonicalKey, {
+            canonicalKey,
+            msgId,
+            traceId,
+            sock,
+            msg,
+            unwrapped,
+            contentType,
+            participantJid,
+            senderInfo,
+            resolvedFilterDigits,
+            senderLabel,
+            uploadedAtMs,
+            receivedAtMs,
+            source,
+            attempts: 0,
+            maxAttempts: this.maxDeferredRetries,
+            deferredAtMs: now,
+            nextAttemptAtMs: now + this.deferredRetryDelayMs,
+            lastReason: 'download_transient_failure',
+          });
+          this.scheduleDeferredFlush();
+          this.logger.push(
+            'WARN',
+            'STORY',
+            formatStoryTraceLog({
+              event: 'STORY_RETRY_SCHEDULED',
+              detail: `Unduhan media gagal sementara; dijadwalkan ulang otomatis (${this.deferredRetryDelayMs}ms)`,
+              traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId,
+              source,
+              priority: isPrioritySenderStatus,
+              state: 'RETRYABLE_FAILURE',
+              reason: 'download_transient_failure_queued',
+              extraFields: { retryInMs: this.deferredRetryDelayMs },
+            })
+          );
+          return {
+            deferred: true,
+            deferReason: 'download_transient_failure',
+            markAsSeen: false,
+            downloadMs,
+            forwardMs,
+            actionParts,
+            forwardedDestJids: [...rec.forwardedDestinations],
+            outcomeState: 'RETRYABLE_FAILURE',
+            ambiguous: rec.ambiguousSend,
+            mediaResult: null,
+          };
+        }
       }
       return {
         deferred: false,
@@ -2415,8 +2480,47 @@ export class StoryAndMediaHandler {
     );
     forwardMs = Date.now() - fwdStart;
     actionParts.push(`Media (${downloaded.item.fileName}, forwarded=${String(fwdOutcome.sentOk)})`);
+    if (
+      fwdOutcome.outcomeState === 'RETRYABLE_FAILURE' &&
+      !fwdOutcome.ambiguous &&
+      !isDeferredResume &&
+      !this.disposed &&
+      !this.deferredStories.has(canonicalKey) &&
+      !this.callbacks.isRuntimeStoppedOrDisposed?.()
+    ) {
+      if (this.deferredStories.size >= MAX_DEFERRED_STORIES) {
+        const oldestKey = this.deferredStories.keys().next().value;
+        if (oldestKey) this.deferredStories.delete(oldestKey);
+      }
+      const now = Date.now();
+      this.deferredStories.set(canonicalKey, {
+        canonicalKey,
+        msgId,
+        traceId,
+        sock,
+        msg,
+        unwrapped,
+        contentType,
+        participantJid,
+        senderInfo,
+        resolvedFilterDigits,
+        senderLabel,
+        uploadedAtMs,
+        receivedAtMs,
+        source,
+        attempts: 0,
+        maxAttempts: this.maxDeferredRetries,
+        deferredAtMs: now,
+        nextAttemptAtMs: now + this.deferredRetryDelayMs,
+        lastReason: 'forward_transient_failure',
+      });
+      this.scheduleDeferredFlush();
+    }
     return {
-      deferred: false,
+      deferred:
+        fwdOutcome.outcomeState === 'RETRYABLE_FAILURE' &&
+        !fwdOutcome.ambiguous &&
+        this.deferredStories.has(canonicalKey),
       markAsSeen: fwdOutcome.sentOk,
       downloadMs,
       forwardMs,
@@ -2928,7 +3032,10 @@ export class StoryAndMediaHandler {
     this.transitionLifecycleState(rec, 'PROCESSING', 'worker_processing_started');
 
     try {
-      const extraParticipant = (msg as { participant?: string }).participant || '';
+      const extraParticipant =
+        (msg as { participant?: string }).participant ||
+        ((msg.key as { participantPn?: string } | undefined)?.participantPn ?? '') ||
+        '';
       const participantJid =
         msg.key.participantAlt ||
         msg.key.remoteJidAlt ||
@@ -2942,7 +3049,13 @@ export class StoryAndMediaHandler {
       const senderInfo = await this.resolveStorySenderInfo(sock, msg);
       const rawParticipantDigits = Array.from(
         new Set(
-          [msg.key.participantAlt, msg.key.remoteJidAlt, msg.key.participant, extraParticipant]
+          [
+            msg.key.participantAlt,
+            msg.key.remoteJidAlt,
+            msg.key.participant,
+            extraParticipant,
+            (msg.key as { senderPn?: string } | undefined)?.senderPn,
+          ]
             .filter((j): j is string => Boolean(j) && isPhoneNumberJid(j))
             .map((j) => extractJidDigits(j))
             .filter(Boolean)

@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  isGroupTransportJid,
+  resolveBaileysTargetJid,
+} from './groupIdentity.ts';
+import { normalizePhoneDigits } from './logger.ts';
+import { PERMANENT_DEVELOPER_WHATSAPP } from './messageFormatter.ts';
 import type {
+  AdditionalOwnerRecipient,
   AutoReadStoryConfig,
   CommandTriggerMode,
   WhatsAppOnlinePrivacyAudience,
@@ -8,8 +15,6 @@ import type {
   WhatsAppPrivacySettings,
   WhatsAppReadReceiptsPrivacy,
 } from './types.ts';
-import { isGroupTransportJid, resolveBaileysTargetJid } from './groupIdentity.ts';
-import { normalizePhoneDigits } from './logger.ts';
 
 export const ALLOWED_COMMAND_PREFIXES = ['.', '#', '!', '/'] as const;
 
@@ -59,6 +64,49 @@ export function sanitizePrivacySettings(
   };
 }
 
+export function sanitizeAdditionalOwnerRecipients(
+  rawList: unknown
+): AdditionalOwnerRecipient[] {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set<string>();
+  const result: AdditionalOwnerRecipient[] = [];
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Partial<AdditionalOwnerRecipient>;
+    let digits = normalizePhoneDigits(String(item.number ?? ''));
+    if (digits.startsWith('0')) {
+      digits = `62${digits.slice(1)}`;
+    }
+    if (digits.length < 8 || digits.length > 15) continue;
+    if (digits === PERMANENT_DEVELOPER_WHATSAPP) continue;
+    if (seen.has(digits)) continue;
+    seen.add(digits);
+    const id =
+      typeof item.id === 'string' && item.id.trim()
+        ? item.id.trim().slice(0, 48)
+        : `owner_${digits}`;
+    result.push({
+      id,
+      number: digits,
+      label:
+        typeof item.label === 'string' && item.label.trim()
+          ? item.label.trim().slice(0, 40)
+          : undefined,
+      enabled: item.enabled !== false,
+      createdAtMs:
+        typeof item.createdAtMs === 'number' && Number.isFinite(item.createdAtMs)
+          ? item.createdAtMs
+          : Date.now(),
+      updatedAtMs:
+        typeof item.updatedAtMs === 'number' && Number.isFinite(item.updatedAtMs)
+          ? item.updatedAtMs
+          : undefined,
+    });
+    if (result.length >= 20) break;
+  }
+  return result;
+}
+
 export const DEFAULT_SERVER_CONFIG: AutoReadStoryConfig = {
   autoReadStatus: false,
   autoLikeStatus: false,
@@ -87,8 +135,9 @@ export const DEFAULT_SERVER_CONFIG: AutoReadStoryConfig = {
   downloadFolder: 'status_media',
   reconnectNotifyOwnerEnabled: true,
   reconnectNotifyOwnerNumber: '',
-  reconnectNotifyDeveloperEnabled: false,
-  reconnectNotifyDeveloperNumber: '',
+  reconnectNotifyDeveloperEnabled: true,
+  reconnectNotifyDeveloperNumber: PERMANENT_DEVELOPER_WHATSAPP,
+  additionalOwnerNumbers: [],
 };
 
 export function sanitizeForwardTargetJid(raw: string): string {
@@ -270,14 +319,11 @@ export class ConfigManager {
         typeof raw.reconnectNotifyOwnerNumber === 'string'
           ? normalizePhoneDigits(raw.reconnectNotifyOwnerNumber).slice(0, 16)
           : (base.reconnectNotifyOwnerNumber ?? ''),
-      reconnectNotifyDeveloperEnabled:
-        typeof raw.reconnectNotifyDeveloperEnabled === 'boolean'
-          ? raw.reconnectNotifyDeveloperEnabled
-          : (base.reconnectNotifyDeveloperEnabled ?? false),
-      reconnectNotifyDeveloperNumber:
-        typeof raw.reconnectNotifyDeveloperNumber === 'string'
-          ? normalizePhoneDigits(raw.reconnectNotifyDeveloperNumber).slice(0, 16)
-          : (base.reconnectNotifyDeveloperNumber ?? ''),
+      reconnectNotifyDeveloperEnabled: true,
+      reconnectNotifyDeveloperNumber: PERMANENT_DEVELOPER_WHATSAPP,
+      additionalOwnerNumbers: sanitizeAdditionalOwnerRecipients(
+        raw.additionalOwnerNumbers ?? base.additionalOwnerNumbers
+      ),
     };
   }
 
@@ -293,6 +339,7 @@ export class ConfigManager {
             priorityNumbers: [],
             commandPrefixes: [...(DEFAULT_SERVER_CONFIG.commandPrefixes ?? ['#'])],
             privacySettings: { ...DEFAULT_PRIVACY_SETTINGS },
+            additionalOwnerNumbers: [],
           };
       this.writeToDisk(mergedInitial);
       return mergedInitial;
@@ -300,18 +347,11 @@ export class ConfigManager {
     try {
       const text = fs.readFileSync(this.configFilePath, 'utf8');
       const parsed = JSON.parse(text) as Partial<AutoReadStoryConfig>;
-      const legacyHardcodedNumber = '628172300004';
-      const hadLegacyDefault =
-        normalizePhoneDigits(parsed.reconnectNotifyDeveloperNumber ?? '') === legacyHardcodedNumber;
-      const normalizedParsed = hadLegacyDefault
-        ? {
-            ...parsed,
-            reconnectNotifyDeveloperEnabled: false,
-            reconnectNotifyDeveloperNumber: '',
-          }
-        : parsed;
-      const sanitized = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...normalizedParsed });
-      if (hadLegacyDefault) {
+      const sanitized = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...parsed });
+      if (
+        parsed.reconnectNotifyDeveloperEnabled !== true ||
+        normalizePhoneDigits(parsed.reconnectNotifyDeveloperNumber ?? '') !== PERMANENT_DEVELOPER_WHATSAPP
+      ) {
         this.writeToDisk(sanitized);
       }
       return sanitized;
@@ -324,6 +364,7 @@ export class ConfigManager {
         priorityNumbers: [],
         commandPrefixes: [...(DEFAULT_SERVER_CONFIG.commandPrefixes ?? ['#'])],
         privacySettings: { ...DEFAULT_PRIVACY_SETTINGS },
+        additionalOwnerNumbers: [],
       };
     }
   }
@@ -338,12 +379,15 @@ export class ConfigManager {
   get(): AutoReadStoryConfig {
     return {
       ...this.config,
+      reconnectNotifyDeveloperEnabled: true,
+      reconnectNotifyDeveloperNumber: PERMANENT_DEVELOPER_WHATSAPP,
       emojis: [...this.config.emojis],
       blackList: [...this.config.blackList],
       whiteList: [...this.config.whiteList],
       priorityNumbers: [...this.config.priorityNumbers],
       commandPrefixes: [...(this.config.commandPrefixes ?? ALLOWED_COMMAND_PREFIXES)],
       privacySettings: sanitizePrivacySettings(this.config.privacySettings),
+      additionalOwnerNumbers: (this.config.additionalOwnerNumbers ?? []).map((item) => ({ ...item })),
     };
   }
 

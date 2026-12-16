@@ -18,9 +18,10 @@ import type {
 } from './types.ts';
 
 const REMOTE_DEVICES_FILE = 'remote-control-devices.enc';
-const DEFAULT_PAIRING_TTL_MIN = 5;
-const MIN_PAIRING_TTL_MIN = 2;
-const MAX_PAIRING_TTL_MIN = 30;
+export const DEFAULT_PAIRING_TTL_MIN = 24 * 60; // 24 hours default
+export const MIN_PAIRING_TTL_MIN = 5;
+export const MAX_PAIRING_TTL_MIN = 72 * 60; // 72 hours max
+export const REMOTE_PAIRING_TTL_PRESETS_MIN = [15, 60, 360, 1440, 4320] as const;
 const DEFAULT_DEVICE_TTL_HOURS = 72; // 3 days
 const MIN_DEVICE_TTL_HOURS = 1;
 const MAX_DEVICE_TTL_HOURS = 24 * 30; // 30 days
@@ -1067,6 +1068,34 @@ export class RemoteControlManager {
     }
     this.saveState();
     return true;
+  }
+
+  revokePendingPairings(targetIdOrCode?: string): { revokedCount: number; revokedIds: string[] } {
+    const filterClean = String(targetIdOrCode ?? '').trim();
+    const filterCode = filterClean.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const revokedIds: string[] = [];
+    const now = Date.now();
+
+    for (const p of this.state.pairings) {
+      if (p.status === 'PENDING' && now >= p.expiresAtMs) {
+        p.status = 'EXPIRED';
+        continue;
+      }
+      if (p.status !== 'PENDING') continue;
+      if (filterClean) {
+        const pCode = p.pairingCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (p.pairingId !== filterClean && pCode !== filterCode) {
+          continue;
+        }
+      }
+      p.status = 'REVOKED';
+      revokedIds.push(p.pairingId);
+    }
+
+    if (revokedIds.length > 0) {
+      this.saveState();
+    }
+    return { revokedCount: revokedIds.length, revokedIds };
   }
 
   revokeDevice(deviceId: string): boolean {

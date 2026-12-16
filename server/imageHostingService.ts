@@ -1432,4 +1432,103 @@ export class ImageHostingService {
       this.inFlightUploads.delete(dedupKey);
     }
   }
+
+  async verifyHostedUrlAccessible(
+    rawUrl: string,
+    timeoutMs = 8_000
+  ): Promise<{
+    accessible: boolean;
+    httpStatus: number | null;
+    contentType: string | null;
+    error: string | null;
+  }> {
+    let parsed: URL;
+    try {
+      const normalized = this.allowLoopbackForTests
+        ? String(rawUrl ?? '').trim()
+        : validateSafeExternalUrl(rawUrl);
+      parsed = new URL(normalized);
+      if (!this.allowLoopbackForTests && isUnsafePrivateLiteralHostname(parsed.hostname)) {
+        return {
+          accessible: false,
+          httpStatus: null,
+          contentType: null,
+          error: 'Hostname target tidak diizinkan (SSRF guard).',
+        };
+      }
+      if (!['http:', 'https:'].includes(parsed.protocol)) {
+        return {
+          accessible: false,
+          httpStatus: null,
+          contentType: null,
+          error: 'Protokol URL harus http atau https.',
+        };
+      }
+    } catch (err) {
+      return {
+        accessible: false,
+        httpStatus: null,
+        contentType: null,
+        error: err instanceof Error ? err.message : 'URL tidak valid.',
+      };
+    }
+
+    const runProbe = async (method: 'HEAD' | 'GET') => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), Math.max(1500, Math.min(15_000, timeoutMs)));
+      try {
+        const resp = await this.fetchFn(parsed.toString(), {
+          method,
+          signal: controller.signal,
+          headers:
+            method === 'GET'
+              ? { Range: 'bytes=0-1024', Accept: 'image/*,*/*;q=0.8' }
+              : { Accept: 'image/*,*/*;q=0.8' },
+        });
+        const ct = resp.headers.get('content-type');
+        return {
+          ok: resp.ok || resp.status === 206,
+          status: resp.status,
+          contentType: ct ? ct.split(';')[0].trim() : null,
+          error: resp.ok || resp.status === 206 ? null : `HTTP ${resp.status}`,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    try {
+      const head = await runProbe('HEAD');
+      if (head.ok) {
+        return {
+          accessible: true,
+          httpStatus: head.status,
+          contentType: head.contentType,
+          error: null,
+        };
+      }
+      if (head.status === 405 || head.status === 403 || head.status === 501) {
+        const get = await runProbe('GET');
+        return {
+          accessible: get.ok,
+          httpStatus: get.status,
+          contentType: get.contentType,
+          error: get.error,
+        };
+      }
+      return {
+        accessible: false,
+        httpStatus: head.status,
+        contentType: head.contentType,
+        error: head.error,
+      };
+    } catch (err) {
+      return {
+        accessible: false,
+        httpStatus: null,
+        contentType: null,
+        error: err instanceof Error ? err.message : 'Gagal menghubungi URL gambar.',
+      };
+    }
+  }
 }

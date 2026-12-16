@@ -25,6 +25,7 @@ import {
 } from '@whiskeysockets/baileys';
 import { resolveSafeSubpath, type ConfigManager } from './configManager.ts';
 import type { ContactManager } from './contactManager.ts';
+import { extractInteractiveSelection } from './whatsappInteractiveUi.ts';
 import {
   canonicalizeGroupId,
   isGroupTransportJid,
@@ -574,6 +575,15 @@ export function extractMessageSummary(rawMessage: proto.IMessage | null | undefi
     return {
       contentType,
       text: `Kontak: ${unwrapped.contactMessage.displayName || 'Tanpa Nama'}`,
+      mediaKind: null,
+      mimeType: '',
+    };
+  }
+  const interactive = extractInteractiveSelection(rawMessage);
+  if (interactive) {
+    return {
+      contentType: interactive.sourceType,
+      text: interactive.selectedId || interactive.displayText,
       mediaKind: null,
       mimeType: '',
     };
@@ -1971,7 +1981,11 @@ export class MessageMonitor {
       const nd = this.normalizeMonitorStoryDestJid(d);
       return (normDest && nd === normDest) || areJidsSameUser(d, destJid);
     });
-    if (alreadyForwardedSameDest) {
+    const downloaderAlreadyCompletedToPrimary =
+      dispatchContext?.outcomeState === 'SENT' &&
+      downloaderForwardedDests.length > 0 &&
+      (alreadyForwardedSameDest || downloaderForwardedDests.some((d) => areJidsSameUser(d, sock.user?.id)));
+    if (alreadyForwardedSameDest || downloaderAlreadyCompletedToPrimary) {
       this.logger.push(
         'INFO',
         'PRIORITY',
@@ -1983,7 +1997,9 @@ export class MessageMonitor {
           msgId,
           source: 'priority_monitor',
           state: 'SENT',
-          reason: 'already_forwarded_same_destination',
+          reason: alreadyForwardedSameDest
+            ? 'already_forwarded_same_destination'
+            : 'already_forwarded_primary_story_sent',
         })
       );
       return { duplicateBlockedSameDest: true, forwarded: false };

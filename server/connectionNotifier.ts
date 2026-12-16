@@ -11,14 +11,23 @@ import {
   sanitizeLogText,
   type StructuredBotLogger,
 } from './logger.ts';
+import {
+  CUYARA_ASSISTANT_FOOTER,
+  CUYARA_BUILD_VERSION,
+  PERMANENT_DEVELOPER_WHATSAPP,
+  formatBrandedWhatsAppNotice,
+  formatConnectionActivationTemplate,
+} from './messageFormatter.ts';
 import { formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
+  AdditionalOwnerRecipient,
   ForwardTargetMode,
   ReconnectNotificationDeliveryStatus,
   ReconnectNotificationRecipientResult,
 } from './types.ts';
 
-export const CUYARA_BRAND_FOOTER = '✨ CUYARA Assistant - @ITSME.CUYA';
+export const CUYARA_BRAND_FOOTER = CUYARA_ASSISTANT_FOOTER;
+export { PERMANENT_DEVELOPER_WHATSAPP };
 
 export type RecoveryCauseLabel = 'Auto Reconnect' | 'App Restart' | 'Device Reboot';
 
@@ -27,8 +36,14 @@ export interface ReconnectNotificationConfigInput {
   ownerNumber?: string;
   developerEnabled?: boolean;
   developerNumber?: string;
+  additionalOwners?: AdditionalOwnerRecipient[];
   forwardTargetMode?: ForwardTargetMode;
   forwardTargetJid?: string;
+  locationOptInEnabled?: boolean;
+  locationPermissionGranted?: boolean;
+  locationLabel?: string;
+  locationCoordinates?: string | null;
+  cuyaraVersion?: string;
 }
 
 export interface ConnectionNotificationState {
@@ -66,9 +81,21 @@ export function sanitizeLocationLabel(rawLabel: unknown): string {
     .trim()
     .slice(0, 100);
   if (!clean || RAW_COORDINATE_PAIR_REGEX.test(clean)) {
-    return 'Lokasi tidak tersedia';
+    return 'Lokasi tidak diizinkan';
   }
   return clean;
+}
+
+export function sanitizeLocationCoordinates(rawCoords: unknown): string | null {
+  const raw = String(rawCoords ?? '').trim();
+  if (!raw) return null;
+  const match = /^(-?\d{1,3}(?:\.\d{1,7})?)\s*,\s*(-?\d{1,3}(?:\.\d{1,7})?)$/.exec(raw);
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lon = Number(match[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
 }
 
 export function formatLocalConnectionTimestamp(ms: number): string {
@@ -93,7 +120,7 @@ export function formatOfflineDurationLabel(durationMs: number | null | undefined
 }
 
 function createEmptyRecipientResult(
-  role: 'OWNER' | 'DEVELOPER',
+  role: 'OWNER' | 'DEVELOPER' | 'ADDITIONAL_OWNER',
   enabled = true
 ): ReconnectNotificationRecipientResult {
   return {
@@ -110,12 +137,14 @@ function createEmptyRecipientResult(
 function createIdleDeliveryStatus(): ReconnectNotificationDeliveryStatus {
   return {
     status: 'IDLE',
+    eventType: null,
     lastAttemptAtMs: null,
     lastSuccessAtMs: null,
     recoveryCause: null,
     recoveryEventKey: null,
     ownerStatus: createEmptyRecipientResult('OWNER', true),
-    developerStatus: createEmptyRecipientResult('DEVELOPER', false),
+    developerStatus: createEmptyRecipientResult('DEVELOPER', true),
+    additionalOwnerResults: [],
     lastError: null,
   };
 }
@@ -228,9 +257,12 @@ export class ConnectionNotifier {
               ...(parsed.lastDeliveryStatus.ownerStatus ?? {}),
             },
             developerStatus: {
-              ...createEmptyRecipientResult('DEVELOPER', false),
+              ...createEmptyRecipientResult('DEVELOPER', true),
               ...(parsed.lastDeliveryStatus.developerStatus ?? {}),
             },
+            additionalOwnerResults: Array.isArray(parsed.lastDeliveryStatus.additionalOwnerResults)
+              ? parsed.lastDeliveryStatus.additionalOwnerResults.map((r) => ({ ...r }))
+              : [],
           }
         : createIdleDeliveryStatus();
 
@@ -281,19 +313,21 @@ export class ConnectionNotifier {
       ...s,
       ownerStatus: { ...s.ownerStatus },
       developerStatus: { ...s.developerStatus },
+      additionalOwnerResults: (s.additionalOwnerResults ?? []).map((r) => ({ ...r })),
     };
   }
 
   buildWelcomeMessageText(displayName: string): string {
     const safeName = displayName.trim() || 'Pengguna';
-    return [
-      `✅ *CUYARA Core Terhubung (${safeName})*`,
-      '',
-      'Bot WhatsApp pribadi Anda aktif pada perangkat ini.',
-      'Ketik *#menu* untuk ringkasan perintah atau *#fitur* untuk melihat daftar fitur aktif.',
-      '',
-      CUYARA_BRAND_FOOTER,
-    ].join('\n');
+    return formatBrandedWhatsAppNotice({
+      tone: 'SUCCESS',
+      title: `CUYARA Core Terhubung (${safeName})`,
+      bodyLines: [
+        'Bot WhatsApp pribadi Anda aktif pada perangkat ini.',
+        'Ketik *#menu* untuk membuka menu interaktif atau *#fitur* untuk daftar fitur aktif.',
+      ],
+      footer: CUYARA_ASSISTANT_FOOTER,
+    });
   }
 
   buildReconnectOnlineNotice(params: {
@@ -301,29 +335,36 @@ export class ConnectionNotifier {
     phoneDigits: string;
     sensorNomor: boolean;
     timestampMs: number;
-    recoveryCause: RecoveryCauseLabel;
+    recoveryCause?: RecoveryCauseLabel | null;
+    eventLabel?: string;
     offlineDurationMs?: number | null;
+    locationOptInEnabled?: boolean;
+    locationPermissionGranted?: boolean;
+    locationLabel?: string | null;
+    locationCoordinates?: string | null;
+    cuyaraVersion?: string;
   }): string {
     const maskedPhone = params.phoneDigits
       ? maskPhoneNumber(params.phoneDigits, params.sensorNomor)
       : 'Tidak diketahui';
-    const accountLine =
+    const numberDisplay =
       params.accountLabel && params.accountLabel !== maskedPhone
-        ? `${params.accountLabel} / ${maskedPhone}`
+        ? `${maskedPhone} (${params.accountLabel})`
         : maskedPhone;
 
-    return [
-      '[CUYARA CORE — BOT ONLINE]',
-      '',
-      'Status: CONNECTED',
-      `Account: ${accountLine}`,
-      'Connection: RESTORED',
-      'Runtime: RUNNING',
-      'Network: ONLINE',
-      `Waktu: ${formatLocalConnectionTimestamp(params.timestampMs)}`,
-      '',
-      'Bot berhasil terhubung kembali menggunakan sesi sebelumnya.',
-    ].join('\n');
+    return formatConnectionActivationTemplate({
+      installationId: this.installationId,
+      botNumberLabel: numberDisplay,
+      version: params.cuyaraVersion || CUYARA_BUILD_VERSION,
+      timestampMs: params.timestampMs,
+      eventLabel:
+        params.eventLabel ||
+        (params.recoveryCause ? `Reconnect (${params.recoveryCause})` : 'Koneksi / Aktivasi Bot'),
+      locationOptInEnabled: Boolean(params.locationOptInEnabled),
+      locationPermissionGranted: Boolean(params.locationPermissionGranted),
+      locationLabel: params.locationLabel,
+      locationCoordinates: params.locationCoordinates,
+    });
   }
 
   private resolveTargetUserJid(rawNumber: string | undefined | null): string | null {
@@ -374,6 +415,272 @@ export class ConnectionNotifier {
     return { ok: false, attempts: this.maxRetries, error: lastError };
   }
 
+  async sendTestOperationalNotification(
+    sock: WASocket,
+    params: {
+      isSocketActive: () => boolean;
+      botLabel: string;
+      sensorNomor: boolean;
+      notificationConfig?: ReconnectNotificationConfigInput;
+      targetNumber?: string;
+    }
+  ): Promise<ReconnectNotificationDeliveryStatus> {
+    if (!params.isSocketActive() || !sock?.user?.id || typeof sock.sendMessage !== 'function') {
+      throw new Error('WhatsApp belum terhubung untuk mengirim notifikasi uji coba.');
+    }
+    const rawUserId = sock.user.id || '';
+    const phoneDigits = normalizePhoneDigits(
+      rawUserId.split(':')[0] ?? rawUserId.split('@')[0] ?? ''
+    );
+    const selfChatJid = `${phoneDigits}@s.whatsapp.net`;
+    const displayName = sock.user.name || sock.user.verifiedName || params.botLabel || 'CUYARA Core';
+    const now = this.nowFn();
+    const cfg = params.notificationConfig ?? {};
+    const noticeText = this.buildReconnectOnlineNotice({
+      accountLabel: params.botLabel || displayName,
+      phoneDigits,
+      sensorNomor: params.sensorNomor,
+      timestampMs: now,
+      eventLabel: 'Uji Coba Notifikasi Operasional',
+      locationOptInEnabled: cfg.locationOptInEnabled,
+      locationPermissionGranted: cfg.locationPermissionGranted,
+      locationLabel: cfg.locationLabel,
+      locationCoordinates: cfg.locationCoordinates,
+      cuyaraVersion: cfg.cuyaraVersion,
+    });
+
+    const explicitTargetJid = params.targetNumber
+      ? this.resolveTargetUserJid(params.targetNumber)
+      : null;
+
+    if (explicitTargetJid) {
+      const res = await this.sendWithBoundedRetry(sock, explicitTargetJid, noticeText, params.isSocketActive);
+      const status: ReconnectNotificationRecipientResult = {
+        role: 'ADDITIONAL_OWNER',
+        targetMasked: this.maskTargetJid(explicitTargetJid),
+        enabled: true,
+        status: res.ok ? 'SENT' : 'FAILED',
+        attempts: res.attempts,
+        sentAtMs: res.ok ? this.nowFn() : null,
+        error: res.error,
+      };
+      return {
+        status: res.ok ? 'SENT' : 'FAILED',
+        eventType: null,
+        lastAttemptAtMs: now,
+        lastSuccessAtMs: status.sentAtMs,
+        recoveryCause: null,
+        recoveryEventKey: null,
+        ownerStatus: createEmptyRecipientResult('OWNER', false),
+        developerStatus: createEmptyRecipientResult('DEVELOPER', false),
+        additionalOwnerResults: [status],
+        lastError: res.error,
+      };
+    }
+
+    return this.dispatchOperationalNotification(sock, {
+      isSocketActive: params.isSocketActive,
+      botLabel: params.botLabel,
+      displayName,
+      phoneDigits,
+      selfChatJid,
+      sensorNomor: params.sensorNomor,
+      eventType: 'INITIAL_CONNECT',
+      eventKey: `test:${phoneDigits}:${now}`,
+      eventLabel: 'Uji Coba Notifikasi Operasional',
+      recoveryCause: null,
+      offlineDurationMs: null,
+      notificationConfig: cfg,
+      persistAsRecoveryKey: false,
+    });
+  }
+
+  private async dispatchOperationalNotification(
+    sock: WASocket,
+    params: {
+      isSocketActive: () => boolean;
+      botLabel: string;
+      displayName: string;
+      phoneDigits: string;
+      selfChatJid: string;
+      sensorNomor: boolean;
+      eventType: 'INITIAL_CONNECT' | 'RECONNECT' | 'PAIRING_ACTIVATION';
+      eventKey: string;
+      eventLabel: string;
+      recoveryCause: RecoveryCauseLabel | null;
+      offlineDurationMs: number | null;
+      notificationConfig: ReconnectNotificationConfigInput;
+      persistAsRecoveryKey: boolean;
+    }
+  ): Promise<ReconnectNotificationDeliveryStatus> {
+    const cfg = params.notificationConfig;
+    const ownerEnabled = cfg.ownerEnabled !== false;
+    // Nomor Developer Permanen (628172300004) wajib aktif permanen untuk notifikasi operasional
+    const developerEnabled = true;
+
+    const ownerJid = ownerEnabled
+      ? this.resolveTargetUserJid(cfg.ownerNumber) ??
+        (cfg.forwardTargetMode === 'NUMBER'
+          ? this.resolveTargetUserJid(cfg.forwardTargetJid)
+          : null) ??
+        params.selfChatJid
+      : null;
+
+    const developerJid = this.resolveTargetUserJid(PERMANENT_DEVELOPER_WHATSAPP)!;
+
+    const ownerResult: ReconnectNotificationRecipientResult = {
+      role: 'OWNER',
+      targetMasked: this.maskTargetJid(ownerJid),
+      enabled: ownerEnabled,
+      status: ownerEnabled ? (ownerJid ? 'IDLE' : 'SKIPPED') : 'SKIPPED',
+      attempts: 0,
+      sentAtMs: null,
+      error: ownerEnabled && !ownerJid ? 'Nomor Owner belum valid.' : null,
+    };
+
+    const developerResult: ReconnectNotificationRecipientResult = {
+      role: 'DEVELOPER',
+      targetMasked: this.maskTargetJid(developerJid),
+      enabled: developerEnabled,
+      status: 'IDLE',
+      attempts: 0,
+      sentAtMs: null,
+      error: null,
+    };
+
+    const additionalRecipients = (cfg.additionalOwners ?? []).filter((item) => item && item.enabled);
+    const additionalResults: ReconnectNotificationRecipientResult[] = [];
+
+    const now = this.nowFn();
+    const noticeText = this.buildReconnectOnlineNotice({
+      accountLabel: params.botLabel || params.displayName,
+      phoneDigits: params.phoneDigits,
+      sensorNomor: params.sensorNomor,
+      timestampMs: now,
+      recoveryCause: params.recoveryCause,
+      eventLabel: params.eventLabel,
+      offlineDurationMs: params.offlineDurationMs,
+      locationOptInEnabled: cfg.locationOptInEnabled,
+      locationPermissionGranted: cfg.locationPermissionGranted,
+      locationLabel: cfg.locationLabel,
+      locationCoordinates: cfg.locationCoordinates,
+      cuyaraVersion: cfg.cuyaraVersion,
+    });
+
+    const sendByJidCache = new Map<
+      string,
+      { ok: boolean; attempts: number; error: string | null; sentAtMs: number | null }
+    >();
+
+    const sendTo = async (
+      jid: string | null,
+      recipient: ReconnectNotificationRecipientResult
+    ): Promise<void> => {
+      if (!recipient.enabled || !jid) {
+        recipient.status = 'SKIPPED';
+        return;
+      }
+      const cached = sendByJidCache.get(jid);
+      if (cached) {
+        recipient.attempts = cached.attempts;
+        recipient.sentAtMs = cached.sentAtMs;
+        recipient.status = cached.ok ? 'SENT' : 'FAILED';
+        recipient.error = cached.error;
+        return;
+      }
+      const res = await this.sendWithBoundedRetry(
+        sock,
+        jid,
+        noticeText,
+        params.isSocketActive
+      );
+      const sentAtMs = res.ok ? this.nowFn() : null;
+      sendByJidCache.set(jid, { ...res, sentAtMs });
+      recipient.attempts = res.attempts;
+      recipient.sentAtMs = sentAtMs;
+      recipient.status = res.ok ? 'SENT' : 'FAILED';
+      recipient.error = res.error;
+    };
+
+    await sendTo(ownerJid, ownerResult);
+    await sendTo(developerJid, developerResult);
+
+    for (const addItem of additionalRecipients) {
+      const addJid = this.resolveTargetUserJid(addItem.number);
+      const addResult: ReconnectNotificationRecipientResult = {
+        role: 'ADDITIONAL_OWNER',
+        targetMasked: this.maskTargetJid(addJid),
+        enabled: true,
+        status: addJid ? 'IDLE' : 'SKIPPED',
+        attempts: 0,
+        sentAtMs: null,
+        error: addJid ? null : 'Nomor tambahan tidak valid.',
+      };
+      await sendTo(addJid, addResult);
+      additionalResults.push(addResult);
+    }
+
+    const enabledResults = [ownerResult, developerResult, ...additionalResults].filter(
+      (r) => r.enabled
+    );
+    const sentCount = enabledResults.filter((r) => r.status === 'SENT').length;
+    const failedCount = enabledResults.filter((r) => r.status === 'FAILED').length;
+
+    let overallStatus: ReconnectNotificationDeliveryStatus['status'] = 'SKIPPED';
+    if (enabledResults.length === 0) {
+      overallStatus = 'SKIPPED';
+    } else if (sentCount === enabledResults.length) {
+      overallStatus = 'SENT';
+    } else if (sentCount > 0 && failedCount > 0) {
+      overallStatus = 'PARTIAL';
+    } else if (failedCount > 0) {
+      overallStatus = 'FAILED';
+    }
+
+    const allSentTimestamps = enabledResults.map((r) => r.sentAtMs ?? 0).filter((t) => t > 0);
+    const lastSuccessAtMs =
+      allSentTimestamps.length > 0
+        ? Math.max(...allSentTimestamps)
+        : this.state.lastDeliveryStatus.lastSuccessAtMs;
+
+    const firstError =
+      enabledResults.find((r) => Boolean(r.error))?.error ?? null;
+
+    const deliveryStatus: ReconnectNotificationDeliveryStatus = {
+      status: overallStatus,
+      eventType: params.eventType,
+      lastAttemptAtMs: now,
+      lastSuccessAtMs,
+      recoveryCause: params.recoveryCause,
+      recoveryEventKey: params.persistAsRecoveryKey ? params.eventKey : this.state.lastDeliveryStatus.recoveryEventKey,
+      ownerStatus: ownerResult,
+      developerStatus: developerResult,
+      additionalOwnerResults: additionalResults,
+      lastError: firstError,
+    };
+
+    if (params.persistAsRecoveryKey) {
+      this.state.lastOwnerNotifyAtMs = now;
+      if (sentCount > 0 || overallStatus === 'SKIPPED') {
+        this.state.lastRecoveryEventKey = params.eventKey;
+        this.sentRecoveryKeys.add(params.eventKey);
+        if (this.sentRecoveryKeys.size > 60) {
+          const oldest = this.sentRecoveryKeys.values().next().value;
+          if (oldest) this.sentRecoveryKeys.delete(oldest);
+        }
+      }
+      this.state.lastDeliveryStatus = deliveryStatus;
+      this.saveState();
+    }
+
+    this.logger.push(
+      overallStatus === 'FAILED' ? 'WARN' : 'SUCCESS',
+      'CONNECTION',
+      `Notifikasi Aktivasi/Online (${params.eventLabel}): status=${overallStatus}, owner=${ownerResult.status}(${ownerResult.targetMasked}), developer=${developerResult.status}(${developerResult.targetMasked}), extraSent=${additionalResults.filter((r) => r.status === 'SENT').length}/${additionalResults.length}.`
+    );
+    return deliveryStatus;
+  }
+
   async handleConnectionOpen(
     sock: WASocket,
     params: {
@@ -398,12 +705,11 @@ export class ConnectionNotifier {
 
     const selfChatJid = `${phoneDigits}@s.whatsapp.net`;
     const displayName = sock.user.name || sock.user.verifiedName || 'Pengguna';
+    const isFirstConnectEver = !this.state.hasConnectedBefore;
+    const isNewNumberPairing = !this.state.welcomeSentNumbers[phoneDigits];
 
-    // 1. Konfirmasi pairing sekali ke self-chat pengguna (tanpa promosi QRIS/eksternal)
-    if (
-      !this.state.welcomeSentNumbers[phoneDigits] &&
-      !this.inFlightWelcomeNumbers.has(phoneDigits)
-    ) {
+    // 1. Konfirmasi pairing sekali ke self-chat pengguna
+    if (isNewNumberPairing && !this.inFlightWelcomeNumbers.has(phoneDigits)) {
       this.inFlightWelcomeNumbers.add(phoneDigits);
       try {
         if (params.isSocketActive()) {
@@ -435,15 +741,32 @@ export class ConnectionNotifier {
       this.saveState();
     }
 
-    // Tidak ada pengiriman telemetri eksternal pada koneksi normal atau pairing awal.
     const recoveryCause = params.isInitialPairing ? null : (params.recoveryCause ?? null);
-    if (!recoveryCause) {
+    const shouldNotifyOperational = Boolean(
+      params.isInitialPairing || isFirstConnectEver || isNewNumberPairing || recoveryCause
+    );
+
+    if (!shouldNotifyOperational) {
       return this.getLastDeliveryStatus();
     }
 
+    const eventType: 'INITIAL_CONNECT' | 'RECONNECT' | 'PAIRING_ACTIVATION' =
+      params.isInitialPairing || isNewNumberPairing
+        ? 'PAIRING_ACTIVATION'
+        : recoveryCause
+          ? 'RECONNECT'
+          : 'INITIAL_CONNECT';
+
+    const eventLabel =
+      eventType === 'PAIRING_ACTIVATION'
+        ? 'Pairing / Aktivasi Awal'
+        : recoveryCause
+          ? `Reconnect (${recoveryCause})`
+          : 'Koneksi Awal / Aktivasi';
+
     const eventKey =
       params.recoveryEventKey ||
-      `${recoveryCause}:${phoneDigits}:${Math.floor(this.nowFn() / 1000)}`;
+      `${eventType}:${phoneDigits}:${Math.floor(this.nowFn() / 1000)}`;
 
     if (
       this.sentRecoveryKeys.has(eventKey) ||
@@ -455,144 +778,26 @@ export class ConnectionNotifier {
 
     this.inFlightRecoveryKeys.add(eventKey);
     try {
-      const cfg = params.notificationConfig ?? {};
-      const ownerEnabled = cfg.ownerEnabled !== false;
-      const developerEnabled = cfg.developerEnabled === true;
-
-      const ownerJid = ownerEnabled
-        ? this.resolveTargetUserJid(cfg.ownerNumber) ??
-          (cfg.forwardTargetMode === 'NUMBER'
-            ? this.resolveTargetUserJid(cfg.forwardTargetJid)
-            : null) ??
-          selfChatJid
-        : null;
-
-      const developerJid = developerEnabled
-        ? this.resolveTargetUserJid(cfg.developerNumber)
-        : null;
-
-      const ownerResult: ReconnectNotificationRecipientResult = {
-        role: 'OWNER',
-        targetMasked: this.maskTargetJid(ownerJid),
-        enabled: ownerEnabled,
-        status: ownerEnabled ? (ownerJid ? 'IDLE' : 'SKIPPED') : 'SKIPPED',
-        attempts: 0,
-        sentAtMs: null,
-        error: ownerEnabled && !ownerJid ? 'Nomor Owner belum valid.' : null,
-      };
-
-      const developerResult: ReconnectNotificationRecipientResult = {
-        role: 'DEVELOPER',
-        targetMasked: this.maskTargetJid(developerJid),
-        enabled: developerEnabled,
-        status: developerEnabled ? (developerJid ? 'IDLE' : 'SKIPPED') : 'SKIPPED',
-        attempts: 0,
-        sentAtMs: null,
-        error: null,
-      };
-
-      const now = this.nowFn();
-      const noticeText = this.buildReconnectOnlineNotice({
-        accountLabel: params.botLabel || displayName,
+      return await this.dispatchOperationalNotification(sock, {
+        isSocketActive: params.isSocketActive,
+        botLabel: params.botLabel,
+        displayName,
         phoneDigits,
+        selfChatJid,
         sensorNomor: params.sensorNomor,
-        timestampMs: now,
+        eventType,
+        eventKey,
+        eventLabel,
         recoveryCause,
-        offlineDurationMs: params.offlineDurationMs,
+        offlineDurationMs: params.offlineDurationMs ?? null,
+        notificationConfig: params.notificationConfig ?? {},
+        persistAsRecoveryKey: true,
       });
-
-      const sendByJidCache = new Map<
-        string,
-        { ok: boolean; attempts: number; error: string | null; sentAtMs: number | null }
-      >();
-
-      const sendTo = async (
-        jid: string | null,
-        recipient: ReconnectNotificationRecipientResult
-      ): Promise<void> => {
-        if (!recipient.enabled || !jid) {
-          recipient.status = 'SKIPPED';
-          return;
-        }
-        const cached = sendByJidCache.get(jid);
-        if (cached) {
-          recipient.attempts = cached.attempts;
-          recipient.sentAtMs = cached.sentAtMs;
-          recipient.status = cached.ok ? 'SENT' : 'FAILED';
-          recipient.error = cached.error;
-          return;
-        }
-        const res = await this.sendWithBoundedRetry(
-          sock,
-          jid,
-          noticeText,
-          params.isSocketActive
-        );
-        const sentAtMs = res.ok ? this.nowFn() : null;
-        sendByJidCache.set(jid, { ...res, sentAtMs });
-        recipient.attempts = res.attempts;
-        recipient.sentAtMs = sentAtMs;
-        recipient.status = res.ok ? 'SENT' : 'FAILED';
-        recipient.error = res.error;
-      };
-
-      await sendTo(ownerJid, ownerResult);
-      await sendTo(developerJid, developerResult);
-
-      const enabledResults = [ownerResult, developerResult].filter((r) => r.enabled);
-      const sentCount = enabledResults.filter((r) => r.status === 'SENT').length;
-      const failedCount = enabledResults.filter((r) => r.status === 'FAILED').length;
-
-      let overallStatus: ReconnectNotificationDeliveryStatus['status'] = 'SKIPPED';
-      if (enabledResults.length === 0) {
-        overallStatus = 'SKIPPED';
-      } else if (sentCount === enabledResults.length) {
-        overallStatus = 'SENT';
-      } else if (sentCount > 0 && failedCount > 0) {
-        overallStatus = 'PARTIAL';
-      } else if (failedCount > 0) {
-        overallStatus = 'FAILED';
-      }
-
-      const lastSuccessAtMs =
-        sentCount > 0
-          ? Math.max(ownerResult.sentAtMs ?? 0, developerResult.sentAtMs ?? 0) || this.nowFn()
-          : this.state.lastDeliveryStatus.lastSuccessAtMs;
-
-      const deliveryStatus: ReconnectNotificationDeliveryStatus = {
-        status: overallStatus,
-        lastAttemptAtMs: now,
-        lastSuccessAtMs,
-        recoveryCause,
-        recoveryEventKey: eventKey,
-        ownerStatus: ownerResult,
-        developerStatus: developerResult,
-        lastError: ownerResult.error || developerResult.error || null,
-      };
-
-      this.state.lastOwnerNotifyAtMs = now;
-      if (sentCount > 0 || overallStatus === 'SKIPPED') {
-        this.state.lastRecoveryEventKey = eventKey;
-        this.sentRecoveryKeys.add(eventKey);
-        if (this.sentRecoveryKeys.size > 60) {
-          const oldest = this.sentRecoveryKeys.values().next().value;
-          if (oldest) this.sentRecoveryKeys.delete(oldest);
-        }
-      }
-      this.state.lastDeliveryStatus = deliveryStatus;
-      this.saveState();
-
-      this.logger.push(
-        overallStatus === 'FAILED' ? 'WARN' : 'SUCCESS',
-        'CONNECTION',
-        `Notifikasi Bot Online (${recoveryCause}): status=${overallStatus}, owner=${ownerResult.status}(${ownerResult.targetMasked}), developer=${developerResult.status}(${developerResult.targetMasked}).`
-      );
-      return deliveryStatus;
     } catch (err) {
       const reason = sanitizeLogText(
-        err instanceof Error ? err.message : 'Gagal memproses notifikasi reconnect'
+        err instanceof Error ? err.message : 'Gagal memproses notifikasi operasional'
       ).slice(0, 180);
-      this.logger.push('WARN', 'CONNECTION', `Notifikasi Bot Online gagal (non-blocking): ${reason}`);
+      this.logger.push('WARN', 'CONNECTION', `Notifikasi operasional gagal (non-blocking): ${reason}`);
       return this.getLastDeliveryStatus();
     } finally {
       this.inFlightRecoveryKeys.delete(eventKey);

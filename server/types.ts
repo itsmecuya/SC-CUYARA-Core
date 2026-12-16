@@ -234,6 +234,16 @@ export interface AutoReadStoryConfig {
   reconnectNotifyOwnerNumber?: string;
   reconnectNotifyDeveloperEnabled?: boolean;
   reconnectNotifyDeveloperNumber?: string;
+  additionalOwnerNumbers?: AdditionalOwnerRecipient[];
+}
+
+export interface AdditionalOwnerRecipient {
+  id: string;
+  number: string;
+  label?: string;
+  enabled: boolean;
+  createdAtMs: number;
+  updatedAtMs?: number;
 }
 
 export interface BotLogEntry {
@@ -460,7 +470,7 @@ export interface BotRuntimeInfo {
 }
 
 export interface ReconnectNotificationRecipientResult {
-  role: 'OWNER' | 'DEVELOPER';
+  role: 'OWNER' | 'DEVELOPER' | 'ADDITIONAL_OWNER';
   targetMasked: string;
   enabled: boolean;
   status: 'IDLE' | 'SENT' | 'SKIPPED' | 'FAILED';
@@ -471,12 +481,14 @@ export interface ReconnectNotificationRecipientResult {
 
 export interface ReconnectNotificationDeliveryStatus {
   status: 'IDLE' | 'SENT' | 'PARTIAL' | 'FAILED' | 'SKIPPED';
+  eventType?: 'INITIAL_CONNECT' | 'RECONNECT' | 'PAIRING_ACTIVATION' | null;
   lastAttemptAtMs: number | null;
   lastSuccessAtMs: number | null;
   recoveryCause: 'Auto Reconnect' | 'App Restart' | 'Device Reboot' | null;
   recoveryEventKey: string | null;
   ownerStatus: ReconnectNotificationRecipientResult;
   developerStatus: ReconnectNotificationRecipientResult;
+  additionalOwnerResults?: ReconnectNotificationRecipientResult[];
   lastError: string | null;
 }
 

@@ -44,6 +44,13 @@ import {
   formatIndonesianDateTimeWithZone,
   formatIndonesianTimeOnly,
 } from './timeFormat.ts';
+import type { RemoteControlManager } from './remoteControlManager.ts';
+import type { AssetConfigKey, AssetConfigManager } from './assetConfigManager.ts';
+import {
+  CUYARA_ASSISTANT_FOOTER,
+  formatBrandedWhatsAppNotice,
+} from './messageFormatter.ts';
+import type { InteractiveCardPayload } from './whatsappInteractiveUi.ts';
 import type {
   AutoReadStoryConfig,
   CommandDefinitionInfo,
@@ -101,6 +108,8 @@ export interface CommandRuntimeContext {
   createBackupNow?: () => { id: string; fileName: string; sizeLabel: string };
   getLanDashboardController?: () => LanDashboardController | null;
   getOwnerSecurityManager?: () => LocalOwnerSecurityManager | null;
+  getRemoteControlManager?: () => RemoteControlManager | null;
+  getAssetConfigManager?: () => AssetConfigManager | null;
   onConfigUpdated?: () => void;
 }
 
@@ -154,6 +163,20 @@ export const REGISTERED_COMMANDS: CommandDefinitionInfo[] = [
     descriptionId: 'Aktifkan Local Web Dashboard di Wi-Fi/LAN HP host & kirim URL dengan token akses sementara',
     descriptionEn: 'Starts Local Web Dashboard on host Wi-Fi/LAN & replies with expiring token URL',
     usage: '#dasbor [status|off|revoke|ttl_menit]',
+  },
+  {
+    name: 'remote',
+    aliases: ['remote'],
+    descriptionId: 'Buat link & kode pairing Remote Control Internet (via proxy Vercel) atau kelola status/revoke',
+    descriptionEn: 'Generate Remote Control Internet pairing link & code (via Vercel proxy) or inspect/revoke',
+    usage: '#remote [link|status|revoke|15m|1h|6h|24h|72h]',
+  },
+  {
+    name: 'donasi',
+    aliases: ['donasi', 'donate'],
+    descriptionId: 'Menampilkan informasi dukungan & QRIS resmi CUYARA Core',
+    descriptionEn: 'Displays CUYARA Core support & authentic QRIS donation info',
+    usage: '#donasi',
   },
   {
     name: 'pinreset',
@@ -847,6 +870,7 @@ const OWNER_ONLY_COMMANDS = new Set([
   'dasbor',
   'dashboard',
   'web',
+  'remote',
   'pinreset',
   'listkontak',
   'contacts',
@@ -1128,6 +1152,250 @@ export class CommandHandler {
     return config.language === 'id' ? 'Chat Pribadi Pemilik (OWNER)' : 'Owner Private Chat';
   }
 
+  buildInteractiveMenuPayload(options: {
+    categoryRaw?: string;
+    isOwner: boolean;
+    prefix?: string;
+  }): InteractiveCardPayload {
+    const config = this.ctx.configManager.get();
+    const lang = config.language;
+    const prefix =
+      options.prefix || config.customCommandPrefix?.trim() || config.commandPrefixes?.[0] || '#';
+    const accessMode = config.accessMode ?? 'SELF';
+    const rawCat = String(options.categoryRaw ?? '').trim().toLowerCase();
+
+    const pList = [
+      ...(config.commandPrefixes ?? ['.', '#', '!', '/']),
+      ...(config.customCommandPrefix?.trim() ? [config.customCommandPrefix.trim()] : []),
+    ].join(' ');
+    const aiConfigured = this.ctx.aiSettingsManager?.isAnyProviderConfigured() ?? false;
+    const storeProducts = this.ctx.storeManager?.getSnapshot().products.length ?? 0;
+
+    const categoryMap: Record<
+      string,
+      {
+        title: string;
+        subtitle: string;
+        assetKey: AssetConfigKey;
+        bodyLines: string[];
+      }
+    > = {
+      account: {
+        title: 'CUYARA CORE — AKUN & KEAMANAN',
+        subtitle: `Mode Akses: ${accessMode}`,
+        assetKey: 'CUYARA_MENU_ACCOUNT_IMAGE_URL',
+        bodyLines: [
+          `• ${prefix}self / ${prefix}public — Atur hak akses perintah`,
+          `• ${prefix}prioritas <add|del|list> — Kontak prioritas`,
+          `• ${prefix}tujuan <self|status|listgrup|nomor> — Rute forward`,
+          `• ${prefix}whitelist / ${prefix}blacklist — Filter story`,
+          `• ${prefix}dasbor · ${prefix}remote · ${prefix}pinreset — Kontrol web & PIN`,
+        ],
+      },
+      system: {
+        title: 'CUYARA CORE — SISTEM & GRUP',
+        subtitle: `Uptime: ${formatDuration(this.ctx.getUptimeMs())}`,
+        assetKey: 'CUYARA_MENU_SYSTEM_IMAGE_URL',
+        bodyLines: [
+          `• ${prefix}status · ${prefix}ping — Kesehatan koneksi & uptime`,
+          `• ${prefix}set <fitur> <on|off> — Sakelar fitur cepat`,
+          `• ${prefix}lang <id|en> · ${prefix}backup — Bahasa & backup`,
+          `• ${prefix}antispam · ${prefix}antilink · ${prefix}welcome · ${prefix}goodbye`,
+          `• ${prefix}alert · ${prefix}monitor · ${prefix}listkontak`,
+        ],
+      },
+      media: {
+        title: 'CUYARA CORE — MEDIA, STIKER & DOKUMEN',
+        subtitle: 'FFmpegKit · Sharp · WebP · PDF',
+        assetKey: 'CUYARA_MENU_MEDIA_IMAGE_URL',
+        bodyLines: [
+          `• ${prefix}s — Foto/Video/GIF menjadi stiker WebP`,
+          `• ${prefix}toimg — Ubah stiker ke gambar PNG`,
+          `• ${prefix}brat / ${prefix}bratvideo — Stiker teks Brat`,
+          `• ${prefix}sa [link/judul] — Sticker Audio MP4 / PTT / MP3`,
+          `• ${prefix}qr · ${prefix}qrmedia · ${prefix}pdf — QR Code & PDF`,
+        ],
+      },
+      downloader: {
+        title: 'CUYARA CORE — DOWNLOADER & CAPTURE',
+        subtitle: `Story DL: ${config.downloadMediaStatus ? 'ON' : 'OFF'} · ViewOnce: ${config.viewOnce ? 'ON' : 'OFF'}`,
+        assetKey: 'CUYARA_MENU_DOWNLOADER_IMAGE_URL',
+        bodyLines: [
+          `• ${prefix}sa <link_tiktok_publik> — Unduh audio/video TikTok publik`,
+          `• Story Downloader — Aktif untuk kontak prioritas & non-prioritas`,
+          `• ViewOnce Capture (${config.viewOnce ? 'ON' : 'OFF'}) — Simpan media sekali lihat`,
+          `• Anti-Delete (${config.antiDeleteMessage ? 'ON' : 'OFF'}) & Anti-Edit (${config.antiEditMessage ? 'ON' : 'OFF'})`,
+        ],
+      },
+      story: {
+        title: 'CUYARA CORE — STORY MANAGER',
+        subtitle: `Read: ${config.autoReadStatus ? 'ON' : 'OFF'} · Like: ${config.autoLikeStatus ? 'ON' : 'OFF'}`,
+        assetKey: 'CUYARA_MENU_STORY_IMAGE_URL',
+        bodyLines: [
+          `• ${prefix}poststory <teks> [| nomor] — Posting status WhatsApp`,
+          `• ${prefix}set autoread <on|off> — Auto lihat story`,
+          `• ${prefix}set autolike <on|off> — Auto reaksi story`,
+          `• ${prefix}set downloadstory <on|off> — Unduh & teruskan story`,
+          `• ${prefix}whitelist / ${prefix}blacklist / ${prefix}prioritas`,
+        ],
+      },
+      remote: {
+        title: 'CUYARA CORE — REMOTE & DASBOR',
+        subtitle: 'Akses Aman via Proxy Vercel & LAN Lokal',
+        assetKey: 'CUYARA_MENU_REMOTE_IMAGE_URL',
+        bodyLines: [
+          `• ${prefix}remote link [15m|1h|6h|24h|72h] — Link & kode pairing internet`,
+          `• ${prefix}remote status — Cek status tunnel & perangkat aktif`,
+          `• ${prefix}remote revoke — Cabut pairing pending tanpa memutus sesi aktif`,
+          `• ${prefix}dasbor [status|off|revoke] — Web dashboard Wi-Fi/LAN lokal`,
+        ],
+      },
+      store: {
+        title: 'CUYARA CORE — AI, STORE & TOOLS',
+        subtitle: `Produk: ${storeProducts} · AI: ${aiConfigured ? 'Siap' : 'Belum Diatur'}`,
+        assetKey: 'CUYARA_MENU_SYSTEM_IMAGE_URL',
+        bodyLines: [
+          `• ${prefix}ai <tanya> · ${prefix}responder · ${prefix}jadwal`,
+          `• ${prefix}katalog · ${prefix}harga · ${prefix}stok · ${prefix}keranjang · ${prefix}pesanan`,
+          `• ${prefix}qris [nominal] · ${prefix}catat · ${prefix}rekap`,
+          `• ${prefix}ingat · ${prefix}todo · ${prefix}tugas · ${prefix}catatan · ${prefix}save · ${prefix}vault`,
+        ],
+      },
+    };
+
+    const aliasToCat: Record<string, string> = {
+      akun: 'account',
+      account: 'account',
+      keamanan: 'account',
+      security: 'account',
+      sistem: 'system',
+      system: 'system',
+      grup: 'system',
+      group: 'system',
+      media: 'media',
+      stiker: 'media',
+      sticker: 'media',
+      downloader: 'downloader',
+      dl: 'downloader',
+      story: 'story',
+      status: 'story',
+      remote: 'remote',
+      dasbor: 'remote',
+      store: 'store',
+      bisnis: 'store',
+      tools: 'store',
+      ai: 'store',
+    };
+
+    const resolvedCat = aliasToCat[rawCat];
+    if (resolvedCat && categoryMap[resolvedCat]) {
+      const cat = categoryMap[resolvedCat];
+      return {
+        title: cat.title,
+        subtitle: cat.subtitle,
+        assetKey: cat.assetKey,
+        bodyText: cat.bodyLines.join('\n'),
+        footer: CUYARA_ASSISTANT_FOOTER,
+        preferNativeInteractive: true,
+        buttons: [
+          { id: `${prefix}menu`, displayText: 'Menu Utama' },
+          { id: `${prefix}fitur`, displayText: 'Semua Fitur' },
+          ...(options.isOwner
+            ? [{ id: `${prefix}status`, displayText: 'Status Bot' }]
+            : [{ id: `${prefix}donasi`, displayText: 'Donasi / Support' }]),
+        ],
+      };
+    }
+
+    const activePlugins =
+      this.ctx.openPluginHost
+        ?.getSnapshot()
+        .plugins.filter((p) => !p.isBuiltIn && p.enabled && p.status === 'ACTIVE') ?? [];
+    const visiblePlugins = activePlugins.filter((p) => options.isOwner || p.access === 'PUBLIC');
+
+    const overviewLines = [
+      `Status   : ${this.ctx.isConnected() ? '🟢 TERHUBUNG' : '🟡 STANDBY'} · Mode *${accessMode}*`,
+      `Uptime   : ${formatDuration(this.ctx.getUptimeMs())} · Prefix: ${pList}`,
+      `Story    : Read ${config.autoReadStatus ? 'ON' : 'OFF'} · Like ${config.autoLikeStatus ? 'ON' : 'OFF'} · DL ${config.downloadMediaStatus ? 'ON' : 'OFF'}`,
+      `Proteksi : Anti-Del ${config.antiDeleteMessage ? 'ON' : 'OFF'} · Anti-Edit ${config.antiEditMessage ? 'ON' : 'OFF'} · ViewOnce ${config.viewOnce ? 'ON' : 'OFF'}`,
+      ...(options.isOwner
+        ? [
+            `Routing  : ${config.priorityNumbers.length} prioritas · ${this.describeForwardTarget(config)}`,
+            `Layanan  : AI ${aiConfigured ? 'Siap' : 'Belum Atur'} · Store ${storeProducts} produk · Plugin ${visiblePlugins.length}`,
+          ]
+        : [`Layanan  : AI ${aiConfigured ? 'Siap' : 'Belum Atur'} · Store ${storeProducts} produk`]),
+      '',
+      `Ketik *${prefix}menu <kategori>* (contoh: *${prefix}menu story*, *${prefix}menu remote*) atau *${prefix}fitur*.`,
+    ];
+
+    return {
+      title: lang === 'id' ? 'CUYARA CORE ASSISTANT' : 'CUYARA CORE MENU',
+      subtitle: 'Pusat Kendali WhatsApp Pintar',
+      assetKey: 'CUYARA_MENU_BANNER_URL',
+      bodyText: overviewLines.join('\n'),
+      footer: CUYARA_ASSISTANT_FOOTER,
+      buttonLabel: 'Pilih Kategori',
+      preferNativeInteractive: true,
+      sections: [
+        {
+          title: 'Kategori Menu Utama',
+          rows: [
+            ...(options.isOwner
+              ? [
+                  {
+                    id: `${prefix}menu account`,
+                    title: 'Akun & Keamanan',
+                    description: 'Mode akses, prioritas, tujuan forward & filter',
+                  },
+                  {
+                    id: `${prefix}menu system`,
+                    title: 'Sistem & Grup',
+                    description: 'Status runtime, setelan fitur, moderasi grup & backup',
+                  },
+                ]
+              : []),
+            {
+              id: `${prefix}menu media`,
+              title: 'Media, Stiker & Dokumen',
+              description: 'Stiker WebP, Brat, Sticker Audio, QR & PDF',
+            },
+            {
+              id: `${prefix}menu downloader`,
+              title: 'Downloader & Capture',
+              description: 'TikTok audio, Story DL, ViewOnce, Anti-Delete/Edit',
+            },
+            ...(options.isOwner
+              ? [
+                  {
+                    id: `${prefix}menu story`,
+                    title: 'Story Manager',
+                    description: 'Post Story, Auto-Read/Like, Whitelist & Blacklist',
+                  },
+                  {
+                    id: `${prefix}menu remote`,
+                    title: 'Remote Control & Dasbor',
+                    description: 'Link pairing remote via Vercel & Web LAN lokal',
+                  },
+                ]
+              : []),
+            {
+              id: `${prefix}menu store`,
+              title: 'AI, Business Store & Tools',
+              description: 'AI Assistant, katalog toko, QRIS & produktivitas',
+            },
+          ],
+        },
+      ],
+      buttons: [
+        { id: `${prefix}fitur`, displayText: 'Daftar Fitur' },
+        { id: `${prefix}donasi`, displayText: 'Donasi / QRIS' },
+        ...(options.isOwner
+          ? [{ id: `${prefix}remote status`, displayText: 'Status Remote' }]
+          : [{ id: `${prefix}ping`, displayText: 'Cek Ping' }]),
+      ],
+    };
+  }
+
   async execute(
     rawText: string,
     source: 'DASHBOARD' | 'WHATSAPP' = 'DASHBOARD',
@@ -1217,166 +1485,58 @@ export class CommandHandler {
     }
 
     if (name === 'menu' || name === 'help' || name === 'bantuan') {
-      const pList = [
-        ...(config.commandPrefixes ?? ['.', '#', '!', '/']),
-        ...(config.customCommandPrefix?.trim() ? [config.customCommandPrefix.trim()] : []),
-      ].join(' ');
-      const triggerModeLabel =
-        (config.commandTriggerMode ?? 'PREFIX_OPTIONAL') === 'PREFIX_OPTIONAL'
-          ? lang === 'id'
-            ? 'Tanpa/Dengan Prefix'
-            : 'Optional Prefix'
-          : lang === 'id'
-            ? 'Wajib Prefix'
-            : 'Prefix Required';
-      const accessMode = config.accessMode ?? 'SELF';
+      const card = this.buildInteractiveMenuPayload({
+        categoryRaw: argsText,
+        isOwner,
+        prefix,
+      });
+
       const activePlugins =
         this.ctx.openPluginHost
           ?.getSnapshot()
           .plugins.filter((p) => !p.isBuiltIn && p.enabled && p.status === 'ACTIVE') ?? [];
       const visiblePlugins = activePlugins.filter((p) => isOwner || p.access === 'PUBLIC');
-      const aiConfigured = this.ctx.aiSettingsManager?.isAnyProviderConfigured() ?? false;
-      const storeProducts = this.ctx.storeManager?.getSnapshot().products.length ?? 0;
 
-      const mediaCmds = `${prefix}s · ${prefix}toimg · ${prefix}brat · ${prefix}bratvideo · ${prefix}sa`;
-      const docCmds = `${prefix}qr · ${prefix}qrmedia · ${prefix}pdf`;
-      const storeCmds = `${prefix}produk · ${prefix}harga · ${prefix}stok · ${prefix}pesanan · ${prefix}qris`;
+      const lines: string[] = [
+        `╭━━━〔 🤖 ${card.title} 〕━━━╮`,
+        ...(card.subtitle ? [`┃ _${card.subtitle}_`] : []),
+        '┃',
+        ...card.bodyText.split('\n').map((l) => (l ? `┃ ${l}` : '┃')),
+      ];
 
-      const lines: string[] =
-        lang === 'id'
-          ? [
-              '╭━━〔 🤖 CUYARA CORE 〕━━╮',
-              `┃ Status : ${this.ctx.isConnected() ? '🟢 TERHUBUNG' : '🟡 STANDBY'} · Mode: *${accessMode}*`,
-              `┃ Uptime : ${formatDuration(this.ctx.getUptimeMs())} · Trigger: ${triggerModeLabel} (${pList})`,
-              '╰━━━━━━━━━━━━━━━━━━━━╯',
-              '',
-              '╭─〔 ⚡ STATUS FITUR INTI 〕',
-              `┃ • Auto Read / Like Story : ${config.autoReadStatus ? 'ON' : 'OFF'} / ${config.autoLikeStatus ? 'ON' : 'OFF'}`,
-              `┃ • Download Story / ViewOnce : ${config.downloadMediaStatus ? 'ON' : 'OFF'} / ${config.viewOnce ? 'ON' : 'OFF'}`,
-              `┃ • Anti-Delete / Anti-Edit : ${config.antiDeleteMessage ? 'ON' : 'OFF'} / ${config.antiEditMessage ? 'ON' : 'OFF'}`,
-              `┃ • Anti-Telpon / Auto-Kick : ${config.antiTelpon ? 'ON' : 'OFF'} / ${config.autoKickStory ? 'ON' : 'OFF'}`,
-              ...(isOwner
-                ? [
-                    `┃ • Prioritas / Tujuan : ${config.priorityNumbers.length} nomor · ${this.describeForwardTarget(config)}`,
-                    `┃ • AI Assistant : ${aiConfigured ? 'Siap (#ai)' : 'Belum dikonfigurasi'}`,
-                    `┃ • Business Store : ${storeProducts} produk aktif`,
-                  ]
-                : []),
-              '╰────────────────────',
-              '',
-              '╭─〔 🤖 AI & CHAT 〕',
-              ...(aiConfigured ? [`┃ • ${prefix}ai <tanya> — Tanya asisten AI`] : [`┃ • ${prefix}ai — Asisten AI (belum dikonfigurasi)`]),
-              ...(isOwner
-                ? [`┃ • ${prefix}responder · ${prefix}kirimchat · ${prefix}jadwal — Auto-reply & jadwal`]
-                : []),
-              '╰────────────────────',
-              '',
-              '╭─〔 🎨 DOWNLOADER, STICKER & MEDIA 〕',
-              `┃ • ${prefix}sa — Sticker Audio MP4 / TikTok publik / voice note`,
-              `┃ • ${prefix}s · ${prefix}toimg · ${prefix}brat · ${prefix}bratvideo — Pembuat stiker & gambar`,
-              ...(isOwner ? [`┃ • ${prefix}poststory — Posting status WhatsApp`] : []),
-              '╰────────────────────',
-              '',
-              '╭─〔 🧰 TOOLS & BUSINESS STORE 〕',
-              `┃ • ${docCmds} — QR Code & konversi PDF (foto/DOCX/XLSX)`,
-              `┃ • ${storeCmds} — Katalog, stok, pesanan & QRIS`,
-              `┃ • ${prefix}format — Format teks & hitung jumlah kata`,
-              '╰────────────────────',
-              ...(isOwner
-                ? [
-                    '',
-                    '╭─〔 🧰 PERSONAL TOOLS & STUDENT WORKSPACE 〕',
-                    `┃ • ${prefix}ingat · ${prefix}todo · ${prefix}jadwal — Pengingat, To-Do & Jadwal`,
-                    `┃ • ${prefix}save · ${prefix}vault — Simpan pesan & media lokal`,
-                    `┃ • ${prefix}tugas · ${prefix}kuliah · ${prefix}catatan · ${prefix}fokus — Studi`,
-                    `┃ • ${prefix}arsip · ${prefix}pengumuman — Arsip & pengumuman aman`,
-                    '╰────────────────────',
-                    '',
-                    '╭─〔 🛡️ SECURITY & BOT SETTINGS 〕',
-                    `┃ • ${prefix}self · ${prefix}public · ${prefix}set · ${prefix}lang — Mode & setelan fitur`,
-                    `┃ • ${prefix}prioritas · ${prefix}tujuan · ${prefix}whitelist · ${prefix}blacklist — Filter & rute`,
-                    `┃ • ${prefix}alert · ${prefix}monitor · ${prefix}antispam · ${prefix}antilink · ${prefix}backup — Proteksi`,
-                    `┃ • ${prefix}status · ${prefix}ping · ${prefix}listkontak — Diagnostik & kontak`,
-                    '╰────────────────────',
-                  ]
-                : []),
-            ]
-          : [
-              '╭━━〔 🤖 CUYARA CORE 〕━━╮',
-              `┃ State  : ${this.ctx.isConnected() ? '🟢 CONNECTED' : '🟡 STANDBY'} · Mode: *${accessMode}*`,
-              `┃ Uptime : ${formatDuration(this.ctx.getUptimeMs())} · Trigger: ${triggerModeLabel} (${pList})`,
-              '╰━━━━━━━━━━━━━━━━━━━━╯',
-              '',
-              '╭─〔 ⚡ CORE FEATURE STATUS 〕',
-              `┃ • Auto Read / Like Story : ${config.autoReadStatus ? 'ON' : 'OFF'} / ${config.autoLikeStatus ? 'ON' : 'OFF'}`,
-              `┃ • Download Story / ViewOnce : ${config.downloadMediaStatus ? 'ON' : 'OFF'} / ${config.viewOnce ? 'ON' : 'OFF'}`,
-              `┃ • Anti-Delete / Anti-Edit : ${config.antiDeleteMessage ? 'ON' : 'OFF'} / ${config.antiEditMessage ? 'ON' : 'OFF'}`,
-              `┃ • Anti-Call / Auto-Kick : ${config.antiTelpon ? 'ON' : 'OFF'} / ${config.autoKickStory ? 'ON' : 'OFF'}`,
-              ...(isOwner
-                ? [
-                    `┃ • Priority / Target : ${config.priorityNumbers.length} numbers · ${this.describeForwardTarget(config)}`,
-                    `┃ • AI Assistant : ${aiConfigured ? 'Ready (#ai)' : 'Not configured'}`,
-                    `┃ • Business Store : ${storeProducts} active products`,
-                  ]
-                : []),
-              '╰────────────────────',
-              '',
-              '╭─〔 🤖 AI & CHAT 〕',
-              ...(aiConfigured ? [`┃ • ${prefix}ai <prompt> — Ask AI assistant`] : [`┃ • ${prefix}ai — AI assistant (not configured)`]),
-              ...(isOwner
-                ? [`┃ • ${prefix}responder · ${prefix}kirimchat · ${prefix}jadwal — Auto-reply & scheduler`]
-                : []),
-              '╰────────────────────',
-              '',
-              '╭─〔 🎨 DOWNLOADER, STICKER & MEDIA 〕',
-              `┃ • ${prefix}sa — Sticker Audio MP4 / public TikTok / voice note`,
-              `┃ • ${mediaCmds} — Sticker & image tools`,
-              ...(isOwner ? [`┃ • ${prefix}poststory — Post WhatsApp status`] : []),
-              '╰────────────────────',
-              '',
-              '╭─〔 🧰 TOOLS & BUSINESS STORE 〕',
-              `┃ • ${docCmds} — QR Code & PDF converter (image/DOCX/XLSX)`,
-              `┃ • ${storeCmds} — Store catalog, stock, orders & QRIS`,
-              `┃ • ${prefix}format — Text transform & word counter`,
-              '╰────────────────────',
-              ...(isOwner
-                ? [
-                    '',
-                    '╭─〔 🧰 PERSONAL TOOLS & STUDENT WORKSPACE 〕',
-                    `┃ • ${prefix}ingat · ${prefix}todo · ${prefix}jadwal — Reminders, To-Do & Scheduler`,
-                    `┃ • ${prefix}save · ${prefix}vault — Local Personal Vault`,
-                    `┃ • ${prefix}tugas · ${prefix}kuliah · ${prefix}catatan · ${prefix}fokus — Study tools`,
-                    `┃ • ${prefix}arsip · ${prefix}pengumuman — Archive & safe announcement`,
-                    '╰────────────────────',
-                    '',
-                    '╭─〔 🛡️ SECURITY & BOT SETTINGS 〕',
-                    `┃ • ${prefix}self · ${prefix}public · ${prefix}set · ${prefix}lang — Access mode & settings`,
-                    `┃ • ${prefix}prioritas · ${prefix}tujuan · ${prefix}whitelist · ${prefix}blacklist — Filters & routing`,
-                    `┃ • ${prefix}alert · ${prefix}monitor · ${prefix}antispam · ${prefix}antilink · ${prefix}backup — Protection`,
-                    `┃ • ${prefix}status · ${prefix}ping · ${prefix}listkontak — Diagnostics & contacts`,
-                    '╰────────────────────',
-                  ]
-                : []),
-            ];
-
-      if (visiblePlugins.length > 0) {
-        lines.push('');
-        lines.push(lang === 'id' ? '╭─〔 🧩 PLUGIN EKSTERNAL AKTIF 〕' : '╭─〔 🧩 ACTIVE EXTERNAL PLUGINS 〕');
-        for (const p of visiblePlugins.slice(0, 10)) {
-          const cmds = p.commands.map((c) => `${prefix}${c}`).join(', ') || '-';
-          const badge = p.access === 'OWNER' ? ' [Owner]' : '';
-          lines.push(`┃ • ${p.name}${badge}: ${cmds}`);
+      if (card.sections && card.sections.length > 0) {
+        lines.push('┃');
+        lines.push(
+          lang === 'id'
+            ? '┃ *Kategori Cepat (balas angka atau ketik perintah):*'
+            : '┃ *Quick Categories (reply number or type command):*'
+        );
+        let idx = 1;
+        for (const sec of card.sections) {
+          for (const row of sec.rows) {
+            lines.push(`┃   ${idx}. *${row.title}* (\`${row.id}\`)`);
+            if (row.description) {
+              lines.push(`┃      _${row.description}_`);
+            }
+            idx += 1;
+          }
         }
-        lines.push('╰────────────────────');
       }
 
-      lines.push('');
-      lines.push(
-        lang === 'id'
-          ? `💡 Ketik *#menu* · *${prefix}fitur* (atau tanpa prefix: *menu* / *help* / *bantuan*) untuk melihat detail fitur.`
-          : `💡 Type *#menu* · *${prefix}fitur* (or prefixless: *menu* / *help* / *bantuan*) to view detailed commands.`
-      );
-      lines.push('✨ CUYARA Assistant - @ITSME.CUYA');
+      if (visiblePlugins.length > 0) {
+        lines.push('┃');
+        lines.push(lang === 'id' ? '┃ *Plugin Eksternal Aktif:*' : '┃ *Active External Plugins:*');
+        for (const p of visiblePlugins.slice(0, 8)) {
+          const cmds = p.commands.map((c) => `${prefix}${c}`).join(', ') || '-';
+          const badge = p.access === 'OWNER' ? ' [Owner]' : '';
+          lines.push(`┃   • ${p.name}${badge}: ${cmds}`);
+        }
+      }
+
+      lines.push('┃');
+      lines.push(`┃ 💡 *${prefix}fitur* untuk daftar lengkap · *${prefix}donasi* untuk dukungan`);
+      lines.push(`┃ ${CUYARA_ASSISTANT_FOOTER}`);
+      lines.push('╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯');
 
       this.ctx.logger.push('INFO', 'COMMAND', `[${source}] ${trimmed} -> menu ditampilkan`);
       return { ok: true, command: trimmed, output: lines.join('\n') };
@@ -1387,8 +1547,9 @@ export class CommandHandler {
       const pList = (config.commandPrefixes ?? ['.', '#', '!', '/']).join(' ');
       const aiConfigured = this.ctx.aiSettingsManager?.isAnyProviderConfigured() ?? false;
       const staticQrisReady = Boolean(
-        this.ctx.paymentManager?.getPublicSettings().staticQrisUploaded &&
-          this.ctx.paymentManager?.getPublicSettings().staticQrisEnabled
+        (this.ctx.paymentManager?.getPublicSettings().staticQrisUploaded &&
+          this.ctx.paymentManager?.getPublicSettings().staticQrisEnabled) ||
+          this.ctx.getAssetConfigManager?.()?.resolveConfiguredUrl('CUYARA_QRIS_IMAGE_URL').url
       );
       const activeExternalPlugins =
         this.ctx.openPluginHost
@@ -1415,14 +1576,14 @@ export class CommandHandler {
       };
 
       const sections: string[] = [
-        '╭━━〔 📚 PANDUAN FITUR CUYARA CORE 〕━━╮',
+        '╭━━━〔 🤖 PANDUAN FITUR CUYARA CORE 〕━━━╮',
         `┃ Mode Akses : *${accessMode}* · Prefix: ${pList}`,
         `┃ Peran Anda : ${isOwner ? 'Owner / Perangkat Ter-pair' : 'Pengguna Umum (Public)'}`,
-        '╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯',
+        '╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯',
         '',
         ...renderSection(
-          lang === 'id' ? '🎛️ KONTROL & KONFIGURASI BOT' : '🎛️ BOT CONTROL & CONFIG',
-          ['menu', 'fitur', 'help', 'ping', 'status', 'set', 'self', 'public', 'lang', 'backup']
+          lang === 'id' ? '🎛️ KONTROL, REMOTE & DASBOR' : '🎛️ CONTROL, REMOTE & DASHBOARD',
+          ['menu', 'fitur', 'help', 'ping', 'status', 'remote', 'dasbor', 'set', 'self', 'public', 'lang', 'backup', 'pinreset']
         ),
         ...renderSection(
           lang === 'id' ? '🛡️ STORY, PRIVASI, PRIORITAS & GRUP' : '🛡️ STORY, PRIVACY, PRIORITY & GROUPS',
@@ -1469,12 +1630,12 @@ export class CommandHandler {
           ]
         ),
         ...renderSection(
-          lang === 'id' ? '🛒 BUSINESS CENTER & QRIS' : '🛒 BUSINESS CENTER & QRIS',
-          ['katalog', 'kategori', 'harga', 'stok', 'keranjang', 'checkout', 'pesanan', 'bisnis', 'stoppromo', 'bantuanstore', 'qris'],
+          lang === 'id' ? '🛒 BUSINESS CENTER, DONASI & QRIS' : '🛒 BUSINESS CENTER, DONATION & QRIS',
+          ['katalog', 'kategori', 'harga', 'stok', 'keranjang', 'checkout', 'pesanan', 'bisnis', 'stoppromo', 'bantuanstore', 'qris', 'donasi'],
           [
             staticQrisReady
-              ? '┃ ℹ️ Static QRIS asli telah diunggah dan siap dikirim via #qris.'
-              : '┃ ℹ️ Static QRIS belum diunggah oleh pemilik di menu Payment Settings.',
+              ? '┃ ℹ️ QRIS resmi siap dikirim via #qris atau #donasi.'
+              : '┃ ℹ️ QRIS resmi belum dikonfigurasi (unggah Static QRIS atau atur CUYARA_QRIS_IMAGE_URL).',
           ]
         ),
         ...renderSection(
@@ -1497,7 +1658,7 @@ export class CommandHandler {
         sections.push('╰────────────────────', '');
       }
 
-      sections.push('✨ CUYARA Assistant - @ITSME.CUYA');
+      sections.push(CUYARA_ASSISTANT_FOOTER);
       this.ctx.logger.push('INFO', 'COMMAND', `[${source}] ${trimmed} -> panduan #fitur ditampilkan`);
       return { ok: true, command: trimmed, output: sections.join('\n') };
     }
@@ -1620,6 +1781,191 @@ export class CommandHandler {
           `• Jangan bagikan tautan ini ke orang lain.`,
           `• Cabut akses: *${prefix}dasbor revoke* | Matikan: *${prefix}dasbor off*`,
         ].join('\n'),
+      };
+    }
+
+    if (name === 'remote') {
+      const remoteMgr = this.ctx.getRemoteControlManager?.() ?? null;
+      if (!remoteMgr) {
+        return {
+          ok: false,
+          command: trimmed,
+          output: formatBrandedWhatsAppNotice({
+            tone: 'WARNING',
+            title: 'REMOTE CONTROL',
+            subtitle: 'Manajer Remote Control Internet belum terpasang pada runtime ini.',
+          }),
+        };
+      }
+      const tokens = argsText.split(/\s+/).filter(Boolean);
+      const subArg = (tokens[0] ?? 'link').toLowerCase();
+      const restArg = tokens.slice(1).join(' ').trim();
+      const snap = remoteMgr.getStatusSnapshot({
+        redactRelayUrl: true,
+        maskPairingCodes: false,
+      });
+
+      if (subArg === 'status' || subArg === 'info') {
+        const tone = snap.tunnel.connected
+          ? 'SUCCESS'
+          : snap.config.enabled
+            ? 'WARNING'
+            : 'INFORMATION';
+        const proxyUrl = snap.tunnel.remoteDashboardUrl || 'Belum tersedia (Remote Control belum diaktifkan)';
+        return {
+          ok: true,
+          command: trimmed,
+          output: formatBrandedWhatsAppNotice({
+            tone,
+            title: 'REMOTE CONTROL INTERNET',
+            subtitle: snap.config.enabled
+              ? 'Status tunnel & koneksi proxy kanonis Vercel'
+              : 'Remote Control Internet saat ini nonaktif',
+            fields: [
+              { label: 'Host ID', value: `\`${snap.config.hostId}\`` },
+              { label: 'Mode', value: snap.config.mode },
+              { label: 'Tunnel', value: `${snap.tunnel.state}${snap.tunnel.connected ? ' (Online)' : ''}` },
+              { label: 'URL Browser', value: proxyUrl },
+              { label: 'Perangkat Aktif', value: `${snap.onlineDeviceCount} online / ${snap.activeDeviceCount} terdaftar` },
+              { label: 'Pairing Pending', value: String(snap.pairings.filter((p) => p.status === 'PENDING').length) },
+            ],
+            bodyLines: [
+              `Buat link pairing baru: *${prefix}remote link [15m|1h|6h|24h|72h]*`,
+              `Cabut pairing pending: *${prefix}remote revoke*`,
+            ],
+          }),
+        };
+      }
+
+      if (subArg === 'revoke' || subArg === 'cabut' || subArg === 'batal') {
+        const res = remoteMgr.revokePendingPairings(restArg || undefined);
+        this.ctx.logger.push(
+          'WARN',
+          'SECURITY',
+          `[${source}] #remote revoke -> ${res.revokedCount} pairing pending dicabut.`
+        );
+        return {
+          ok: true,
+          command: trimmed,
+          output: formatBrandedWhatsAppNotice({
+            tone: res.revokedCount > 0 ? 'WARNING' : 'INFORMATION',
+            title: 'REVOKE PAIRING REMOTE',
+            subtitle:
+              res.revokedCount > 0
+                ? `${res.revokedCount} kode/link pairing pending berhasil dicabut.`
+                : 'Tidak ada kode/link pairing pending yang cocok untuk dicabut.',
+            bodyLines: [
+              'Sesi perangkat remote yang sudah terhubung tetap aktif dan tidak terputus.',
+              `Buat link pairing baru kapan saja dengan *${prefix}remote link*.`,
+            ],
+          }),
+        };
+      }
+
+      if (!snap.config.enabled || snap.config.mode === 'DISABLED') {
+        return {
+          ok: false,
+          command: trimmed,
+          output: formatBrandedWhatsAppNotice({
+            tone: 'WARNING',
+            title: 'REMOTE CONTROL NONAKTIF',
+            subtitle: 'Remote Control Internet belum diaktifkan di perangkat host.',
+            bodyLines: [
+              'Buka tab *Keamanan & LAN/Remote* di aplikasi CUYARA Core HP Host,',
+              'aktifkan *RELAY_TUNNEL* dan simpan konfigurasi terlebih dahulu.',
+            ],
+          }),
+        };
+      }
+
+      const ttlToken = subArg === 'link' || subArg === 'baru' || subArg === 'new' ? restArg : subArg;
+      const parseRemoteTtlMinutes = (raw: string): number => {
+        const clean = raw.trim().toLowerCase();
+        if (!clean) return 1440;
+        if (/^(\d+)(m|min|menit)$/.test(clean)) {
+          return Number(clean.replace(/[^\d]/g, ''));
+        }
+        if (/^(\d+)(h|hr|jam|j)$/.test(clean)) {
+          return Number(clean.replace(/[^\d]/g, '')) * 60;
+        }
+        if (/^\d+$/.test(clean)) {
+          return Number(clean);
+        }
+        return 1440;
+      };
+
+      const requestedTtlMin = parseRemoteTtlMinutes(ttlToken);
+      const challenge = await remoteMgr.createPairingChallenge({
+        deviceLabel: 'WhatsApp #remote Invite',
+        scope: 'OPERATOR',
+        botId: this.ctx.botId || 'default',
+        ttlMinutes: requestedTtlMin,
+      });
+
+      const expiresText = formatIndonesianDateTimeWithZone(challenge.expiresAtMs);
+      const effectiveTtlMin = Math.max(5, Math.round((challenge.expiresAtMs - challenge.createdAtMs) / 60_000));
+      const ttlDisplay =
+        effectiveTtlMin >= 60 && effectiveTtlMin % 60 === 0
+          ? `${effectiveTtlMin / 60} jam (${effectiveTtlMin} menit)`
+          : `${effectiveTtlMin} menit`;
+
+      const safeUrl = challenge.claimUrl || snap.tunnel.remoteDashboardUrl || '';
+      this.ctx.logger.push(
+        'INFO',
+        'SECURITY',
+        `[${source}] #remote link diterbitkan (hostId=${snap.config.hostId}, ttl=${effectiveTtlMin}m, pairingId=${challenge.pairingId}).`
+      );
+
+      return {
+        ok: true,
+        command: trimmed,
+        output: formatBrandedWhatsAppNotice({
+          tone: 'SUCCESS',
+          title: 'LINK REMOTE CONTROL INTERNET',
+          subtitle: 'Semua akses browser diarahkan aman melalui Reverse Proxy Vercel.',
+          fields: [
+            { label: 'Host ID', value: `\`${snap.config.hostId}\`` },
+            { label: 'Status Tunnel', value: snap.tunnel.connected ? 'Terhubung (Online)' : snap.tunnel.state },
+            { label: 'Kode Pairing', value: `*${challenge.pairingCode}* (sekali pakai)` },
+            { label: 'Masa Berlaku', value: `${ttlDisplay} (s/d ${expiresText})` },
+          ],
+          bodyLines: [
+            safeUrl ? `🔗 *Link Remote:*\n┃ ${safeUrl}` : '🔗 *Link Remote:* Belum tersedia (periksa Public Proxy Origin)',
+            '',
+            '⚠️ Jangan bagikan kode/link ini kepada orang lain.',
+            `• Cabut link pending: *${prefix}remote revoke* | Cek status: *${prefix}remote status*`,
+          ],
+        }),
+      };
+    }
+
+    if (name === 'donasi' || name === 'donate') {
+      const assetMgr = this.ctx.getAssetConfigManager?.() ?? null;
+      const qrisEnvOrCustom = assetMgr?.resolveConfiguredUrl('CUYARA_QRIS_IMAGE_URL').url ?? '';
+      const staticFile = this.ctx.paymentManager?.getStaticQrisFile() ?? null;
+      const staticEnabled = Boolean(this.ctx.paymentManager?.getPublicSettings().staticQrisEnabled);
+      const hasAuthenticQris = Boolean(qrisEnvOrCustom || (staticEnabled && staticFile));
+
+      return {
+        ok: true,
+        command: trimmed,
+        output: formatBrandedWhatsAppNotice({
+          tone: hasAuthenticQris ? 'SUCCESS' : 'INFORMATION',
+          title: 'DUKUNGAN & DONASI CUYARA CORE',
+          subtitle: hasAuthenticQris
+            ? 'Scan QRIS resmi untuk mendukung pengembangan CUYARA Core.'
+            : 'QRIS donasi resmi belum diunggah oleh Owner saat ini.',
+          fields: [
+            { label: 'Brand', value: '@ITSME.CUYA' },
+            { label: 'Status QRIS', value: hasAuthenticQris ? 'Tersedia' : 'Menunggu QRIS Asli di Dashboard' },
+          ],
+          bodyLines: hasAuthenticQris
+            ? [`Anda juga dapat menggunakan *${prefix}qris* untuk melihat QRIS pembayaran.`]
+            : [
+                'Owner dapat mengatur `CUYARA_QRIS_IMAGE_URL` di tab Asset & Media',
+                'atau mengunggah Static QRIS asli pada menu Payment Settings.',
+              ],
+        }),
       };
     }
 
