@@ -5,8 +5,9 @@ import type { RemoteControlManager } from './remoteControlManager.ts';
 import { sanitizeLogText } from './logger.ts';
 
 const INITIAL_BACKOFF_MS = 1_500;
-const MAX_BACKOFF_MS = 30_000;
-const HEARTBEAT_INTERVAL_MS = 20_000;
+const MAX_BACKOFF_MS = 60_000;
+const HEARTBEAT_INTERVAL_MS = 45_000;
+const PONG_TIMEOUT_MS = 15_000;
 const MAX_HTTP_RESPONSE_BYTES = 10 * 1024 * 1024;
 
 export interface RemoteTunnelClientOptions {
@@ -21,7 +22,7 @@ export interface RemoteTunnelClientOptions {
   }) => void;
 }
 
-function toRelayWsUrl(rawUrl: string): string {
+export function toRelayWsUrl(rawUrl: string, hostId?: string): string {
   const parsed = new URL(rawUrl.trim());
   const wsProto =
     parsed.protocol === 'https:'
@@ -33,7 +34,13 @@ function toRelayWsUrl(rawUrl: string): string {
   if (!pathname.endsWith('/ws/relay-host')) {
     pathname = `${pathname}/ws/relay-host`;
   }
-  return `${wsProto}//${parsed.host}${pathname}${parsed.search}`;
+  const params = new URLSearchParams(parsed.search);
+  params.delete('secret');
+  if (hostId && hostId.trim()) {
+    params.set('hostId', hostId.trim().toLowerCase());
+  }
+  const qs = params.toString();
+  return `${wsProto}//${parsed.host}${pathname}${qs ? `?${qs}` : ''}`;
 }
 
 export class RemoteTunnelClient {
@@ -45,8 +52,16 @@ export class RemoteTunnelClient {
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private pongTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly localWsStreams = new Map<string, WebSocket>();
   private stopped = false;
+  private networkOnline = true;
+  private lastTransportSignature: string | null = null;
+  private lastConfigSignature: string | null = null;
+  private permanentAuthError: string | null = null;
+  private awaitingPong = false;
+  private lastPingSentAtMs = 0;
+  private connectAttemptSeq = 0;
   private backoffAttempt = 0;
   private activeHttpRequests = 0;
 
@@ -62,11 +77,30 @@ export class RemoteTunnelClient {
     this.syncWithConfig();
   }
 
+  private buildConfigSignature(): string {
+    const cfg = this.remoteManager.getInternalRelayConfig();
+    const secretDigest = cfg.relaySecret
+      ? crypto.createHash('sha256').update(cfg.relaySecret).digest('hex').slice(0, 12)
+      : '';
+    return `${cfg.enabled}|${cfg.mode}|${cfg.relayUrl}|${cfg.hostId}|${cfg.hostLabel}|${secretDigest}`;
+  }
+
   syncWithConfig(): void {
     const cfg = this.remoteManager.getInternalRelayConfig();
+    const nextConfigSig = this.buildConfigSignature();
+    const configChanged =
+      this.lastConfigSignature !== null && this.lastConfigSignature !== nextConfigSig;
+    this.lastConfigSignature = nextConfigSig;
+
+    if (configChanged) {
+      this.permanentAuthError = null;
+      this.backoffAttempt = 0;
+    }
+
     if (this.stopped || !cfg.enabled || cfg.mode !== 'RELAY_TUNNEL' || !cfg.relayUrl) {
       this.teardownSocketOnly();
       this.clearReconnectTimer();
+      this.permanentAuthError = null;
       if (!cfg.enabled || cfg.mode === 'DISABLED') {
         this.remoteManager.updateTunnelTelemetry({
           state: 'DISABLED',
@@ -79,11 +113,30 @@ export class RemoteTunnelClient {
       return;
     }
 
+    if (!this.networkOnline) {
+      this.teardownSocketOnly();
+      this.clearReconnectTimer();
+      this.remoteManager.updateTunnelTelemetry({
+        state: 'DISCONNECTED',
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: 'Jaringan HP host sedang offline — tunnel menunggu internet.',
+      });
+      return;
+    }
+
     if (
+      !configChanged &&
       this.socket &&
       (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)
     ) {
       return;
+    }
+
+    if (configChanged) {
+      this.clearReconnectTimer();
+      this.teardownSocketOnly();
     }
     this.connectNow();
   }
@@ -92,22 +145,85 @@ export class RemoteTunnelClient {
     this.clearReconnectTimer();
     this.teardownSocketOnly();
     this.backoffAttempt = 0;
+    this.permanentAuthError = null;
     const cfg = this.remoteManager.getInternalRelayConfig();
-    if (!this.stopped && cfg.enabled && cfg.mode === 'RELAY_TUNNEL' && cfg.relayUrl) {
-      this.connectNow();
+    if (this.stopped || !cfg.enabled || cfg.mode !== 'RELAY_TUNNEL' || !cfg.relayUrl) return;
+    if (!this.networkOnline) {
+      this.remoteManager.updateTunnelTelemetry({
+        state: 'DISCONNECTED',
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: 'Jaringan HP host sedang offline — tunnel menunggu internet.',
+      });
+      return;
     }
+    this.connectNow();
   }
 
-  onNetworkRecovered(): void {
+  onNetworkStateChange(state: { online: boolean; transport?: string; reason?: string }): void {
+    const prevOnline = this.networkOnline;
+    this.networkOnline = Boolean(state.online);
+    const transportSig = String(state.transport || (this.networkOnline ? 'ONLINE' : 'NONE'))
+      .trim()
+      .toUpperCase();
+    const transportChanged =
+      this.lastTransportSignature !== null && this.lastTransportSignature !== transportSig;
+    this.lastTransportSignature = transportSig;
+
     const cfg = this.remoteManager.getInternalRelayConfig();
-    if (this.stopped || !cfg.enabled || cfg.mode !== 'RELAY_TUNNEL') return;
-    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+    if (this.stopped || !cfg.enabled || cfg.mode !== 'RELAY_TUNNEL' || !cfg.relayUrl) {
+      return;
+    }
+
+    if (!this.networkOnline) {
+      const wasActive = Boolean(this.socket || this.reconnectTimer);
+      this.clearReconnectTimer();
+      this.teardownSocketOnly();
+      this.remoteManager.updateTunnelTelemetry({
+        state: 'DISCONNECTED',
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: 'Jaringan HP host offline — tunnel dijeda untuk hemat baterai & kuota.',
+      });
+      if (prevOnline || wasActive) {
+        this.onTelemetryEvent?.({
+          eventType: 'REMOTE_TUNNEL_PAUSED_OFFLINE',
+          message: `Tunnel remote dijeda karena jaringan HP host offline (${state.reason || transportSig}).`,
+          severity: 'INFO',
+          outcome: 'INFO',
+        });
+      }
+      return;
+    }
+
+    // Online: do not burn retries if auth credentials were permanently rejected until config/manual reconnect
+    if (this.permanentAuthError) return;
+
+    const socketHealthy = Boolean(this.socket && this.socket.readyState === WebSocket.OPEN);
+    if (!socketHealthy || transportChanged || this.awaitingPong || !prevOnline) {
+      this.onTelemetryEvent?.({
+        eventType: 'REMOTE_TUNNEL_NETWORK_RECOVERY',
+        message: `Jaringan HP host pulih (${transportSig}); menyambungkan ulang tunnel remote.`,
+        severity: 'INFO',
+        outcome: 'INFO',
+      });
       this.reconnectNow();
     }
   }
 
+  onNetworkRecovered(): void {
+    this.onNetworkStateChange({
+      online: true,
+      transport: this.lastTransportSignature || 'ONLINE',
+      reason: 'network_recovered',
+    });
+  }
+
   stop(): void {
     this.stopped = true;
+    this.permanentAuthError = null;
     this.clearReconnectTimer();
     this.teardownSocketOnly();
     this.remoteManager.updateTunnelTelemetry({
@@ -127,7 +243,16 @@ export class RemoteTunnelClient {
     }
   }
 
+  private clearPongTimer(): void {
+    this.awaitingPong = false;
+    if (this.pongTimer !== null) {
+      clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+    }
+  }
+
   private teardownSocketOnly(): void {
+    this.clearPongTimer();
     if (this.heartbeatTimer !== null) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
@@ -140,43 +265,65 @@ export class RemoteTunnelClient {
       }
     }
     this.localWsStreams.clear();
+    this.remoteManager.updateTunnelTelemetry({
+      activeTunneledWsStreams: 0,
+    });
     if (this.socket) {
+      const staleSocket = this.socket;
+      this.socket = null;
       try {
-        this.socket.removeAllListeners();
-        this.socket.close(1000, 'CLIENT_STOP');
+        staleSocket.removeAllListeners();
+        if (staleSocket.readyState === WebSocket.OPEN) {
+          staleSocket.close(1000, 'CLIENT_STOP');
+        } else {
+          staleSocket.terminate();
+        }
       } catch {
         try {
-          this.socket.terminate();
+          staleSocket.terminate();
         } catch {
           // Ignore
         }
       }
-      this.socket = null;
     }
   }
 
   private scheduleReconnect(reason: string): void {
-    if (this.stopped) return;
+    if (this.stopped || this.permanentAuthError) return;
     const cfg = this.remoteManager.getInternalRelayConfig();
+    if (!this.networkOnline) {
+      this.remoteManager.updateTunnelTelemetry({
+        state: 'DISCONNECTED',
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: 'Jaringan HP host offline — menunggu koneksi kembali.',
+      });
+      return;
+    }
     if (!cfg.enabled || cfg.mode !== 'RELAY_TUNNEL' || !cfg.autoReconnect) {
       this.remoteManager.updateTunnelTelemetry({
         state: 'DISCONNECTED',
         connected: false,
+        connectedSinceMs: null,
         nextRetryDelayMs: null,
         lastError: reason,
       });
       return;
     }
     this.clearReconnectTimer();
-    const delayMs = Math.min(
+    const baseDelay = Math.min(
       MAX_BACKOFF_MS,
       Math.round(INITIAL_BACKOFF_MS * Math.pow(1.8, this.backoffAttempt))
     );
+    const jitterMs = Math.floor(Math.random() * 400);
+    const delayMs = Math.min(MAX_BACKOFF_MS, baseDelay + jitterMs);
     this.backoffAttempt = Math.min(this.backoffAttempt + 1, 10);
     const prevStatus = this.remoteManager.getTunnelStatus();
     this.remoteManager.updateTunnelTelemetry({
       state: 'RECONNECTING',
       connected: false,
+      connectedSinceMs: null,
       reconnectCount: prevStatus.reconnectCount + 1,
       nextRetryDelayMs: delayMs,
       lastError: reason,
@@ -191,24 +338,27 @@ export class RemoteTunnelClient {
   }
 
   private connectNow(): void {
-    if (this.stopped) return;
+    if (this.stopped || !this.networkOnline || this.permanentAuthError) return;
     const cfg = this.remoteManager.getInternalRelayConfig();
     if (!cfg.enabled || cfg.mode !== 'RELAY_TUNNEL' || !cfg.relayUrl) return;
 
     let wsUrl: string;
     try {
-      wsUrl = toRelayWsUrl(cfg.relayUrl);
+      wsUrl = toRelayWsUrl(cfg.relayUrl, cfg.hostId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'URL relay tidak valid.';
       this.remoteManager.updateTunnelTelemetry({
         state: 'ERROR',
         connected: false,
+        nextRetryDelayMs: null,
         lastError: msg,
       });
       return;
     }
 
     this.teardownSocketOnly();
+    const attemptSeq = ++this.connectAttemptSeq;
+
     this.remoteManager.updateTunnelTelemetry({
       state: 'CONNECTING',
       connected: false,
@@ -218,10 +368,18 @@ export class RemoteTunnelClient {
 
     const ws = new WebSocket(wsUrl, {
       handshakeTimeout: 12_000,
+      headers: {
+        'x-cuyara-relay-secret': cfg.relaySecret,
+        'x-cuyara-host-label': cfg.hostLabel || 'CUYARA Host',
+      },
     });
     this.socket = ws;
 
     ws.on('open', () => {
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) {
+        ws.terminate();
+        return;
+      }
       ws.send(
         JSON.stringify({
           type: 'register',
@@ -232,7 +390,34 @@ export class RemoteTunnelClient {
       );
     });
 
+    ws.on('unexpected-response', (_req, res) => {
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) return;
+      const code = res.statusCode || 0;
+      if (code === 401 || code === 403 || code === 400) {
+        this.permanentAuthError = `HTTP_${code}`;
+        const friendly =
+          code === 401 || code === 403
+            ? `Autentikasi Relay ditolak (HTTP ${code}). Pastikan CUYARA_RELAY_SECRET di Worker sama dengan Relay Secret di Host.`
+            : `Relay menolak Host ID "${cfg.hostId}" (HTTP ${code}).`;
+        this.teardownSocketOnly();
+        this.remoteManager.updateTunnelTelemetry({
+          state: 'ERROR',
+          connected: false,
+          connectedSinceMs: null,
+          nextRetryDelayMs: null,
+          lastError: friendly,
+        });
+        this.onTelemetryEvent?.({
+          eventType: 'REMOTE_TUNNEL_AUTH_REJECTED',
+          message: friendly,
+          severity: 'ERROR',
+          outcome: 'FAILED',
+        });
+      }
+    });
+
     ws.on('message', (raw) => {
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) return;
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(raw.toString()) as Record<string, unknown>;
@@ -243,6 +428,7 @@ export class RemoteTunnelClient {
       if (msg.type === 'register_ack') {
         if (msg.ok) {
           this.backoffAttempt = 0;
+          this.permanentAuthError = null;
           this.remoteManager.updateTunnelTelemetry({
             state: 'CONNECTED',
             connected: true,
@@ -256,13 +442,16 @@ export class RemoteTunnelClient {
             severity: 'INFO',
             outcome: 'SUCCESS',
           });
-          this.startHeartbeat(ws);
+          this.startHeartbeat(ws, attemptSeq);
         } else {
           const errCode = String(msg.error || 'REGISTER_REJECTED');
+          this.permanentAuthError = errCode;
           this.remoteManager.updateTunnelTelemetry({
             state: 'ERROR',
             connected: false,
-            lastError: `Relay menolak registrasi: ${errCode}`,
+            connectedSinceMs: null,
+            nextRetryDelayMs: null,
+            lastError: `Relay menolak registrasi (${errCode}). Periksa Relay Secret / Host ID lalu klik Simpan atau Reconnect.`,
           });
           ws.close(4003, errCode);
         }
@@ -270,17 +459,18 @@ export class RemoteTunnelClient {
       }
 
       if (msg.type === 'pong') {
-        const sentTs = Number(msg.ts);
-        if (Number.isFinite(sentTs) && sentTs > 0) {
-          this.remoteManager.updateTunnelTelemetry({
-            lastPingMs: Date.now(),
-            latencyMs: Math.max(0, Date.now() - sentTs),
-          });
-        }
+        this.clearPongTimer();
+        const now = Date.now();
+        const rawTs = Number(msg.ts);
+        const sentTs = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : this.lastPingSentAtMs;
+        this.remoteManager.updateTunnelTelemetry({
+          lastPingMs: now,
+          latencyMs: sentTs > 0 ? Math.max(0, now - sentTs) : 0,
+        });
         return;
       }
 
-      if (msg.type === 'http_request') {
+      if (msg.type === 'http_request' || msg.type === 'http_req') {
         void this.handleTunneledHttpRequest(ws, msg);
         return;
       }
@@ -290,7 +480,7 @@ export class RemoteTunnelClient {
         return;
       }
 
-      if (msg.type === 'ws_frame') {
+      if (msg.type === 'ws_frame' || msg.type === 'ws_data') {
         const streamId = String(msg.streamId ?? '');
         const localWs = this.localWsStreams.get(streamId);
         if (localWs && localWs.readyState === WebSocket.OPEN) {
@@ -299,6 +489,8 @@ export class RemoteTunnelClient {
             localWs.send(Buffer.from(msg.dataB64, 'base64'), { binary: true });
           } else if (typeof msg.data === 'string') {
             localWs.send(msg.data, { binary: false });
+          } else if (typeof msg.dataB64 === 'string') {
+            localWs.send(Buffer.from(msg.dataB64, 'base64').toString('utf8'), { binary: false });
           }
         }
         return;
@@ -322,6 +514,8 @@ export class RemoteTunnelClient {
     });
 
     ws.on('error', (err) => {
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) return;
+      if (this.permanentAuthError) return;
       const msg = sanitizeLogText(err?.message || 'Tunnel socket error');
       this.remoteManager.updateTunnelTelemetry({
         state: 'ERROR',
@@ -331,13 +525,28 @@ export class RemoteTunnelClient {
     });
 
     ws.on('close', (code, reason) => {
-      if (this.socket !== ws) return;
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) return;
       this.teardownSocketOnly();
       const reasonText = sanitizeLogText(reason?.toString() || `code ${code}`);
+
+      if (code === 4003 || this.permanentAuthError) {
+        if (!this.permanentAuthError) {
+          this.permanentAuthError = reasonText;
+        }
+        this.remoteManager.updateTunnelTelemetry({
+          state: 'ERROR',
+          connected: false,
+          connectedSinceMs: null,
+          nextRetryDelayMs: null,
+          lastError: `Autentikasi relay ditolak (${reasonText}). Perbaiki konfigurasi sebelum menyambung ulang.`,
+        });
+        return;
+      }
+
       if (!this.stopped) {
         this.onTelemetryEvent?.({
           eventType: 'REMOTE_TUNNEL_DISCONNECTED',
-          message: `Tunnel remote terputus (${reasonText}), menjadwalkan reconnect.`,
+          message: `Tunnel remote terputus (${reasonText})${this.networkOnline ? ', menjadwalkan reconnect.' : ' (offline).'}`,
           severity: 'WARN',
           outcome: 'INFO',
         });
@@ -346,13 +555,47 @@ export class RemoteTunnelClient {
     });
   }
 
-  private startHeartbeat(ws: WebSocket): void {
+  private startHeartbeat(ws: WebSocket, attemptSeq: number): void {
     if (this.heartbeatTimer !== null) {
       clearInterval(this.heartbeatTimer);
     }
+    this.clearPongTimer();
     this.heartbeatTimer = setInterval(() => {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+      if (
+        this.socket !== ws ||
+        attemptSeq !== this.connectAttemptSeq ||
+        ws.readyState !== WebSocket.OPEN
+      ) {
+        return;
+      }
+      if (this.awaitingPong) {
+        // Previous ping still unanswered -> stale zombie socket
+        ws.terminate();
+        return;
+      }
+      this.awaitingPong = true;
+      this.lastPingSentAtMs = Date.now();
+      // Exact payload matches Cloudflare Durable Object setWebSocketAutoResponse('{"type":"ping"}', '{"type":"pong"}')
+      ws.send('{"type":"ping"}');
+      this.pongTimer = setTimeout(() => {
+        if (
+          this.awaitingPong &&
+          this.socket === ws &&
+          attemptSeq === this.connectAttemptSeq
+        ) {
+          this.remoteManager.updateTunnelTelemetry({
+            lastError: 'Heartbeat pong timeout dari relay — menyambung ulang tunnel.',
+          });
+          try {
+            ws.terminate();
+          } catch {
+            // Ignore
+          }
+        }
+      }, PONG_TIMEOUT_MS);
+      if (typeof (this.pongTimer as { unref?: () => void }).unref === 'function') {
+        (this.pongTimer as { unref: () => void }).unref();
+      }
     }, HEARTBEAT_INTERVAL_MS);
     if (typeof (this.heartbeatTimer as { unref?: () => void }).unref === 'function') {
       (this.heartbeatTimer as { unref: () => void }).unref();
@@ -404,9 +647,14 @@ export class RemoteTunnelClient {
         }
       }
     }
+    const clientIp =
+      String(msg.clientIp ?? '').trim() ||
+      (typeof reqHeaders['x-forwarded-for'] === 'string'
+        ? reqHeaders['x-forwarded-for'].split(',')[0].trim()
+        : 'relay-client');
     reqHeaders['x-cuyara-remote-tunnel-internal'] = this.internalTunnelSecret;
     reqHeaders['x-cuyara-remote-transport'] = 'REMOTE_TUNNEL';
-    reqHeaders['x-cuyara-remote-client-ip'] = String(msg.clientIp ?? 'relay-client').slice(0, 80);
+    reqHeaders['x-cuyara-remote-client-ip'] = clientIp.slice(0, 80);
     if (bodyBuf.length > 0 && !reqHeaders['content-length']) {
       reqHeaders['content-length'] = String(bodyBuf.length);
     }
@@ -498,22 +746,29 @@ export class RemoteTunnelClient {
     const localPort = this.getLocalPort();
     if (!streamId || !localPort || localPort <= 0) return;
 
+    const hdrs =
+      msg.headers && typeof msg.headers === 'object'
+        ? (msg.headers as Record<string, unknown>)
+        : {};
+    const clientIp =
+      String(msg.clientIp ?? '').trim() ||
+      (typeof hdrs['x-forwarded-for'] === 'string'
+        ? hdrs['x-forwarded-for'].split(',')[0].trim()
+        : 'relay-client');
+
     const wsHeaders: Record<string, string> = {
       'x-cuyara-remote-tunnel-internal': this.internalTunnelSecret,
       'x-cuyara-remote-transport': 'REMOTE_TUNNEL',
-      'x-cuyara-remote-client-ip': String(msg.clientIp ?? 'relay-client').slice(0, 80),
+      'x-cuyara-remote-client-ip': clientIp.slice(0, 80),
     };
-    if (msg.headers && typeof msg.headers === 'object') {
-      const hdrs = msg.headers as Record<string, unknown>;
-      for (const copyHeader of [
-        'authorization',
-        'x-cuyara-remote-token',
-        'x-cuyara-owner-token',
-        'user-agent',
-      ]) {
-        if (typeof hdrs[copyHeader] === 'string' && hdrs[copyHeader]) {
-          wsHeaders[copyHeader] = String(hdrs[copyHeader]);
-        }
+    for (const copyHeader of [
+      'authorization',
+      'x-cuyara-remote-token',
+      'x-cuyara-owner-token',
+      'user-agent',
+    ]) {
+      if (typeof hdrs[copyHeader] === 'string' && hdrs[copyHeader]) {
+        wsHeaders[copyHeader] = String(hdrs[copyHeader]);
       }
     }
 

@@ -41,6 +41,29 @@ interface LocalSecurityLanPanelProps {
   onLocked?: () => void;
 }
 
+function getTunnelTroubleshootingHint(lastError: string | null | undefined): string | null {
+  if (!lastError) return null;
+  const lower = lastError.toLowerCase();
+  if (lower.includes('401') || lower.includes('403') || lower.includes('secret_mismatch')) {
+    return 'Saran: Pastikan CUYARA_RELAY_SECRET di Cloudflare Worker sama persis dengan Relay Secret di form ini, lalu klik Simpan & Terapkan.';
+  }
+  if (lower.includes('host_id') || lower.includes('4003')) {
+    return 'Saran: Pastikan Host ID (4–48 karakter huruf kecil/angka/-) unik dan tidak sedang bentrok dengan perangkat lain.';
+  }
+  if (lower.includes('offline') || lower.includes('dijeda')) {
+    return 'Saran: Koneksi internet HP host sedang terputus. Tunnel akan otomatis menyambung kembali begitu Wi-Fi atau data seluler aktif.';
+  }
+  if (
+    lower.includes('enotfound') ||
+    lower.includes('econnrefused') ||
+    lower.includes('etimedout') ||
+    lower.includes('timeout')
+  ) {
+    return 'Saran: Periksa kembali URL Worker Relay dan pastikan jaringan HP host memiliki akses internet keluar.';
+  }
+  return null;
+}
+
 export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
   onOwnerStatusChanged,
   onLocked,
@@ -122,6 +145,21 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
   useEffect(() => {
     void loadPanels();
   }, [loadPanels]);
+
+  // Bounded auto-refresh while tunnel is actively connecting or backing off to reconnect
+  const tunnelStateNow = remoteStatus?.tunnel?.state;
+  useEffect(() => {
+    if (tunnelStateNow !== 'CONNECTING' && tunnelStateNow !== 'RECONNECTING') {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void controlApiClient
+        .getRemoteControlStatus()
+        .then((next) => setRemoteStatus(next))
+        .catch(() => {});
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [tunnelStateNow]);
 
   const copyText = async (value: string, label: string) => {
     try {
@@ -1120,6 +1158,30 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
             <div className="grid gap-6 lg:grid-cols-12 text-xs">
               {/* Left Column: Relay & Tunnel Config */}
               <div className="lg:col-span-6 space-y-4">
+                {/* Access Layer Separation: Lokal vs LAN vs Remote */}
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] font-semibold text-[#34D399]">LOKAL HOST</p>
+                    <p className="mt-0.5 text-[10px] text-[#94A3B8]">
+                      Kontrol penuh HP utama (API Key &amp; PIN)
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] font-semibold text-[#22D3EE]">LAN #DASBOR</p>
+                    <p className="mt-0.5 text-[10px] text-[#94A3B8]">
+                      {lanStatus?.running ? `Aktif · Port ${lanStatus.port}` : 'Nonaktif (Wi-Fi lokal)'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] font-semibold text-[#FBBF24]">REMOTE INTERNET</p>
+                    <p className="mt-0.5 text-[10px] text-[#94A3B8] truncate">
+                      {remoteStatus.config.enabled
+                        ? `${remoteStatus.config.hostId} (${remoteStatus.config.mode})`
+                        : 'Nonaktif'}
+                    </p>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
                     <p className="text-[10px] uppercase text-[#94A3B8]">Status Tunnel</p>
@@ -1155,6 +1217,53 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                   </div>
                 </div>
 
+                {/* Host, Relay & Timing Details */}
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[11px] text-[#94A3B8] space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Host: <strong className="text-[#F1F5F9]">{remoteStatus.config.hostLabel}</strong>{' '}
+                      (<code className="font-mono text-[#22D3EE]">{remoteStatus.config.hostId}</code>)
+                    </span>
+                    {remoteStatus.tunnel.relayUrl && (
+                      <span className="truncate max-w-full font-mono text-[10px] text-[#94A3B8]">
+                        Relay: {remoteStatus.tunnel.relayUrl}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px]">
+                    <span>
+                      Terhubung sejak:{' '}
+                      <strong className="text-[#F1F5F9]">
+                        {remoteStatus.tunnel.connectedSinceMs
+                          ? formatIndonesianDateTime(remoteStatus.tunnel.connectedSinceMs)
+                          : '—'}
+                      </strong>
+                    </span>
+                    <span>
+                      Ping terakhir:{' '}
+                      <strong className="text-[#F1F5F9]">
+                        {remoteStatus.tunnel.lastPingMs
+                          ? formatIndonesianTimeOnly(remoteStatus.tunnel.lastPingMs)
+                          : '—'}
+                      </strong>
+                    </span>
+                    {remoteStatus.tunnel.lastAttemptAtMs && !remoteStatus.tunnel.connected && (
+                      <span>
+                        Upaya terakhir:{' '}
+                        <strong className="text-[#F1F5F9]">
+                          {formatIndonesianTimeOnly(remoteStatus.tunnel.lastAttemptAtMs)}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+                  {remoteStatus.tunnel.state === 'RECONNECTING' && remoteStatus.tunnel.nextRetryDelayMs !== null && (
+                    <p className="text-[10px] text-[#FBBF24] font-medium">
+                      Menjadwalkan reconnect otomatis dalam ~
+                      {Math.max(1, Math.round(remoteStatus.tunnel.nextRetryDelayMs / 1000))} detik…
+                    </p>
+                  )}
+                </div>
+
                 {remoteStatus.tunnel.remoteDashboardUrl && (
                   <div className="rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 p-3 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
@@ -1180,8 +1289,13 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                 )}
 
                 {remoteStatus.tunnel.lastError && (
-                  <div className="rounded-lg border border-[#F43F5E]/40 bg-[#F43F5E]/10 p-2.5 text-[11px] text-[#FB7185]">
-                    Error tunnel terakhir: {remoteStatus.tunnel.lastError}
+                  <div className="rounded-lg border border-[#F43F5E]/40 bg-[#F43F5E]/10 p-2.5 text-[11px] text-[#FB7185] space-y-1">
+                    <p>Error tunnel terakhir: {remoteStatus.tunnel.lastError}</p>
+                    {getTunnelTroubleshootingHint(remoteStatus.tunnel.lastError) && (
+                      <p className="text-[10px] text-[#FCA5A5]">
+                        {getTunnelTroubleshootingHint(remoteStatus.tunnel.lastError)}
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -1518,6 +1632,10 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                             <p className="text-[10px] text-[#94A3B8] truncate">
                               {d.platform} · {d.browserHint} · {d.tokenPreview} v{d.tokenVersion}
                               {d.lastIpHint ? ` · ${d.lastIpHint}` : ''}
+                            </p>
+                            <p className="text-[10px] text-[#64748B] truncate">
+                              Terlihat: {d.lastSeenAtMs ? formatIndonesianDateTime(d.lastSeenAtMs) : '—'} · Kedaluwarsa:{' '}
+                              {formatIndonesianDateTime(d.expiresAtMs)}
                             </p>
                           </div>
                           {d.active && (

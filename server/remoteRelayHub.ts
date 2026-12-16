@@ -130,8 +130,24 @@ export class RemoteRelayHub {
   }
 
   private setupHostWss(): void {
-    this.hostWss.on('connection', (ws: WebSocket) => {
+    this.hostWss.on('connection', (ws: WebSocket, req?: http.IncomingMessage) => {
       let registeredHost: RegisteredRelayHost | null = null;
+      let expectedUpgradeHostId = '';
+      let headerSecret = '';
+      try {
+        if (req?.url) {
+          const reqUrl = new URL(req.url, 'http://127.0.0.1');
+          expectedUpgradeHostId = String(reqUrl.searchParams.get('hostId') ?? '')
+            .trim()
+            .toLowerCase();
+        }
+        const rawHdrSecret = req?.headers?.['x-cuyara-relay-secret'];
+        if (typeof rawHdrSecret === 'string') {
+          headerSecret = rawHdrSecret.trim();
+        }
+      } catch {
+        // Ignore parse error
+      }
 
       const authTimer = setTimeout(() => {
         if (!registeredHost) {
@@ -165,7 +181,19 @@ export class RemoteRelayHub {
             return;
           }
 
+          if (expectedUpgradeHostId && hostId !== expectedUpgradeHostId) {
+            ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'HOST_ID_MISMATCH' }));
+            ws.close(4003, 'HOST_ID_MISMATCH');
+            return;
+          }
+
           const candidateHash = sha256Hex(hostSecret);
+          if (headerSecret && !timingSafeHexEqual(sha256Hex(headerSecret), candidateHash)) {
+            ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'SECRET_MISMATCH' }));
+            ws.close(4003, 'SECRET_MISMATCH');
+            return;
+          }
+
           const preAuthorizedHash = this.expectedRegistrySecrets.get(hostId);
           if (this.requireKnownHosts && !preAuthorizedHash) {
             ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'UNKNOWN_HOST' }));
@@ -223,7 +251,12 @@ export class RemoteRelayHub {
         registeredHost.lastHeartbeatAtMs = Date.now();
 
         if (msg.type === 'ping') {
-          ws.send(JSON.stringify({ type: 'pong', ts: msg.ts ?? Date.now() }));
+          ws.send(
+            JSON.stringify({
+              type: 'pong',
+              ...(msg.ts !== undefined ? { ts: msg.ts } : {}),
+            })
+          );
           return;
         }
 

@@ -735,3 +735,489 @@ test('RemoteControl Live 2-Node Tunnel E2E: Pairing, PIN Lock, RBAC, Live WS, Op
     }
   );
 });
+
+// ============================================================================
+// 4. Cloudflare Worker Relay Protocol Compatibility (DO + WebSocket Hibernation)
+// ============================================================================
+
+test('Cloudflare Worker Relay (cloudflare-worker-relay.mjs): authenticates, normalizes hostId, relays HTTP/WS & auto-responds ping', async () => {
+  const workerMod = (await import('../docs/remote-relay/cloudflare-worker-relay.mjs')) as {
+    default: { fetch: (req: Request, env: Record<string, unknown>) => Promise<Response> };
+    RelayHostRoom: new (state: unknown, env: Record<string, unknown>) => {
+      fetch: (req: Request) => Promise<Response>;
+      webSocketMessage: (ws: unknown, message: unknown) => void;
+      webSocketClose: (ws: unknown, code: number, reason: string) => void;
+    };
+  };
+  const { RemoteTunnelClient } = await import('./remoteTunnelClient.ts');
+  const http = await import('node:http');
+  const { WebSocketServer } = await import('ws');
+
+  // Lightweight in-memory shim of Cloudflare WebSocketPair + Durable Object Hibernation
+  class MockWorkerSocket {
+    peer: MockWorkerSocket | null = null;
+    attachment: unknown = null;
+    tags: string[] = [];
+    closed = false;
+    listeners: Record<string, Array<(ev: any) => void>> = { message: [], close: [], error: [] };
+    onMessageForward?: (data: any) => void;
+    onCloseForward?: (code: number, reason: string) => void;
+
+    accept(): void {}
+    serializeAttachment(val: unknown): void {
+      this.attachment = JSON.parse(JSON.stringify(val));
+    }
+    deserializeAttachment(): unknown {
+      return this.attachment ? JSON.parse(JSON.stringify(this.attachment)) : null;
+    }
+    addEventListener(type: string, cb: (ev: any) => void): void {
+      if (!this.listeners[type]) this.listeners[type] = [];
+      this.listeners[type].push(cb);
+    }
+    send(data: unknown): void {
+      if (this.closed || !this.peer || this.peer.closed) return;
+      if (this.peer.onMessageForward) {
+        this.peer.onMessageForward(data);
+      } else {
+        for (const cb of this.peer.listeners.message || []) {
+          cb({ data });
+        }
+      }
+    }
+    close(code = 1000, reason = ''): void {
+      if (this.closed) return;
+      this.closed = true;
+      if (this.peer && !this.peer.closed) {
+        this.peer.closed = true;
+        if (this.peer.onCloseForward) {
+          this.peer.onCloseForward(code, reason);
+        } else {
+          for (const cb of this.peer.listeners.close || []) {
+            cb({ code, reason });
+          }
+        }
+      }
+    }
+  }
+
+  class MockWebSocketPair {
+    0: MockWorkerSocket;
+    1: MockWorkerSocket;
+    constructor() {
+      const a = new MockWorkerSocket();
+      const b = new MockWorkerSocket();
+      a.peer = b;
+      b.peer = a;
+      this[0] = a;
+      this[1] = b;
+    }
+  }
+
+  class MockAutoResponsePair {
+    request: string;
+    response: string;
+    constructor(request: string, response: string) {
+      this.request = request;
+      this.response = response;
+    }
+  }
+
+  const prevPair = (globalThis as Record<string, unknown>).WebSocketPair;
+  const prevAuto = (globalThis as Record<string, unknown>).WebSocketRequestResponsePair;
+  const prevResponse = globalThis.Response;
+
+  // Polyfill Cloudflare Response(null, { status: 101, webSocket }) which Node's native Response rejects for status 101
+  class CloudflareCompatResponse extends prevResponse {
+    webSocket?: MockWorkerSocket;
+    private readonly customStatus: number;
+    private readonly customHeaders: Headers;
+    constructor(body?: BodyInit | null, init?: ResponseInit & { webSocket?: MockWorkerSocket }) {
+      if (init?.status === 101 && init.webSocket) {
+        super(null, { status: 200 });
+        this.customStatus = 101;
+        this.customHeaders = new Headers(init.headers);
+        this.webSocket = init.webSocket;
+      } else {
+        super(body, init);
+        this.customStatus = init?.status ?? 200;
+        this.customHeaders = new Headers(init?.headers);
+      }
+    }
+    get status(): number {
+      return this.customStatus;
+    }
+  }
+
+  (globalThis as Record<string, unknown>).WebSocketPair = MockWebSocketPair;
+  (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = MockAutoResponsePair;
+  (globalThis as unknown as { Response: typeof Response }).Response =
+    CloudflareCompatResponse as unknown as typeof Response;
+
+  const workerSecret = 'cf-worker-shared-secret-2026';
+  let doWakeups = 0;
+  const rooms = new Map<string, { instance: InstanceType<typeof workerMod.RelayHostRoom>; sockets: MockWorkerSocket[]; autoPair: MockAutoResponsePair | null }>();
+
+  const env = {
+    CUYARA_RELAY_SECRET: workerSecret,
+    RELAY_HOST_ROOM: {
+      idFromName(name: string) {
+        return name;
+      },
+      get(id: string) {
+        if (!rooms.has(id)) {
+          const sockets: MockWorkerSocket[] = [];
+          const roomData = {
+            instance: null as unknown as InstanceType<typeof workerMod.RelayHostRoom>,
+            sockets,
+            autoPair: null as MockAutoResponsePair | null,
+          };
+          const state = {
+            setWebSocketAutoResponse(pair: MockAutoResponsePair) {
+              roomData.autoPair = pair;
+            },
+            acceptWebSocket(ws: MockWorkerSocket, tags: string[] = []) {
+              ws.tags = tags;
+              sockets.push(ws);
+            },
+            getWebSockets(tag?: string) {
+              return sockets.filter((s) => !s.closed && (!tag || s.tags.includes(tag)));
+            },
+          };
+          roomData.instance = new workerMod.RelayHostRoom(state, env);
+          rooms.set(id, roomData);
+        }
+        const entry = rooms.get(id)!;
+        return {
+          fetch(req: Request) {
+            doWakeups += 1;
+            return entry.instance.fetch(req);
+          },
+        };
+      },
+    },
+  };
+
+  // Wire a Node HTTP + WS server bridging real sockets to workerMod.default.fetch
+  const workerWss = new WebSocketServer({ noServer: true });
+  const workerHttpServer = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+    const url = `http://127.0.0.1${req.url || '/'}`;
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (typeof v === 'string') headers.set(k, v);
+    }
+    const fetchReq = new Request(url, {
+      method: req.method,
+      headers,
+      body: req.method !== 'GET' && req.method !== 'HEAD' ? Buffer.concat(chunks) : undefined,
+    });
+    const workerRes = await workerMod.default.fetch(fetchReq, env);
+    res.writeHead(workerRes.status, Object.fromEntries(workerRes.headers.entries()));
+    const ab = await workerRes.arrayBuffer();
+    res.end(Buffer.from(ab));
+  });
+
+  workerHttpServer.on('upgrade', async (req, socket, head) => {
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (typeof v === 'string') headers.set(k, v);
+    }
+    const fetchReq = new Request(`http://127.0.0.1${req.url || '/'}`, {
+      method: 'GET',
+      headers,
+    });
+    const workerRes = (await workerMod.default.fetch(fetchReq, env)) as CloudflareCompatResponse;
+    if (workerRes.status !== 101 || !workerRes.webSocket) {
+      socket.write(`HTTP/1.1 ${workerRes.status} Rejected\r\nConnection: close\r\n\r\n`);
+      socket.destroy();
+      return;
+    }
+
+    const clientPeer = workerRes.webSocket;
+    const serverSide = clientPeer.peer!;
+    const roomId = Array.from(rooms.keys()).find((k) =>
+      rooms.get(k)!.sockets.includes(serverSide)
+    )!;
+    const room = rooms.get(roomId)!;
+
+    workerWss.handleUpgrade(req, socket, head, (nodeWs) => {
+      clientPeer.onMessageForward = (data: unknown) => {
+        if (nodeWs.readyState === WebSocket.OPEN) {
+          nodeWs.send(typeof data === 'string' ? data : Buffer.from(data as Uint8Array));
+        }
+      };
+      clientPeer.onCloseForward = (code: number, reason: string) => {
+        try {
+          nodeWs.close(code, reason);
+        } catch {
+          nodeWs.terminate();
+        }
+      };
+      nodeWs.on('message', (data, isBinary) => {
+        const textOrBuf = isBinary ? new Uint8Array(data as Buffer) : data.toString();
+        if (
+          typeof textOrBuf === 'string' &&
+          room.autoPair &&
+          textOrBuf === room.autoPair.request
+        ) {
+          // Edge auto-response without calling room.instance.webSocketMessage (0 DO wakeup!)
+          serverSide.send(room.autoPair.response);
+          return;
+        }
+        room.instance.webSocketMessage(serverSide, textOrBuf);
+      });
+      nodeWs.on('close', (code, reason) => {
+        serverSide.closed = true;
+        room.instance.webSocketClose(serverSide, code, reason.toString());
+      });
+    });
+  });
+
+  // Tiny local target HTTP + WS app representing HP A's CUYARA server
+  let lastLocalSeenClientIp = '';
+  let lastLocalSeenSpoofHeader = '';
+  const targetWss = new WebSocketServer({ noServer: true });
+  targetWss.on('connection', (ws) => {
+    ws.send(JSON.stringify({ type: 'hello', from: 'local-host' }));
+    ws.on('message', (msg) => {
+      ws.send(`echo:${msg.toString()}`);
+    });
+  });
+  const localTargetServer = http.createServer((req, res) => {
+    lastLocalSeenClientIp = String(req.headers['x-cuyara-remote-client-ip'] || '');
+    lastLocalSeenSpoofHeader = String(req.headers['x-cuyara-remote-tunnel-internal'] || '');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, path: req.url, clientIp: lastLocalSeenClientIp }));
+  });
+  localTargetServer.on('upgrade', (req, socket, head) => {
+    targetWss.handleUpgrade(req, socket, head, (ws) => targetWss.emit('connection', ws, req));
+  });
+
+  const dir = makeTempDir('cuyara-cf-sim-');
+  const masterKey = crypto.randomBytes(32).toString('base64');
+  let tunnelClient: InstanceType<typeof RemoteTunnelClient> | null = null;
+
+  try {
+    await new Promise<void>((resolve) => workerHttpServer.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => localTargetServer.listen(0, '127.0.0.1', resolve));
+    const workerPort = (workerHttpServer.address() as { port: number }).port;
+    const targetPort = (localTargetServer.address() as { port: number }).port;
+    const workerBaseUrl = `http://127.0.0.1:${workerPort}`;
+
+    // 1. Worker health check
+    const health = await fetch(`${workerBaseUrl}/relay/health`);
+    assert.equal(health.status, 200);
+    const healthJson = (await health.json()) as { protocolVersion: number };
+    assert.equal(healthJson.protocolVersion, 2);
+
+    // 2. Unauthorized /ws/relay-host MUST fail 401 BEFORE waking Durable Object
+    const beforeWakeups = doWakeups;
+    const unauthWs = await openWsExpectOutcome(
+      `ws://127.0.0.1:${workerPort}/ws/relay-host?hostId=hp-cf-test`
+    );
+    assert.equal(unauthWs.opened, false);
+    assert.equal(unauthWs.statusCode, 401);
+    assert.equal(doWakeups, beforeWakeups);
+
+    // 3. Connect real RemoteTunnelClient to Cloudflare Worker Relay
+    await withEnv({ CUYARA_KEYSTORE_MASTER_KEY: masterKey }, async () => {
+      const rc = new RemoteControlManager(dir);
+      rc.updateRelayConfig({
+        mode: 'RELAY_TUNNEL',
+        enabled: true,
+        relayUrl: workerBaseUrl,
+        hostId: 'hp-cf-test',
+        hostLabel: 'CF Test Host',
+        relaySecret: workerSecret,
+        allowLocalRelay: true,
+      });
+
+      tunnelClient = new RemoteTunnelClient({
+        remoteManager: rc,
+        getLocalPort: () => targetPort,
+        internalTunnelSecret: 'internal-secret-999',
+      });
+      tunnelClient.start();
+
+      await waitForCondition(() => rc.getTunnelStatus().connected === true);
+
+      // 4. Case-insensitive /remote/HP-CF-TEST/ routes to the same normalized DO room
+      const forwardedRes = await fetch(`${workerBaseUrl}/remote/HP-CF-TEST/api/ping-check?x=1`, {
+        headers: {
+          'cf-connecting-ip': '203.0.113.42',
+          'x-cuyara-remote-tunnel-internal': 'forged-by-attacker',
+        },
+      });
+      assert.equal(forwardedRes.status, 200);
+      const forwardedJson = (await forwardedRes.json()) as { ok: boolean; path: string; clientIp: string };
+      assert.equal(forwardedJson.ok, true);
+      assert.equal(forwardedJson.path, '/api/ping-check?x=1');
+      assert.equal(forwardedJson.clientIp, '203.0.113.42');
+      assert.equal(lastLocalSeenClientIp, '203.0.113.42');
+      assert.equal(lastLocalSeenSpoofHeader, 'internal-secret-999');
+
+      // 5. Tunneled client WebSocket over Cloudflare Worker DO
+      const clientWs = new WebSocket(`ws://127.0.0.1:${workerPort}/remote/hp-cf-test/ws/bot`);
+      const wsReply = await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('CF WS timeout')), 5000);
+        clientWs.on('message', (data) => {
+          const text = data.toString();
+          if (text.includes('local-host')) {
+            clientWs.send('halo-cf');
+          } else if (text === 'echo:halo-cf') {
+            clearTimeout(timer);
+            resolve(text);
+          }
+        });
+        clientWs.on('error', reject);
+      });
+      assert.equal(wsReply, 'echo:halo-cf');
+      clientWs.close();
+      tunnelClient.stop();
+    });
+  } finally {
+    tunnelClient?.stop();
+    workerWss.close();
+    targetWss.close();
+    workerHttpServer.close();
+    localTargetServer.close();
+    (globalThis as Record<string, unknown>).WebSocketPair = prevPair;
+    (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = prevAuto;
+    (globalThis as unknown as { Response: typeof Response }).Response = prevResponse;
+  }
+});
+
+// ============================================================================
+// 5. Android Network Lifecycle, Auth Rejection Loop Prevention & Security Hygiene
+// ============================================================================
+
+test('RemoteTunnelClient: pauses when offline, recovers on WIFI->CELLULAR switch without duplicate sockets, and halts loop on 4003 secret rejection', async () => {
+  const { RemoteRelayHub } = await import('./remoteRelayHub.ts');
+  const { RemoteTunnelClient } = await import('./remoteTunnelClient.ts');
+  const http = await import('node:http');
+
+  const dir = makeTempDir('cuyara-rc-lifecycle-');
+  const masterKey = crypto.randomBytes(32).toString('base64');
+  const hub = new RemoteRelayHub({ requireKnownHosts: true });
+  hub.allowHostSecret('hp-android-1', 'valid-secret-123456');
+
+  const hubServer = http.createServer((req, res) => {
+    void hub.handleHttpRequest(req, res).then((handled) => {
+      if (!handled) {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+  });
+  hubServer.on('upgrade', (req, socket, head) => {
+    if (!hub.handleUpgrade(req, socket, head)) {
+      socket.destroy();
+    }
+  });
+
+  await new Promise<void>((resolve) => hubServer.listen(0, '127.0.0.1', resolve));
+  const hubPort = (hubServer.address() as { port: number }).port;
+  const hubUrl = `http://127.0.0.1:${hubPort}`;
+
+  let client: InstanceType<typeof RemoteTunnelClient> | null = null;
+  try {
+    await withEnv({ CUYARA_KEYSTORE_MASTER_KEY: masterKey }, async () => {
+      const mgr = new RemoteControlManager(dir);
+
+      // 1. Bad secret MUST NOT cause infinite reconnect loop (4003 stops backoff cleanly)
+      mgr.updateRelayConfig({
+        mode: 'RELAY_TUNNEL',
+        enabled: true,
+        relayUrl: hubUrl,
+        hostId: 'hp-android-1',
+        relaySecret: 'wrong-secret-99999999',
+        allowLocalRelay: true,
+      });
+      client = new RemoteTunnelClient({
+        remoteManager: mgr,
+        getLocalPort: () => 3000,
+        internalTunnelSecret: 'internal',
+      });
+      client.start();
+
+      await waitForCondition(() => mgr.getTunnelStatus().state === 'ERROR');
+      const authErrStatus = mgr.getTunnelStatus();
+      assert.equal(authErrStatus.connected, false);
+      assert.equal(authErrStatus.nextRetryDelayMs, null);
+      const countAtErr = authErrStatus.reconnectCount;
+      await new Promise((r) => setTimeout(r, 350));
+      assert.equal(mgr.getTunnelStatus().reconnectCount, countAtErr);
+
+      // 2. Fix secret via updateRelayConfig + syncWithConfig -> immediately connects
+      mgr.updateRelayConfig({
+        relaySecret: 'valid-secret-123456',
+        allowLocalRelay: true,
+      });
+      client.syncWithConfig();
+      await waitForCondition(() => mgr.getTunnelStatus().connected && hub.hasConnectedHost('hp-android-1'));
+      assert.equal(hub.getConnectedHostCount(), 1);
+
+      // 3. Android reports offline (e.g. lost connectivity) -> pauses tunnel cleanly with no retry timer
+      client.onNetworkStateChange({ online: false, transport: 'NONE', reason: 'network_lost' });
+      await waitForCondition(() => !hub.hasConnectedHost('hp-android-1'));
+      const offlineStatus = mgr.getTunnelStatus();
+      assert.equal(offlineStatus.connected, false);
+      assert.equal(offlineStatus.state, 'DISCONNECTED');
+      assert.equal(offlineStatus.nextRetryDelayMs, null);
+
+      // 4. Android regains network on CELLULAR -> reconnects cleanly (single host socket)
+      client.onNetworkStateChange({ online: true, transport: 'CELLULAR', reason: 'network_available' });
+      await waitForCondition(() => mgr.getTunnelStatus().connected && hub.hasConnectedHost('hp-android-1'));
+      assert.equal(hub.getConnectedHostCount(), 1);
+
+      // 5. Transport switch CELLULAR -> WIFI while socket open -> replaces stale socket without duplicates
+      client.onNetworkStateChange({ online: true, transport: 'WIFI', reason: 'transport_switched' });
+      await waitForCondition(() => mgr.getTunnelStatus().connected && hub.hasConnectedHost('hp-android-1'));
+      assert.equal(hub.getConnectedHostCount(), 1);
+
+      client.stop();
+    });
+  } finally {
+    client?.stop();
+    hub.close();
+    hubServer.close();
+  }
+});
+
+test('Security Hygiene: sanitizeLogText redacts cyr_ remote tokens & secrets, and RemoteControlManager prunes & expires pairings', async () => {
+  const { sanitizeLogText } = await import('./logger.ts');
+  const sampleLog =
+    'Auth fail Authorization: Bearer cyr_AbCdEf1234567890xyz token=cyr_9876543210abcdef url=https://w.dev/remote/h/?rt=cyr_111222333444&secret=supersecret123 x-cuyara-relay-secret=relsec999';
+  const cleaned = sanitizeLogText(sampleLog);
+  assert.equal(cleaned.includes('cyr_AbCdEf1234567890xyz'), false);
+  assert.equal(cleaned.includes('cyr_9876543210abcdef'), false);
+  assert.equal(cleaned.includes('cyr_111222333444'), false);
+  assert.equal(cleaned.includes('supersecret123'), false);
+  assert.equal(cleaned.includes('relsec999'), false);
+
+  const dir = makeTempDir('cuyara-rc-prune-');
+  const masterKey = crypto.randomBytes(32).toString('base64');
+  await withEnv({ CUYARA_KEYSTORE_MASTER_KEY: masterKey }, async () => {
+    const mgr = new RemoteControlManager(dir);
+    // Create 35 pairings (> MAX_PAIRINGS=30); claim/revoke a few, verify cap=30 preserves active PENDING items
+    const createdCodes: string[] = [];
+    for (let i = 0; i < 35; i += 1) {
+      const p = await mgr.createPairingChallenge({ deviceLabel: `Dev-${i}`, scope: 'OPERATOR' });
+      createdCodes.push(p.pairingCode);
+    }
+    const pairings = mgr.listPairings(false);
+    assert.equal(pairings.length, 30);
+
+    // Expire a pairing manually and assert claim rejects expired challenge
+    const first = pairings[0];
+    first.expiresAtMs = Date.now() - 1000;
+    assert.throws(() =>
+      mgr.claimPairingChallenge({
+        pairingCode: first.pairingCode,
+        deviceName: 'Late Device',
+      })
+    );
+  });
+});
+

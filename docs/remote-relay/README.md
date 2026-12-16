@@ -2,13 +2,22 @@
 
 Arsitektur **Remote Control Internet** CUYARA Core menggunakan **Outbound Reverse WebSocket Tunnel** agar HP server di rumah (berada di balik Wi-Fi/CGNAT) tetap dapat diakses dari HP lain atau PC di luar jaringan **tanpa VPS berbayar, tanpa IP statis, dan tanpa port-forwarding**.
 
-## Keterbukaan Biaya & Kuota Free Tier
+## Keterbukaan Biaya & Kuota Free Tier (Rp0)
 - **Opsi A (Cloudflare Workers Free Plan — Rp0)**:
   - **100.000 permintaan/hari** gratis tanpa kartu kredit.
   - **10ms CPU time** per invocation.
-  - **Durable Objects** (SQLite-backed storage free tier pada `compatibility_date >= 2024-04-03` dengan `new_sqlite_classes` di `wrangler.toml`).
+  - **Durable Objects WebSocket Hibernation** (`compatibility_date >= 2024-04-03` dengan `new_sqlite_classes` di `wrangler.toml`):
+    - Heartbeat idle berjalan setiap **45 detik** (`~1.920 ping/hari`) menggunakan frame statis `{"type":"ping"}` → `{"type":"pong"}` via `setWebSocketAutoResponse` sehingga Durable Object tetap terhibernasi dengan **0ms billing/CPU wakeup** saat dashboard tidak dibuka.
+    - Sisa **>95% kuota harian** tersedia penuh untuk trafik HTTP & WebSocket sinkronisasi dashboard saat Anda mengaksesnya dari jarak jauh.
+    - Batas aman relay: maksimal **8 MiB** per payload HTTP dan timeout respons host **25 detik**.
 - **Opsi B (Self-Hosted Built-in Relay Hub)**:
   - Jalankan instance CUYARA Node.js di perangkat/server gratis milik sendiri dengan env `CUYARA_RELAY_HUB_ENABLED=true` dan `CUYARA_RELAY_SECRET=<rahasia>`. Endpoint aktif di `/ws/relay-host` dan `/remote/:hostId/`.
+
+## Protokol Handshake & Autentikasi Host
+1. CUYARA Host membuka WebSocket ke `wss://<worker>/ws/relay-host?hostId=<host_id>` dengan header `x-cuyara-relay-secret`.
+2. Worker memverifikasi `CUYARA_RELAY_SECRET` terlebih dahulu di edge **sebelum membangunkan Durable Object** (melindungi kuota dari request tidak sah).
+3. Host mengirim frame `{ "type": "register", "hostId", "hostSecret", "hostLabel" }` dan menerima `{ "type": "register_ack", "ok": true }`.
+4. Jika `CUYARA_RELAY_SECRET` atau `hostId` salah (HTTP `401`/`403` atau close code `4003`), host menghentikan loop reconnect otomatis agar kuota dan baterai tidak terbuang sia-sia.
 
 ## Langkah Deploy Cloudflare Worker Gratis (5 Menit)
 1. Pasang Wrangler CLI (gratis):
@@ -32,6 +41,7 @@ Arsitektur **Remote Control Internet** CUYARA Core menggunakan **Outbound Revers
 5. Buat QR/Kode Pairing 8 karakter (`Buat QR`), lalu buka tautan `?rt_pair=...` atau pindai QR dari HP/PC lain.
 
 ## Jaminan Keamanan
-- Relay hanya meneruskan frame terenkripsi TLS (`wss://` / `https://`) dan **tidak pernah** menyimpan credential Baileys, PIN Owner, atau Gemini API Key.
-- Perangkat remote harus memiliki token perangkat (`cyr_...`) hasil klaim pairing sekali pakai **dan** memverifikasi PIN Owner (jika diaktifkan).
-- Akses remote tidak dapat membaca/mengubah API key mentah, PIN Owner, atau menginstal plugin ZIP sembarangan (`HOST_ONLY`).
+- Relay hanya meneruskan frame terenkripsi TLS (`wss://` / `https://`) dan **tidak pernah** menyimpan kredensial Baileys, PIN Owner, atau Gemini API Key.
+- Worker membersihkan header internal `x-cuyara-remote-tunnel-*` dari klien publik untuk mencegah spoofing dan meneruskan IP klien melalui `cf-connecting-ip`.
+- Perangkat remote harus memiliki token perangkat (`cyr_...`) hasil klaim pairing sekali pakai **dan** memverifikasi PIN Owner + login akun (jika diaktifkan).
+- Akses remote tidak dapat membaca/mengubah API key mentah, PIN Owner, atau menginstal plugin ZIP (`HOST_ONLY`).

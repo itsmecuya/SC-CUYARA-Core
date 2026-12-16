@@ -2893,13 +2893,19 @@ export function createBotApiRouter(
             ? 'network_online'
             : 'network_offline';
 
+      remoteTunnelClient?.onNetworkStateChange({ online, transport, reason });
+
       if (manager) {
         const result = await manager.notifyAllBotsNetworkState({
           online,
           transport,
           reason,
         });
-        res.json({ ok: true, ...result });
+        res.json({
+          ok: true,
+          ...result,
+          tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
+        });
         return;
       }
 
@@ -2913,6 +2919,7 @@ export function createBotApiRouter(
         healthyIds: outcome === 'HEALTHY' ? [rt.getBotId()] : [],
         offlineWaitIds: outcome === 'OFFLINE_WAIT' ? [rt.getBotId()] : [],
         skippedIds: outcome === 'SKIPPED' ? [rt.getBotId()] : [],
+        tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
       });
     } catch (err) {
       sendRouteError(res, err, 500, 'Failed to apply device network state update.');

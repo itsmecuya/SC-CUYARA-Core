@@ -339,6 +339,27 @@ export class RemoteControlManager {
     }
   }
 
+  private pruneCollections(now = Date.now()): void {
+    // Keep active devices first (most recently created/seen), then historical revoked/expired entries up to MAX_DEVICES
+    const activeDevices = this.state.devices.filter(
+      (d) => d.revokedAtMs === null && now < d.expiresAtMs
+    );
+    const inactiveDevices = this.state.devices.filter(
+      (d) => d.revokedAtMs !== null || now >= d.expiresAtMs
+    );
+    this.state.devices = [...activeDevices, ...inactiveDevices].slice(0, MAX_DEVICES);
+
+    // Mark stale pending pairings as EXPIRED and keep active PENDING entries ahead of historical ones
+    for (const p of this.state.pairings) {
+      if (p.status === 'PENDING' && now >= p.expiresAtMs) {
+        p.status = 'EXPIRED';
+      }
+    }
+    const pendingPairings = this.state.pairings.filter((p) => p.status === 'PENDING');
+    const settledPairings = this.state.pairings.filter((p) => p.status !== 'PENDING');
+    this.state.pairings = [...pendingPairings, ...settledPairings].slice(0, MAX_PAIRINGS);
+  }
+
   private saveState(): void {
     this.cryptoBox.assertAvailable();
     if (this.storageLoadFailed && fs.existsSync(this.filePath)) {
@@ -348,8 +369,7 @@ export class RemoteControlManager {
         this.cryptoBox.getStorageMode()
       );
     }
-    this.state.devices = this.state.devices.slice(0, MAX_DEVICES);
-    this.state.pairings = this.state.pairings.slice(0, MAX_PAIRINGS);
+    this.pruneCollections(Date.now());
     const encrypted = this.cryptoBox.encrypt(JSON.stringify(this.state));
     const tmp = `${this.filePath}.tmp`;
     fs.writeFileSync(tmp, encrypted, { encoding: 'utf8', mode: 0o600 });

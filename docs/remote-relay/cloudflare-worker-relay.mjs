@@ -2,15 +2,17 @@
  * CUYARA Core — Free-Tier Cloudflare Workers + Durable Objects Reverse Tunnel Relay (Rp0)
  *
  * Arsitektur tanpa VPS berbayar, tanpa port-forwarding, dan tanpa IP publik statis:
- * - HP A (CUYARA Host) membuka outbound WebSocket ke `/ws/relay-host?hostId=...&secret=...`
+ * - HP A (CUYARA Host) membuka outbound WebSocket ke `/ws/relay-host?hostId=<hostId>`
+ *   dengan header `x-cuyara-relay-secret` + frame registrasi `{ type: 'register', hostId, hostSecret }`.
  * - HP B / Laptop Remote membuka `https://<worker>.workers.dev/remote/<hostId>/?rt_pair=...`
- * - Durable Object `RelayHostRoom` menyalurkan HTTP request/response dan WebSocket stream
- *   langsung ke HP A tanpa menyimpan payload sensitif WhatsApp, PIN, atau API key.
+ * - Durable Object `RelayHostRoom` (dengan WebSocket Hibernation API) menyalurkan HTTP
+ *   request/response (`http_request`/`http_response`) dan WebSocket (`ws_open`/`ws_frame`/`ws_close`)
+ *   langsung ke HP A tanpa menyimpan kredensial WhatsApp, PIN Owner, atau API Key.
  *
  * Batas Cloudflare Workers Free Plan (transparan):
- * - 100.000 permintaan/hari
- * - 10ms CPU time per invocation
- * - Cocok untuk kendali personal & tim kecil tanpa biaya bulanan (Rp0)
+ * - 100.000 permintaan/hari, 10ms CPU time per invocation
+ * - WebSocket Hibernation (`acceptWebSocket` + `setWebSocketAutoResponse` ping->pong) menjaga
+ *   tunnel idle tetap hemat kuota tanpa biaya bulanan (Rp0).
  */
 
 const HOP_BY_HOP_HEADERS = new Set([
@@ -19,12 +21,24 @@ const HOP_BY_HOP_HEADERS = new Set([
   'proxy-authenticate',
   'proxy-authorization',
   'te',
-  'trailers',
+  'trailer',
   'transfer-encoding',
   'upgrade',
   'host',
   'content-length',
+  // Cegah spoofing header internal tunnel dari klien eksternal
+  'x-cuyara-remote-tunnel-internal',
+  'x-cuyara-remote-transport',
+  'x-cuyara-remote-client-ip',
 ]);
+
+const MAX_RELAY_BODY_BYTES = 8 * 1024 * 1024;
+const HTTP_PROXY_TIMEOUT_MS = 25_000;
+const HOST_ID_REGEX = /^[a-z0-9-]{4,48}$/;
+
+function normalizeHostId(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
 
 function timingSafeEqualString(a, b) {
   const enc = new TextEncoder();
@@ -49,6 +63,10 @@ function arrayBufferToBase64(buffer) {
   return btoa(binary);
 }
 
+function textToBase64(text) {
+  return arrayBufferToBase64(new TextEncoder().encode(String(text || '')).buffer);
+}
+
 function base64ToUint8Array(b64) {
   if (!b64) return new Uint8Array(0);
   const binary = atob(b64);
@@ -59,14 +77,111 @@ function base64ToUint8Array(b64) {
   return out;
 }
 
+function extractClientIp(request) {
+  return (
+    request.headers.get('cf-connecting-ip') ||
+    request.headers.get('x-real-ip') ||
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'cloudflare-client'
+  );
+}
+
+function collectSafeHeaders(requestHeaders) {
+  const headers = {};
+  for (const [k, v] of requestHeaders.entries()) {
+    const lower = k.toLowerCase();
+    if (!HOP_BY_HOP_HEADERS.has(lower) && !lower.startsWith('x-cuyara-remote-tunnel')) {
+      headers[lower] = v;
+    }
+  }
+  return headers;
+}
+
 export class RelayHostRoom {
   constructor(state, env) {
     this.state = state;
     this.env = env;
-    this.hostSocket = null;
-    this.hostMeta = null;
     this.pendingHttp = new Map();
-    this.clientWs = new Map();
+    this.legacyHostSocket = null;
+    this.legacyClientWs = new Map();
+
+    // Auto-reply static heartbeat `{"type":"ping"}` -> `{"type":"pong"}` without waking the DO
+    if (
+      this.state &&
+      typeof this.state.setWebSocketAutoResponse === 'function' &&
+      typeof WebSocketRequestResponsePair === 'function'
+    ) {
+      try {
+        this.state.setWebSocketAutoResponse(
+          new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}')
+        );
+      } catch {
+        // Non-fatal if environment lacks WebSocketRequestResponsePair
+      }
+    }
+  }
+
+  usesHibernationApi() {
+    return Boolean(
+      this.state &&
+        typeof this.state.acceptWebSocket === 'function' &&
+        typeof this.state.getWebSockets === 'function'
+    );
+  }
+
+  getSocketMeta(ws) {
+    if (ws && typeof ws.deserializeAttachment === 'function') {
+      return ws.deserializeAttachment() || null;
+    }
+    return ws?.__cuyaraMeta || null;
+  }
+
+  setSocketMeta(ws, meta) {
+    if (ws && typeof ws.serializeAttachment === 'function') {
+      ws.serializeAttachment(meta);
+    }
+    if (ws) {
+      ws.__cuyaraMeta = meta;
+    }
+  }
+
+  getActiveHostSocket() {
+    if (this.usesHibernationApi()) {
+      const hostSockets = this.state.getWebSockets('host');
+      for (const ws of hostSockets) {
+        const meta = this.getSocketMeta(ws);
+        if (meta && meta.registered) {
+          return ws;
+        }
+      }
+      return null;
+    }
+    if (this.legacyHostSocket && this.getSocketMeta(this.legacyHostSocket)?.registered) {
+      return this.legacyHostSocket;
+    }
+    return null;
+  }
+
+  getAllHostSockets() {
+    if (this.usesHibernationApi()) {
+      return this.state.getWebSockets('host');
+    }
+    return this.legacyHostSocket ? [this.legacyHostSocket] : [];
+  }
+
+  getClientSocket(streamId) {
+    if (this.usesHibernationApi()) {
+      const list = this.state.getWebSockets(`client:${streamId}`);
+      return list.length > 0 ? list[0] : null;
+    }
+    return this.legacyClientWs.get(streamId) || null;
+  }
+
+  getAllClientSockets() {
+    if (this.usesHibernationApi()) {
+      return this.state.getWebSockets('client');
+    }
+    return Array.from(this.legacyClientWs.values());
   }
 
   async fetch(request) {
@@ -77,70 +192,59 @@ export class RelayHostRoom {
       if ((request.headers.get('upgrade') || '').toLowerCase() !== 'websocket') {
         return new Response('WebSocket upgrade required', { status: 426 });
       }
+
+      const hostId = normalizeHostId(url.searchParams.get('hostId'));
+      if (!HOST_ID_REGEX.test(hostId)) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'INVALID_HOST_ID' }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
       const expectedSecret = String(this.env.CUYARA_RELAY_SECRET || '').trim();
       const providedSecret =
         request.headers.get('x-cuyara-relay-secret') || url.searchParams.get('secret') || '';
       if (!expectedSecret || !timingSafeEqualString(providedSecret, expectedSecret)) {
-        return new Response(JSON.stringify({ ok: false, error: 'Unauthorized relay secret' }), {
-          status: 401,
-          headers: { 'content-type': 'application/json' },
-        });
+        return new Response(
+          JSON.stringify({ ok: false, error: 'Unauthorized relay secret' }),
+          { status: 401, headers: { 'content-type': 'application/json' } }
+        );
       }
 
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
-      server.accept();
-
-      if (this.hostSocket) {
-        try {
-          this.hostSocket.close(1012, 'Replaced by newer host connection');
-        } catch {
-          // Ignore close errors
-        }
-      }
-
-      this.hostSocket = server;
-      this.hostMeta = {
-        hostId: url.searchParams.get('hostId') || 'default',
-        hostLabel: url.searchParams.get('hostLabel') || 'CUYARA Host',
+      const meta = {
+        role: 'host',
+        hostId,
+        hostLabel: (request.headers.get('x-cuyara-host-label') || url.searchParams.get('hostLabel') || 'CUYARA Host').slice(0, 60),
+        registered: false,
         connectedAtMs: Date.now(),
       };
 
-      server.addEventListener('message', (event) => {
-        this.handleHostFrame(event.data);
-      });
-      const cleanupHost = () => {
-        if (this.hostSocket === server) {
-          this.hostSocket = null;
-          this.hostMeta = null;
-          for (const [, pending] of this.pendingHttp.entries()) {
-            clearTimeout(pending.timer);
-            pending.resolve(
-              new Response(JSON.stringify({ ok: false, error: 'Host tunnel disconnected' }), {
-                status: 502,
-                headers: { 'content-type': 'application/json' },
-              })
-            );
-          }
-          this.pendingHttp.clear();
-          for (const [, ws] of this.clientWs.entries()) {
-            try {
-              ws.close(1012, 'Host tunnel disconnected');
-            } catch {
-              // Ignore
-            }
-          }
-          this.clientWs.clear();
-        }
-      };
-      server.addEventListener('close', cleanupHost);
-      server.addEventListener('error', cleanupHost);
+      if (this.usesHibernationApi()) {
+        this.state.acceptWebSocket(server, ['host', `host:${hostId}`]);
+        this.setSocketMeta(server, meta);
+      } else {
+        server.accept();
+        this.setSocketMeta(server, meta);
+        this.legacyHostSocket = server;
+        server.addEventListener('message', (event) => {
+          this.handleSocketMessage(server, event.data);
+        });
+        server.addEventListener('close', () => {
+          this.handleSocketClose(server);
+        });
+        server.addEventListener('error', () => {
+          this.handleSocketClose(server);
+        });
+      }
 
       return new Response(null, { status: 101, webSocket: client });
     }
 
-    if (!this.hostSocket) {
+    const hostSocket = this.getActiveHostSocket();
+    if (!hostSocket) {
       return new Response(
         JSON.stringify({
           ok: false,
@@ -155,120 +259,198 @@ export class RelayHostRoom {
     if (!match) {
       return new Response('Not found', { status: 404 });
     }
+    const routeHostId = normalizeHostId(decodeURIComponent(match[1]));
     if (!match[2]) {
-      return Response.redirect(`${url.origin}${pathname}/${url.search}`, 302);
+      return Response.redirect(`${url.origin}/remote/${encodeURIComponent(routeHostId)}/${url.search}`, 302);
     }
 
     const forwardedPath = `${match[2] || '/'}${url.search}`;
+    const clientIp = extractClientIp(request);
 
     // Tunneled client WebSocket (/remote/:hostId/ws/bot)
     if ((request.headers.get('upgrade') || '').toLowerCase() === 'websocket') {
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
-      server.accept();
+      const streamId = `wstr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      const clientMeta = {
+        role: 'client',
+        streamId,
+        hostId: routeHostId,
+      };
 
-      const streamId = crypto.randomUUID();
-      this.clientWs.set(streamId, server);
-
-      const headers = {};
-      for (const [k, v] of request.headers.entries()) {
-        const lower = k.toLowerCase();
-        if (!HOP_BY_HOP_HEADERS.has(lower) && !lower.startsWith('x-cuyara-remote-tunnel')) {
-          headers[lower] = v;
-        }
+      if (this.usesHibernationApi()) {
+        this.state.acceptWebSocket(server, ['client', `client:${streamId}`]);
+        this.setSocketMeta(server, clientMeta);
+      } else {
+        server.accept();
+        this.setSocketMeta(server, clientMeta);
+        this.legacyClientWs.set(streamId, server);
+        server.addEventListener('message', (event) => {
+          this.handleSocketMessage(server, event.data);
+        });
+        server.addEventListener('close', (event) => {
+          this.handleSocketClose(server, event.code, event.reason);
+        });
       }
-      const cfIp = request.headers.get('cf-connecting-ip') || '';
-      if (cfIp) headers['x-forwarded-for'] = cfIp;
 
-      this.sendHost({
+      const headers = collectSafeHeaders(request.headers);
+      if (clientIp) headers['x-forwarded-for'] = clientIp;
+
+      this.sendToHost(hostSocket, {
         type: 'ws_open',
         streamId,
         path: forwardedPath,
         headers,
-      });
-
-      server.addEventListener('message', (event) => {
-        const isBinary = typeof event.data !== 'string';
-        const dataB64 = isBinary
-          ? arrayBufferToBase64(event.data)
-          : arrayBufferToBase64(new TextEncoder().encode(event.data).buffer);
-        this.sendHost({
-          type: 'ws_data',
-          streamId,
-          isBinary,
-          dataB64,
-        });
-      });
-
-      server.addEventListener('close', (event) => {
-        this.clientWs.delete(streamId);
-        this.sendHost({
-          type: 'ws_close',
-          streamId,
-          code: event.code || 1000,
-          reason: event.reason || '',
-        });
+        clientIp,
       });
 
       return new Response(null, { status: 101, webSocket: client });
     }
 
     // Tunneled HTTP request
-    const reqId = crypto.randomUUID();
-    const method = request.method || 'GET';
+    const reqId = `hr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const method = (request.method || 'GET').toUpperCase();
     const rawBody =
       method !== 'GET' && method !== 'HEAD' ? await request.arrayBuffer() : new ArrayBuffer(0);
-    if (rawBody.byteLength > 8 * 1024 * 1024) {
-      return new Response(JSON.stringify({ ok: false, error: 'Payload exceeds 8 MiB relay limit' }), {
-        status: 413,
-        headers: { 'content-type': 'application/json' },
-      });
+    if (rawBody.byteLength > MAX_RELAY_BODY_BYTES) {
+      return new Response(
+        JSON.stringify({ ok: false, error: 'Payload permintaan melebihi batas 8 MB relay.' }),
+        { status: 413, headers: { 'content-type': 'application/json' } }
+      );
     }
 
-    const headers = {};
-    for (const [k, v] of request.headers.entries()) {
-      const lower = k.toLowerCase();
-      if (!HOP_BY_HOP_HEADERS.has(lower) && !lower.startsWith('x-cuyara-remote-tunnel')) {
-        headers[lower] = v;
-      }
-    }
-    const cfIp = request.headers.get('cf-connecting-ip') || '';
-    if (cfIp) headers['x-forwarded-for'] = cfIp;
+    const headers = collectSafeHeaders(request.headers);
+    if (clientIp) headers['x-forwarded-for'] = clientIp;
 
     return await new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pendingHttp.delete(reqId);
         resolve(
-          new Response(JSON.stringify({ ok: false, error: 'Host tunnel response timeout' }), {
-            status: 504,
-            headers: { 'content-type': 'application/json' },
-          })
+          new Response(
+            JSON.stringify({
+              ok: false,
+              code: 'REMOTE_TUNNEL_TIMEOUT',
+              error: 'Host CUYARA Core tidak merespons tepat waktu melalui tunnel.',
+            }),
+            { status: 504, headers: { 'content-type': 'application/json' } }
+          )
         );
-      }, 25_000);
+      }, HTTP_PROXY_TIMEOUT_MS);
 
       this.pendingHttp.set(reqId, { resolve, timer });
-      this.sendHost({
-        type: 'http_req',
+      this.sendToHost(hostSocket, {
+        type: 'http_request',
         reqId,
         method,
         path: forwardedPath,
         headers,
-        bodyB64: rawBody.byteLength > 0 ? arrayBufferToBase64(rawBody) : undefined,
+        bodyB64: rawBody.byteLength > 0 ? arrayBufferToBase64(rawBody) : '',
+        clientIp,
       });
     });
   }
 
-  sendHost(frame) {
-    if (!this.hostSocket) return;
-    try {
-      this.hostSocket.send(JSON.stringify(frame));
-    } catch {
-      // Ignore send error; close listener cleans up
+  // Cloudflare Durable Objects WebSocket Hibernation Handlers
+  webSocketMessage(ws, message) {
+    this.handleSocketMessage(ws, message);
+  }
+
+  webSocketClose(ws, code, reason) {
+    this.handleSocketClose(ws, code, reason);
+  }
+
+  webSocketError(ws) {
+    this.handleSocketClose(ws, 1011, 'WEBSOCKET_ERROR');
+  }
+
+  handleSocketMessage(ws, raw) {
+    const meta = this.getSocketMeta(ws);
+    if (!meta) return;
+
+    if (meta.role === 'client') {
+      const hostSocket = this.getActiveHostSocket();
+      if (!hostSocket) {
+        try {
+          ws.close(1013, 'HOST_OFFLINE');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+      const isBinary = typeof raw !== 'string';
+      this.sendToHost(hostSocket, {
+        type: 'ws_frame',
+        streamId: meta.streamId,
+        isBinary,
+        data: isBinary ? undefined : raw,
+        dataB64: isBinary ? arrayBufferToBase64(raw) : undefined,
+      });
+      return;
+    }
+
+    if (meta.role === 'host') {
+      this.handleHostFrame(ws, meta, raw);
     }
   }
 
-  handleHostFrame(raw) {
+  handleSocketClose(ws, code = 1000, reason = '') {
+    const meta = this.getSocketMeta(ws);
+    if (!meta) return;
+
+    if (meta.role === 'client') {
+      this.legacyClientWs.delete(meta.streamId);
+      const hostSocket = this.getActiveHostSocket();
+      if (hostSocket) {
+        this.sendToHost(hostSocket, {
+          type: 'ws_close',
+          streamId: meta.streamId,
+          code: Number(code) || 1000,
+          reason: String(reason || ''),
+        });
+      }
+      return;
+    }
+
+    if (meta.role === 'host') {
+      if (this.legacyHostSocket === ws) {
+        this.legacyHostSocket = null;
+      }
+      // Only fail pending streams if no other registered host socket remains
+      const remainingHost = this.getActiveHostSocket();
+      if (!remainingHost || remainingHost === ws) {
+        for (const [, pending] of this.pendingHttp.entries()) {
+          clearTimeout(pending.timer);
+          pending.resolve(
+            new Response(
+              JSON.stringify({ ok: false, code: 'HOST_DISCONNECTED', error: 'Host tunnel disconnected' }),
+              { status: 502, headers: { 'content-type': 'application/json' } }
+            )
+          );
+        }
+        this.pendingHttp.clear();
+        for (const clientWs of this.getAllClientSockets()) {
+          try {
+            clientWs.close(1013, 'HOST_OFFLINE');
+          } catch {
+            // Ignore
+          }
+        }
+        this.legacyClientWs.clear();
+      }
+    }
+  }
+
+  sendToHost(hostSocket, frame) {
+    if (!hostSocket) return;
+    try {
+      hostSocket.send(JSON.stringify(frame));
+    } catch {
+      // Ignore send error; close handler cleans up
+    }
+  }
+
+  handleHostFrame(ws, meta, raw) {
     let msg;
     try {
       msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
@@ -277,12 +459,68 @@ export class RelayHostRoom {
     }
     if (!msg || typeof msg.type !== 'string') return;
 
-    if (msg.type === 'ping') {
-      this.sendHost({ type: 'pong', ts: msg.ts });
+    if (msg.type === 'register') {
+      const expectedSecret = String(this.env.CUYARA_RELAY_SECRET || '').trim();
+      const msgHostId = normalizeHostId(msg.hostId);
+      const msgSecret = String(msg.hostSecret || '').trim();
+      if (!HOST_ID_REGEX.test(msgHostId) || msgHostId !== meta.hostId) {
+        this.sendToHost(ws, { type: 'register_ack', ok: false, error: 'HOST_ID_MISMATCH' });
+        try {
+          ws.close(4003, 'HOST_ID_MISMATCH');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+      if (!expectedSecret || !timingSafeEqualString(msgSecret, expectedSecret)) {
+        this.sendToHost(ws, { type: 'register_ack', ok: false, error: 'SECRET_MISMATCH' });
+        try {
+          ws.close(4003, 'SECRET_MISMATCH');
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+
+      // Close previous host socket(s) gracefully on reconnect
+      for (const existingWs of this.getAllHostSockets()) {
+        if (existingWs !== ws) {
+          try {
+            existingWs.close(1000, 'REPLACED_BY_RECONNECT');
+          } catch {
+            // Ignore
+          }
+        }
+      }
+
+      meta.registered = true;
+      meta.hostLabel = String(msg.hostLabel || meta.hostLabel || 'CUYARA Host').slice(0, 60);
+      this.setSocketMeta(ws, meta);
+      if (!this.usesHibernationApi()) {
+        this.legacyHostSocket = ws;
+      }
+      this.sendToHost(ws, { type: 'register_ack', ok: true, hostId: meta.hostId });
       return;
     }
 
-    if (msg.type === 'http_res' && msg.reqId) {
+    if (!meta.registered) {
+      try {
+        ws.close(4001, 'REGISTER_REQUIRED');
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    if (msg.type === 'ping') {
+      this.sendToHost(ws, {
+        type: 'pong',
+        ...(msg.ts !== undefined ? { ts: msg.ts } : {}),
+      });
+      return;
+    }
+
+    if ((msg.type === 'http_response' || msg.type === 'http_res') && msg.reqId) {
       const pending = this.pendingHttp.get(msg.reqId);
       if (!pending) return;
       this.pendingHttp.delete(msg.reqId);
@@ -299,22 +537,25 @@ export class RelayHostRoom {
       const bytes = msg.bodyB64 ? base64ToUint8Array(msg.bodyB64) : null;
       pending.resolve(
         new Response(bytes, {
-          status: Number(msg.status) || 200,
+          status: Number(msg.status) || 502,
           headers: outHeaders,
         })
       );
       return;
     }
 
-    if (msg.type === 'ws_data' && msg.streamId) {
-      const ws = this.clientWs.get(msg.streamId);
-      if (!ws) return;
+    if ((msg.type === 'ws_frame' || msg.type === 'ws_data') && msg.streamId) {
+      const clientWs = this.getClientSocket(String(msg.streamId));
+      if (!clientWs) return;
       try {
-        const bytes = base64ToUint8Array(msg.dataB64 || '');
         if (msg.isBinary) {
-          ws.send(bytes);
-        } else {
-          ws.send(new TextDecoder().decode(bytes));
+          const bytes = base64ToUint8Array(msg.dataB64 || '');
+          clientWs.send(bytes);
+        } else if (typeof msg.data === 'string') {
+          clientWs.send(msg.data);
+        } else if (typeof msg.dataB64 === 'string') {
+          const bytes = base64ToUint8Array(msg.dataB64);
+          clientWs.send(new TextDecoder().decode(bytes));
         }
       } catch {
         // Ignore broken client socket
@@ -323,11 +564,12 @@ export class RelayHostRoom {
     }
 
     if (msg.type === 'ws_close' && msg.streamId) {
-      const ws = this.clientWs.get(msg.streamId);
-      if (!ws) return;
-      this.clientWs.delete(msg.streamId);
+      const streamId = String(msg.streamId);
+      const clientWs = this.getClientSocket(streamId);
+      if (!clientWs) return;
+      this.legacyClientWs.delete(streamId);
       try {
-        ws.close(Number(msg.code) || 1000, String(msg.reason || 'Closed'));
+        clientWs.close(Number(msg.code) || 1000, String(msg.reason || 'Closed').slice(0, 120));
       } catch {
         // Ignore
       }
@@ -343,7 +585,8 @@ export default {
         JSON.stringify({
           ok: true,
           service: 'cuyara-cloudflare-relay',
-          freeTierModel: 'Cloudflare Workers + Durable Objects',
+          protocolVersion: 2,
+          freeTierModel: 'Cloudflare Workers + Durable Objects (WebSocket Hibernation)',
           limits: '100,000 req/day · 10ms CPU/invocation (Free Plan)',
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -352,13 +595,23 @@ export default {
 
     let hostId = '';
     if (url.pathname === '/ws/relay-host') {
-      hostId = (url.searchParams.get('hostId') || '').trim();
+      hostId = normalizeHostId(url.searchParams.get('hostId'));
+      // Verifikasi secret sebelum membangunkan Durable Object agar scanning traffic tidak memakan kuota DO
+      const expectedSecret = String(env.CUYARA_RELAY_SECRET || '').trim();
+      const providedSecret =
+        request.headers.get('x-cuyara-relay-secret') || url.searchParams.get('secret') || '';
+      if (!expectedSecret || !timingSafeEqualString(providedSecret, expectedSecret)) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'Unauthorized relay secret' }),
+          { status: 401, headers: { 'content-type': 'application/json' } }
+        );
+      }
     } else {
       const match = /^\/remote\/([^/]+)(?:\/|$)/.exec(url.pathname);
-      hostId = match ? decodeURIComponent(match[1]) : '';
+      hostId = match ? normalizeHostId(decodeURIComponent(match[1])) : '';
     }
 
-    if (!hostId || !/^[a-zA-Z0-9_-]{4,64}$/.test(hostId)) {
+    if (!hostId || !HOST_ID_REGEX.test(hostId)) {
       return new Response(
         JSON.stringify({ ok: false, error: 'Valid hostId required (/remote/:hostId/)' }),
         { status: 400, headers: { 'content-type': 'application/json' } }
@@ -370,3 +623,5 @@ export default {
     return stub.fetch(request);
   },
 };
+
+export { textToBase64 };

@@ -2,16 +2,18 @@ import type { BotLogCategory, BotLogEntry, BotLogSeverity } from './types.ts';
 
 const SENSITIVE_PATTERNS: RegExp[] = [
   /(noiseKey|signedIdentityKey|signedPreKey|advSecretKey|pairingKey|pairingCode|pairing_code|privateKey|encKey|macKey|auth_info|creds\.json|me\.id)(["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi,
-  /(bearer|token|secret|password|apikey|api_key|x-goog-api-key|session_key|ownerPin|recoveryCode|pin)\s*[:=]\s*\S+/gi,
+  /(bearer|token|secret|password|apikey|api_key|x-goog-api-key|x-cuyara-relay-secret|x-cuyara-remote-token|relaySecret|hostSecret|session_key|ownerPin|recoveryCode|pin)\s*[:=]\s*\S+/gi,
 ];
 
 const BEARER_SPACE_PATTERN = /\b(bearer)\s+\S+/gi;
-const QUERY_KEY_PATTERN = /([?&]key=)[^&\s"']+/gi;
+const QUERY_KEY_PATTERN = /([?&](?:key|rt|rt_pair|secret|ot|dt|lt)=)[^&\s"']+/gi;
 
 const RAW_KEY_PATTERNS: RegExp[] = [
   /\bAIza[0-9A-Za-z_-]{16,}\b/g,
   /\bsk-(?:proj-|or-v1-)?[0-9A-Za-z_-]{14,}\b/g,
 ];
+
+const RAW_REMOTE_TOKEN_PATTERN = /\bcyr_[0-9A-Za-z_-]{12,}\b/g;
 
 export function sanitizeLogText(raw: string): string {
   let sanitized = String(raw ?? '');
@@ -23,6 +25,7 @@ export function sanitizeLogText(raw: string): string {
   for (const rx of RAW_KEY_PATTERNS) {
     sanitized = sanitized.replace(rx, '[REDACTED_API_KEY]');
   }
+  sanitized = sanitized.replace(RAW_REMOTE_TOKEN_PATTERN, '[REDACTED_REMOTE_TOKEN]');
   return sanitized;
 }
 
