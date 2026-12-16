@@ -81,9 +81,14 @@ export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
   if (!releaseStatus) return null;
 
   const apk = releaseStatus.apkAsset;
-  const hasVerifiedApkUrl = Boolean(apk && isOfficialReleaseAssetUrl(apk.downloadUrl));
+  const hasVerifiedApkUrl = Boolean(
+    apk &&
+      isOfficialReleaseAssetUrl(apk.downloadUrl) &&
+      typeof apk.sha256 === 'string' &&
+      /^[0-9a-f]{64}$/i.test(apk.sha256.trim())
+  );
   const safeExternalUrl =
-    (hasVerifiedApkUrl ? apk?.downloadUrl : null) ||
+    (apk && isOfficialReleaseAssetUrl(apk.downloadUrl) ? apk.downloadUrl : null) ||
     releaseStatus.releaseUrl ||
     GITHUB_RELEASES_PAGE_URL;
 

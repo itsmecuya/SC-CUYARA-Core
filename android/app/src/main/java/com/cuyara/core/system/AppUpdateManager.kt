@@ -32,6 +32,7 @@ class AppUpdateManager(
         private const val MAX_REDIRECTS = 5
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
+        private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -84,6 +85,16 @@ class AppUpdateManager(
             return err
         }
 
+        val normalizedSha256 = expectedSha256.trim().lowercase(Locale.US)
+        if (!SHA256_HEX_REGEX.matches(normalizedSha256)) {
+            val err = buildStatusJson(
+                state = "ERROR",
+                errorMessage = "Checksum SHA-256 rilis tidak valid atau tidak tersedia. Pembaruan otomatis dibatalkan demi keamanan."
+            )
+            onProgressUpdate(err)
+            return err
+        }
+
         if (!isBusy.compareAndSet(false, true)) {
             return buildStatusJson(
                 state = "DOWNLOADING",
@@ -107,7 +118,7 @@ class AppUpdateManager(
                 downloadAndVerifyInternal(
                     url = cleanUrl,
                     expectedVersionCode = expectedVersionCode,
-                    expectedSha256 = expectedSha256.trim().lowercase(Locale.US),
+                    expectedSha256 = normalizedSha256,
                     safeFileName = safeName
                 )
             } catch (err: Throwable) {
@@ -316,9 +327,9 @@ class AppUpdateManager(
             }
 
             val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
-            if (expectedSha256.length == 64 && actualSha256 != expectedSha256) {
+            if (!SHA256_HEX_REGEX.matches(expectedSha256) || actualSha256 != expectedSha256) {
                 tempFile.delete()
-                throw IllegalStateException("Checksum SHA-256 APK tidak cocok. File dihapus demi keamanan.")
+                throw IllegalStateException("Checksum SHA-256 APK tidak valid atau tidak cocok. File dihapus demi keamanan.")
             }
 
             val installedPkg = getInstalledPackageInfo(withSigning = true)
@@ -436,6 +447,9 @@ class AppUpdateManager(
     private fun isOfficialReleaseAssetUrl(rawUrl: String): Boolean {
         return try {
             val uri = Uri.parse(rawUrl.trim())
+            if (!uri.userInfo.isNullOrEmpty()) return false
+            val authority = uri.encodedAuthority ?: return false
+            if (authority.contains("@")) return false
             if (!"https".equals(uri.scheme, ignoreCase = true)) return false
             val host = uri.host?.lowercase(Locale.US) ?: return false
             if (host == "github.com") {

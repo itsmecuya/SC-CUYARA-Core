@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var reliabilityManager: BackgroundReliabilityManager
     private lateinit var appUpdateManager: AppUpdateManager
     private lateinit var systemBridge: SystemReliabilityBridge
+    private lateinit var shimInjector: BridgeShimInjector
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
     @Volatile
@@ -189,6 +190,15 @@ class MainActivity : AppCompatActivity() {
         settings.domStorageEnabled = false
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        @Suppress("DEPRECATION")
+        settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        settings.allowUniversalAccessFromFileURLs = false
+        settings.setSupportMultipleWindows(false)
+        settings.javaScriptCanOpenWindowsAutomatically = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            settings.safeBrowsingEnabled = true
+        }
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
         bridgeHost = AndroidBotBridgeHost(
@@ -230,15 +240,34 @@ class MainActivity : AppCompatActivity() {
         )
         webView.addJavascriptInterface(systemBridge, SystemReliabilityBridge.JS_INTERFACE_NAME)
 
-        val shimInjector = BridgeShimInjector(applicationContext)
+        shimInjector = BridgeShimInjector(applicationContext)
         shimInjector.registerDocumentStartIfEnabled(webView)
-        webView.webViewClient = BotWebViewClient(applicationContext, shimInjector)
+        webView.webViewClient = BotWebViewClient(
+            context = applicationContext,
+            shimInjector = shimInjector,
+            backendUrlProvider = { reliabilityManager.getBackendUrl() }
+        )
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message?
+            ): Boolean {
+                // Blokir pembuatan window/popup WebView terpisah agar kontrol origin tetap ketat.
+                return false
+            }
+
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>,
                 fileChooserParams: FileChooserParams
             ): Boolean {
+                val currentUrl = webView?.url
+                if (!BotWebViewClient.isTrustedInWebViewUrl(currentUrl)) {
+                    filePathCallback.onReceiveValue(null)
+                    return false
+                }
                 this@MainActivity.filePathCallback?.onReceiveValue(null)
                 this@MainActivity.filePathCallback = filePathCallback
                 return try {
@@ -246,6 +275,7 @@ class MainActivity : AppCompatActivity() {
                     fileChooserLauncher.launch(intent)
                     true
                 } catch (_: Throwable) {
+                    this@MainActivity.filePathCallback?.onReceiveValue(null)
                     this@MainActivity.filePathCallback = null
                     false
                 }
@@ -465,6 +495,9 @@ class MainActivity : AppCompatActivity() {
         }
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
+        if (::shimInjector.isInitialized) {
+            shimInjector.dispose()
+        }
         bridgeHost.dispose()
         webView.removeJavascriptInterface(SystemReliabilityBridge.JS_INTERFACE_NAME)
         webView.removeJavascriptInterface(AndroidBotBridgeHost.JS_INTERFACE_NAME)

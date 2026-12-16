@@ -37,13 +37,13 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install --no-audit --no-fund
-          fi
+      - name: Set up Bun (single authoritative lockfile)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+
+      - name: Install dependencies (frozen bun.lock)
+        run: bun install --frozen-lockfile
 
       - name: TypeScript typecheck
         run: npm run lint

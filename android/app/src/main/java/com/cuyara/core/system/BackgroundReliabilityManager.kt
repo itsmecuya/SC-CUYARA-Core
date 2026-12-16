@@ -17,6 +17,8 @@ import com.cuyara.core.R
 import com.cuyara.core.storage.AppStorageLayout
 import org.json.JSONObject
 import java.io.File
+import java.net.URI
+import java.util.Locale
 
 /**
  * Mengelola pemeriksaan dan peluncuran intent sistem Android untuk keandalan latar belakang CUYARA Core.
@@ -204,18 +206,65 @@ class BackgroundReliabilityManager(
     }
 
     fun setBackendUrl(url: String): String {
-        val clean = url.trim().trimEnd('/')
-        if (clean.isNotEmpty() && !clean.startsWith("https://") && !clean.startsWith("http://")) {
-            return getBackendUrl()
-        }
-        val prefs = readPrefs()
-        if (clean.isEmpty()) {
+        val rawTrimmed = url.trim().trimEnd('/')
+        if (rawTrimmed.isEmpty()) {
+            val prefs = readPrefs()
             prefs.remove("backendBaseUrl")
-        } else {
-            prefs.put("backendBaseUrl", clean)
+            writePrefs(prefs)
+            return ""
         }
+        val validated = sanitizeBackendUrlOrNull(rawTrimmed) ?: return getBackendUrl()
+        val prefs = readPrefs()
+        prefs.put("backendBaseUrl", validated)
         writePrefs(prefs)
-        return clean
+        return validated
+    }
+
+    private fun sanitizeBackendUrlOrNull(rawUrl: String): String? {
+        val uri = try {
+            URI(rawUrl)
+        } catch (_: Throwable) {
+            return null
+        }
+        if (!uri.userInfo.isNullOrEmpty()) return null
+        val authority = uri.rawAuthority ?: return null
+        if (authority.contains("@")) return null
+        if (uri.rawQuery != null || uri.rawFragment != null) return null
+
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return null
+        if (scheme != "https" && scheme != "http") return null
+
+        val host = uri.host?.lowercase(Locale.US) ?: return null
+        if (host.isEmpty()) return null
+        val port = uri.port
+        if (port != -1 && (port !in 1..65535)) return null
+
+        if (scheme == "http" && !isLoopbackOrPrivateLanHost(host)) {
+            return null
+        }
+
+        val cleanPath = (uri.rawPath ?: "").trimEnd('/')
+        return if (port == -1) {
+            "$scheme://$host$cleanPath"
+        } else {
+            "$scheme://$host:$port$cleanPath"
+        }
+    }
+
+    private fun isLoopbackOrPrivateLanHost(rawHost: String): Boolean {
+        val host = rawHost.removePrefix("[").removeSuffix("]").lowercase(Locale.US)
+        if (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2" || host == "::1") {
+            return true
+        }
+        val ipv4 = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$").matchEntire(host)
+            ?: return false
+        val octets = ipv4.groupValues.drop(1).mapNotNull { it.toIntOrNull() }
+        if (octets.size != 4 || octets.any { it !in 0..255 }) return false
+        val (a, b, _, _) = octets
+        return a == 10 ||
+            (a == 192 && b == 168) ||
+            (a == 172 && b in 16..31) ||
+            a == 127
     }
 
     fun buildStatusJson(): JSONObject {

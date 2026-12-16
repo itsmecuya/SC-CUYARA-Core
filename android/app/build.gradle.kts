@@ -134,6 +134,29 @@ gradle.taskGraph.whenReady {
                 "See docs/ANDROID-RELEASE-SIGNING.md."
         )
     }
+
+    val runningPackagingTask = allTasks.any { task ->
+        val name = task.name.lowercase()
+        name.contains("assemble") || name.contains("bundle") || name.contains("package")
+    }
+    if (runningPackagingTask) {
+        val assetsRoot = file("src/main/assets")
+        val requiredAssets = listOf(
+            "bot-runtime/server-bundle.cjs",
+            "bot-runtime/build-stamp.json",
+            "web/index.html"
+        )
+        val missingAssets = requiredAssets.filter { rel ->
+            val target = File(assetsRoot, rel)
+            !target.isFile || target.length() <= 0L
+        }
+        if (missingAssets.isNotEmpty()) {
+            throw GradleException(
+                "CUYARA Core bundled Android assets are missing (${missingAssets.joinToString(", ")}). " +
+                    "Run 'npm run build && npm run bundle:android-assets' before building Debug or Release APKs."
+            )
+        }
+    }
 }
 
 android {
@@ -190,6 +213,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
+            // RELEASE BLOCKER (F-11): R8 minification tetap nonaktif hingga dapat diuji langsung
+            // lewat Gradle build & perangkat arm64-v8a terhadap refleksi JNI Javet 6.0.4 & FFmpegKit 8.1.9.
             isMinifyEnabled = false
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
