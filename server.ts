@@ -158,6 +158,12 @@ export async function startCuyaraServer(options?: {
   const ownerSecurity = multiBotManager.getLocalOwnerSecurity();
   const lanTokens = new LanDashboardTokenManager(multiBotManager.getStorageRootDir());
   const remoteControl = new RemoteControlManager(multiBotManager.getStorageRootDir());
+  multiBotManager.setRemoteControlManager(remoteControl);
+  const remoteRelayCfg = remoteControl.getPublicRelayConfig();
+  const remoteTunnelPub = remoteControl.getTunnelStatus({ redactRelayUrl: true });
+  console.log(
+    `[CUYARA-SELFCHECK] RemoteControlManager registered (enabled=${String(remoteRelayCfg.enabled)}, proxy=${remoteTunnelPub.remoteDashboardUrl || 'default'}, hostId=${remoteRelayCfg.hostId ? 'set' : 'auto'})`
+  );
   const remoteRelayHub = process.env.CUYARA_REMOTE_RELAY_HUB === '0' ? null : new RemoteRelayHub();
   const internalRemoteTunnelSecret = crypto.randomBytes(24).toString('hex');
   const runtime = multiBotManager.getDefaultRuntime();

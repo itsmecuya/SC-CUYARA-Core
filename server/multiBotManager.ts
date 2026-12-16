@@ -16,6 +16,7 @@ import {
   LocalOwnerSecurityManager,
   type LanDashboardController,
 } from './localSecurityManager.ts';
+import type { RemoteControlManager } from './remoteControlManager.ts';
 import { IncidentTraceStore } from './incidentDiagnostics.ts';
 import { RuntimeIntelligenceService, classifyIncidentCause } from './runtimeIntelligence.ts';
 import {
@@ -86,6 +87,7 @@ export class MultiBotManager {
   private readonly incidentTraceStore: IncidentTraceStore;
   private readonly runtimeIntelligence: RuntimeIntelligenceService;
   private lanDashboardController: LanDashboardController | null = null;
+  private remoteControlManager: RemoteControlManager | null = null;
   private readonly tenantScopes = new Map<string, TenantScope>();
   private readonly runtimes = new Map<string, WhatsAppBotRuntime>();
   private readonly runtimeUnsubs = new Map<string, Array<() => void>>();
@@ -475,6 +477,7 @@ export class MultiBotManager {
     runtime.setLocalSecurityProviders({
       getLanDashboard: () => this.lanDashboardController,
       getOwnerSecurity: () => this.localOwnerSecurity,
+      getRemoteControl: () => this.remoteControlManager,
     });
 
     const unsubStatus = runtime.subscribeStatus((info) => {
@@ -628,6 +631,14 @@ export class MultiBotManager {
 
   getLanDashboardController(): LanDashboardController | null {
     return this.lanDashboardController;
+  }
+
+  setRemoteControlManager(manager: RemoteControlManager | null): void {
+    this.remoteControlManager = manager;
+  }
+
+  getRemoteControlManager(): RemoteControlManager | null {
+    return this.remoteControlManager;
   }
 
   getBotOwnerId(botId: string): string | null {
@@ -837,6 +848,7 @@ export class MultiBotManager {
     runtime.setLocalSecurityProviders({
       getLanDashboard: () => this.lanDashboardController,
       getOwnerSecurity: () => this.localOwnerSecurity,
+      getRemoteControl: () => this.remoteControlManager,
     });
 
     const unsubStatus = runtime.subscribeStatus((info) => {

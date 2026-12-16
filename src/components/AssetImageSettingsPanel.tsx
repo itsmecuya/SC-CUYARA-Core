@@ -298,13 +298,20 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
           {(snapshot?.items ?? []).map((item) => {
             const draft = draftUrls[item.key] ?? '';
             const busy = busyKey === item.key;
-            const showPreview = isSafeHttpsPreviewUrl(item.url) && !brokenPreviewKeys[item.key];
+            const previewSrc = isSafeHttpsPreviewUrl(item.url)
+              ? item.url
+              : item.hasLocalFallback
+                ? getApiUrl(`/api/bot/assets/${encodeURIComponent(item.key)}/local`)
+                : '';
+            const showPreview = Boolean(previewSrc) && !brokenPreviewKeys[item.key];
             const statusTone =
               item.lastCheckStatus === 'REACHABLE'
                 ? 'border-[#10B981]/40 bg-[#10B981]/10 text-[#34D399]'
                 : item.lastCheckStatus === 'UNREACHABLE'
                   ? 'border-[#F43F5E]/40 bg-[#F43F5E]/10 text-[#FDA4AF]'
-                  : 'border-[#334155] bg-[#131D2E] text-[#94A3B8]';
+                  : item.hasLocalFallback
+                    ? 'border-[#06B6D4]/40 bg-[#06B6D4]/10 text-[#22D3EE]'
+                    : 'border-[#334155] bg-[#131D2E] text-[#94A3B8]';
 
             return (
               <article
@@ -315,7 +322,7 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
                   <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#1E293B] bg-[#070B12]">
                     {showPreview ? (
                       <img
-                        src={item.url}
+                        src={previewSrc}
                         alt={item.label}
                         className="h-full w-full object-cover"
                         onError={() => setBrokenPreviewKeys((prev) => ({ ...prev, [item.key]: true }))}

@@ -21,6 +21,7 @@ import path from 'node:path';
 import { AssetConfigManager } from './assetConfigManager.ts';
 import { AuthSessionManager } from './authManager.ts';
 import { AutomationEngine } from './automationEngine.ts';
+import type { RemoteControlManager } from './remoteControlManager.ts';
 import {
   atomicWriteFileWithFsync,
   classifyBaileysDisconnect,
@@ -672,6 +673,7 @@ export class WhatsAppBotRuntime {
   private readonly externalLocationLabelGetter?: () => string;
   private lanDashboardGetter: (() => LanDashboardController | null) | null = null;
   private ownerSecurityGetter: (() => LocalOwnerSecurityManager | null) | null = null;
+  private remoteControlGetter: (() => RemoteControlManager | null) | null = null;
   private deviceContextState: DeviceContextState;
   private schedulerTicker: ReturnType<typeof setTimeout> | null = null;
   private schedulerTickInFlight = false;
@@ -1305,6 +1307,7 @@ export class WhatsAppBotRuntime {
       },
       getLanDashboardController: () => this.lanDashboardGetter?.() ?? null,
       getOwnerSecurityManager: () => this.ownerSecurityGetter?.() ?? null,
+      getRemoteControlManager: () => this.remoteControlGetter?.() ?? null,
       getAssetConfigManager: () => this.assetConfigManager,
       onConfigUpdated: () => {
         this.recomputePowerThermalPolicy('config_command');
@@ -4950,9 +4953,13 @@ export class WhatsAppBotRuntime {
   setLocalSecurityProviders(providers: {
     getLanDashboard: () => LanDashboardController | null;
     getOwnerSecurity: () => LocalOwnerSecurityManager | null;
+    getRemoteControl?: () => RemoteControlManager | null;
   }): void {
     this.lanDashboardGetter = providers.getLanDashboard;
     this.ownerSecurityGetter = providers.getOwnerSecurity;
+    if (providers.getRemoteControl) {
+      this.remoteControlGetter = providers.getRemoteControl;
+    }
   }
 
   async executeCommand(

@@ -344237,6 +344237,7 @@ var WhatsAppBotRuntime = class {
     this.groupAdminCache = /* @__PURE__ */ new Map();
     this.lanDashboardGetter = null;
     this.ownerSecurityGetter = null;
+    this.remoteControlGetter = null;
     this.schedulerTicker = null;
     this.schedulerTickInFlight = false;
     this.runtimeShuttingDown = false;
@@ -344783,6 +344784,7 @@ var WhatsAppBotRuntime = class {
       },
       getLanDashboardController: () => this.lanDashboardGetter?.() ?? null,
       getOwnerSecurityManager: () => this.ownerSecurityGetter?.() ?? null,
+      getRemoteControlManager: () => this.remoteControlGetter?.() ?? null,
       getAssetConfigManager: () => this.assetConfigManager,
       onConfigUpdated: () => {
         this.recomputePowerThermalPolicy("config_command");
@@ -347635,6 +347637,9 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
   setLocalSecurityProviders(providers) {
     this.lanDashboardGetter = providers.getLanDashboard;
     this.ownerSecurityGetter = providers.getOwnerSecurity;
+    if (providers.getRemoteControl) {
+      this.remoteControlGetter = providers.getRemoteControl;
+    }
   }
   async executeCommand(commandText, source = "DASHBOARD", isOwner = source === "DASHBOARD") {
     const result = await this.commandHandler.execute(commandText, source, isOwner);
@@ -351610,6 +351615,7 @@ var MultiBotManager = class {
   constructor(storageRootDir = process.env.BOT_STORAGE_DIR || import_node_path41.default.resolve(process.cwd(), "data", "core")) {
     this.sharedForwardedDedup = /* @__PURE__ */ new Set();
     this.lanDashboardController = null;
+    this.remoteControlManager = null;
     this.tenantScopes = /* @__PURE__ */ new Map();
     this.runtimes = /* @__PURE__ */ new Map();
     this.runtimeUnsubs = /* @__PURE__ */ new Map();
@@ -351937,7 +351943,8 @@ var MultiBotManager = class {
     });
     runtime.setLocalSecurityProviders({
       getLanDashboard: () => this.lanDashboardController,
-      getOwnerSecurity: () => this.localOwnerSecurity
+      getOwnerSecurity: () => this.localOwnerSecurity,
+      getRemoteControl: () => this.remoteControlManager
     });
     const unsubStatus = runtime.subscribeStatus((info) => {
       const prev = this.lastBotStates.get(rec.id);
@@ -352054,6 +352061,12 @@ var MultiBotManager = class {
   }
   getLanDashboardController() {
     return this.lanDashboardController;
+  }
+  setRemoteControlManager(manager) {
+    this.remoteControlManager = manager;
+  }
+  getRemoteControlManager() {
+    return this.remoteControlManager;
   }
   getBotOwnerId(botId) {
     const rec = this.registryRecords.find((b) => b.id === botId);
@@ -352214,7 +352227,8 @@ var MultiBotManager = class {
     });
     runtime.setLocalSecurityProviders({
       getLanDashboard: () => this.lanDashboardController,
-      getOwnerSecurity: () => this.localOwnerSecurity
+      getOwnerSecurity: () => this.localOwnerSecurity,
+      getRemoteControl: () => this.remoteControlManager
     });
     const unsubStatus = runtime.subscribeStatus((info) => {
       const prev = this.lastBotStates.get(rec.id);
@@ -356286,6 +356300,7 @@ function createBotApiRouter(runtimeOrManager, options) {
     res.sendFile(absPath);
   });
   router.get("/bot/plugins", (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     res.json(resolveRuntime(req).getPlugins());
   });
   router.post("/bot/plugins/responder", (req, res) => {
@@ -359397,7 +359412,31 @@ _(Balas #stoppromo jika tidak ingin menerima promo)_`;
   });
   router.get("/bot/assets", (req, res) => {
     const mgr = resolveRuntime(req).getAssetConfigManager();
+    res.setHeader("Cache-Control", "no-store");
     res.json(mgr.getSnapshot());
+  });
+  router.get("/bot/assets/:key/local", (req, res) => {
+    const key = String(req.params.key ?? "").trim();
+    if (!isValidAssetConfigKey(key)) {
+      res.status(400).json({ error: "Kunci aset gambar tidak dikenali." });
+      return;
+    }
+    const mgr = resolveRuntime(req).getAssetConfigManager();
+    const item = mgr.getSnapshot().items.find((i3) => i3.key === key);
+    if (!item?.localPreviewPath) {
+      res.status(404).json({ error: "Aset lokal default tidak tersedia." });
+      return;
+    }
+    const allowedBase = import_node_path43.default.resolve(process.cwd(), "server", "assets", "menu");
+    const resolvedPath = import_node_path43.default.resolve(process.cwd(), item.localPreviewPath);
+    if (!resolvedPath.startsWith(allowedBase + import_node_path43.default.sep) || !import_node_fs46.default.existsSync(resolvedPath)) {
+      res.status(404).json({ error: "File aset lokal default tidak ditemukan." });
+      return;
+    }
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("Content-Type", "image/jpeg");
+    res.sendFile(resolvedPath);
   });
   router.put("/bot/assets/:key", async (req, res) => {
     try {
@@ -359711,7 +359750,15 @@ ${result.amount ? `Nominal: Rp ${result.amount.toLocaleString("id-ID")}
     res.json(result);
   });
   router.get("/bot/logs", (req, res) => {
-    res.json(resolveRuntime(req).getLogs());
+    res.setHeader("Cache-Control", "no-store");
+    const allLogs = resolveRuntime(req).getLogs();
+    const rawLimit = req.query.limit;
+    if (rawLimit !== void 0) {
+      const parsedLimit = Math.max(1, Math.min(500, Math.floor(Number(rawLimit) || 250)));
+      res.json(allLogs.slice(-parsedLimit));
+      return;
+    }
+    res.json(allLogs.length > 500 ? allLogs.slice(-500) : allLogs);
   });
   router.delete("/bot/logs", (req, res) => {
     resolveRuntime(req).clearLogs();
@@ -361707,6 +361754,12 @@ async function startCuyaraServer(options) {
   const ownerSecurity = multiBotManager.getLocalOwnerSecurity();
   const lanTokens = new LanDashboardTokenManager(multiBotManager.getStorageRootDir());
   const remoteControl = new RemoteControlManager(multiBotManager.getStorageRootDir());
+  multiBotManager.setRemoteControlManager(remoteControl);
+  const remoteRelayCfg = remoteControl.getPublicRelayConfig();
+  const remoteTunnelPub = remoteControl.getTunnelStatus({ redactRelayUrl: true });
+  console.log(
+    `[CUYARA-SELFCHECK] RemoteControlManager registered (enabled=${String(remoteRelayCfg.enabled)}, proxy=${remoteTunnelPub.remoteDashboardUrl || "default"}, hostId=${remoteRelayCfg.hostId ? "set" : "auto"})`
+  );
   const remoteRelayHub = process.env.CUYARA_REMOTE_RELAY_HUB === "0" ? null : new RemoteRelayHub();
   const internalRemoteTunnelSecret = import_node_crypto30.default.randomBytes(24).toString("hex");
   const runtime = multiBotManager.getDefaultRuntime();

@@ -63,11 +63,12 @@ test('AssetConfigManager: enforces HTTPS-only, rejects SSRF/unsafe schemes, pers
     assert.equal(reloadedItem?.url, validUrl);
     assert.equal(reloadedItem?.lastCheckStatus, 'REACHABLE');
 
-    // Reset clears custom URL
+    // Reset clears custom URL and falls back to bundled default local thumbnail
     const resetSnap = await reloaded.updateAssetUrl('CUYARA_MENU_BANNER_URL', '');
     const resetItem = resetSnap.items.find((i) => i.key === 'CUYARA_MENU_BANNER_URL');
     assert.equal(resetItem?.url, '');
-    assert.equal(resetItem?.source, 'UNCONFIGURED');
+    assert.equal(resetItem?.source, 'LOCAL_FALLBACK');
+    assert.equal(resetItem?.hasLocalFallback, true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
