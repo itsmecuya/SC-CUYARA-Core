@@ -149,14 +149,19 @@ test('AuthSessionManager isolates session namespaces and loads valid Baileys mul
 
 test('Express HTTP API + Baileys 7.0.2 runtime starts cleanly and handles QR socket lifecycle', async () => {
   const tmpDir = makeTempDir('cuyara-srv-');
-  const port = 39100 + Math.floor(Math.random() * 500);
-  const handle = await startCuyaraServer({
-    port,
-    storageDir: tmpDir,
-    skipViteMiddleware: true,
-  });
+  let handle: Awaited<ReturnType<typeof startCuyaraServer>> | null = null;
 
   try {
+    const activeHandle = await startCuyaraServer({
+      port: 0,
+      host: '127.0.0.1',
+      storageDir: tmpDir,
+      skipViteMiddleware: true,
+    });
+    handle = activeHandle;
+    const addr = activeHandle.server.address();
+    const port = addr && typeof addr === 'object' ? addr.port : activeHandle.port;
+    assert.ok(Number.isInteger(port) && port > 0);
     const infoRes = await fetch(`http://127.0.0.1:${port}/api/bot/info`);
     assert.equal(infoRes.status, 200);
     const infoJson = (await infoRes.json()) as {
@@ -182,12 +187,12 @@ test('Express HTTP API + Baileys 7.0.2 runtime starts cleanly and handles QR soc
       (resolve) => {
         const timer = setTimeout(() => {
           resolve({
-            qrReceived: Boolean(handle.runtime.getInfo().lastQrData),
-            qrLen: handle.runtime.getInfo().lastQrData?.length ?? 0,
-            error: handle.runtime.getInfo().lastError,
+            qrReceived: Boolean(activeHandle.runtime.getInfo().lastQrData),
+            qrLen: activeHandle.runtime.getInfo().lastQrData?.length ?? 0,
+            error: activeHandle.runtime.getInfo().lastError,
           });
         }, 6500);
-        const unsub = handle.runtime.subscribeQr((qr) => {
+        const unsub = activeHandle.runtime.subscribeQr((qr) => {
           if (qr) {
             clearTimeout(timer);
             unsub();
@@ -207,7 +212,7 @@ test('Express HTTP API + Baileys 7.0.2 runtime starts cleanly and handles QR soc
     const afterStop = (await stopRes.json()) as { connectionState: string };
     assert.equal(afterStop.connectionState, 'DISCONNECTED');
   } finally {
-    await handle.close();
+    await handle?.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
@@ -723,14 +728,18 @@ test('CommandHandler enforces owner-only guard on remote WhatsApp #set/#priorita
 
 test('PluginManager evaluates Auto-Responder rules with cooldown & persists plugins.json, plus HTTP plugin endpoints', async () => {
   const tmpDir = makeTempDir('cuyara-plg-');
-  const port = 39650 + Math.floor(Math.random() * 250);
-  const handle = await startCuyaraServer({
-    port,
-    storageDir: tmpDir,
-    skipViteMiddleware: true,
-  });
+  let handle: Awaited<ReturnType<typeof startCuyaraServer>> | null = null;
 
   try {
+    handle = await startCuyaraServer({
+      port: 0,
+      host: '127.0.0.1',
+      storageDir: tmpDir,
+      skipViteMiddleware: true,
+    });
+    const addr = handle.server.address();
+    const port = addr && typeof addr === 'object' ? addr.port : handle.port;
+    assert.ok(Number.isInteger(port) && port > 0);
     // CRUD auto-responder via HTTP
     const createRule = await fetch(`http://127.0.0.1:${port}/api/bot/plugins/responder`, {
       method: 'POST',
@@ -809,7 +818,7 @@ test('PluginManager evaluates Auto-Responder rules with cooldown & persists plug
     const missingMediaRes = await fetch(`http://127.0.0.1:${port}/api/bot/media/non-existent/file`);
     assert.equal(missingMediaRes.status, 404);
   } finally {
-    await handle.close();
+    await handle?.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

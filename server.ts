@@ -1188,6 +1188,13 @@ export async function startCuyaraServer(options?: {
       process.off('uncaughtException', onUncaughtException);
       process.off('unhandledRejection', onUnhandledRejection);
     }
+    remoteRelayHub?.close();
+    wss.close();
+    await lanDashboard.stop().catch(() => undefined);
+    await multiBotManager.shutdownAll().catch(() => undefined);
+    if (viteServer) {
+      await viteServer.close().catch(() => undefined);
+    }
     throw listenErr;
   }
 

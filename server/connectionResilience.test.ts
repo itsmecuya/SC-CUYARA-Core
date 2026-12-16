@@ -443,14 +443,18 @@ test('MultiBotManager isolates offline/recovery across enabled vs disabled bots 
 
   // HTTP Integration Check for POST /api/bots/network-state and POST /api/bots/network-recovered
   const httpDir = makeTempDir('cuyara-http-network-');
-  const port = 39920 + Math.floor(Math.random() * 60);
-  const handle = await startCuyaraServer({
-    port,
-    storageDir: httpDir,
-    skipViteMiddleware: true,
-  });
+  let handle: Awaited<ReturnType<typeof startCuyaraServer>> | null = null;
 
   try {
+    handle = await startCuyaraServer({
+      port: 0,
+      host: '127.0.0.1',
+      storageDir: httpDir,
+      skipViteMiddleware: true,
+    });
+    const addr = handle.server.address();
+    const port = addr && typeof addr === 'object' ? addr.port : handle.port;
+    assert.ok(Number.isInteger(port) && port > 0);
     const stateOfflineRes = await fetch(`http://127.0.0.1:${port}/api/bots/network-state`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -495,7 +499,7 @@ test('MultiBotManager isolates offline/recovery across enabled vs disabled bots 
     assert.equal(recoverJson.ok, true);
     assert.equal(Array.isArray(recoverJson.skippedIds), true);
   } finally {
-    await handle.close();
+    await handle?.close();
     fs.rmSync(httpDir, { recursive: true, force: true });
   }
 });

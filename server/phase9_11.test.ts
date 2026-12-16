@@ -426,14 +426,19 @@ test('Phase 11: WhatsApp privacy defaults stealth presence, applies Baileys priv
 
 test('Phase 9 & 11 HTTP API endpoints roundtrip config trigger settings and WhatsApp privacy controls', async () => {
   const dir = makeTempDir('cuyara-p9-11-http-');
-  const port = 39820 + Math.floor(Math.random() * 140);
-  const handle = await startCuyaraServer({
-    port,
-    storageDir: dir,
-    skipViteMiddleware: true,
-  });
+  let handle: Awaited<ReturnType<typeof startCuyaraServer>> | null = null;
 
   try {
+    handle = await startCuyaraServer({
+      port: 0,
+      host: '127.0.0.1',
+      storageDir: dir,
+      skipViteMiddleware: true,
+    });
+    const addr = handle.server.address();
+    const port = addr && typeof addr === 'object' ? addr.port : handle.port;
+    assert.ok(Number.isInteger(port) && port > 0);
+
     // 1. Update Phase 9 config via PUT /api/bot/config
     const cfgRes = await fetch(`http://127.0.0.1:${port}/api/bot/config`, {
       method: 'PUT',
@@ -488,7 +493,7 @@ test('Phase 9 & 11 HTTP API endpoints roundtrip config trigger settings and What
     });
     assert.equal(syncPriv.status, 200);
   } finally {
-    await handle.close();
+    await handle?.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

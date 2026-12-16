@@ -611,13 +611,17 @@ test('StickerPlugin #sa / #stickeraudio sends ONE single MP4 video message (not 
 test('HTTP API exposes Sticker Audio MP4 compose/list/download, Plugin Validate/Source, and Monitor dependencies', async () => {
   const storageDir = makeTempDir('cuyara-p2-http-');
   const fixtureDir = makeTempDir('cuyara-p2-fix-');
-  const port = 39600 + Math.floor(Math.random() * 400);
-  const handle = await startCuyaraServer({
-    port,
-    storageDir,
-    skipViteMiddleware: true,
-  });
+  let handle: Awaited<ReturnType<typeof startCuyaraServer>> | null = null;
   try {
+    handle = await startCuyaraServer({
+      port: 0,
+      host: '127.0.0.1',
+      storageDir,
+      skipViteMiddleware: true,
+    });
+    const addr = handle.server.address();
+    const port = addr && typeof addr === 'object' ? addr.port : handle.port;
+    assert.ok(Number.isInteger(port) && port > 0);
     const baseUrl = `http://127.0.0.1:${port}`;
 
     // 1. Validate custom plugin endpoint
@@ -681,7 +685,7 @@ test('HTTP API exposes Sticker Audio MP4 compose/list/download, Plugin Validate/
     assert.equal(mon.dependencies.ffprobe, true);
     assert.equal(mon.runtimeCapabilities.stickerAudioEngineNote.includes('MP4'), true);
   } finally {
-    await handle.close();
+    await handle?.close();
     fs.rmSync(storageDir, { recursive: true, force: true });
     fs.rmSync(fixtureDir, { recursive: true, force: true });
   }

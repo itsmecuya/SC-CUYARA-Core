@@ -645,14 +645,19 @@ test('PaymentManager enforces #qris vs #qr separation, encrypts gateway secrets,
 
 test('Phase 3 Express HTTP API exposes multi-bot, plugins store, encrypted AI settings, store, payments, and user guide docs', async () => {
   const tmpDir = makeTempDir('cuyara-p3-http-');
-  const port = 39800 + Math.floor(Math.random() * 180);
-  const handle = await startCuyaraServer({
-    port,
-    storageDir: tmpDir,
-    skipViteMiddleware: true,
-  });
+  let handle: Awaited<ReturnType<typeof startCuyaraServer>> | null = null;
 
   try {
+    handle = await startCuyaraServer({
+      port: 0,
+      host: '127.0.0.1',
+      storageDir: tmpDir,
+      skipViteMiddleware: true,
+    });
+    const addr = handle.server.address();
+    const port = addr && typeof addr === 'object' ? addr.port : handle.port;
+    assert.ok(Number.isInteger(port) && port > 0);
+
     // 1. Multi-Bot HTTP lifecycle
     const botsRes = await fetch(`http://127.0.0.1:${port}/api/bots`);
     assert.equal(botsRes.status, 200);
@@ -783,7 +788,7 @@ test('Phase 3 Express HTTP API exposes multi-bot, plugins store, encrypted AI se
     const confirmJson = (await confirmRes.json()) as { transaction: { status: string } };
     assert.equal(confirmJson.transaction.status, 'PAID');
   } finally {
-    await handle.close();
+    await handle?.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
