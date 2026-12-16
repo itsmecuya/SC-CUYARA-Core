@@ -8,6 +8,7 @@ import { validateSafeWebhookUrl } from './ecosystemServices.ts';
 import type { StructuredBotLogger } from './logger.ts';
 import { SecretCrypto } from './secretCrypto.ts';
 import { detectImageExtensionFromBuffer, formatRupiah } from './storeManager.ts';
+import { prepareBaileysMediaTempEnvironment } from './tempDirectoryManager.ts';
 import { formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
   BankAccountEntry,
@@ -1040,6 +1041,7 @@ export class PaymentManager {
           ]
             .filter(Boolean)
             .join('\n');
+          prepareBaileysMediaTempEnvironment('qris-static-upload', { botId });
           const sent = await sock.sendMessage(
             remoteJid,
             {
@@ -1115,6 +1117,7 @@ export class PaymentManager {
       ]
         .filter(Boolean)
         .join('\n');
+      prepareBaileysMediaTempEnvironment('qris-dynamic-upload', { botId });
       const sent = await sock.sendMessage(
         remoteJid,
         {

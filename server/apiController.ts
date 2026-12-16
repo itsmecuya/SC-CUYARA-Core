@@ -555,9 +555,9 @@ async function getOrCreateFfmpegThumbnail(params: {
   }
 
   const job = (async (): Promise<string | null> => {
+    const tmpPath = `${thumbPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp.jpg`;
     try {
       fs.mkdirSync(cacheDir, { recursive: true });
-      const tmpPath = `${thumbPath}.${process.pid}.${Date.now()}.tmp.jpg`;
       const scaleFilter = `scale='min(${width},iw)':-2:force_original_aspect_ratio=decrease`;
       const args =
         kind === 'VIDEO'
@@ -595,16 +595,18 @@ async function getOrCreateFfmpegThumbnail(params: {
           pruneThumbCacheDir(cacheDir);
           return thumbPath;
         }
-        try {
-          fs.unlinkSync(tmpPath);
-        } catch {
-          // Ignore cleanup error.
-        }
       }
       return null;
     } catch {
       return null;
     } finally {
+      try {
+        if (fs.existsSync(tmpPath)) {
+          fs.unlinkSync(tmpPath);
+        }
+      } catch {
+        // Ignore cleanup error.
+      }
       inFlightThumbnails.delete(thumbPath);
     }
   })();

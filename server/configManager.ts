@@ -329,7 +329,8 @@ export class ConfigManager {
   }
 
   private writeToDisk(nextConfig: AutoReadStoryConfig): void {
-    const tmpPath = `${this.configFilePath}.tmp`;
+    fs.mkdirSync(path.dirname(this.configFilePath), { recursive: true });
+    const tmpPath = `${this.configFilePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(nextConfig, null, 2), 'utf8');
     fs.renameSync(tmpPath, this.configFilePath);
   }

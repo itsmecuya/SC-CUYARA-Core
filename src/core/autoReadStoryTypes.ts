@@ -200,6 +200,8 @@ export interface RuntimePowerThermalSnapshot {
   androidThermalStatus: AndroidThermalStatus;
   lastTransitionAtMs: number;
   reason: string;
+  backpressureLevel?: RuntimeBackpressureLevel;
+  backpressurePaused?: boolean;
 }
 
 export interface AutoReadStoryConfig {
@@ -1343,18 +1345,7 @@ export interface SystemMonitorSnapshot {
     >;
     queues: Record<
       'story' | 'media' | 'background' | 'aiReply',
-      {
-        name: string;
-        concurrency: number;
-        active: number;
-        pending: number;
-        priorityPending: number;
-        completed: number;
-        failed: number;
-        dropped: number;
-        avgQueueDelayMs: number;
-        maxQueueDelayMs: number;
-      }
+      TaskQueueStatsSnapshot
     >;
     rateLimitedCommands: number;
     updatedAtMs: number;
@@ -2292,6 +2283,21 @@ export interface MultiAccountAutomationItem {
     welcomeEnabled: boolean;
     antiLinkEnabled: boolean;
   };
+  queueStats?: {
+    queued: number;
+    active: number;
+    completed: number;
+    failed: number;
+    timedOut: number;
+    retried: number;
+    backlogged: boolean;
+    oldestPendingAgeMs: number;
+    avgWaitMs: number;
+    avgExecMs: number;
+    p95ExecMs: number;
+    activeSockets: number;
+    attachedListeners: number;
+  };
 }
 
 export interface MultiAccountAutomationSnapshot {
@@ -2551,6 +2557,113 @@ export interface RuntimeCrashLoopStatus {
   lastFailureCause: RuntimeIncidentCause | null;
 }
 
+export type RuntimeBackpressureLevel = 'NORMAL' | 'ELEVATED' | 'HIGH' | 'CRITICAL';
+
+export interface RuntimeBackpressurePolicy {
+  level: RuntimeBackpressureLevel;
+  active: boolean;
+  reason: string;
+  evaluatedAtMs: number;
+  concurrencyCaps: {
+    story: number;
+    media: number;
+    background: number;
+    aiReply: number;
+  };
+  pauseNonEssential: boolean;
+  triggers: string[];
+}
+
+export interface TaskQueueStatsSnapshot {
+  name: string;
+  concurrency: number;
+  active: number;
+  pending: number;
+  priorityPending: number;
+  normalPending?: number;
+  completed: number;
+  failed: number;
+  dropped: number;
+  timedOut?: number;
+  cancelled?: number;
+  retried?: number;
+  deduplicated?: number;
+  oldestPendingAgeMs?: number;
+  avgQueueDelayMs: number;
+  maxQueueDelayMs: number;
+  avgExecMs?: number;
+  p95ExecMs?: number;
+  lastFailureReason?: string | null;
+  lastFailureAtMs?: number | null;
+  backlogged?: boolean;
+}
+
+export interface RuntimeQueueAccountStats {
+  botId: string;
+  botLabel: string;
+  enabled: boolean;
+  connectionState: BotConnectionState;
+  queued: number;
+  active: number;
+  completed: number;
+  failed: number;
+  timedOut: number;
+  cancelled: number;
+  retried: number;
+  dropped: number;
+  deduplicated: number;
+  oldestPendingAgeMs: number;
+  avgWaitMs: number;
+  avgExecMs: number;
+  p95ExecMs: number;
+  backlogged: boolean;
+  backloggedQueues: string[];
+  activeSockets: number;
+  attachedListeners: number;
+  lastFailureReason: string | null;
+  queues: {
+    story: TaskQueueStatsSnapshot;
+    media: TaskQueueStatsSnapshot;
+    background: TaskQueueStatsSnapshot;
+    aiReply: TaskQueueStatsSnapshot;
+  };
+}
+
+export interface RuntimeQueueBottleneck {
+  id: string;
+  severity: 'CRITICAL' | 'WARNING' | 'INFO';
+  botId?: string;
+  queueName?: string;
+  indicator: string;
+  recommendationId: string;
+  recommendationEn: string;
+}
+
+export interface RuntimeQueueSummary {
+  queuedTotal: number;
+  activeTotal: number;
+  completedTotal: number;
+  failedTotal: number;
+  timedOutTotal: number;
+  cancelledTotal: number;
+  retriedTotal: number;
+  droppedTotal: number;
+  deduplicatedTotal: number;
+  oldestPendingAgeMs: number;
+  avgWaitMs: number;
+  avgExecMs: number;
+  p95ExecMs: number;
+  successRatePercent: number;
+  failureRatePercent: number;
+  timeoutRatePercent: number;
+  retryRatePercent: number;
+  activeSockets: number;
+  attachedListeners: number;
+  backloggedQueues: Array<{ botId: string; queueName: string; pending: number; oldestPendingAgeMs: number }>;
+  bottlenecks: RuntimeQueueBottleneck[];
+  perAccount: RuntimeQueueAccountStats[];
+}
+
 export interface RuntimeIntelligenceSnapshot {
   capturedAtMs: number;
   uptimeMs: number;
@@ -2578,6 +2691,8 @@ export interface RuntimeIntelligenceSnapshot {
   crashLoopProtection: RuntimeCrashLoopStatus;
   accountIsolation: Record<string, RuntimeAccountRecoveryStatus>;
   incidents: RuntimeIncidentRecord[];
+  queueSummary?: RuntimeQueueSummary;
+  backpressure?: RuntimeBackpressurePolicy;
 }
 
 export interface RuntimeIntelligenceRecoveryResult {

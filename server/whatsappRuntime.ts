@@ -165,7 +165,11 @@ import { StickerPlugin } from './stickerPlugin.ts';
 import { StoreManager } from './storeManager.ts';
 import { StudentWorkspaceManager } from './studentWorkspaceManager.ts';
 import { StoryAndMediaHandler, StoryPriorityQueue } from './storyHandler.ts';
-import { ensureTempRoot } from './tempDirectoryManager.ts';
+import {
+  ensureTempRoot,
+  prepareBaileysMediaTempEnvironment,
+  registerTempFallbackRoot,
+} from './tempDirectoryManager.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
   AnalyticsSnapshot,
@@ -217,7 +221,9 @@ import type {
   QrGenerationRecord,
   QrLifecycleStatus,
   ReconnectRecoveryStatus,
+  RuntimeBackpressurePolicy,
   RuntimePowerThermalSnapshot,
+  RuntimeQueueAccountStats,
   SecurityAuditLog,
   ServerAutoResponderRule,
   ServerPluginSnapshot,
@@ -653,19 +659,30 @@ export class WhatsAppBotRuntime {
     concurrency: 2,
     maxQueueSize: 40,
     yieldBeforeStart: true,
+    defaultTimeoutMs: 120_000,
+    maxConsecutivePriority: 4,
+    backlogThreshold: 8,
   });
   private readonly backgroundTaskQueue = new BoundedTaskQueue({
     name: 'background',
     concurrency: 3,
     maxQueueSize: 200,
     yieldBeforeStart: true,
+    defaultTimeoutMs: 45_000,
+    maxConsecutivePriority: 4,
+    backlogThreshold: 20,
   });
   private readonly aiReplyQueue = new BoundedTaskQueue({
     name: 'ai-reply',
     concurrency: 3,
     maxQueueSize: 50,
     yieldBeforeStart: false,
+    defaultTimeoutMs: 45_000,
+    maxConsecutivePriority: 4,
+    backlogThreshold: 10,
   });
+  private backpressurePolicy: RuntimeBackpressurePolicy | null = null;
+  private attachedListenersCount = 0;
   private readonly latencyTracker = new RuntimeLatencyTracker(120);
   private readonly publicCommandRateLimiter = new PublicCommandRateLimiter();
   private deferredStoryDownloads = 0;
@@ -674,6 +691,8 @@ export class WhatsAppBotRuntime {
     thermalState: 'NORMAL',
     thermalThrottled: false,
     nonEssentialPaused: false,
+    backpressureLevel: 'NORMAL',
+    backpressurePaused: false,
     schedulerIntervalMs: 15_000,
     effectiveConcurrency: {
       story: 2,
@@ -803,6 +822,7 @@ export class WhatsAppBotRuntime {
     this.telemetryBus = options?.telemetryBus;
     this.getSanitizedDiagnosticReport = options?.getSanitizedDiagnosticReport;
     this.storageRootDir = path.resolve(storageRootDir);
+    registerTempFallbackRoot(this.storageRootDir);
     this.configManager = new ConfigManager(this.storageRootDir, options?.initialDefaults);
     const authNs =
       options?.authNamespace ??
@@ -963,7 +983,7 @@ export class WhatsAppBotRuntime {
         }`
       );
     }
-    this.mediaEngine = new MediaEngine(this.storageRootDir);
+    this.mediaEngine = new MediaEngine(this.storageRootDir, { botId: this.botId });
     this.pluginStoreManager = options?.sharedPluginStore ?? new PluginStoreManager();
     this.storeManager =
       options?.sharedStoreManager ??
@@ -1018,6 +1038,7 @@ export class WhatsAppBotRuntime {
     void this.openPluginHost.initializeAll();
 
     this.qrPdfPlugin = new QrPdfPlugin(this.storageRootDir, this.logger, {
+      botId: this.botId,
       patchStats,
       rememberSentId,
       secretCrypto: this.secretCrypto,
@@ -1077,6 +1098,7 @@ export class WhatsAppBotRuntime {
       this.logger,
       {
         storageRootDir: this.storageRootDir,
+        botId: this.botId,
         botLabel: multiBotLabel,
         sharedForwardedDedup: this.sharedForwardedDedup,
         patchStats,
@@ -1105,6 +1127,7 @@ export class WhatsAppBotRuntime {
     this.stickerPlugin = new StickerPlugin(
       this.logger,
       {
+        botId: this.botId,
         patchStats,
         rememberSentId,
       },
@@ -1112,6 +1135,7 @@ export class WhatsAppBotRuntime {
     );
 
     this.pluginManager = new PluginManager(this.storageRootDir, this.logger, {
+      botId: this.botId,
       patchStats,
       rememberSentId,
       postStory: (payload) => this.postStory(payload),
@@ -1123,6 +1147,7 @@ export class WhatsAppBotRuntime {
       this.contactManager,
       this.logger,
       {
+        botId: this.botId,
         botLabel: multiBotLabel,
         sharedForwardedDedup: this.sharedForwardedDedup,
         getStats: () => ({ ...this.stats }),
@@ -1297,7 +1322,20 @@ export class WhatsAppBotRuntime {
     const androidThermalStatus: AndroidThermalStatus = lastHealth?.thermalStatus ?? 'UNKNOWN';
 
     const baseProfile = resolveBatteryModeProfile(batteryMode);
-    const effective = applyThermalCapToProfile(baseProfile, thermalState);
+    const thermalEffective = applyThermalCapToProfile(baseProfile, thermalState);
+    const bp = this.backpressurePolicy;
+    const effective = {
+      story: bp ? Math.max(1, Math.min(thermalEffective.story, bp.concurrencyCaps.story)) : thermalEffective.story,
+      media: bp ? Math.max(1, Math.min(thermalEffective.media, bp.concurrencyCaps.media)) : thermalEffective.media,
+      background: bp
+        ? Math.max(1, Math.min(thermalEffective.background, bp.concurrencyCaps.background))
+        : thermalEffective.background,
+      aiReply: bp
+        ? Math.max(1, Math.min(thermalEffective.aiReply, bp.concurrencyCaps.aiReply))
+        : thermalEffective.aiReply,
+      schedulerIntervalMs: thermalEffective.schedulerIntervalMs,
+      nonEssentialPaused: thermalEffective.nonEssentialPaused || Boolean(bp?.pauseNonEssential),
+    };
 
     this.storyQueue.setConcurrency(effective.story);
     this.mediaCommandQueue.setConcurrency(effective.media);
@@ -1308,10 +1346,13 @@ export class WhatsAppBotRuntime {
     const prevThermal = this.powerThermalSnapshot.thermalState;
     const prevMode = this.powerThermalSnapshot.batteryMode;
     const prevInterval = this.powerThermalSnapshot.schedulerIntervalMs;
+    const prevBp = this.powerThermalSnapshot.backpressureLevel ?? 'NORMAL';
+    const nextBp = bp?.level ?? 'NORMAL';
     const changed =
       prevThermal !== thermalState ||
       prevMode !== batteryMode ||
-      prevInterval !== effective.schedulerIntervalMs;
+      prevInterval !== effective.schedulerIntervalMs ||
+      prevBp !== nextBp;
 
     const reasonParts: string[] = [`mode=${batteryMode}`];
     if (thermalState !== 'NORMAL') {
@@ -1321,12 +1362,17 @@ export class WhatsAppBotRuntime {
         }`
       );
     }
+    if (bp && bp.active) {
+      reasonParts.push(`backpressure=${bp.level}`);
+    }
 
     this.powerThermalSnapshot = {
       batteryMode,
       thermalState,
       thermalThrottled: thermalState !== 'NORMAL',
       nonEssentialPaused: effective.nonEssentialPaused,
+      backpressureLevel: nextBp,
+      backpressurePaused: Boolean(bp?.pauseNonEssential),
       schedulerIntervalMs: effective.schedulerIntervalMs,
       effectiveConcurrency: {
         story: effective.story,
@@ -1357,11 +1403,81 @@ export class WhatsAppBotRuntime {
         'SYSTEM',
         `Mode Baterai diperbarui: ${prevMode} -> ${batteryMode} (story=${effective.story}, media=${effective.media}, bg=${effective.background}, tick=${Math.round(effective.schedulerIntervalMs / 1000)}s).`
       );
+    } else if (prevBp !== nextBp && sourceEvent !== 'init') {
+      this.logger.push(
+        nextBp === 'CRITICAL' || nextBp === 'HIGH' ? 'WARN' : 'INFO',
+        'SYSTEM',
+        `Runtime Backpressure: ${prevBp} -> ${nextBp} (story=${effective.story}, media=${effective.media}, bg=${effective.background}, ai=${effective.aiReply}, pauseNonEssential=${String(effective.nonEssentialPaused)}).`
+      );
     }
 
     if (prevInterval !== effective.schedulerIntervalMs && !this.runtimeShuttingDown && this.schedulerTicker) {
       this.scheduleNextSchedulerTick();
     }
+  }
+
+  applyBackpressurePolicy(policy: RuntimeBackpressurePolicy): void {
+    this.backpressurePolicy = {
+      ...policy,
+      concurrencyCaps: { ...policy.concurrencyCaps },
+      triggers: [...policy.triggers],
+    };
+    this.recomputePowerThermalPolicy('backpressure');
+  }
+
+  cancelQueuedAndActiveWork(reason = 'Cancelled by runtime'): {
+    cancelledPending: number;
+    abortedActive: number;
+  } {
+    const s = this.storyQueue.cancelAll(reason);
+    const m = this.mediaCommandQueue.cancelAll(reason);
+    const b = this.backgroundTaskQueue.cancelAll(reason);
+    const a = this.aiReplyQueue.cancelAll(reason);
+    return {
+      cancelledPending: s.cancelledPending + m.cancelledPending + b.cancelledPending + a.cancelledPending,
+      abortedActive: s.abortedActive + m.abortedActive + b.abortedActive + a.abortedActive,
+    };
+  }
+
+  getRuntimeQueueSnapshot(): RuntimeQueueAccountStats {
+    const story = this.storyQueue.getStats();
+    const media = this.mediaCommandQueue.getStats();
+    const background = this.backgroundTaskQueue.getStats();
+    const aiReply = this.aiReplyQueue.getStats();
+    const all = [story, media, background, aiReply];
+    const completed = all.reduce((sum, q) => sum + q.completed, 0);
+    const waitWeighted = all.reduce((sum, q) => sum + q.avgQueueDelayMs * (q.completed + q.active), 0);
+    const execWeighted = all.reduce((sum, q) => sum + q.avgExecMs * q.completed, 0);
+    const totalStarted = all.reduce((sum, q) => sum + q.completed + q.active, 0);
+    const backloggedQueues = all.filter((q) => q.backlogged).map((q) => q.name);
+    const latestFailure = all
+      .filter((q) => Boolean(q.lastFailureReason))
+      .sort((x, y) => (y.lastFailureAtMs ?? 0) - (x.lastFailureAtMs ?? 0))[0];
+    return {
+      botId: this.botId,
+      botLabel: this.botLabel,
+      enabled: this.botEnabled,
+      connectionState: this.connectionState,
+      queued: all.reduce((sum, q) => sum + q.pending, 0),
+      active: all.reduce((sum, q) => sum + q.active, 0),
+      completed,
+      failed: all.reduce((sum, q) => sum + q.failed, 0),
+      timedOut: all.reduce((sum, q) => sum + q.timedOut, 0),
+      cancelled: all.reduce((sum, q) => sum + q.cancelled, 0),
+      retried: all.reduce((sum, q) => sum + q.retried, 0),
+      dropped: all.reduce((sum, q) => sum + q.dropped, 0),
+      deduplicated: all.reduce((sum, q) => sum + q.deduplicated, 0),
+      oldestPendingAgeMs: Math.max(0, ...all.map((q) => q.oldestPendingAgeMs)),
+      avgWaitMs: totalStarted > 0 ? Math.round(waitWeighted / totalStarted) : 0,
+      avgExecMs: completed > 0 ? Math.round(execWeighted / completed) : 0,
+      p95ExecMs: Math.max(0, ...all.map((q) => q.p95ExecMs)),
+      backlogged: backloggedQueues.length > 0,
+      backloggedQueues,
+      activeSockets: this.activeSocket ? 1 : 0,
+      attachedListeners: this.activeSocket ? this.attachedListenersCount : 0,
+      lastFailureReason: latestFailure?.lastFailureReason ?? null,
+      queues: { story, media, background, aiReply },
+    };
   }
 
   getPowerThermalSnapshot(): RuntimePowerThermalSnapshot {
@@ -2747,6 +2863,7 @@ export class WhatsAppBotRuntime {
     if (!targetJid || targetJid.startsWith('@')) {
       throw new Error('Target JID/nomor WhatsApp tidak valid.');
     }
+    prepareBaileysMediaTempEnvironment('sticker-audio-upload', { botId: this.botId });
     const videoBuf = fs.readFileSync(file.absPath);
     const sent = await this.activeSocket.sendMessage(targetJid, {
       video: videoBuf,
@@ -4944,6 +5061,7 @@ export class WhatsAppBotRuntime {
   }
 
   private disposeSocketListeners(sock: WASocket | null | undefined): void {
+    this.attachedListenersCount = 0;
     if (!sock?.ev) return;
     try {
       sock.ev.removeAllListeners('connection.update');
@@ -4964,6 +5082,7 @@ export class WhatsAppBotRuntime {
     const prevEpoch = this.socketEpoch;
     this.socketEpoch += 1;
     this.messageListenerAttached = false;
+    this.attachedListenersCount = 0;
     this.operationalReadyAtMs = null;
     this.pairingCodeIssuedEpoch = null;
     this.pairingSocketPendingCode = false;
@@ -5425,6 +5544,7 @@ export class WhatsAppBotRuntime {
 
   async stopBot(): Promise<void> {
     this.clearTimers();
+    this.cancelQueuedAndActiveWork('Stopped by operator');
     this.stoppedByUser = true;
     this.desiredState = 'STOPPED';
     this.runtimeState = 'STOPPED';
@@ -5720,6 +5840,7 @@ export class WhatsAppBotRuntime {
 
   async deleteSession(): Promise<void> {
     this.clearTimers();
+    this.cancelQueuedAndActiveWork('Session deleted by operator');
     this.sessionEverConnected = false;
     this.sameProcessDisconnectObserved = false;
     this.pendingStartupRecoveryCause = null;
@@ -5779,9 +5900,22 @@ export class WhatsAppBotRuntime {
 
   async drainBackgroundQueues(timeoutMs = 3000): Promise<void> {
     await Promise.all([
-      this.mediaCommandQueue.drain(timeoutMs),
-      this.backgroundTaskQueue.drain(timeoutMs),
-      this.aiReplyQueue.drain(timeoutMs),
+      this.storyQueue.drain(timeoutMs, {
+        cancelRemainingOnTimeout: true,
+        cancelReason: 'Runtime shutdown drain timeout',
+      }),
+      this.mediaCommandQueue.drain(timeoutMs, {
+        cancelRemainingOnTimeout: true,
+        cancelReason: 'Runtime shutdown drain timeout',
+      }),
+      this.backgroundTaskQueue.drain(timeoutMs, {
+        cancelRemainingOnTimeout: true,
+        cancelReason: 'Runtime shutdown drain timeout',
+      }),
+      this.aiReplyQueue.drain(timeoutMs, {
+        cancelRemainingOnTimeout: true,
+        cancelReason: 'Runtime shutdown drain timeout',
+      }),
     ]);
   }
 
@@ -5797,6 +5931,7 @@ export class WhatsAppBotRuntime {
     this.storeManager.getEngine().unregisterAutomationHook(this.botId);
     this.storeManager.getEngine().unregisterNotificationHook(this.botId);
     await this.drainBackgroundQueues(1500);
+    this.cancelQueuedAndActiveWork('Runtime shutting down');
     await this.flushPendingCredsSave();
     await this.authManager.flushWrites();
     this.flushPendingPersistence();
@@ -6138,11 +6273,17 @@ export class WhatsAppBotRuntime {
         statusMsgs.sort((a, b) => Number(b.isPriority) - Number(a.isPriority));
 
         for (const item of statusMsgs) {
+          const storyJobKey = item.msg.key?.id ? `story:${this.socketEpoch}:${item.msg.key.id}` : undefined;
           void this.storyQueue
             .enqueue(
-              ({ queueDelayMs }) =>
-                this.handleIncomingMessage(sock, item.msg, { receivedAtMs, queueDelayMs }),
-              item.isPriority
+              ({ queueDelayMs, signal }) => {
+                if (signal.aborted || epoch !== this.socketEpoch || this.stoppedByUser) {
+                  return Promise.resolve();
+                }
+                return this.handleIncomingMessage(sock, item.msg, { receivedAtMs, queueDelayMs });
+              },
+              item.isPriority,
+              { jobKey: storyJobKey }
             )
             .catch((err) => {
               const reason = sanitizeLogText(
@@ -6242,6 +6383,7 @@ export class WhatsAppBotRuntime {
         this.logger.push('WARN', 'CONTACTS', `Handler presence.update terisolasi gagal: ${reason}`);
       }
     });
+    this.attachedListenersCount = 9;
   }
 
   private handleConnectionUpdate(
@@ -6756,12 +6898,14 @@ export class WhatsAppBotRuntime {
         const participantHint = (msg as { participant?: string }).participant;
         const senderName = msg.pushName || 'Kontak';
         void this.backgroundTaskQueue
-          .enqueue(async () => {
+          .enqueue(async (meta) => {
+            if (meta.signal.aborted || this.runtimeShuttingDown) return;
             const prioStatus = await this.messageMonitor.resolvePrioritySender(
               sock,
               msg.key,
               participantHint
             );
+            if (meta.signal.aborted) return;
             const senderDigits = prioStatus.matchedDigits || prioStatus.candidateDigits[0] || '';
             await this.automationEngine
               .handleTrigger(sock, {
@@ -6779,6 +6923,7 @@ export class WhatsAppBotRuntime {
                 );
                 this.logger.push('WARN', 'AUTOMATION', `Trigger STORY_DETECTED gagal: ${reason}`);
               });
+            if (meta.signal.aborted) return;
             await this.openPluginHost
               .dispatchHook('story_detected', {
                 remoteJid,
@@ -6794,7 +6939,10 @@ export class WhatsAppBotRuntime {
                 );
                 this.logger.push('WARN', 'PLUGIN', `Hook story_detected gagal: ${reason}`);
               });
-          }, { isNonEssential: true })
+          }, {
+            isNonEssential: true,
+            jobKey: msg.key?.id ? `bg-story:${this.socketEpoch}:${msg.key.id}` : undefined,
+          })
           .catch(() => {
             // Non-fatal background story hook failure
           });
@@ -6857,13 +7005,16 @@ export class WhatsAppBotRuntime {
         void this.backgroundTaskQueue
           .enqueue(
             async (meta) => {
+              if (meta.signal.aborted || this.runtimeShuttingDown) return;
               const bgStartMs = Date.now();
               if (hasGroupStoryMention) {
                 await this.storyHandler.handlePossibleGroupStoryTag(sock, msg);
               }
+              if (meta.signal.aborted) return;
               if (isViewOnce) {
                 await this.storyHandler.handlePossibleViewOnce(sock, msg);
               }
+              if (meta.signal.aborted) return;
               if (hasPriorityTargets) {
                 if (isGroup) {
                   await this.messageMonitor.handlePriorityGroupChat(sock, msg);
@@ -6871,6 +7022,7 @@ export class WhatsAppBotRuntime {
                   await this.messageMonitor.handlePriorityPersonalChat(sock, msg);
                 }
               }
+              if (meta.signal.aborted) return;
               if (shouldPrivateForward) {
                 await this.privateChatForwarder.processIncomingPrivateMessage(sock, msg, receivedAtMs);
               }
@@ -6882,7 +7034,11 @@ export class WhatsAppBotRuntime {
                 atMs: bgDoneMs,
               });
             },
-            { priority: isViewOnce }
+            {
+              priority: isViewOnce,
+              isNonEssential: !hasPriorityTargets && !isViewOnce,
+              jobKey: msg.key?.id ? `bg-media:${this.socketEpoch}:${msg.key.id}` : undefined,
+            }
           )
           .catch((err) => {
             const reason = sanitizeLogText(
@@ -7252,6 +7408,7 @@ export class WhatsAppBotRuntime {
         void this.mediaCommandQueue
           .enqueue(
             async (meta) => {
+              if (meta.signal.aborted || this.runtimeShuttingDown) return;
               const execStartMs = Date.now();
               await this.withPresenceGuard(
                 sock,
@@ -7272,7 +7429,11 @@ export class WhatsAppBotRuntime {
                 `Perintah media ${cmdPrefix}${cmdName} selesai [queue=${t.queueDelayMs}ms, exec=${t.execMs}ms, total=${t.totalMs}ms].`
               );
             },
-            { priority: access.isOwner, dropWhenFull: true }
+            {
+              priority: access.isOwner,
+              dropWhenFull: true,
+              jobKey: msg.key?.id ? `media:${this.socketEpoch}:${msg.key.id}` : undefined,
+            }
           )
           .then((res) => {
             if (res === null) {
@@ -7421,6 +7582,7 @@ export class WhatsAppBotRuntime {
         void this.mediaCommandQueue
           .enqueue(
             async (meta) => {
+              if (meta.signal.aborted || this.runtimeShuttingDown) return;
               const execStartMs = Date.now();
               await this.qrPdfPlugin.handleWhatsAppQrPdfCommand(
                 sock,
@@ -7441,7 +7603,11 @@ export class WhatsAppBotRuntime {
                 `Perintah ${cmdPrefix}${cmdName} selesai [queue=${t.queueDelayMs}ms, exec=${t.execMs}ms, total=${t.totalMs}ms].`
               );
             },
-            { priority: access.isOwner, dropWhenFull: true }
+            {
+              priority: access.isOwner,
+              dropWhenFull: true,
+              jobKey: msg.key?.id ? `media:${this.socketEpoch}:${msg.key.id}` : undefined,
+            }
           )
           .catch((err) => {
             const reason = sanitizeLogText(
@@ -7527,6 +7693,7 @@ export class WhatsAppBotRuntime {
           void this.aiReplyQueue
             .enqueue(
               async (meta) => {
+                if (meta.signal.aborted || this.runtimeShuttingDown) return;
                 const execStartMs = Date.now();
                 const quotedMsg =
                   msg.message?.extendedTextMessage?.contextInfo?.quotedMessage ??
@@ -7541,6 +7708,7 @@ export class WhatsAppBotRuntime {
                     quotedText,
                   })
                 );
+                if (meta.signal.aborted) return;
                 const execDoneMs = Date.now();
                 const apiAndProcMs = Math.max(0, execDoneMs - execStartMs);
                 if (res.output && remoteJid) {
@@ -7566,7 +7734,11 @@ export class WhatsAppBotRuntime {
                   );
                 }
               },
-              { priority: access.isOwner, dropWhenFull: true }
+              {
+                priority: access.isOwner,
+                dropWhenFull: true,
+                jobKey: msg.key?.id ? `ai-cmd:${this.socketEpoch}:${msg.key.id}` : undefined,
+              }
             )
             .catch((err) => {
               const reason = sanitizeLogText(
@@ -7662,12 +7834,15 @@ export class WhatsAppBotRuntime {
           };
           const keywordsLabel = hits.map((h) => h.keyword).join(', ');
           void this.backgroundTaskQueue
-            .enqueue(async () => {
+            .enqueue(async (meta) => {
+              if (meta.signal.aborted || this.runtimeShuttingDown) return;
               const prioMsg = await this.messageMonitor.resolvePrioritySender(sock, msg.key);
+              if (meta.signal.aborted) return;
               const senderIdentity =
                 isLidJid(remoteJid) && prioMsg.resolvedPnJids.length === 0
                   ? await resolveKeyIdentity(sock, msg.key)
                   : null;
+              if (meta.signal.aborted) return;
               const senderDigits =
                 prioMsg.matchedDigits ||
                 prioMsg.candidateDigits[0] ||
@@ -7694,6 +7869,7 @@ export class WhatsAppBotRuntime {
                 `Pesan: ${trimmed.slice(0, 300)}`,
               ].join('\n');
               for (const dest of destinations) {
+                if (meta.signal.aborted) break;
                 try {
                   const sent = await sock.sendMessage(dest.jid, { text: alertText });
                   this.commandHandler.rememberBotSentId(sent?.key?.id);
@@ -7725,6 +7901,7 @@ export class WhatsAppBotRuntime {
                   `Keyword Alert (${keywordsLabel}) diteruskan.`
                 );
               }
+              if (meta.signal.aborted) return;
               await this.automationEngine.handleTrigger(sock, {
                 trigger: 'KEYWORD_MATCH',
                 senderDigits,
@@ -7734,6 +7911,8 @@ export class WhatsAppBotRuntime {
                 messageType: summary.mediaKind || summary.contentType,
                 isPriority: prioMsg.isPriority,
               });
+            }, {
+              jobKey: msg.key?.id ? `bg-kw:${this.socketEpoch}:${msg.key.id}` : undefined,
             })
             .catch((err) => {
               const reason = sanitizeLogText(
@@ -7860,6 +8039,7 @@ export class WhatsAppBotRuntime {
               void this.aiReplyQueue
                 .enqueue(
                   async (meta) => {
+                    if (meta.signal.aborted || this.runtimeShuttingDown) return;
                     const aiStartMs = Date.now();
                     try {
                       const aiRes = await this.geminiAutoReply.generateReply({
@@ -7870,6 +8050,7 @@ export class WhatsAppBotRuntime {
                         isGroup,
                         isPreview: false,
                       });
+                      if (meta.signal.aborted) return;
                       const sendStartMs = Date.now();
                       const sent = await sock.sendMessage(
                         remoteJid,
@@ -7910,7 +8091,10 @@ export class WhatsAppBotRuntime {
                       );
                     }
                   },
-                  { dropWhenFull: true }
+                  {
+                    dropWhenFull: true,
+                    jobKey: incomingMsgId ? `ai-reply:${this.socketEpoch}:${incomingMsgId}` : undefined,
+                  }
                 )
                 .catch(() => {
                   // Isolated from WhatsApp socket lifecycle
@@ -7932,7 +8116,8 @@ export class WhatsAppBotRuntime {
       const msgType = summary.mediaKind || summary.contentType;
       const hasMedia = Boolean(summary.mediaKind);
       void this.backgroundTaskQueue
-        .enqueue(async () => {
+        .enqueue(async (meta) => {
+          if (meta.signal.aborted || this.runtimeShuttingDown) return;
           try {
             const prioMsg =
               (cfg.priorityNumbers?.length ?? 0) > 0
@@ -8022,7 +8207,10 @@ export class WhatsAppBotRuntime {
             );
             this.logger.push('ERROR', 'AUTOMATION', `Pipeline pesan masuk mengalami error terisolasi: ${reason}`);
           }
-        }, { isNonEssential: true })
+        }, {
+          isNonEssential: true,
+          jobKey: msg.key?.id ? `bg-auto:${this.socketEpoch}:${msg.key.id}` : undefined,
+        })
         .catch(() => {
           // Isolated background error
         });
@@ -8639,6 +8827,7 @@ export class WhatsAppBotRuntime {
             format,
           });
           const destJid = resolveOwnerPrivateChatJid(sock) || remoteJid;
+          prepareBaileysMediaTempEnvironment('chatbackup-document-upload', { botId: this.botId });
           const sentDoc = await sock.sendMessage(destJid, {
             document: Buffer.from(
               typeof out.content === 'string' ? out.content : JSON.stringify(out.content, null, 2),

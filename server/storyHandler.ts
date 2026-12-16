@@ -29,11 +29,20 @@ import {
   resolveOwnerPrivateChatJid,
   unwrapMessageContainers,
 } from './messageMonitor.ts';
-import { prepareMediaDownloadTempEnvironment } from './tempDirectoryManager.ts';
+import {
+  prepareBaileysMediaTempEnvironment,
+  prepareMediaDownloadTempEnvironment,
+} from './tempDirectoryManager.ts';
 import {
   extractEventTimestampMs,
   formatIndonesianDateTime,
 } from './timeFormat.ts';
+import {
+  BoundedTaskQueue,
+  type BoundedEnqueueOptions,
+  type BoundedQueueTaskMeta,
+  type TaskQueueStats,
+} from './runtimePerformance.ts';
 import type {
   BotActivityStats,
   CapturedStatusMedia,
@@ -200,120 +209,81 @@ export function isTransientMediaDownloadError(err: unknown): boolean {
 }
 
 export class StoryPriorityQueue {
-  private concurrency: number;
-  private activeCount = 0;
-  private readonly priorityQueue: Array<() => void> = [];
-  private readonly normalQueue: Array<() => void> = [];
-  private completedCount = 0;
-  private failedCount = 0;
-  private totalQueueDelayMs = 0;
-  private queueDelaySamples = 0;
-  private maxQueueDelayMs = 0;
+  private readonly inner: BoundedTaskQueue;
 
-  constructor(concurrency = 2) {
-    this.concurrency = Math.max(1, Math.floor(concurrency));
+  constructor(
+    concurrency = 2,
+    options?: {
+      maxQueueSize?: number;
+      defaultTimeoutMs?: number;
+      maxConsecutivePriority?: number;
+      backlogThreshold?: number;
+    }
+  ) {
+    this.inner = new BoundedTaskQueue({
+      name: 'story',
+      concurrency: Math.max(1, Math.floor(concurrency)),
+      maxQueueSize: options?.maxQueueSize ?? 120,
+      yieldBeforeStart: false,
+      defaultTimeoutMs: options?.defaultTimeoutMs ?? 60_000,
+      maxConsecutivePriority: options?.maxConsecutivePriority ?? 4,
+      backlogThreshold: options?.backlogThreshold ?? 8,
+    });
   }
 
   setConcurrency(nextConcurrency: number): void {
-    const safe = Math.max(1, Math.floor(Number(nextConcurrency) || 1));
-    if (safe === this.concurrency) return;
-    this.concurrency = safe;
-    this.pump();
+    this.inner.setConcurrency(nextConcurrency);
   }
 
   getConcurrency(): number {
-    return this.concurrency;
-  }
-
-  private pump(): void {
-    while (this.activeCount < this.concurrency) {
-      const next = this.priorityQueue.shift() ?? this.normalQueue.shift();
-      if (!next) break;
-      setImmediate(next);
-    }
+    return this.inner.getConcurrency();
   }
 
   getPendingCount(): { priority: number; normal: number; active: number } {
+    const stats = this.inner.getStats();
     return {
-      priority: this.priorityQueue.length,
-      normal: this.normalQueue.length,
-      active: this.activeCount,
+      priority: stats.priorityPending,
+      normal: stats.normalPending,
+      active: stats.active,
     };
   }
 
-  getStats(): {
-    name: string;
-    concurrency: number;
-    active: number;
-    pending: number;
-    priorityPending: number;
-    completed: number;
-    failed: number;
-    dropped: number;
-    avgQueueDelayMs: number;
-    maxQueueDelayMs: number;
-  } {
-    return {
-      name: 'story',
-      concurrency: this.concurrency,
-      active: this.activeCount,
-      pending: this.priorityQueue.length + this.normalQueue.length,
-      priorityPending: this.priorityQueue.length,
-      completed: this.completedCount,
-      failed: this.failedCount,
-      dropped: 0,
-      avgQueueDelayMs:
-        this.queueDelaySamples > 0
-          ? Math.round((this.totalQueueDelayMs / this.queueDelaySamples) * 10) / 10
-          : 0,
-      maxQueueDelayMs: Math.round(this.maxQueueDelayMs * 10) / 10,
-    };
+  getStats(): TaskQueueStats {
+    return this.inner.getStats();
+  }
+
+  cancelPending(reason = 'Story pending queue cleared'): number {
+    return this.inner.cancelPending(reason);
+  }
+
+  cancelAll(reason = 'Story queue cancelled'): { cancelledPending: number; abortedActive: number } {
+    return this.inner.cancelAll(reason);
+  }
+
+  async drain(
+    timeoutMs = 3000,
+    options?: { cancelRemainingOnTimeout?: boolean; cancelReason?: string }
+  ): Promise<void> {
+    await this.inner.drain(timeoutMs, options);
   }
 
   enqueue<T>(
-    task: (meta: { enqueuedAtMs: number; startedAtMs: number; queueDelayMs: number }) => Promise<T>,
-    isPriority: boolean
+    task: (meta: BoundedQueueTaskMeta) => Promise<T>,
+    isPriority: boolean,
+    options?: Omit<BoundedEnqueueOptions, 'priority'>
   ): Promise<T> {
-    const enqueuedAtMs = Date.now();
-    return new Promise<T>((resolve, reject) => {
-      const startRunner = () => {
-        this.activeCount += 1;
-        const startedAtMs = Date.now();
-        const queueDelayMs = Math.max(0, startedAtMs - enqueuedAtMs);
-        this.totalQueueDelayMs += queueDelayMs;
-        this.queueDelaySamples += 1;
-        if (queueDelayMs > this.maxQueueDelayMs) {
-          this.maxQueueDelayMs = queueDelayMs;
-        }
-        task({ enqueuedAtMs, startedAtMs, queueDelayMs })
-          .then(
-            (val) => {
-              this.completedCount += 1;
-              resolve(val);
-            },
-            (err) => {
-              this.failedCount += 1;
-              reject(err);
-            }
-          )
-          .finally(() => {
-            this.activeCount -= 1;
-            this.pump();
-          });
-      };
-
-      if (this.activeCount < this.concurrency) {
-        startRunner();
-      } else if (isPriority) {
-        this.priorityQueue.push(startRunner);
-      } else {
-        this.normalQueue.push(startRunner);
-      }
-    });
+    return this.inner
+      .enqueue(task, {
+        ...options,
+        priority: isPriority,
+        dropWhenFull: options?.dropWhenFull ?? false,
+      })
+      .then((val) => val as T);
   }
 }
 
 export interface StoryHandlerCallbacks {
+  botId?: string;
   botLabel?: string;
   sharedForwardedDedup?: Set<string>;
   getStats: () => BotActivityStats;
@@ -445,7 +415,7 @@ export class StoryAndMediaHandler {
   }
 
   private saveMediaIndex(): void {
-    const tmpPath = `${this.mediaIndexPath}.tmp`;
+    const tmpPath = `${this.mediaIndexPath}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(
       tmpPath,
       JSON.stringify(this.capturedMedia.slice(0, MAX_MEDIA_INDEX_ITEMS), null, 2),
@@ -715,6 +685,7 @@ export class StoryAndMediaHandler {
 
     try {
       let sentId: string | undefined | null;
+      prepareBaileysMediaTempEnvironment('story-media-upload', { botId: this.callbacks.botId });
       if (kind === 'IMAGE') {
         const sent = await sock.sendMessage(destJid, {
           image: downloaded.buffer,
@@ -1349,7 +1320,7 @@ export class StoryAndMediaHandler {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        prepareMediaDownloadTempEnvironment('story-media-download');
+        prepareMediaDownloadTempEnvironment('story-media-download', { botId: this.callbacks.botId });
         const buffer = this.callbacks.downloadMediaFn
           ? await this.callbacks.downloadMediaFn(msg, sock)
           : await downloadMediaMessage(
@@ -1500,6 +1471,7 @@ export class StoryAndMediaHandler {
       );
       this.callbacks.rememberSentId(sent?.key?.id);
     } else {
+      prepareBaileysMediaTempEnvironment('post-story-media-upload', { botId: this.callbacks.botId });
       const mediaBuf = Buffer.from(payload.mediaBase64!, 'base64');
       if (payload.type === 'IMAGE') {
         const sent = await sock.sendMessage(

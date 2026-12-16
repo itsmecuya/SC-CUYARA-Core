@@ -11,6 +11,8 @@ import type {
   PluginRegistrySnapshot,
   RuntimeAccountRecoveryStatus,
   RuntimeApiLatencySummary,
+  RuntimeBackpressureLevel,
+  RuntimeBackpressurePolicy,
   RuntimeCrashLoopStatus,
   RuntimeHealthDeduction,
   RuntimeHealthRecommendation,
@@ -19,6 +21,9 @@ import type {
   RuntimeIntelligenceDiagnosticReport,
   RuntimeIntelligenceRecoveryResult,
   RuntimeIntelligenceSnapshot,
+  RuntimeQueueAccountStats,
+  RuntimeQueueBottleneck,
+  RuntimeQueueSummary,
   RuntimeRecoveryAction,
   RuntimeResourceMetrics,
   ThermalState,
@@ -68,6 +73,8 @@ export interface RuntimeIntelligenceHooks {
     info: BotRuntimeInfo;
   }>;
   getPluginsSnapshots: () => PluginRegistrySnapshot[];
+  getQueuesSnapshot?: () => RuntimeQueueAccountStats[];
+  applyBackpressurePolicy?: (policy: RuntimeBackpressurePolicy) => void;
   reconnectWhatsAppAccounts: () => Promise<{
     reconnectedIds: string[];
     healthyIds: string[];
@@ -92,7 +99,14 @@ function round1(val: number): number {
   return Math.round(val * 10) / 10;
 }
 
-function getDirBytesSafe(dirPath: string): number {
+const DIR_SIZE_CACHE_TTL_MS = 15_000;
+const dirSizeCache = new Map<string, { bytes: number; expiresAtMs: number }>();
+
+function getDirBytesSafe(dirPath: string, nowMs = Date.now()): number {
+  const cached = dirSizeCache.get(dirPath);
+  if (cached && nowMs < cached.expiresAtMs) {
+    return cached.bytes;
+  }
   if (!fs.existsSync(dirPath)) return 0;
   let total = 0;
   const stack = [dirPath];
@@ -118,6 +132,7 @@ function getDirBytesSafe(dirPath: string): number {
       }
     }
   }
+  dirSizeCache.set(dirPath, { bytes: total, expiresAtMs: nowMs + DIR_SIZE_CACHE_TTL_MS });
   return total;
 }
 
@@ -213,6 +228,7 @@ export class RuntimeIntelligenceService {
   private apiSlowCount = 0;
   private apiErrorCount = 0;
   private apiLastRecordedAtMs: number | null = null;
+  private readonly resourceOverrideForTests?: () => Partial<RuntimeResourceMetrics>;
 
   constructor(
     storageRootDir: string,
@@ -223,12 +239,14 @@ export class RuntimeIntelligenceService {
       windowMs?: number;
       baseBackoffMs?: number;
       maxBackoffMs?: number;
+      resourceOverrideForTests?: () => Partial<RuntimeResourceMetrics>;
     }
   ) {
     this.storageRootDir = path.resolve(storageRootDir);
     fs.mkdirSync(this.storageRootDir, { recursive: true });
     this.statePath = resolveSafeSubpath(this.storageRootDir, 'runtime-intelligence.json');
     this.hooks = hooks;
+    this.resourceOverrideForTests = options?.resourceOverrideForTests;
     this.bootTimeMs = Date.now();
     this.bootReason = sanitizeDiagnosticMessage(
       options?.bootReason || process.env.CUYARA_BOOT_REASON || 'normal_boot',
@@ -338,7 +356,7 @@ export class RuntimeIntelligenceService {
 
   private saveState(): void {
     try {
-      const tmp = `${this.statePath}.tmp`;
+      const tmp = `${this.statePath}.${process.pid}.${Date.now()}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
       fs.renameSync(tmp, this.statePath);
     } catch {
@@ -430,7 +448,7 @@ export class RuntimeIntelligenceService {
       storageTotalMb = null;
     }
 
-    return {
+    const metrics: RuntimeResourceMetrics = {
       cpuPercent: this.lastCpuPercent,
       cpuCores: cores,
       loadAvg1m: round1(os.loadavg()[0] ?? 0),
@@ -445,6 +463,187 @@ export class RuntimeIntelligenceService {
       storageTotalMb,
       eventLoopLagMs: this.lastEventLoopLagMs,
     };
+    const overrides = this.resourceOverrideForTests?.();
+    if (overrides) {
+      return { ...metrics, ...overrides };
+    }
+    return metrics;
+  }
+
+  private buildQueueSummary(resources: RuntimeResourceMetrics): RuntimeQueueSummary {
+    const perAccount = this.hooks.getQueuesSnapshot?.() ?? [];
+    const queuedTotal = perAccount.reduce((s, a) => s + a.queued, 0);
+    const activeTotal = perAccount.reduce((s, a) => s + a.active, 0);
+    const completedTotal = perAccount.reduce((s, a) => s + a.completed, 0);
+    const failedTotal = perAccount.reduce((s, a) => s + a.failed, 0);
+    const timedOutTotal = perAccount.reduce((s, a) => s + a.timedOut, 0);
+    const cancelledTotal = perAccount.reduce((s, a) => s + a.cancelled, 0);
+    const retriedTotal = perAccount.reduce((s, a) => s + a.retried, 0);
+    const droppedTotal = perAccount.reduce((s, a) => s + a.dropped, 0);
+    const deduplicatedTotal = perAccount.reduce((s, a) => s + a.deduplicated, 0);
+    const oldestPendingAgeMs = perAccount.reduce((m, a) => Math.max(m, a.oldestPendingAgeMs), 0);
+    const waitStartedTotal = perAccount.reduce((s, a) => s + a.completed + a.active, 0);
+    const waitWeighted = perAccount.reduce((s, a) => s + a.avgWaitMs * (a.completed + a.active), 0);
+    const execWeighted = perAccount.reduce((s, a) => s + a.avgExecMs * a.completed, 0);
+    const avgWaitMs = waitStartedTotal > 0 ? Math.round(waitWeighted / waitStartedTotal) : 0;
+    const avgExecMs = completedTotal > 0 ? Math.round(execWeighted / completedTotal) : 0;
+    const p95ExecMs = perAccount.reduce((m, a) => Math.max(m, a.p95ExecMs), 0);
+    const settledTotal = completedTotal + failedTotal;
+    const successRatePercent = settledTotal > 0 ? round1((completedTotal / settledTotal) * 100) : 100;
+    const failureRatePercent = settledTotal > 0 ? round1((failedTotal / settledTotal) * 100) : 0;
+    const timeoutRatePercent = settledTotal > 0 ? round1((timedOutTotal / settledTotal) * 100) : 0;
+    const retryRatePercent = settledTotal > 0 ? round1((retriedTotal / settledTotal) * 100) : 0;
+    const activeSockets = perAccount.reduce((s, a) => s + a.activeSockets, 0);
+    const attachedListeners = perAccount.reduce((s, a) => s + a.attachedListeners, 0);
+
+    const backloggedQueues: RuntimeQueueSummary['backloggedQueues'] = [];
+    for (const acc of perAccount) {
+      const queues = [acc.queues.story, acc.queues.media, acc.queues.background, acc.queues.aiReply];
+      for (const q of queues) {
+        if (q.backlogged) {
+          backloggedQueues.push({
+            botId: acc.botId,
+            queueName: q.name,
+            pending: q.pending,
+            oldestPendingAgeMs: q.oldestPendingAgeMs,
+          });
+        }
+      }
+    }
+
+    const bottlenecks: RuntimeQueueBottleneck[] = [];
+    for (const bq of backloggedQueues) {
+      const severe = bq.oldestPendingAgeMs >= 20_000 || bq.pending >= 25;
+      bottlenecks.push({
+        id: `backlog-${bq.botId}-${bq.queueName}`,
+        severity: severe ? 'CRITICAL' : 'WARNING',
+        botId: bq.botId,
+        queueName: bq.queueName,
+        indicator: `Antrean ${bq.queueName} (${bq.botId}) menumpuk: ${bq.pending} queued, usia tertua ${Math.round(bq.oldestPendingAgeMs / 1000)}s`,
+        recommendationId: `Kurangi beban berat pada ${bq.queueName} atau biarkan backpressure menurunkan concurrency sementara.`,
+        recommendationEn: `Reduce heavy load on ${bq.queueName} queue or allow gradual backpressure throttling.`,
+      });
+    }
+    if (timeoutRatePercent >= 15 && timedOutTotal >= 2) {
+      bottlenecks.push({
+        id: 'high-timeout-rate',
+        severity: timeoutRatePercent >= 35 ? 'CRITICAL' : 'WARNING',
+        indicator: `Tingkat timeout antrean tinggi (${timeoutRatePercent}%, total ${timedOutTotal})`,
+        recommendationId: 'Periksa dependensi eksternal (FFmpeg/Gemini/jaringan) agar worker tidak melebihi batas timeout.',
+        recommendationEn: 'Inspect external dependencies (FFmpeg/Gemini/network) causing jobs to hit timeout.',
+      });
+    }
+    if (retryRatePercent >= 25 && retriedTotal >= 3) {
+      bottlenecks.push({
+        id: 'high-retry-rate',
+        severity: 'WARNING',
+        indicator: `Tingkat retry meningkat (${retryRatePercent}%, total ${retriedTotal})`,
+        recommendationId: 'Validasi kestabilan jaringan atau error berulang pada handler.',
+        recommendationEn: 'Check network stability or repeated transient handler errors.',
+      });
+    }
+    if (resources.eventLoopLagMs > 180) {
+      bottlenecks.push({
+        id: 'event-loop-lag-bottleneck',
+        severity: resources.eventLoopLagMs > 300 ? 'CRITICAL' : 'WARNING',
+        indicator: `Event-loop lag tinggi (${resources.eventLoopLagMs} ms)`,
+        recommendationId: 'Backpressure otomatis membatasi worker berat untuk menjaga responsivitas perintah teks.',
+        recommendationEn: 'Backpressure throttles heavy workers to preserve light command responsiveness.',
+      });
+    }
+
+    return {
+      queuedTotal,
+      activeTotal,
+      completedTotal,
+      failedTotal,
+      timedOutTotal,
+      cancelledTotal,
+      retriedTotal,
+      droppedTotal,
+      deduplicatedTotal,
+      oldestPendingAgeMs,
+      avgWaitMs,
+      avgExecMs,
+      p95ExecMs,
+      successRatePercent,
+      failureRatePercent,
+      timeoutRatePercent,
+      retryRatePercent,
+      activeSockets,
+      attachedListeners,
+      backloggedQueues,
+      bottlenecks,
+      perAccount,
+    };
+  }
+
+  private evaluateBackpressurePolicy(
+    resources: RuntimeResourceMetrics,
+    queueSummary: RuntimeQueueSummary,
+    nowMs: number
+  ): RuntimeBackpressurePolicy {
+    const osFreeRatio = resources.osTotalRamMb > 0 ? resources.osFreeRamMb / resources.osTotalRamMb : 1;
+    const heapRatio = resources.heapTotalMb > 0 ? resources.heapUsedMb / resources.heapTotalMb : 0;
+    const criticalTriggers: string[] = [];
+    const highTriggers: string[] = [];
+    const elevatedTriggers: string[] = [];
+
+    if (osFreeRatio < 0.08) criticalTriggers.push(`osFreeRatio=${round1(osFreeRatio * 100)}%`);
+    else if (osFreeRatio < 0.14) highTriggers.push(`osFreeRatio=${round1(osFreeRatio * 100)}%`);
+    else if (osFreeRatio < 0.22) elevatedTriggers.push(`osFreeRatio=${round1(osFreeRatio * 100)}%`);
+
+    if (heapRatio > 0.9) criticalTriggers.push(`heap=${round1(heapRatio * 100)}%`);
+    else if (heapRatio > 0.8) highTriggers.push(`heap=${round1(heapRatio * 100)}%`);
+    else if (heapRatio > 0.7) elevatedTriggers.push(`heap=${round1(heapRatio * 100)}%`);
+
+    if (resources.eventLoopLagMs > 300) criticalTriggers.push(`eventLoopLag=${resources.eventLoopLagMs}ms`);
+    else if (resources.eventLoopLagMs > 180) highTriggers.push(`eventLoopLag=${resources.eventLoopLagMs}ms`);
+    else if (resources.eventLoopLagMs > 90) elevatedTriggers.push(`eventLoopLag=${resources.eventLoopLagMs}ms`);
+
+    if (resources.cpuPercent > 90) criticalTriggers.push(`cpu=${resources.cpuPercent}%`);
+    else if (resources.cpuPercent > 80) highTriggers.push(`cpu=${resources.cpuPercent}%`);
+    else if (resources.cpuPercent > 65) elevatedTriggers.push(`cpu=${resources.cpuPercent}%`);
+
+    if (queueSummary.backloggedQueues.length > 0) {
+      elevatedTriggers.push(`backlogs=${queueSummary.backloggedQueues.length}`);
+    }
+
+    let level: RuntimeBackpressureLevel = 'NORMAL';
+    let concurrencyCaps = { story: 3, media: 3, background: 4, aiReply: 4 };
+    let pauseNonEssential = false;
+    let triggers: string[] = [];
+
+    if (criticalTriggers.length > 0) {
+      level = 'CRITICAL';
+      concurrencyCaps = { story: 1, media: 1, background: 1, aiReply: 1 };
+      pauseNonEssential = true;
+      triggers = [...criticalTriggers, ...highTriggers, ...elevatedTriggers];
+    } else if (highTriggers.length > 0) {
+      level = 'HIGH';
+      concurrencyCaps = { story: 1, media: 1, background: 1, aiReply: 2 };
+      pauseNonEssential = true;
+      triggers = [...highTriggers, ...elevatedTriggers];
+    } else if (elevatedTriggers.length > 0) {
+      level = 'ELEVATED';
+      concurrencyCaps = { story: 2, media: 1, background: 2, aiReply: 2 };
+      pauseNonEssential = false;
+      triggers = elevatedTriggers;
+    }
+
+    return {
+      level,
+      active: level !== 'NORMAL',
+      reason: triggers.length > 0 ? triggers.join(' · ') : 'Resource nominal',
+      evaluatedAtMs: nowMs,
+      concurrencyCaps,
+      pauseNonEssential,
+      triggers,
+    };
+  }
+
+  evaluateBackpressure(nowMs = Date.now()): RuntimeBackpressurePolicy {
+    return this.getSnapshot(nowMs).backpressure!;
   }
 
   private computeNextRetryDelayMs(attemptZeroBased: number): number {
@@ -906,6 +1105,9 @@ export class RuntimeIntelligenceService {
     this.pruneWindow(nowMs);
     const resources = this.collectResourceMetrics();
     const apiLatency = this.getApiLatencySummary();
+    const queueSummary = this.buildQueueSummary(resources);
+    const backpressure = this.evaluateBackpressurePolicy(resources, queueSummary, nowMs);
+    this.hooks.applyBackpressurePolicy?.(backpressure);
     const life = this.hooks.getLifecycleStatus?.() ?? {
       instanceId: 'core-runtime',
       lifecycleState: 'READY' as const,
@@ -1051,6 +1253,36 @@ export class RuntimeIntelligenceService {
       });
     }
 
+    if (queueSummary.backloggedQueues.length > 0) {
+      const pts = Math.min(14, queueSummary.backloggedQueues.length * 5);
+      deductions.push({
+        code: 'QUEUE_BACKLOG',
+        component: 'QUEUE',
+        points: pts,
+        reasonId: `${queueSummary.backloggedQueues.length} antrean worker mengalami backlog (usia tertua ${Math.round(queueSummary.oldestPendingAgeMs / 1000)}s).`,
+        reasonEn: `${queueSummary.backloggedQueues.length} worker queue(s) backlogged (oldest pending ${Math.round(queueSummary.oldestPendingAgeMs / 1000)}s).`,
+      });
+    }
+    if (queueSummary.timeoutRatePercent >= 15 && queueSummary.timedOutTotal >= 2) {
+      deductions.push({
+        code: 'QUEUE_TIMEOUT_SPIKE',
+        component: 'QUEUE',
+        points: 10,
+        reasonId: `Lonjakan timeout pekerjaan antrean (${queueSummary.timeoutRatePercent}%).`,
+        reasonEn: `Elevated queue job timeout rate (${queueSummary.timeoutRatePercent}%).`,
+      });
+    }
+    for (const b of queueSummary.bottlenecks.slice(0, 2)) {
+      recommendations.push({
+        id: `rec-queue-${b.id}`,
+        severity: b.severity,
+        titleId: b.indicator,
+        titleEn: b.indicator,
+        detailId: b.recommendationId,
+        detailEn: b.recommendationEn,
+      });
+    }
+
     const osFreeRatio = resources.osTotalRamMb > 0 ? resources.osFreeRamMb / resources.osTotalRamMb : 1;
     if (osFreeRatio < 0.08) {
       deductions.push({
@@ -1132,8 +1364,8 @@ export class RuntimeIntelligenceService {
         severity: 'INFO',
         titleId: 'Seluruh Komponen Runtime Sehat',
         titleEn: 'All Runtime Subsystems Healthy',
-        detailId: 'Memori, latensi API, WhatsApp transport, dan OpenPluginHost beroperasi normal tanpa anomali.',
-        detailEn: 'Memory, API latency, WhatsApp transport, and OpenPluginHost are operating normally.',
+        detailId: 'Memori, antrean, latensi API, WhatsApp transport, dan OpenPluginHost beroperasi normal tanpa anomali.',
+        detailEn: 'Memory, queues, API latency, WhatsApp transport, and OpenPluginHost are operating normally.',
       });
     }
 
@@ -1224,18 +1456,28 @@ export class RuntimeIntelligenceService {
       crashLoopProtection: crashLoopStatus,
       accountIsolation,
       incidents: this.state.incidents.slice(0, 25),
+      queueSummary,
+      backpressure,
     };
   }
 
   buildSanitizedDiagnosticReport(): RuntimeIntelligenceDiagnosticReport {
     const snapshot = this.getSnapshot();
+    const qs = snapshot.queueSummary;
+    const bp = snapshot.backpressure;
     const notes: string[] = [
       `Health Score: ${snapshot.healthScore}/100 (${snapshot.healthGrade})`,
       `Runtime: ${snapshot.lifecycleState} · uptime ${Math.floor(snapshot.uptimeMs / 1000)}s · boot=${snapshot.bootReason}`,
-      `CPU ${snapshot.resources.cpuPercent}% (${snapshot.resources.cpuCores} cores) · RSS ${snapshot.resources.memoryRssMb} MB · Free RAM ${snapshot.resources.osFreeRamMb}/${snapshot.resources.osTotalRamMb} MB`,
+      `CPU ${snapshot.resources.cpuPercent}% (${snapshot.resources.cpuCores} cores) · RSS ${snapshot.resources.memoryRssMb} MB · Free RAM ${snapshot.resources.osFreeRamMb}/${snapshot.resources.osTotalRamMb} MB · EventLoopLag ${snapshot.resources.eventLoopLagMs}ms`,
       `WhatsApp accounts: ${snapshot.subsystems.waConnectedAccounts}/${snapshot.subsystems.waTotalAccounts} connected, ${snapshot.subsystems.waErrorAccounts} error`,
       `Plugins: ${snapshot.subsystems.pluginsEnabled}/${snapshot.subsystems.pluginsTotal} enabled, ${snapshot.subsystems.pluginsErrored} error`,
       `Crash-Loop Protection: ${snapshot.crashLoopProtection.locked ? 'LOCKED' : 'ARMED'} (${snapshot.crashLoopProtection.attemptsInWindow}/${snapshot.crashLoopProtection.maxAttemptsInWindow} failures in window)`,
+      qs
+        ? `Queues: queued=${qs.queuedTotal}, active=${qs.activeTotal}, completed=${qs.completedTotal}, failed=${qs.failedTotal}, timedOut=${qs.timedOutTotal}, retried=${qs.retriedTotal}, p95Exec=${qs.p95ExecMs}ms, sockets=${qs.activeSockets}, listeners=${qs.attachedListeners}`
+        : 'Queues: unavailable',
+      bp
+        ? `Backpressure: ${bp.level} (active=${bp.active}, pauseNonEssential=${bp.pauseNonEssential}, caps=story:${bp.concurrencyCaps.story}/media:${bp.concurrencyCaps.media}/bg:${bp.concurrencyCaps.background}/ai:${bp.concurrencyCaps.aiReply})`
+        : 'Backpressure: NORMAL',
     ];
     return {
       generatedAtIso: new Date(snapshot.capturedAtMs).toISOString(),

@@ -28,6 +28,7 @@ import {
   runMediaCommand,
 } from './nativeCommandRunner.ts';
 import {
+  prepareBaileysMediaTempEnvironment,
   prepareMediaDownloadTempEnvironment,
   withTempWorkspace,
 } from './tempDirectoryManager.ts';
@@ -957,6 +958,7 @@ export async function generateStickerAudioCard(
 }
 
 export interface StickerPluginCallbacks {
+  botId?: string;
   patchStats: (updater: (prev: BotActivityStats) => BotActivityStats) => void;
   rememberSentId: (id: string | undefined | null) => void;
   downloadTikTokFn?: typeof downloadPublicTikTokVideo;
@@ -984,7 +986,8 @@ export class StickerPlugin {
   ) {
     this.logger = logger;
     this.callbacks = callbacks;
-    this.mediaEngine = mediaEngine ?? new MediaEngine(path.resolve(process.cwd(), 'data', 'core'));
+    const fallbackRoot = process.env.BOT_STORAGE_DIR || path.resolve(process.cwd(), 'data', 'core');
+    this.mediaEngine = mediaEngine ?? new MediaEngine(fallbackRoot, { botId: callbacks.botId });
   }
 
   getMediaEngine(): MediaEngine {
@@ -995,7 +998,7 @@ export class StickerPlugin {
     if (this.callbacks.downloadMediaFn) {
       return this.callbacks.downloadMediaFn(sock, targetMsg);
     }
-    prepareMediaDownloadTempEnvironment('sticker-media-download');
+    prepareMediaDownloadTempEnvironment('sticker-media-download', { botId: this.callbacks.botId });
     const reuploadFn =
       typeof sock?.updateMediaMessage === 'function'
         ? (m: WAMessage) => sock.updateMediaMessage(m)
@@ -1027,6 +1030,13 @@ export class StickerPlugin {
     if (!remoteJid) return false;
 
     const sendReply = async (content: Parameters<WASocket['sendMessage']>[1]) => {
+      if (
+        content &&
+        typeof content === 'object' &&
+        ('sticker' in content || 'image' in content || 'video' in content || 'audio' in content || 'document' in content)
+      ) {
+        prepareBaileysMediaTempEnvironment('sticker-media-upload', { botId: this.callbacks.botId });
+      }
       const sent = await sock.sendMessage(remoteJid, content, { quoted: msg });
       this.callbacks.rememberSentId(sent?.key?.id);
       this.callbacks.patchStats((prev) => ({
@@ -1433,6 +1443,7 @@ export class StickerPlugin {
 
         // Mode opt-in (--webp): Stiker WebP (EXIF CUYARA) + Audio PTT OGG/Opus terpisah
         const sendStickerThenPtt = async (stickerBuf: Buffer, pttBuf?: Buffer | null, emptyAudioNote?: string) => {
+          prepareBaileysMediaTempEnvironment('sticker-webp-upload', { botId: this.callbacks.botId });
           const sentSticker = await sock.sendMessage(remoteJid, { sticker: stickerBuf }, { quoted: msg });
           this.callbacks.rememberSentId(sentSticker?.key?.id);
           this.callbacks.patchStats((prev) => ({
@@ -1442,6 +1453,7 @@ export class StickerPlugin {
           }));
 
           if (pttBuf && pttBuf.length > 0) {
+            prepareBaileysMediaTempEnvironment('sticker-ptt-upload', { botId: this.callbacks.botId });
             const sentPtt = await sock.sendMessage(
               remoteJid,
               {

@@ -50,6 +50,8 @@ export interface TempObservabilityEvent {
     | 'TEMP_STALE_CLEANED';
   feature: string;
   tempRoot: string;
+  botId?: string;
+  jobId?: string;
   workspaceName?: string;
   durationMs?: number;
   success: boolean;
@@ -63,6 +65,7 @@ export type TempObservabilityObserver = (event: TempObservabilityEvent) => void;
 export interface ResolveTempRootOptions {
   tempRoot?: string;
   feature?: string;
+  botId?: string;
   syncProcessEnv?: boolean;
   strictEnvTempDir?: boolean;
   ignoreEnvOverride?: boolean;
@@ -70,6 +73,9 @@ export interface ResolveTempRootOptions {
 
 export interface CreateTempWorkspaceOptions extends ResolveTempRootOptions {
   prefix?: string;
+  jobId?: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
   observer?: TempObservabilityObserver;
 }
 
@@ -77,15 +83,82 @@ export interface TempWorkspace {
   path: string;
   rootDir: string;
   feature: string;
+  botId?: string;
+  jobId: string;
   createdAtMs: number;
   cleanup: () => boolean;
 }
 
+export interface ActiveTempWorkspaceInfo {
+  path: string;
+  rootDir: string;
+  feature: string;
+  botId?: string;
+  jobId: string;
+  createdAtMs: number;
+}
+
 let globalObserver: TempObservabilityObserver | null = null;
 let lastResolvedTempRoot: string | null = null;
+const registeredFallbackRoots: string[] = [];
+const activeWorkspaces = new Map<string, ActiveTempWorkspaceInfo>();
 
 export function setTempDirectoryObserver(observer: TempObservabilityObserver | null): void {
   globalObserver = observer;
+}
+
+export function registerTempFallbackRoot(storageOrTempRoot: string): void {
+  const raw = String(storageOrTempRoot ?? '').trim();
+  if (!raw || !path.isAbsolute(raw)) return;
+  const normalized = path.resolve(raw);
+  const candidate = path.basename(normalized).toLowerCase() === 'tmp'
+    ? normalized
+    : path.join(normalized, 'tmp');
+  if (isForbiddenPublicOrSystemTempPath(candidate)) return;
+  if (!registeredFallbackRoots.includes(candidate)) {
+    registeredFallbackRoots.push(candidate);
+  }
+}
+
+export function unregisterTempFallbackRoot(storageOrTempRoot: string): void {
+  const raw = String(storageOrTempRoot ?? '').trim();
+  if (!raw) return;
+  const normalized = path.resolve(raw);
+  const asTmp = path.join(normalized, 'tmp');
+  for (let i = registeredFallbackRoots.length - 1; i >= 0; i -= 1) {
+    const item = registeredFallbackRoots[i];
+    if (item === normalized || item === asTmp || item.startsWith(`${normalized}${path.sep}`)) {
+      registeredFallbackRoots.splice(i, 1);
+    }
+  }
+  if (
+    lastResolvedTempRoot &&
+    (lastResolvedTempRoot === normalized ||
+      lastResolvedTempRoot === asTmp ||
+      lastResolvedTempRoot.startsWith(`${normalized}${path.sep}`))
+  ) {
+    lastResolvedTempRoot = null;
+  }
+}
+
+export function getActiveTempWorkspacesSnapshot(): ActiveTempWorkspaceInfo[] {
+  return Array.from(activeWorkspaces.values()).map((entry) => ({ ...entry }));
+}
+
+export function isTempWorkspaceActive(workspacePath: string): boolean {
+  const raw = String(workspacePath ?? '').trim();
+  if (!raw) return false;
+  const resolved = path.resolve(raw);
+  if (activeWorkspaces.has(resolved)) return true;
+  try {
+    if (fs.existsSync(resolved)) {
+      const real = fs.realpathSync(resolved);
+      if (activeWorkspaces.has(real)) return true;
+    }
+  } catch {
+    // Ignore realpath error
+  }
+  return false;
 }
 
 function emitTempEvent(
@@ -323,7 +396,7 @@ function getSafeOsTmpdirRaw(): string {
   }
 }
 
-function collectFallbackCandidates(options?: ResolveTempRootOptions): string[] {
+function collectFallbackCandidates(_options?: ResolveTempRootOptions): string[] {
   const candidates: string[] = [];
   const push = (val: string | undefined) => {
     const trimmed = String(val ?? '').trim();
@@ -341,6 +414,10 @@ function collectFallbackCandidates(options?: ResolveTempRootOptions): string[] {
   const botStorage = String(process.env.BOT_STORAGE_DIR ?? '').trim();
   if (botStorage && path.isAbsolute(botStorage)) {
     push(path.join(path.resolve(botStorage), 'tmp'));
+  }
+
+  for (const reg of registeredFallbackRoots) {
+    push(reg);
   }
 
   const homeDir = String(process.env.HOME ?? '').trim();
@@ -394,6 +471,7 @@ export function ensureTempRoot(options?: ResolveTempRootOptions): string {
         emitTempEvent({
           event: 'TEMP_ROOT_CANDIDATE_SKIPPED',
           feature,
+          botId: options?.botId,
           tempRoot: candidate,
           success: false,
           errorCode: 'ERR_TEMP_ROOT_INVALID',
@@ -414,6 +492,7 @@ export function ensureTempRoot(options?: ResolveTempRootOptions): string {
         emitTempEvent({
           event: 'TEMP_ROOT_CANDIDATE_SKIPPED',
           feature,
+          botId: options?.botId,
           tempRoot: candidate,
           success: false,
           errorCode: tempErr.code,
@@ -433,6 +512,7 @@ export function ensureTempRoot(options?: ResolveTempRootOptions): string {
       emitTempEvent({
         event: 'TEMP_OPERATION_FAILED',
         feature,
+        botId: options?.botId,
         tempRoot: '',
         success: false,
         errorCode: err.code,
@@ -455,6 +535,7 @@ export function ensureTempRoot(options?: ResolveTempRootOptions): string {
     emitTempEvent({
       event: 'TEMP_ROOT_RESOLVED',
       feature,
+      botId: options?.botId,
       tempRoot: validatedRoot,
       success: true,
     });
@@ -467,17 +548,25 @@ export function resolveTempRoot(options?: ResolveTempRootOptions): string {
   return ensureTempRoot(options);
 }
 
-function normalizeWorkspacePrefix(prefix?: string, feature?: string): string {
+function normalizeWorkspacePrefix(prefix?: string, feature?: string, botId?: string): string {
   const raw = String(prefix ?? '').trim();
-  const baseSource = raw || `${CUYARA_TEMP_WORKSPACE_PREFIX}${feature || 'work'}-`;
+  const cleanBot = String(botId ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 12);
+  const botSegment = cleanBot && cleanBot !== 'default' ? `${cleanBot}-` : '';
+  const baseSource = raw || `${CUYARA_TEMP_WORKSPACE_PREFIX}${botSegment}${feature || 'work'}-`;
   let cleaned = baseSource.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/-+/g, '-');
   if (!cleaned.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) {
     cleaned = `${CUYARA_TEMP_WORKSPACE_PREFIX}${cleaned.replace(/^-+/, '')}`;
   }
+  if (botSegment && !cleaned.includes(botSegment)) {
+    cleaned = `${CUYARA_TEMP_WORKSPACE_PREFIX}${botSegment}${cleaned.slice(CUYARA_TEMP_WORKSPACE_PREFIX.length)}`;
+  }
   if (!cleaned.endsWith('-')) {
     cleaned = `${cleaned}-`;
   }
-  return cleaned.slice(0, 40);
+  return cleaned.slice(0, 48);
 }
 
 function getKnownAllowedCleanupRoots(expectedRoot?: string): string[] {
@@ -513,6 +602,9 @@ function getKnownAllowedCleanupRoots(expectedRoot?: string): string[] {
   if (botStorage && path.isAbsolute(botStorage)) {
     add(path.join(path.resolve(botStorage), 'tmp'));
   }
+  for (const reg of registeredFallbackRoots) {
+    add(reg);
+  }
   if (!isAndroidRuntimeEnvironment()) {
     add('/tmp');
     add('/tmp/cuyara-core-tmp');
@@ -529,6 +621,7 @@ function isProtectedPathForCleanup(candidateAbs: string): boolean {
     process.env.HOME,
     process.env.BOT_STORAGE_DIR,
     lastResolvedTempRoot,
+    ...registeredFallbackRoots,
   ];
   for (const p of protectedCandidates) {
     if (!p) continue;
@@ -587,7 +680,14 @@ export function isOwnedTempWorkspace(
 
 export function safeCleanupTempWorkspace(
   workspacePath: string,
-  options?: { expectedRoot?: string; feature?: string; observer?: TempObservabilityObserver }
+  options?: {
+    expectedRoot?: string;
+    feature?: string;
+    botId?: string;
+    jobId?: string;
+    allowActiveCleanup?: boolean;
+    observer?: TempObservabilityObserver;
+  }
 ): boolean {
   const feature = options?.feature || 'temp-cleanup';
   const raw = String(workspacePath ?? '').trim();
@@ -603,6 +703,8 @@ export function safeCleanupTempWorkspace(
       {
         event: 'TEMP_WORKSPACE_CLEANUP_FAILED',
         feature,
+        botId: options?.botId,
+        jobId: options?.jobId,
         tempRoot: options?.expectedRoot || lastResolvedTempRoot || '',
         workspaceName: path.basename(raw),
         success: false,
@@ -615,18 +717,29 @@ export function safeCleanupTempWorkspace(
   }
 
   const resolved = path.resolve(raw);
+  if (!options?.allowActiveCleanup && isTempWorkspaceActive(resolved)) {
+    return false;
+  }
+
   try {
     if (!fs.existsSync(resolved)) {
+      activeWorkspaces.delete(resolved);
       return true;
     }
     fs.rmSync(resolved, { recursive: true, force: true });
-    return !fs.existsSync(resolved);
+    const removed = !fs.existsSync(resolved);
+    if (removed) {
+      activeWorkspaces.delete(resolved);
+    }
+    return removed;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err ?? 'Unknown cleanup failure');
     emitTempEvent(
       {
         event: 'TEMP_WORKSPACE_CLEANUP_FAILED',
         feature,
+        botId: options?.botId,
+        jobId: options?.jobId,
         tempRoot: options?.expectedRoot || path.dirname(resolved),
         workspaceName: path.basename(resolved),
         success: false,
@@ -641,15 +754,18 @@ export function safeCleanupTempWorkspace(
 
 export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempWorkspace {
   const feature = options?.feature || 'media';
+  const botId = options?.botId;
+  const jobId = options?.jobId || crypto.randomUUID().slice(0, 12);
   const rootDir = ensureTempRoot({
     tempRoot: options?.tempRoot,
     feature,
+    botId,
     syncProcessEnv: options?.syncProcessEnv,
     strictEnvTempDir: options?.strictEnvTempDir,
     ignoreEnvOverride: options?.ignoreEnvOverride,
   });
 
-  const normalizedPrefix = normalizeWorkspacePrefix(options?.prefix, feature);
+  const normalizedPrefix = normalizeWorkspacePrefix(options?.prefix, feature, botId);
   const createdAtMs = Date.now();
   let workspacePath = '';
 
@@ -672,6 +788,8 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
       {
         event: 'TEMP_OPERATION_FAILED',
         feature,
+        botId,
+        jobId,
         tempRoot: rootDir,
         success: false,
         errorCode: wrapped.code,
@@ -682,12 +800,33 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
     throw wrapped;
   }
 
+  const resolvedWorkspacePath = path.resolve(workspacePath);
+  const activeInfo: ActiveTempWorkspaceInfo = {
+    path: resolvedWorkspacePath,
+    rootDir,
+    feature,
+    botId,
+    jobId,
+    createdAtMs,
+  };
+  activeWorkspaces.set(resolvedWorkspacePath, activeInfo);
+  try {
+    const real = fs.realpathSync(resolvedWorkspacePath);
+    if (real !== resolvedWorkspacePath) {
+      activeWorkspaces.set(real, activeInfo);
+    }
+  } catch {
+    // Ignore realpath failure
+  }
+
   emitTempEvent(
     {
       event: 'TEMP_WORKSPACE_CREATED',
       feature,
+      botId,
+      jobId,
       tempRoot: rootDir,
-      workspaceName: path.basename(workspacePath),
+      workspaceName: path.basename(resolvedWorkspacePath),
       success: true,
     },
     options?.observer
@@ -695,12 +834,25 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
 
   let cleaned = false;
   const cleanup = (): boolean => {
-    if (cleaned && !fs.existsSync(workspacePath)) {
+    activeWorkspaces.delete(resolvedWorkspacePath);
+    try {
+      if (fs.existsSync(resolvedWorkspacePath)) {
+        const real = fs.realpathSync(resolvedWorkspacePath);
+        activeWorkspaces.delete(real);
+      }
+    } catch {
+      // Ignore realpath error
+    }
+
+    if (cleaned && !fs.existsSync(resolvedWorkspacePath)) {
       return true;
     }
-    const ok = safeCleanupTempWorkspace(workspacePath, {
+    const ok = safeCleanupTempWorkspace(resolvedWorkspacePath, {
       expectedRoot: rootDir,
       feature,
+      botId,
+      jobId,
+      allowActiveCleanup: true,
       observer: options?.observer,
     });
     cleaned = ok;
@@ -709,8 +861,10 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
         {
           event: 'TEMP_WORKSPACE_CLEANED',
           feature,
+          botId,
+          jobId,
           tempRoot: rootDir,
-          workspaceName: path.basename(workspacePath),
+          workspaceName: path.basename(resolvedWorkspacePath),
           durationMs: Math.max(0, Date.now() - createdAtMs),
           success: true,
         },
@@ -721,9 +875,11 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
   };
 
   return {
-    path: workspacePath,
+    path: resolvedWorkspacePath,
     rootDir,
     feature,
+    botId,
+    jobId,
     createdAtMs,
     cleanup,
   };
@@ -736,13 +892,78 @@ export async function withTempWorkspace<T>(
   const opts: CreateTempWorkspaceOptions =
     typeof options === 'string' ? { feature: options } : options;
   const workspace = createTempWorkspace(opts);
+
+  const runWithOptionalTimeout = async (): Promise<T> => {
+    const timeoutMs =
+      typeof opts.timeoutMs === 'number' && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+        ? Math.max(10, Math.floor(opts.timeoutMs))
+        : 0;
+    if (timeoutMs === 0 && !opts.signal) {
+      return await fn(workspace);
+    }
+
+    return await new Promise<T>((resolve, reject) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        reject(new Error(`Operasi media (${workspace.feature}) dibatalkan (signal aborted).`));
+      };
+
+      if (opts.signal) {
+        if (opts.signal.aborted) {
+          onAbort();
+          return;
+        }
+        opts.signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          opts.signal?.removeEventListener('abort', onAbort);
+          const timeoutErr = new Error(
+            `Operasi media (${workspace.feature}) melewati batas waktu ${timeoutMs}ms.`
+          );
+          timeoutErr.name = 'TimeoutError';
+          reject(timeoutErr);
+        }, timeoutMs);
+      }
+
+      Promise.resolve()
+        .then(() => fn(workspace))
+        .then(
+          (val) => {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            opts.signal?.removeEventListener('abort', onAbort);
+            resolve(val);
+          },
+          (err) => {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            opts.signal?.removeEventListener('abort', onAbort);
+            reject(err);
+          }
+        );
+    });
+  };
+
   try {
-    return await fn(workspace);
+    return await runWithOptionalTimeout();
   } catch (err) {
     emitTempEvent(
       {
         event: 'TEMP_OPERATION_FAILED',
         feature: workspace.feature,
+        botId: workspace.botId,
+        jobId: workspace.jobId,
         tempRoot: workspace.rootDir,
         workspaceName: path.basename(workspace.path),
         durationMs: Math.max(0, Date.now() - workspace.createdAtMs),
@@ -776,6 +997,8 @@ export function withTempWorkspaceSync<T>(
       {
         event: 'TEMP_OPERATION_FAILED',
         feature: workspace.feature,
+        botId: workspace.botId,
+        jobId: workspace.jobId,
         tempRoot: workspace.rootDir,
         workspaceName: path.basename(workspace.path),
         durationMs: Math.max(0, Date.now() - workspace.createdAtMs),
@@ -796,34 +1019,55 @@ export function withTempWorkspaceSync<T>(
 }
 
 export function prepareMediaDownloadTempEnvironment(
-  feature = 'whatsapp-media-download'
+  feature = 'whatsapp-media-download',
+  options?: { botId?: string; tempRoot?: string }
 ): string {
-  return ensureTempRoot({ feature });
+  return ensureTempRoot({
+    feature,
+    botId: options?.botId,
+    tempRoot: options?.tempRoot,
+  });
+}
+
+export function prepareBaileysMediaTempEnvironment(
+  feature = 'whatsapp-baileys-media',
+  options?: { botId?: string; tempRoot?: string }
+): string {
+  return ensureTempRoot({
+    feature,
+    botId: options?.botId,
+    tempRoot: options?.tempRoot,
+  });
 }
 
 export function cleanupStaleTempWorkspaces(
   maxAgeMs = 6 * 60 * 60 * 1000,
   options?: ResolveTempRootOptions
-): { tempRoot: string; removedCount: number; failedCount: number } {
+): { tempRoot: string; removedCount: number; failedCount: number; skippedActiveCount: number } {
   const rootDir = ensureTempRoot({
     ...options,
     feature: options?.feature || 'stale-temp-cleanup',
   });
   let removedCount = 0;
   let failedCount = 0;
+  let skippedActiveCount = 0;
   const cutoff = Date.now() - Math.max(0, maxAgeMs);
 
   let entries: fs.Dirent[] = [];
   try {
     entries = fs.readdirSync(rootDir, { withFileTypes: true });
   } catch {
-    return { tempRoot: rootDir, removedCount: 0, failedCount: 0 };
+    return { tempRoot: rootDir, removedCount: 0, failedCount: 0, skippedActiveCount: 0 };
   }
 
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     if (!entry.name.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) continue;
     const candidate = path.join(rootDir, entry.name);
+    if (isTempWorkspaceActive(candidate)) {
+      skippedActiveCount += 1;
+      continue;
+    }
     try {
       const stat = fs.statSync(candidate);
       if (stat.mtimeMs > cutoff) continue;
@@ -844,5 +1088,5 @@ export function cleanupStaleTempWorkspaces(
     }
   }
 
-  return { tempRoot: rootDir, removedCount, failedCount };
+  return { tempRoot: rootDir, removedCount, failedCount, skippedActiveCount };
 }

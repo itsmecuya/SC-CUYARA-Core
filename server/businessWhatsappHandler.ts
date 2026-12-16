@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { normalizePhoneDigits, type StructuredBotLogger } from './logger.ts';
 import { BusinessStoreEngine, formatRupiah } from './businessStoreEngine.ts';
 import type { BusinessOrderWorkflowStatus, WhatsAppCartSession } from './businessTypes.ts';
+import { prepareBaileysMediaTempEnvironment } from './tempDirectoryManager.ts';
 import type { StoreOrderStatus, StorePaymentStatus } from './types.ts';
 
 export class BusinessWhatsappHandler {
@@ -638,6 +639,7 @@ export class BusinessWhatsappHandler {
     });
     try {
       if (result.imageAbsPath && fs.existsSync(result.imageAbsPath)) {
+        prepareBaileysMediaTempEnvironment('store-media-upload', { botId });
         const sent = await sock.sendMessage(
           remoteJid,
           {

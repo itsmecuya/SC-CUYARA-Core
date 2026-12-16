@@ -110,11 +110,22 @@ export interface TaskQueueStats {
   active: number;
   pending: number;
   priorityPending: number;
+  normalPending: number;
   completed: number;
   failed: number;
   dropped: number;
+  timedOut: number;
+  cancelled: number;
+  retried: number;
+  deduplicated: number;
+  oldestPendingAgeMs: number;
   avgQueueDelayMs: number;
   maxQueueDelayMs: number;
+  avgExecMs: number;
+  p95ExecMs: number;
+  lastFailureReason: string | null;
+  lastFailureAtMs: number | null;
+  backlogged: boolean;
 }
 
 export interface RuntimePerformanceSnapshot {
@@ -240,6 +251,28 @@ export interface BoundedQueueTaskMeta {
   enqueuedAtMs: number;
   startedAtMs: number;
   queueDelayMs: number;
+  signal: AbortSignal;
+  attempt: number;
+}
+
+export interface BoundedEnqueueOptions {
+  priority?: boolean;
+  dropWhenFull?: boolean;
+  isNonEssential?: boolean;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  jobKey?: string;
+  maxRetries?: number;
+  retryDelayMs?: number;
+  shouldRetry?: (err: unknown) => boolean;
+}
+
+interface QueuedEntry {
+  enqueuedAtMs: number;
+  jobKey?: string;
+  run: () => void;
+  onDrop: () => void;
+  onCancel: (reason: string) => void;
 }
 
 export class BoundedTaskQueue {
@@ -247,28 +280,59 @@ export class BoundedTaskQueue {
   private concurrency: number;
   private readonly maxQueueSize: number;
   private readonly yieldBeforeStart: boolean;
+  private readonly defaultTimeoutMs: number;
+  private readonly maxConsecutivePriority: number;
+  private readonly backlogThreshold: number;
   private nonEssentialPaused = false;
   private activeCount = 0;
-  private readonly priorityQueue: Array<{ run: () => void; onDrop: () => void }> = [];
-  private readonly normalQueue: Array<{ run: () => void; onDrop: () => void }> = [];
+  private consecutivePriorityRuns = 0;
+  private readonly priorityQueue: QueuedEntry[] = [];
+  private readonly normalQueue: QueuedEntry[] = [];
+  private readonly inflightJobPromises = new Map<string, Promise<unknown>>();
+  private readonly activeControllers = new Set<AbortController>();
+  private readonly drainWaiters = new Set<() => void>();
   private completed = 0;
   private failed = 0;
   private dropped = 0;
+  private timedOut = 0;
+  private cancelled = 0;
+  private retried = 0;
+  private deduplicated = 0;
   private deferred = 0;
   private totalQueueDelayMs = 0;
   private queueDelayCount = 0;
   private maxQueueDelayMs = 0;
+  private totalExecMs = 0;
+  private execCount = 0;
+  private readonly execSamples: number[] = [];
+  private lastFailureReason: string | null = null;
+  private lastFailureAtMs: number | null = null;
 
   constructor(options: {
     name: string;
     concurrency: number;
     maxQueueSize?: number;
     yieldBeforeStart?: boolean;
+    defaultTimeoutMs?: number;
+    maxConsecutivePriority?: number;
+    backlogThreshold?: number;
   }) {
     this.name = options.name;
     this.concurrency = Math.max(1, Math.floor(options.concurrency));
     this.maxQueueSize = Math.max(4, Math.floor(options.maxQueueSize ?? 100));
     this.yieldBeforeStart = options.yieldBeforeStart !== false;
+    this.defaultTimeoutMs =
+      typeof options.defaultTimeoutMs === 'number' && Number.isFinite(options.defaultTimeoutMs) && options.defaultTimeoutMs > 0
+        ? Math.floor(options.defaultTimeoutMs)
+        : 0;
+    this.maxConsecutivePriority =
+      typeof options.maxConsecutivePriority === 'number' && Number.isFinite(options.maxConsecutivePriority) && options.maxConsecutivePriority >= 1
+        ? Math.floor(options.maxConsecutivePriority)
+        : 4;
+    this.backlogThreshold =
+      typeof options.backlogThreshold === 'number' && options.backlogThreshold >= 1
+        ? Math.floor(options.backlogThreshold)
+        : Math.max(4, this.concurrency * 3);
   }
 
   setConcurrency(nextConcurrency: number): void {
@@ -294,29 +358,90 @@ export class BoundedTaskQueue {
     return this.deferred;
   }
 
+  private notifyDrainIfIdle(): void {
+    if (this.activeCount === 0 && this.priorityQueue.length === 0 && this.normalQueue.length === 0) {
+      if (this.drainWaiters.size > 0) {
+        const waiters = Array.from(this.drainWaiters);
+        this.drainWaiters.clear();
+        for (const resolve of waiters) {
+          resolve();
+        }
+      }
+    }
+  }
+
+  private dequeueNext(): QueuedEntry | undefined {
+    const hasPrio = this.priorityQueue.length > 0;
+    const hasNorm = this.normalQueue.length > 0;
+    if (hasPrio && hasNorm) {
+      if (this.consecutivePriorityRuns >= this.maxConsecutivePriority) {
+        this.consecutivePriorityRuns = 0;
+        return this.normalQueue.shift();
+      }
+      this.consecutivePriorityRuns += 1;
+      return this.priorityQueue.shift();
+    }
+    if (hasPrio) {
+      this.consecutivePriorityRuns += 1;
+      return this.priorityQueue.shift();
+    }
+    if (hasNorm) {
+      this.consecutivePriorityRuns = 0;
+      return this.normalQueue.shift();
+    }
+    return undefined;
+  }
+
   private pump(): void {
     while (this.activeCount < this.concurrency) {
-      const next = this.priorityQueue.shift() ?? this.normalQueue.shift();
+      const next = this.dequeueNext();
       if (!next) break;
       next.run();
+    }
+    this.notifyDrainIfIdle();
+  }
+
+  private recordExecSample(execMs: number): void {
+    const safe = Math.max(0, Number.isFinite(execMs) ? execMs : 0);
+    this.totalExecMs += safe;
+    this.execCount += 1;
+    this.execSamples.push(safe);
+    if (this.execSamples.length > 64) {
+      this.execSamples.shift();
     }
   }
 
   enqueue<T>(
     task: (meta: BoundedQueueTaskMeta) => Promise<T>,
-    options?: { priority?: boolean; dropWhenFull?: boolean; isNonEssential?: boolean }
+    options?: BoundedEnqueueOptions
   ): Promise<T | null> {
     const isPriority = Boolean(options?.priority);
+    if (options?.signal?.aborted) {
+      this.cancelled += 1;
+      return Promise.resolve(null);
+    }
     if (this.nonEssentialPaused && options?.isNonEssential && !isPriority) {
       this.deferred += 1;
       return Promise.resolve(null);
     }
-    const totalPending = this.priorityQueue.length + this.normalQueue.length;
 
+    const cleanJobKey = options?.jobKey ? String(options.jobKey).trim() : '';
+    if (cleanJobKey) {
+      const existingPromise = this.inflightJobPromises.get(cleanJobKey);
+      if (existingPromise) {
+        this.deduplicated += 1;
+        return existingPromise as Promise<T | null>;
+      }
+    }
+
+    const totalPending = this.priorityQueue.length + this.normalQueue.length;
     if (totalPending >= this.maxQueueSize) {
       if (isPriority && this.normalQueue.length > 0) {
         const evicted = this.normalQueue.shift();
         this.dropped += 1;
+        if (evicted?.jobKey) {
+          this.inflightJobPromises.delete(evicted.jobKey);
+        }
         evicted?.onDrop();
       } else {
         this.dropped += 1;
@@ -330,8 +455,27 @@ export class BoundedTaskQueue {
     }
 
     const enqueuedAtMs = Date.now();
-    return new Promise<T | null>((resolve, reject) => {
+    const effectiveTimeoutMs =
+      typeof options?.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+        ? Math.floor(options.timeoutMs)
+        : this.defaultTimeoutMs;
+    const maxRetries = Math.min(3, Math.max(0, Math.floor(options?.maxRetries ?? 0)));
+    const retryDelayMs = Math.max(20, Math.floor(options?.retryDelayMs ?? 120));
+
+    let cleaned = false;
+    const cleanupKey = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (cleanJobKey) {
+        this.inflightJobPromises.delete(cleanJobKey);
+      }
+    };
+
+    const taskPromise = new Promise<T | null>((resolve, reject) => {
+      let removedFromQueue = false;
+
       const execute = () => {
+        removedFromQueue = true;
         const startedAtMs = Date.now();
         const queueDelayMs = Math.max(0, startedAtMs - enqueuedAtMs);
         this.totalQueueDelayMs += queueDelayMs;
@@ -339,36 +483,174 @@ export class BoundedTaskQueue {
         if (queueDelayMs > this.maxQueueDelayMs) {
           this.maxQueueDelayMs = queueDelayMs;
         }
-        Promise.resolve()
-          .then(() => task({ enqueuedAtMs, startedAtMs, queueDelayMs }))
-          .then(
-            (val) => {
-              this.completed += 1;
-              resolve(val);
-            },
-            (err) => {
-              this.failed += 1;
-              reject(err);
+
+        const controller = new AbortController();
+        this.activeControllers.add(controller);
+        let settled = false;
+        let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+
+        const onExternalAbort = () => {
+          if (settled) return;
+          const reason =
+            options?.signal?.reason instanceof Error
+              ? options.signal.reason
+              : new Error(`Tugas antrean ${this.name} dibatalkan (AbortSignal).`);
+          if (!controller.signal.aborted) {
+            controller.abort(reason);
+          }
+          finish('CANCEL', reason);
+        };
+
+        if (options?.signal) {
+          if (options.signal.aborted) {
+            onExternalAbort();
+            return;
+          }
+          options.signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+
+        const onControllerAbort = () => {
+          if (settled) return;
+          const abortReason = controller.signal.reason;
+          const isTimeout =
+            abortReason instanceof Error && abortReason.name === 'TimeoutError';
+          const err =
+            abortReason instanceof Error
+              ? abortReason
+              : new Error(typeof abortReason === 'string' && abortReason ? abortReason : `Tugas ${this.name} dibatalkan.`);
+          finish(isTimeout ? 'TIMEOUT' : 'CANCEL', err);
+        };
+        controller.signal.addEventListener('abort', onControllerAbort, { once: true });
+
+        if (effectiveTimeoutMs > 0) {
+          timeoutHandle = setTimeout(() => {
+            if (settled) return;
+            const timeoutErr = new Error(
+              `Tugas antrean ${this.name} melewati batas waktu ${effectiveTimeoutMs}ms.`
+            );
+            timeoutErr.name = 'TimeoutError';
+            if (!controller.signal.aborted) {
+              controller.abort(timeoutErr);
             }
-          )
-          .finally(() => {
-            this.activeCount -= 1;
+            finish('TIMEOUT', timeoutErr);
+          }, effectiveTimeoutMs);
+        }
+
+        const finish = (
+          outcome: 'OK' | 'FAIL' | 'TIMEOUT' | 'CANCEL',
+          payload: T | unknown
+        ) => {
+          if (settled) return;
+          settled = true;
+          if (timeoutHandle) {
+            clearTimeout(timeoutHandle);
+            timeoutHandle = null;
+          }
+          options?.signal?.removeEventListener('abort', onExternalAbort);
+          controller.signal.removeEventListener('abort', onControllerAbort);
+          this.activeControllers.delete(controller);
+          this.recordExecSample(Date.now() - startedAtMs);
+          cleanupKey();
+          this.activeCount = Math.max(0, this.activeCount - 1);
+
+          if (outcome === 'OK') {
+            this.completed += 1;
             this.pump();
-          });
+            resolve(payload as T);
+            return;
+          }
+
+          const msg =
+            payload instanceof Error ? payload.message : String(payload ?? 'Queue task error');
+          this.lastFailureReason = msg.slice(0, 180);
+          this.lastFailureAtMs = Date.now();
+          if (outcome === 'TIMEOUT') {
+            this.timedOut += 1;
+            this.failed += 1;
+          } else if (outcome === 'CANCEL') {
+            this.cancelled += 1;
+          } else {
+            this.failed += 1;
+          }
+          this.pump();
+          if (outcome === 'CANCEL') {
+            reject(
+              payload instanceof Error ? payload : new Error(msg || `Tugas ${this.name} dibatalkan.`)
+            );
+          } else {
+            reject(payload instanceof Error ? payload : new Error(msg));
+          }
+        };
+
+        const runAttempt = async (attempt: number): Promise<void> => {
+          while (true) {
+            if (settled || controller.signal.aborted) return;
+            try {
+              const val = await task({
+                enqueuedAtMs,
+                startedAtMs,
+                queueDelayMs,
+                signal: controller.signal,
+                attempt,
+              });
+              finish('OK', val);
+              return;
+            } catch (err) {
+              if (settled || controller.signal.aborted) return;
+              const canRetry =
+                attempt < maxRetries &&
+                (options?.shouldRetry ? options.shouldRetry(err) : true);
+              if (!canRetry) {
+                finish('FAIL', err);
+                return;
+              }
+              this.retried += 1;
+              const waitMs = Math.min(2000, retryDelayMs * Math.pow(2, attempt));
+              await new Promise<void>((r) => setTimeout(r, waitMs));
+              attempt += 1;
+            }
+          }
+        };
+
+        void runAttempt(0);
       };
 
       const startRunner = () => {
+        if (options?.signal?.aborted) {
+          cleanupKey();
+          this.cancelled += 1;
+          resolve(null);
+          return;
+        }
         this.activeCount += 1;
         if (this.yieldBeforeStart) {
-          setImmediate(execute);
+          setImmediate(() => {
+            if (removedFromQueue) return;
+            execute();
+          });
         } else {
           execute();
         }
       };
 
-      const entry = {
+      const entry: QueuedEntry = {
+        enqueuedAtMs,
+        jobKey: cleanJobKey || undefined,
         run: startRunner,
-        onDrop: () => resolve(null),
+        onDrop: () => {
+          removedFromQueue = true;
+          cleanupKey();
+          resolve(null);
+        },
+        onCancel: (reason: string) => {
+          if (removedFromQueue) return;
+          removedFromQueue = true;
+          this.cancelled += 1;
+          cleanupKey();
+          const err = new Error(reason || `Tugas ${this.name} dibatalkan.`);
+          err.name = 'AbortError';
+          reject(err);
+        },
       };
 
       if (this.activeCount < this.concurrency) {
@@ -379,31 +661,127 @@ export class BoundedTaskQueue {
         this.normalQueue.push(entry);
       }
     });
+
+    if (cleanJobKey && !cleaned) {
+      this.inflightJobPromises.set(cleanJobKey, taskPromise);
+    }
+    return taskPromise;
   }
 
-  async drain(timeoutMs = 3000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    while (
-      (this.activeCount > 0 || this.priorityQueue.length > 0 || this.normalQueue.length > 0) &&
-      Date.now() < deadline
-    ) {
-      await new Promise((r) => setTimeout(r, 10));
+  cancelPending(reason = 'Pending queue cleared'): number {
+    let cleared = 0;
+    while (this.priorityQueue.length > 0) {
+      const item = this.priorityQueue.shift();
+      if (item) {
+        cleared += 1;
+        item.onCancel(reason);
+      }
     }
+    while (this.normalQueue.length > 0) {
+      const item = this.normalQueue.shift();
+      if (item) {
+        cleared += 1;
+        item.onCancel(reason);
+      }
+    }
+    this.lastFailureReason = reason ? String(reason).slice(0, 180) : this.lastFailureReason;
+    this.notifyDrainIfIdle();
+    return cleared;
+  }
+
+  cancelAll(reason = 'Queue cancelled'): { cancelledPending: number; abortedActive: number } {
+    const cancelledPending = this.cancelPending(reason);
+    const err = new Error(reason);
+    err.name = 'AbortError';
+    let abortedActive = 0;
+    for (const ctrl of Array.from(this.activeControllers)) {
+      if (!ctrl.signal.aborted) {
+        abortedActive += 1;
+        ctrl.abort(err);
+      }
+    }
+    this.notifyDrainIfIdle();
+    return { cancelledPending, abortedActive };
+  }
+
+  async drain(
+    timeoutMs = 3000,
+    options?: { cancelRemainingOnTimeout?: boolean; cancelReason?: string }
+  ): Promise<void> {
+    if (this.activeCount === 0 && this.priorityQueue.length === 0 && this.normalQueue.length === 0) {
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const done = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        this.drainWaiters.delete(done);
+        resolve();
+      };
+      this.drainWaiters.add(done);
+      timer = setTimeout(() => {
+        this.drainWaiters.delete(done);
+        if (options?.cancelRemainingOnTimeout) {
+          this.cancelAll(options.cancelReason || `Drain timeout after ${timeoutMs}ms`);
+        }
+        resolve();
+      }, Math.max(10, timeoutMs));
+      if (typeof (timer as { unref?: () => void }).unref === 'function') {
+        (timer as { unref: () => void }).unref();
+      }
+      // Double-check in case queue became idle synchronously before listener registration
+      this.notifyDrainIfIdle();
+    });
   }
 
   getStats(): TaskQueueStats {
+    const now = Date.now();
+    const oldestPrio = this.priorityQueue[0]?.enqueuedAtMs;
+    const oldestNorm = this.normalQueue[0]?.enqueuedAtMs;
+    let oldestPendingAgeMs = 0;
+    if (oldestPrio !== undefined && oldestNorm !== undefined) {
+      oldestPendingAgeMs = Math.max(0, now - Math.min(oldestPrio, oldestNorm));
+    } else if (oldestPrio !== undefined) {
+      oldestPendingAgeMs = Math.max(0, now - oldestPrio);
+    } else if (oldestNorm !== undefined) {
+      oldestPendingAgeMs = Math.max(0, now - oldestNorm);
+    }
+
+    let p95ExecMs = 0;
+    if (this.execSamples.length > 0) {
+      const sorted = [...this.execSamples].sort((a, b) => a - b);
+      p95ExecMs = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? 0;
+    }
+
+    const pending = this.priorityQueue.length + this.normalQueue.length;
+    const backlogged = pending >= this.backlogThreshold || oldestPendingAgeMs >= 5000;
+
     return {
       name: this.name,
       concurrency: this.concurrency,
       active: this.activeCount,
-      pending: this.priorityQueue.length + this.normalQueue.length,
+      pending,
       priorityPending: this.priorityQueue.length,
+      normalPending: this.normalQueue.length,
       completed: this.completed,
       failed: this.failed,
       dropped: this.dropped,
+      timedOut: this.timedOut,
+      cancelled: this.cancelled,
+      retried: this.retried,
+      deduplicated: this.deduplicated,
+      oldestPendingAgeMs,
       avgQueueDelayMs:
         this.queueDelayCount > 0 ? roundMs(this.totalQueueDelayMs / this.queueDelayCount) : 0,
       maxQueueDelayMs: roundMs(this.maxQueueDelayMs),
+      avgExecMs: this.execCount > 0 ? roundMs(this.totalExecMs / this.execCount) : 0,
+      p95ExecMs: roundMs(p95ExecMs),
+      lastFailureReason: this.lastFailureReason,
+      lastFailureAtMs: this.lastFailureAtMs,
+      backlogged,
     };
   }
 }

@@ -32,7 +32,10 @@ import {
   resolveGroupMetadataSafe,
 } from './groupIdentity.ts';
 import { maskPhoneNumber, normalizePhoneDigits, type StructuredBotLogger } from './logger.ts';
-import { prepareMediaDownloadTempEnvironment } from './tempDirectoryManager.ts';
+import {
+  prepareBaileysMediaTempEnvironment,
+  prepareMediaDownloadTempEnvironment,
+} from './tempDirectoryManager.ts';
 import { extractEventTimestampMs, formatIndonesianDateTime } from './timeFormat.ts';
 import type { AutoReadStoryConfig, BotActivityStats } from './types.ts';
 
@@ -603,6 +606,7 @@ interface PersistedAuditEntry {
 
 export interface MessageMonitorCallbacks {
   storageRootDir?: string;
+  botId?: string;
   botLabel?: string;
   sharedForwardedDedup?: Set<string>;
   patchStats: (updater: (prev: BotActivityStats) => BotActivityStats) => void;
@@ -955,7 +959,7 @@ export class MessageMonitor {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        prepareMediaDownloadTempEnvironment('message-monitor-download');
+        prepareMediaDownloadTempEnvironment('message-monitor-download', { botId: this.callbacks.botId });
         const buf = this.callbacks.downloadMediaFn
           ? await this.callbacks.downloadMediaFn(msg, sock)
           : await downloadMediaMessage(
@@ -1004,6 +1008,13 @@ export class MessageMonitor {
     targetJid: string,
     payload: AnyMessageContent
   ): Promise<string | null> {
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      ('image' in payload || 'video' in payload || 'audio' in payload || 'sticker' in payload || 'document' in payload)
+    ) {
+      prepareBaileysMediaTempEnvironment('message-monitor-upload', { botId: this.callbacks.botId });
+    }
     const sent = await sock.sendMessage(targetJid, payload);
     const sentId = sent?.key?.id ?? null;
     this.callbacks.rememberSentId(sentId);

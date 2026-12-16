@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AnalyticsSnapshot,
   AutoReadStoryConfig,
@@ -178,8 +178,11 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
   const effectivePrefs = preferences ?? DEFAULT_CORE_PREFERENCES;
   const effectiveReliability = reliabilitySnap ?? backendReliability.getSnapshot();
 
+  const pollInFlightRef = useRef(false);
+
   const loadAll = useCallback(async () => {
-    if (isMock) return;
+    if (isMock || pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -208,6 +211,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat monitor sistem.');
     } finally {
+      pollInFlightRef.current = false;
       setLoading(false);
     }
   }, [isMock, telemetrySourceFilter, telemetrySeverityFilter]);
@@ -215,6 +219,17 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (isMock || currentTab !== 'monitor') return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      void loadAll();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [isMock, currentTab, loadAll]);
 
   const handleIntelligenceRecover = async (
     action: RuntimeRecoveryAction,
@@ -904,14 +919,31 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                   return (
                     <div
                       key={qKey}
-                      className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3 font-mono"
+                      className={`rounded-lg border p-3 font-mono ${
+                        q.backlogged
+                          ? 'border-[#F59E0B]/55 bg-[#F59E0B]/8'
+                          : 'border-[#1E293B] bg-[#070B12]'
+                      }`}
                     >
-                      <p className="text-[11px] text-[#94A3B8]">{label}</p>
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="text-[11px] text-[#94A3B8]">{label}</p>
+                        {q.backlogged && (
+                          <span className="rounded border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-1 py-0.5 text-[9px] font-bold text-[#FBBF24]">
+                            BACKLOG
+                          </span>
+                        )}
+                      </div>
                       <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
                         {q.active}/{q.concurrency} aktif · {q.pending} antre
                       </p>
                       <p className="mt-0.5 text-[10px] text-[#94A3B8] tabular-nums">
-                        ok {q.completed} · fail {q.failed} · drop {q.dropped}
+                        ok {q.completed} · fail {q.failed} · to {q.timedOut ?? 0} · rty {q.retried ?? 0}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-[#22D3EE] tabular-nums">
+                        avg {q.avgExecMs ?? 0}ms · p95 {q.p95ExecMs ?? 0}ms
+                        {(q.oldestPendingAgeMs ?? 0) > 0
+                          ? ` · wait ${((q.oldestPendingAgeMs ?? 0) / 1000).toFixed(1)}s`
+                          : ''}
                       </p>
                     </div>
                   );
@@ -1078,15 +1110,15 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
-                  <p className="text-[10px] text-[#94A3B8]">API Latency Avg / P95</p>
+                  <p className="text-[10px] text-[#94A3B8]">Heap &amp; RSS RAM</p>
                   <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
-                    {intelligence.apiLatency.avgMs} / {intelligence.apiLatency.p95Ms} ms
+                    {intelligence.resources.heapUsedMb} / {intelligence.resources.memoryRssMb} MB
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
-                  <p className="text-[10px] text-[#94A3B8]">CPU Load (1m)</p>
+                  <p className="text-[10px] text-[#94A3B8]">CPU &amp; Load (1m)</p>
                   <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
-                    {intelligence.resources.loadAvg1m.toFixed(2)} ({intelligence.resources.cpuCores} core)
+                    {intelligence.resources.cpuPercent}% · {intelligence.resources.loadAvg1m.toFixed(2)}
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
@@ -1101,12 +1133,159 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
-                  <p className="text-[10px] text-[#94A3B8]">Crash Window</p>
-                  <p className="mt-1 text-sm font-bold text-[#FBBF24] tabular-nums">
-                    {intelligence.crashLoopProtection.attemptsInWindow} / {intelligence.crashLoopProtection.maxAttemptsInWindow}
+                  <p className="text-[10px] text-[#94A3B8]">Backpressure</p>
+                  <p
+                    className={`mt-1 text-sm font-bold tabular-nums ${
+                      intelligence.backpressure?.level === 'CRITICAL'
+                        ? 'text-[#FB7185]'
+                        : intelligence.backpressure?.level === 'HIGH' ||
+                            intelligence.backpressure?.level === 'ELEVATED'
+                          ? 'text-[#FBBF24]'
+                          : 'text-[#34D399]'
+                    }`}
+                  >
+                    {intelligence.backpressure?.level ?? 'NORMAL'}
                   </p>
+                  {intelligence.backpressure && (
+                    <p
+                      className="mt-0.5 text-[10px] text-[#94A3B8] truncate"
+                      title={intelligence.backpressure.reason}
+                    >
+                      caps s:{intelligence.backpressure.concurrencyCaps.story} m:
+                      {intelligence.backpressure.concurrencyCaps.media} b:
+                      {intelligence.backpressure.concurrencyCaps.background} ai:
+                      {intelligence.backpressure.concurrencyCaps.aiReply}
+                    </p>
+                  )}
                 </div>
               </div>
+
+              {intelligence.queueSummary && (
+                <div className="space-y-3 rounded-lg border border-[#1E293B] bg-[#070B12] p-4 font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E293B] pb-2">
+                    <span className="font-display text-xs font-bold text-[#F1F5F9]">
+                      Queue &amp; Worker Intelligence (Backend Live)
+                    </span>
+                    <span className="text-[10px] text-[#94A3B8] tabular-nums">
+                      Sockets {intelligence.queueSummary.activeSockets} · Listeners{' '}
+                      {intelligence.queueSummary.attachedListeners} · Success{' '}
+                      {intelligence.queueSummary.successRatePercent}% · Failure{' '}
+                      {intelligence.queueSummary.failureRatePercent}%
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+                    <div className="rounded border border-[#1E293B] bg-[#0E1523] p-2">
+                      <p className="text-[10px] text-[#94A3B8]">Queued / Active</p>
+                      <p className="mt-0.5 text-xs font-bold text-[#22D3EE] tabular-nums">
+                        {intelligence.queueSummary.queuedTotal} / {intelligence.queueSummary.activeTotal}
+                      </p>
+                    </div>
+                    <div className="rounded border border-[#1E293B] bg-[#0E1523] p-2">
+                      <p className="text-[10px] text-[#94A3B8]">Completed / Failed</p>
+                      <p className="mt-0.5 text-xs font-bold text-[#34D399] tabular-nums">
+                        {intelligence.queueSummary.completedTotal} /{' '}
+                        <span className="text-[#FB7185]">
+                          {intelligence.queueSummary.failedTotal}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="rounded border border-[#1E293B] bg-[#0E1523] p-2">
+                      <p className="text-[10px] text-[#94A3B8]">Timeout / Retry</p>
+                      <p className="mt-0.5 text-xs font-bold text-[#FBBF24] tabular-nums">
+                        {intelligence.queueSummary.timedOutTotal} / {intelligence.queueSummary.retriedTotal}
+                      </p>
+                    </div>
+                    <div className="rounded border border-[#1E293B] bg-[#0E1523] p-2">
+                      <p className="text-[10px] text-[#94A3B8]">Dedup / Cancel</p>
+                      <p className="mt-0.5 text-xs font-bold text-[#F1F5F9] tabular-nums">
+                        {intelligence.queueSummary.deduplicatedTotal} /{' '}
+                        {intelligence.queueSummary.cancelledTotal}
+                      </p>
+                    </div>
+                    <div className="rounded border border-[#1E293B] bg-[#0E1523] p-2">
+                      <p className="text-[10px] text-[#94A3B8]">Wait / Oldest Age</p>
+                      <p className="mt-0.5 text-xs font-bold text-[#F1F5F9] tabular-nums">
+                        {intelligence.queueSummary.avgWaitMs}ms /{' '}
+                        {(intelligence.queueSummary.oldestPendingAgeMs / 1000).toFixed(1)}s
+                      </p>
+                    </div>
+                    <div className="rounded border border-[#1E293B] bg-[#0E1523] p-2">
+                      <p className="text-[10px] text-[#94A3B8]">Exec Avg / P95</p>
+                      <p className="mt-0.5 text-xs font-bold text-[#F1F5F9] tabular-nums">
+                        {intelligence.queueSummary.avgExecMs} / {intelligence.queueSummary.p95ExecMs} ms
+                      </p>
+                    </div>
+                  </div>
+
+                  {intelligence.queueSummary.bottlenecks.length > 0 && (
+                    <div className="space-y-1.5 rounded border border-[#F59E0B]/40 bg-[#F59E0B]/8 p-2.5 text-[11px]">
+                      <p className="font-semibold text-[#FBBF24]">
+                        Indikator Bottleneck &amp; Rekomendasi Antrean
+                      </p>
+                      {intelligence.queueSummary.bottlenecks.map((b) => (
+                        <div key={b.id} className="text-[#F1F5F9]">
+                          <span
+                            className={`mr-1.5 font-bold ${
+                              b.severity === 'CRITICAL' ? 'text-[#FB7185]' : 'text-[#FBBF24]'
+                            }`}
+                          >
+                            [{b.severity}]
+                          </span>
+                          <span>{b.indicator}</span>
+                          <span className="text-[#94A3B8]"> — {b.recommendationId}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {intelligence.queueSummary.perAccount.length > 0 && (
+                    <div className="overflow-x-auto rounded border border-[#1E293B] bg-[#0E1523]">
+                      <table className="w-full text-left text-[11px] tabular-nums">
+                        <thead className="border-b border-[#1E293B] text-[#94A3B8]">
+                          <tr>
+                            <th className="px-2.5 py-1.5">Akun Bot</th>
+                            <th className="px-2.5 py-1.5 text-right">Queue</th>
+                            <th className="px-2.5 py-1.5 text-right">Active</th>
+                            <th className="px-2.5 py-1.5 text-right">Done/Fail</th>
+                            <th className="px-2.5 py-1.5 text-right">Timeout/Retry</th>
+                            <th className="px-2.5 py-1.5 text-right">Avg/P95 ms</th>
+                            <th className="px-2.5 py-1.5 text-right">Sock/List</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#1E293B]/60 text-[#F1F5F9]">
+                          {intelligence.queueSummary.perAccount.map((acc) => (
+                            <tr key={acc.botId}>
+                              <td className="px-2.5 py-1.5">
+                                <span className="text-[#22D3EE]">{acc.botLabel || acc.botId}</span>
+                                {acc.backlogged && (
+                                  <span className="ml-1.5 rounded border border-[#F59E0B]/45 px-1 text-[9px] text-[#FBBF24]">
+                                    BACKLOG
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right">{acc.queued}</td>
+                              <td className="px-2.5 py-1.5 text-right">{acc.active}</td>
+                              <td className="px-2.5 py-1.5 text-right">
+                                {acc.completed}/{acc.failed}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right">
+                                {acc.timedOut}/{acc.retried}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right">
+                                {acc.avgExecMs}/{acc.p95ExecMs}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right">
+                                {acc.activeSockets}/{acc.attachedListeners}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Per-Account Isolation Grid */}
               {intelligence.accountIsolation && Object.keys(intelligence.accountIsolation).length > 0 && (

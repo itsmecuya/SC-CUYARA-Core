@@ -10,7 +10,10 @@ import {
   renderAudioCardPngViaHost,
   runMediaCommand,
 } from './nativeCommandRunner.ts';
-import { withTempWorkspace } from './tempDirectoryManager.ts';
+import {
+  registerTempFallbackRoot,
+  withTempWorkspace,
+} from './tempDirectoryManager.ts';
 import type {
   StickerAudioAspectRatio,
   StickerAudioMode,
@@ -1394,11 +1397,14 @@ export async function renderAudioVisualBackdropPng(
 export class MediaEngine {
   private readonly outputDir: string;
   private readonly indexPath: string;
+  private readonly botId?: string;
   private records: StickerAudioRecord[] = [];
 
-  constructor(storageRootDir: string) {
+  constructor(storageRootDir: string, options?: { botId?: string }) {
     const root = path.resolve(storageRootDir);
     fs.mkdirSync(root, { recursive: true });
+    registerTempFallbackRoot(root);
+    this.botId = options?.botId;
     this.outputDir = resolveSafeSubpath(root, 'sticker_audio');
     this.indexPath = resolveSafeSubpath(root, 'sticker_audio_index.json');
     fs.mkdirSync(this.outputDir, { recursive: true });
@@ -1421,7 +1427,8 @@ export class MediaEngine {
   }
 
   private saveIndex(): void {
-    const tmp = `${this.indexPath}.tmp`;
+    fs.mkdirSync(path.dirname(this.indexPath), { recursive: true });
+    const tmp = `${this.indexPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(this.records.slice(0, 60), null, 2), 'utf8');
     fs.renameSync(tmp, this.indexPath);
   }
@@ -1536,7 +1543,7 @@ export class MediaEngine {
     }
 
     return await withTempWorkspace(
-      { feature: 'sticker-audio-compose', prefix: 'cuyara-sa-' },
+      { feature: 'sticker-audio-compose', prefix: 'cuyara-sa-', botId: this.botId },
       async ({ path: workDir }) => {
       notify('PROBING', 40);
       const visualRawPath = path.join(workDir, `visual_in${visualDetected.ext}`);

@@ -17,6 +17,10 @@ import {
   type LanDashboardController,
 } from './localSecurityManager.ts';
 import { RuntimeIntelligenceService, classifyIncidentCause } from './runtimeIntelligence.ts';
+import {
+  registerTempFallbackRoot,
+  unregisterTempFallbackRoot,
+} from './tempDirectoryManager.ts';
 import { CoreTelemetryBus } from './telemetryEventBus.ts';
 import { UserAuthManager } from './userAuthManager.ts';
 import type {
@@ -101,6 +105,7 @@ export class MultiBotManager {
   constructor(storageRootDir = process.env.BOT_STORAGE_DIR || path.resolve(process.cwd(), 'data', 'core')) {
     this.storageRootDir = path.resolve(storageRootDir);
     fs.mkdirSync(this.storageRootDir, { recursive: true });
+    registerTempFallbackRoot(this.storageRootDir);
     this.registryPath = resolveSafeSubpath(this.storageRootDir, 'bots.json');
     this.globalConfigPath = resolveSafeSubpath(this.storageRootDir, 'global-config.json');
     this.deviceContextPath = resolveSafeSubpath(this.storageRootDir, 'device-context.json');
@@ -155,6 +160,15 @@ export class MultiBotManager {
         })),
       getPluginsSnapshots: () =>
         Array.from(this.runtimes.values()).map((rt) => rt.getPluginRegistry()),
+      getQueuesSnapshot: () =>
+        this.registryRecords
+          .map((rec) => this.runtimes.get(rec.id)?.getRuntimeQueueSnapshot())
+          .filter((item): item is NonNullable<typeof item> => Boolean(item)),
+      applyBackpressurePolicy: (policy) => {
+        for (const rt of this.runtimes.values()) {
+          rt.applyBackpressurePolicy(policy);
+        }
+      },
       reconnectWhatsAppAccounts: () => this.reconnectEnabledBots(),
       reconnectAccount: async (botId) => {
         const rec = this.registryRecords.find((r) => r.id === botId);
@@ -956,6 +970,7 @@ export class MultiBotManager {
     const ownerUid = rec.ownerUserId || 'admin';
     const runtime = this.runtimes.get(safeBotId);
     if (runtime) {
+      runtime.cancelQueuedAndActiveWork(`Bot "${safeBotId}" removed`);
       await runtime.deleteSession();
       await runtime.shutdown();
     }
@@ -973,11 +988,14 @@ export class MultiBotManager {
     this.saveRegistry();
 
     const workspaceDir = this.getWorkspaceDirForBot(safeBotId, ownerUid);
-    if (workspaceDir !== this.storageRootDir && fs.existsSync(workspaceDir)) {
-      fs.rmSync(workspaceDir, { recursive: true, force: true });
-    }
-    if (workspaceDir !== this.storageRootDir && fs.existsSync(workspaceDir)) {
-      throw new Error(`Gagal menghapus seluruh direktori sesi bot "${safeBotId}".`);
+    if (workspaceDir !== this.storageRootDir) {
+      unregisterTempFallbackRoot(workspaceDir);
+      if (fs.existsSync(workspaceDir)) {
+        fs.rmSync(workspaceDir, { recursive: true, force: true });
+      }
+      if (fs.existsSync(workspaceDir)) {
+        throw new Error(`Gagal menghapus seluruh direktori sesi bot "${safeBotId}".`);
+      }
     }
 
     const snap = this.getSnapshot();
@@ -1144,6 +1162,7 @@ export class MultiBotManager {
           welcomeEnabled: Boolean(effCfg.welcomeEnabled),
           antiLinkEnabled: Boolean(effCfg.antiLinkEnabled),
         },
+        queueStats: rt.getRuntimeQueueSnapshot(),
       });
     }
 

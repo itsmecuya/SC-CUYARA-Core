@@ -313,6 +313,10 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
   ).length;
   const totalMsgIn = bots.reduce((sum, b) => sum + (b.info.stats.messagesIn ?? 0), 0);
   const totalMsgOut = bots.reduce((sum, b) => sum + (b.info.stats.messagesOut ?? 0), 0);
+  const overviewAccounts = intelOverview?.accounts ?? [];
+  const totalQueuedJobs = overviewAccounts.reduce((sum, a) => sum + (a.queueStats?.queued ?? 0), 0);
+  const totalActiveJobs = overviewAccounts.reduce((sum, a) => sum + (a.queueStats?.active ?? 0), 0);
+  const totalBackloggedAccounts = overviewAccounts.filter((a) => a.queueStats?.backlogged).length;
 
   return (
     <div className="space-y-6">
@@ -388,9 +392,15 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
             </p>
           </div>
           <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
-            <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Total Traffic (In/Out)</p>
+            <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Traffic &amp; Queues</p>
             <p className="mt-0.5 font-mono text-base font-bold text-[#F1F5F9] tabular-nums">
               {totalMsgIn} / {totalMsgOut}
+            </p>
+            <p className="mt-0.5 font-mono text-[10px] text-[#94A3B8] tabular-nums">
+              Queue: {totalQueuedJobs} antre · {totalActiveJobs} aktif
+              {totalBackloggedAccounts > 0 ? (
+                <span className="ml-1 text-[#FBBF24]">({totalBackloggedAccounts} backlog)</span>
+              ) : null}
             </p>
           </div>
         </div>
@@ -627,6 +637,30 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                   </p>
                 </div>
               </div>
+
+              {intelAcc?.queueStats && (
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[10px] font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[#94A3B8]">
+                      Antrean:{' '}
+                      <strong className="text-[#22D3EE] tabular-nums">
+                        {intelAcc.queueStats.queued} queued / {intelAcc.queueStats.active} active
+                      </strong>{' '}
+                      · ok {intelAcc.queueStats.completed} · fail {intelAcc.queueStats.failed} · to{' '}
+                      {intelAcc.queueStats.timedOut} · rty {intelAcc.queueStats.retried}
+                    </span>
+                    <span className="text-[#94A3B8] tabular-nums">
+                      exec {intelAcc.queueStats.avgExecMs}/{intelAcc.queueStats.p95ExecMs}ms · sock{' '}
+                      {intelAcc.queueStats.activeSockets} · lst {intelAcc.queueStats.attachedListeners}
+                      {intelAcc.queueStats.backlogged ? (
+                        <span className="ml-1.5 rounded border border-[#F59E0B]/45 px-1 text-[9px] text-[#FBBF24]">
+                          BACKLOG
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2">
                 <div className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5">

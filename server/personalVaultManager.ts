@@ -553,7 +553,7 @@ export class PersonalVaultManager {
         message: targetMessageContent,
       };
       try {
-        prepareMediaDownloadTempEnvironment('vault-media-download');
+        prepareMediaDownloadTempEnvironment('vault-media-download', { botId: this.botId });
         const buf = params.downloadMediaFn
           ? await params.downloadMediaFn(syntheticMsg, sock)
           : await downloadMediaMessage(

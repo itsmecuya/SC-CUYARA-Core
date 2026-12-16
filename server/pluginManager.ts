@@ -4,6 +4,7 @@ import type { AnyMessageContent, WAMessage, WASocket } from '@whiskeysockets/bai
 import { resolveSafeSubpath, sanitizeForwardTargetJid } from './configManager.ts';
 import { isGroupTransportJid, resolveBaileysTargetJid } from './groupIdentity.ts';
 import type { StructuredBotLogger } from './logger.ts';
+import { prepareBaileysMediaTempEnvironment } from './tempDirectoryManager.ts';
 import { formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
   BotActivityStats,
@@ -250,6 +251,7 @@ export function parseScheduleTimestampInput(
 }
 
 export interface PluginManagerCallbacks {
+  botId?: string;
   patchStats: (updater: (prev: BotActivityStats) => BotActivityStats) => void;
   rememberSentId: (id: string | undefined | null) => void;
   postStory: (payload: PostStoryPayload) => Promise<PostStoryResult>;
@@ -645,6 +647,7 @@ export class PluginManager {
             caption: resolvedText || undefined,
           };
         }
+        prepareBaileysMediaTempEnvironment('scheduled-media-upload', { botId: this.callbacks.botId });
         const sent = await sock.sendMessage(dest, payload);
         this.callbacks.rememberSentId(sent?.key?.id);
         this.callbacks.patchStats((prev) => ({

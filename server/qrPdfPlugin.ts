@@ -24,7 +24,9 @@ import {
 } from './nativeCommandRunner.ts';
 import type { SecretCrypto } from './secretCrypto.ts';
 import {
+  prepareBaileysMediaTempEnvironment,
   prepareMediaDownloadTempEnvironment,
+  registerTempFallbackRoot,
   TempDirectoryError,
   withTempWorkspace,
 } from './tempDirectoryManager.ts';
@@ -200,7 +202,8 @@ function isJpegBytes(buf: Buffer): boolean {
 
 async function normalizeImageToPngOrJpg(
   buf: Buffer,
-  forcePng = false
+  forcePng = false,
+  botId?: string
 ): Promise<{ buf: Buffer; kind: 'png' | 'jpg' }> {
   if (!forcePng) {
     if (isPngBytes(buf)) return { buf, kind: 'png' };
@@ -208,7 +211,7 @@ async function normalizeImageToPngOrJpg(
   }
 
   return await withTempWorkspace(
-    { feature: 'pdf-image-normalize', prefix: 'cuyara-pdf-img-' },
+    { feature: 'pdf-image-normalize', prefix: 'cuyara-pdf-img-', botId },
     async ({ path: workDir }) => {
       const inPath = path.join(workDir, 'input.img');
       const outPath = path.join(workDir, 'converted.png');
@@ -261,6 +264,7 @@ interface PersistedQrPdfIndex {
 }
 
 export interface QrPdfPluginCallbacks {
+  botId?: string;
   patchStats: (updater: (prev: BotActivityStats) => BotActivityStats) => void;
   rememberSentId: (id: string | undefined | null) => void;
   secretCrypto?: SecretCrypto;
@@ -301,6 +305,7 @@ export class QrPdfPlugin {
     const resolvedRoot = path.resolve(storageRootDir);
     this.rootDir = resolvedRoot;
     fs.mkdirSync(resolvedRoot, { recursive: true });
+    registerTempFallbackRoot(resolvedRoot);
     this.indexPath = resolveSafeSubpath(resolvedRoot, 'qr_pdf_index.json');
     this.qrOutputDir = resolveSafeSubpath(resolvedRoot, 'qr_output');
     this.qrMediaDir = resolveSafeSubpath(resolvedRoot, 'qr_media');
@@ -505,7 +510,8 @@ export class QrPdfPlugin {
 
   private saveIndex(): void {
     this.enforceDiskEviction();
-    const tmp = `${this.indexPath}.tmp`;
+    fs.mkdirSync(path.dirname(this.indexPath), { recursive: true });
+    const tmp = `${this.indexPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     fs.writeFileSync(
       tmp,
       JSON.stringify(
@@ -574,7 +580,7 @@ export class QrPdfPlugin {
     if (input.logoBase64) {
       try {
         buffer = await withTempWorkspace(
-          { feature: 'qr-logo-composite', prefix: 'cuyara-qr-logo-' },
+          { feature: 'qr-logo-composite', prefix: 'cuyara-qr-logo-', botId: this.callbacks.botId },
           async ({ path: workDir }) => {
             const qrPath = path.join(workDir, 'qr.png');
             const logoPath = path.join(workDir, 'logo.png');
@@ -619,7 +625,7 @@ export class QrPdfPlugin {
     } else if (format === 'jpeg') {
       try {
         buffer = await withTempWorkspace(
-          { feature: 'qr-jpeg-convert', prefix: 'cuyara-qr-jpg-' },
+          { feature: 'qr-jpeg-convert', prefix: 'cuyara-qr-jpg-', botId: this.callbacks.botId },
           async ({ path: workDir }) => {
             const pngPath = path.join(workDir, 'qr.png');
             const jpgPath = path.join(workDir, 'qr.jpg');
@@ -901,14 +907,14 @@ export class QrPdfPlugin {
 
       let embedded;
       try {
-        const normalized = await normalizeImageToPngOrJpg(rawBuf);
+        const normalized = await normalizeImageToPngOrJpg(rawBuf, false, this.callbacks.botId);
         embedded =
           normalized.kind === 'jpg'
             ? await pdfDoc.embedJpg(normalized.buf)
             : await pdfDoc.embedPng(normalized.buf);
       } catch {
         try {
-          const reencoded = await normalizeImageToPngOrJpg(rawBuf, true);
+          const reencoded = await normalizeImageToPngOrJpg(rawBuf, true, this.callbacks.botId);
           embedded = await pdfDoc.embedPng(reencoded.buf);
         } catch {
           throw new Error(
@@ -1012,7 +1018,7 @@ export class QrPdfPlugin {
     if ((format === 'DOCX' || format === 'XLSX' || format === 'XLS' || format === 'DOC') && checkBinaryAvailable('soffice')) {
       try {
         await withTempWorkspace(
-          { feature: 'office-pdf-convert', prefix: 'cuyara-office-pdf-' },
+          { feature: 'office-pdf-convert', prefix: 'cuyara-office-pdf-', botId: this.callbacks.botId },
           async ({ path: workDir }) => {
             const extLower = `.${format.toLowerCase()}`;
             const inPath = path.join(workDir, `input${extLower}`);
@@ -1447,6 +1453,13 @@ export class QrPdfPlugin {
     if (!remoteJid) return false;
 
     const sendReply = async (content: Parameters<WASocket['sendMessage']>[1]) => {
+      if (
+        content &&
+        typeof content === 'object' &&
+        ('image' in content || 'document' in content || 'video' in content || 'audio' in content || 'sticker' in content)
+      ) {
+        prepareBaileysMediaTempEnvironment('qrpdf-media-upload', { botId: this.callbacks.botId });
+      }
       const sent = await sock.sendMessage(remoteJid, content, { quoted: msg });
       this.callbacks.rememberSentId(sent?.key?.id);
       this.callbacks.patchStats((prev) => ({
@@ -1484,7 +1497,7 @@ export class QrPdfPlugin {
           });
           return true;
         }
-        prepareMediaDownloadTempEnvironment('qrmedia-download');
+        prepareMediaDownloadTempEnvironment('qrmedia-download', { botId: this.callbacks.botId });
         const rawBuf = await downloadMediaMessage(
           mediaTarget.targetMsg,
           'buffer',
@@ -1532,7 +1545,7 @@ export class QrPdfPlugin {
           });
           return true;
         }
-        prepareMediaDownloadTempEnvironment('pdf-media-download');
+        prepareMediaDownloadTempEnvironment('pdf-media-download', { botId: this.callbacks.botId });
         const rawBuf = await downloadMediaMessage(
           mediaTarget.targetMsg,
           'buffer',

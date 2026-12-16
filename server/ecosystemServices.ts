@@ -1475,6 +1475,8 @@ export class BackupManager {
 export class SystemMonitorService {
   private readonly storageRootDir: string;
   private cachedBinaries: { ffmpeg: boolean; ffprobe: boolean; imagemagick: boolean } | null = null;
+  private cachedStorageBytes: number | null = null;
+  private cachedStorageAtMs = 0;
   private watchdogRestarts = 0;
   private lastWatchdogNote: string | null = null;
 
@@ -1485,6 +1487,14 @@ export class SystemMonitorService {
   recordWatchdogRestart(note: string): void {
     this.watchdogRestarts += 1;
     this.lastWatchdogNote = note;
+  }
+
+  private getCachedStorageBytes(nowMs = Date.now()): number {
+    if (this.cachedStorageBytes === null || nowMs - this.cachedStorageAtMs >= 15_000) {
+      this.cachedStorageBytes = getDirectorySizeBytes(this.storageRootDir);
+      this.cachedStorageAtMs = nowMs;
+    }
+    return this.cachedStorageBytes;
   }
 
   getMonitorSnapshot(params: {
@@ -1507,7 +1517,7 @@ export class SystemMonitorService {
       heapUsedMb: Math.round((mem.heapUsed / (1024 * 1024)) * 10) / 10,
       systemTotalMb: Math.round(os.totalmem() / (1024 * 1024)),
       systemFreeMb: Math.round(os.freemem() / (1024 * 1024)),
-      storageUsedBytes: getDirectorySizeBytes(this.storageRootDir),
+      storageUsedBytes: this.getCachedStorageBytes(),
       uptimeMs: params.uptimeMs,
       nodeVersion: process.version,
       baileysVersion: params.baileysVersion,
