@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import v8 from 'node:v8';
 import { resolveSafeSubpath } from './configManager.ts';
 import { sanitizeDiagnosticMessage } from './runtimeLifecycle.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
@@ -434,6 +435,9 @@ export class RuntimeIntelligenceService {
     }
 
     const mem = process.memoryUsage();
+    const heapStats = v8.getHeapStatistics();
+    const v8HeapLimitMb = round1(heapStats.heap_size_limit / (1024 * 1024));
+    const effectiveHeapTotalMb = Math.max(round1(mem.heapTotal / (1024 * 1024)), v8HeapLimitMb);
     const osTotal = os.totalmem();
     const osFree = os.freemem();
     const osUsedPct = osTotal > 0 ? round1(((osTotal - osFree) / osTotal) * 100) : 0;
@@ -460,7 +464,7 @@ export class RuntimeIntelligenceService {
       loadAvg1m: round1(os.loadavg()[0] ?? 0),
       memoryRssMb: round1(mem.rss / (1024 * 1024)),
       heapUsedMb: round1(mem.heapUsed / (1024 * 1024)),
-      heapTotalMb: round1(mem.heapTotal / (1024 * 1024)),
+      heapTotalMb: effectiveHeapTotalMb,
       osTotalRamMb: Math.round(osTotal / (1024 * 1024)),
       osFreeRamMb: Math.round(osFree / (1024 * 1024)),
       osRamUsedPercent: osUsedPct,

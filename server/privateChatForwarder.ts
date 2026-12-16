@@ -94,6 +94,50 @@ export interface PrivateChatForwarderCallbacks {
   patchStats: (updater: (prev: BotActivityStats) => BotActivityStats) => void;
   downloadMediaFn?: (msg: WAMessage, sock: WASocket) => Promise<Buffer>;
   resolveFallbackDestination?: (sock: WASocket) => string | null;
+  maxDeliveryAttempts?: number;
+  deliveryRetryDelayMs?: number;
+}
+
+function formatForwardErrorDetails(err: unknown): { code: string; cause: string } {
+  const rec = (err && typeof err === 'object' ? err : {}) as {
+    code?: unknown;
+    statusCode?: unknown;
+    errno?: unknown;
+    output?: { statusCode?: unknown };
+  };
+  const rawCode =
+    rec.code ??
+    rec.output?.statusCode ??
+    rec.statusCode ??
+    rec.errno ??
+    (err instanceof Error && err.name && err.name !== 'Error' ? err.name : undefined) ??
+    'UNKNOWN_ERROR';
+  const code = sanitizeLogText(String(rawCode).trim() || 'UNKNOWN_ERROR');
+  const rawCause = err instanceof Error ? err.message : String(err ?? 'Gagal mengirim ke tujuan');
+  const cause = sanitizeLogText(rawCause || 'Gagal mengirim ke tujuan');
+  return { code, cause };
+}
+
+function isTransientForwardDeliveryError(err: unknown): boolean {
+  const { code, cause } = formatForwardErrorDetails(err);
+  const combined = `${code} ${cause}`.toLowerCase();
+  if (
+    combined.includes('401') ||
+    combined.includes('403') ||
+    combined.includes('404') ||
+    combined.includes('410') ||
+    combined.includes('400') ||
+    combined.includes('not registered') ||
+    combined.includes('tidak terdaftar') ||
+    combined.includes('invalid jid') ||
+    combined.includes('forbidden') ||
+    combined.includes('blocked') ||
+    combined.includes('gone') ||
+    combined.includes('unauthorized')
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export const UNAVAILABLE_NUMBER_LABEL = 'Tidak tersedia';
@@ -434,6 +478,9 @@ export class PrivateChatForwarder {
   private readonly logger: StructuredBotLogger;
   private readonly callbacks: PrivateChatForwarderCallbacks;
   private readonly baileysSilentLogger = pino({ level: 'silent' });
+  private readonly maxDeliveryAttempts: number;
+  private readonly deliveryRetryDelayMs: number;
+  private readonly inFlightForwardKeys = new Set<string>();
   private dedupRegistry: ScopedForwardDedupRegistry;
   private state: PersistedPrivateForwarderState = {
     enabled: false,
@@ -457,6 +504,8 @@ export class PrivateChatForwarder {
     this.configManager = configManager;
     this.logger = logger;
     this.callbacks = callbacks;
+    this.maxDeliveryAttempts = Math.max(1, Math.min(5, callbacks.maxDeliveryAttempts ?? 3));
+    this.deliveryRetryDelayMs = Math.max(0, Math.min(5000, callbacks.deliveryRetryDelayMs ?? 150));
     this.dedupRegistry = new ScopedForwardDedupRegistry(callbacks.botId, MAX_DEDUP_IDS);
     this.loadFromDisk();
   }
@@ -575,6 +624,10 @@ export class PrivateChatForwarder {
 
   isEnabled(): boolean {
     return this.state.enabled;
+  }
+
+  hasActiveDestinations(): boolean {
+    return this.state.destinations.some((d) => d.enabled);
   }
 
   setBotLabel(botLabel: string): void {
@@ -806,9 +859,9 @@ export class PrivateChatForwarder {
       timestampMs: testedAtMs,
     });
     this.logger.push(
-      'SUCCESS',
+      'INFO',
       'AUTOMATION',
-      `Uji koneksi tujuan "${dest.label}" berhasil (${targetJid}).`
+      `Uji koneksi / simulasi tujuan "${dest.label}" berhasil (target=${targetJid}).`
     );
     return { ok: true, targetJid, sentId, testedAtMs };
   }
@@ -859,6 +912,13 @@ export class PrivateChatForwarder {
         ? (m: WAMessage) => sock.updateMediaMessage(m)
         : undefined;
 
+    const dlMsgId = msg.key.id || '-';
+    this.logger.push(
+      'INFO',
+      'AUTOMATION',
+      `Unduhan media chat pribadi dimulai (msgId=${dlMsgId}).`
+    );
+
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
         const buf = await withScopedBaileysTempWorkspace(
@@ -879,22 +939,20 @@ export class PrivateChatForwarder {
                 )
         );
         if (Buffer.isBuffer(buf) && buf.length > 0) {
+          this.logger.push(
+            'INFO',
+            'AUTOMATION',
+            `Unduhan media chat pribadi selesai (msgId=${dlMsgId}, bytes=${buf.length}).`
+          );
           return buf;
         }
       } catch (err) {
-        const reason = err instanceof Error ? err.message : 'Download media gagal';
-        const lower = reason.toLowerCase();
-        const permanent =
-          lower.includes('401') ||
-          lower.includes('403') ||
-          lower.includes('404') ||
-          lower.includes('410') ||
-          lower.includes('gone');
-        if (attempt >= maxAttempts || permanent) {
+        const { code, cause } = formatForwardErrorDetails(err);
+        if (attempt >= maxAttempts || !isTransientForwardDeliveryError(err)) {
           this.logger.push(
             'WARN',
             'AUTOMATION',
-            `Gagal unduh media chat pribadi (msgId=${msg.key.id || '-'}): ${sanitizeLogText(reason)}`
+            `Gagal unduh media chat pribadi (msgId=${dlMsgId}, errorCode=${code}): ${cause}`
           );
           return null;
         }
@@ -932,10 +990,6 @@ export class PrivateChatForwarder {
     if (!this.state.enabled) {
       return { forwardedCount: 0, skippedReason: 'DISABLED' };
     }
-    const activeDestinations = this.state.destinations.filter((d) => d.enabled);
-    if (activeDestinations.length === 0) {
-      return { forwardedCount: 0, skippedReason: 'NO_ACTIVE_DESTINATIONS' };
-    }
 
     const remoteJid = msg.key.remoteJid || '';
     if (!remoteJid || isGroupTransportJid(remoteJid) || isNonPersonJid(remoteJid)) {
@@ -956,6 +1010,16 @@ export class PrivateChatForwarder {
       return { forwardedCount: 0, skippedReason: 'SELF_CHAT_JID' };
     }
 
+    const activeDestinations = this.state.destinations.filter((d) => d.enabled);
+    if (activeDestinations.length === 0) {
+      this.logger.push(
+        'INFO',
+        'AUTOMATION',
+        `Penerusan chat pribadi dilewati: tidak ada tujuan aktif (msgId=${msg.key.id || '-'}).`
+      );
+      return { forwardedCount: 0, skippedReason: 'NO_ACTIVE_DESTINATIONS' };
+    }
+
     const summary = extractMessageSummary(msg.message);
     if (
       summary.contentType === 'protocolMessage' ||
@@ -967,14 +1031,31 @@ export class PrivateChatForwarder {
 
     const messageKind = mapSummaryKind(summary);
     if (!this.isMediaKindAllowed(messageKind)) {
+      this.logger.push(
+        'INFO',
+        'AUTOMATION',
+        `Penerusan chat pribadi dilewati: filter tipe ${messageKind} nonaktif (msgId=${msg.key.id || '-'}).`
+      );
       return { forwardedCount: 0, skippedReason: `FILTERED_${messageKind}` };
     }
 
     const participants = await resolveForwardParticipants(sock, msg, this.configManager.get().sensorNomor);
     const senderDigits = participants.senderDigits;
     const resolvedPnJids = participants.senderPnJids;
+    const allSenderDigits = Array.from(
+      new Set([
+        ...(senderDigits ? [senderDigits] : []),
+        ...extractCandidateDigits(msg.key, (msg as { participant?: string }).participant),
+        ...resolvedPnJids.map((j) => extractJidDigits(j)).filter(Boolean),
+      ])
+    );
 
-    if (senderDigits && this.state.excludedDigits.includes(senderDigits)) {
+    if (allSenderDigits.some((d) => this.state.excludedDigits.includes(d))) {
+      this.logger.push(
+        'INFO',
+        'AUTOMATION',
+        `Penerusan chat pribadi dilewati: pengirim termasuk daftar pengecualian (msgId=${msg.key.id || '-'}).`
+      );
       return { forwardedCount: 0, skippedReason: 'EXCLUDED_CONTACT' };
     }
 
@@ -1036,6 +1117,12 @@ export class PrivateChatForwarder {
 
     const msgId = msg.key.id || `no_id_${originalTsMs}_${remoteJid}`;
 
+    this.logger.push(
+      'INFO',
+      'AUTOMATION',
+      `Forwarding chat pribadi dimulai (msgId=${msgId}, tipe=${messageKind}, tujuanAktif=${activeDestinations.length}).`
+    );
+
     let mediaBuffer: Buffer | null = null;
     if (summary.mediaKind) {
       mediaBuffer = await this.downloadMediaBuffer(sock, msg);
@@ -1046,7 +1133,7 @@ export class PrivateChatForwarder {
 
     for (const dest of activeDestinations) {
       const dedupKey = `${msgId}::${dest.id}`;
-      if (this.hasDedupKey(dedupKey)) {
+      if (this.hasDedupKey(dedupKey) || this.inFlightForwardKeys.has(dedupKey)) {
         continue;
       }
 
@@ -1061,9 +1148,14 @@ export class PrivateChatForwarder {
           destinationLabel: dest.label,
           targetJid: dest.targetJid || '-',
           status: 'FAILED',
-          detail: 'Target JID tidak dapat di-resolve.',
+          detail: '[INVALID_TARGET] Target JID tidak dapat di-resolve.',
           timestampMs: Date.now(),
         });
+        this.logger.push(
+          'ERROR',
+          'AUTOMATION',
+          `Penerusan chat pribadi gagal ke "${dest.label}" (msgId=${msgId}, errorCode=INVALID_TARGET): Target JID tidak dapat di-resolve.`
+        );
         continue;
       }
 
@@ -1090,98 +1182,148 @@ export class PrivateChatForwarder {
         continue;
       }
 
-      this.markDedupKey(dedupKey);
-
+      this.inFlightForwardKeys.add(dedupKey);
+      let captionSentForTwoPart = false;
       try {
-        if (summary.mediaKind && mediaBuffer && mediaBuffer.length > 0) {
-          if (summary.mediaKind === 'IMAGE') {
-            await this.sendWithRemember(sock, targetJid, {
-              image: mediaBuffer,
-              caption,
-              mimetype: summary.mimeType || 'image/jpeg',
-            });
-          } else if (summary.mediaKind === 'VIDEO') {
-            await this.sendWithRemember(sock, targetJid, {
-              video: mediaBuffer,
-              caption,
-              mimetype: summary.mimeType || 'video/mp4',
-              gifPlayback: Boolean(summary.gifPlayback),
-            });
-          } else if (summary.mediaKind === 'DOCUMENT') {
-            await this.sendWithRemember(sock, targetJid, {
-              document: mediaBuffer,
-              fileName: summary.fileName || 'dokumen',
-              mimetype: summary.mimeType || 'application/octet-stream',
-              caption,
-            });
-          } else if (summary.mediaKind === 'AUDIO') {
-            await this.sendWithRemember(sock, targetJid, { text: caption });
-            await this.sendWithRemember(sock, targetJid, {
-              audio: mediaBuffer,
-              mimetype: summary.mimeType || 'audio/ogg; codecs=opus',
-              ptt: Boolean(summary.ptt),
-            });
-          } else if (summary.mediaKind === 'STICKER') {
-            await this.sendWithRemember(sock, targetJid, { text: caption });
-            await this.sendWithRemember(sock, targetJid, { sticker: mediaBuffer });
-          }
-
-          forwardedCount += 1;
-          this.appendLog({
-            msgId,
-            senderLabel: logSenderLabel,
-            senderNumber: senderNumberDisplay,
-            messageKind,
-            destinationId: dest.id,
-            destinationLabel: dest.label,
-            targetJid,
-            status: 'DELIVERED',
-            detail: `Diteruskan dengan media (${messageKind}).`,
-            timestampMs: Date.now(),
-          });
-        } else if (summary.mediaKind) {
-          // Safe fallback to formatted text when media failed to download
-          const fallbackText = `${caption}\n\n[Media ${messageKind} gagal diunduh — diteruskan sebagai teks]`;
-          await this.sendWithRemember(sock, targetJid, { text: fallbackText });
-          forwardedCount += 1;
-          this.appendLog({
-            msgId,
-            senderLabel: logSenderLabel,
-            senderNumber: senderNumberDisplay,
-            messageKind,
-            destinationId: dest.id,
-            destinationLabel: dest.label,
-            targetJid,
-            status: 'FALLBACK_TEXT',
-            detail: 'Buffer media tidak tersedia; fallback teks berhasil dikirim.',
-            timestampMs: Date.now(),
-          });
-        } else {
-          await this.sendWithRemember(sock, targetJid, { text: caption });
-          forwardedCount += 1;
-          this.appendLog({
-            msgId,
-            senderLabel: logSenderLabel,
-            senderNumber: senderNumberDisplay,
-            messageKind,
-            destinationId: dest.id,
-            destinationLabel: dest.label,
-            targetJid,
-            status: 'DELIVERED',
-            detail: 'Pesan teks berhasil diteruskan.',
-            timestampMs: Date.now(),
-          });
-        }
-      } catch (err) {
-        const reason = sanitizeLogText(
-          err instanceof Error ? err.message : 'Gagal mengirim ke tujuan'
-        );
-        // Attempt text fallback once if media send threw an error
-        if (summary.mediaKind && mediaBuffer) {
+        for (let attempt = 1; attempt <= this.maxDeliveryAttempts; attempt += 1) {
           try {
-            const fallbackText = `${caption}\n\n[Media gagal dikirim (${reason}) — diteruskan sebagai teks]`;
-            await this.sendWithRemember(sock, targetJid, { text: fallbackText });
-            forwardedCount += 1;
+            if (summary.mediaKind && mediaBuffer && mediaBuffer.length > 0) {
+              if (summary.mediaKind === 'IMAGE') {
+                await this.sendWithRemember(sock, targetJid, {
+                  image: mediaBuffer,
+                  caption,
+                  mimetype: summary.mimeType || 'image/jpeg',
+                });
+              } else if (summary.mediaKind === 'VIDEO') {
+                await this.sendWithRemember(sock, targetJid, {
+                  video: mediaBuffer,
+                  caption,
+                  mimetype: summary.mimeType || 'video/mp4',
+                  gifPlayback: Boolean(summary.gifPlayback),
+                });
+              } else if (summary.mediaKind === 'DOCUMENT') {
+                await this.sendWithRemember(sock, targetJid, {
+                  document: mediaBuffer,
+                  fileName: summary.fileName || 'dokumen',
+                  mimetype: summary.mimeType || 'application/octet-stream',
+                  caption,
+                });
+              } else if (summary.mediaKind === 'AUDIO') {
+                if (!captionSentForTwoPart) {
+                  await this.sendWithRemember(sock, targetJid, { text: caption });
+                  captionSentForTwoPart = true;
+                }
+                await this.sendWithRemember(sock, targetJid, {
+                  audio: mediaBuffer,
+                  mimetype: summary.mimeType || 'audio/ogg; codecs=opus',
+                  ptt: Boolean(summary.ptt),
+                });
+              } else if (summary.mediaKind === 'STICKER') {
+                if (!captionSentForTwoPart) {
+                  await this.sendWithRemember(sock, targetJid, { text: caption });
+                  captionSentForTwoPart = true;
+                }
+                await this.sendWithRemember(sock, targetJid, { sticker: mediaBuffer });
+              }
+
+              this.markDedupKey(dedupKey);
+              forwardedCount += 1;
+              this.appendLog({
+                msgId,
+                senderLabel: logSenderLabel,
+                senderNumber: senderNumberDisplay,
+                messageKind,
+                destinationId: dest.id,
+                destinationLabel: dest.label,
+                targetJid,
+                status: 'DELIVERED',
+                detail:
+                  attempt > 1
+                    ? `Diteruskan dengan media (${messageKind}) pada percobaan #${attempt}.`
+                    : `Diteruskan dengan media (${messageKind}).`,
+                timestampMs: Date.now(),
+              });
+              break;
+            } else if (summary.mediaKind) {
+              // Safe fallback to formatted text when media failed to download
+              const fallbackText = `${caption}\n\n[Media ${messageKind} gagal diunduh — diteruskan sebagai teks]`;
+              await this.sendWithRemember(sock, targetJid, { text: fallbackText });
+              this.markDedupKey(dedupKey);
+              forwardedCount += 1;
+              this.appendLog({
+                msgId,
+                senderLabel: logSenderLabel,
+                senderNumber: senderNumberDisplay,
+                messageKind,
+                destinationId: dest.id,
+                destinationLabel: dest.label,
+                targetJid,
+                status: 'FALLBACK_TEXT',
+                detail: 'Buffer media tidak tersedia; fallback teks berhasil dikirim.',
+                timestampMs: Date.now(),
+              });
+              break;
+            } else {
+              await this.sendWithRemember(sock, targetJid, { text: caption });
+              this.markDedupKey(dedupKey);
+              forwardedCount += 1;
+              this.appendLog({
+                msgId,
+                senderLabel: logSenderLabel,
+                senderNumber: senderNumberDisplay,
+                messageKind,
+                destinationId: dest.id,
+                destinationLabel: dest.label,
+                targetJid,
+                status: 'DELIVERED',
+                detail:
+                  attempt > 1
+                    ? `Pesan teks berhasil diteruskan pada percobaan #${attempt}.`
+                    : 'Pesan teks berhasil diteruskan.',
+                timestampMs: Date.now(),
+              });
+              break;
+            }
+          } catch (err) {
+            const { code, cause } = formatForwardErrorDetails(err);
+            const transient = isTransientForwardDeliveryError(err);
+            if (attempt < this.maxDeliveryAttempts && transient) {
+              this.logger.push(
+                'WARN',
+                'AUTOMATION',
+                `Penerusan chat pribadi percobaan #${attempt} ke "${dest.label}" gagal sementara (msgId=${msgId}, errorCode=${code}): ${cause} — mencoba ulang...`
+              );
+              if (this.deliveryRetryDelayMs > 0) {
+                await new Promise((r) => setTimeout(r, this.deliveryRetryDelayMs * attempt));
+              }
+              continue;
+            }
+
+            // Attempt text fallback once if media send threw a terminal error
+            if (summary.mediaKind && mediaBuffer) {
+              try {
+                const fallbackText = `${caption}\n\n[Media gagal dikirim (${cause}) — diteruskan sebagai teks]`;
+                await this.sendWithRemember(sock, targetJid, { text: fallbackText });
+                this.markDedupKey(dedupKey);
+                forwardedCount += 1;
+                this.appendLog({
+                  msgId,
+                  senderLabel: logSenderLabel,
+                  senderNumber: senderNumberDisplay,
+                  messageKind,
+                  destinationId: dest.id,
+                  destinationLabel: dest.label,
+                  targetJid,
+                  status: 'FALLBACK_TEXT',
+                  detail: `Kirim media gagal (${cause}); fallback teks terkirim.`,
+                  timestampMs: Date.now(),
+                });
+                break;
+              } catch {
+                // Fall through to FAILED log below
+              }
+            }
+
             this.appendLog({
               msgId,
               senderLabel: logSenderLabel,
@@ -1190,32 +1332,20 @@ export class PrivateChatForwarder {
               destinationId: dest.id,
               destinationLabel: dest.label,
               targetJid,
-              status: 'FALLBACK_TEXT',
-              detail: `Kirim media gagal (${reason}); fallback teks terkirim.`,
+              status: 'FAILED',
+              detail: `[${code}] ${cause}`,
               timestampMs: Date.now(),
             });
-            continue;
-          } catch {
-            // Fall through to FAILED log below
+            this.logger.push(
+              'ERROR',
+              'AUTOMATION',
+              `Penerusan chat pribadi ke "${dest.label}" gagal (msgId=${msgId}, errorCode=${code}): ${cause}`
+            );
+            break;
           }
         }
-        this.appendLog({
-          msgId,
-          senderLabel: logSenderLabel,
-          senderNumber: senderNumberDisplay,
-          messageKind,
-          destinationId: dest.id,
-          destinationLabel: dest.label,
-          targetJid,
-          status: 'FAILED',
-          detail: reason,
-          timestampMs: Date.now(),
-        });
-        this.logger.push(
-          'WARN',
-          'AUTOMATION',
-          `Penerusan chat pribadi ke "${dest.label}" gagal: ${reason}`
-        );
+      } finally {
+        this.inFlightForwardKeys.delete(dedupKey);
       }
     }
 
@@ -1223,7 +1353,7 @@ export class PrivateChatForwarder {
       this.logger.push(
         'SUCCESS',
         'AUTOMATION',
-        `Chat pribadi (${messageKind}) dari ${logSenderLabel} diteruskan ke ${forwardedCount} tujuan.`
+        `Chat pribadi (${messageKind}) dari ${logSenderLabel} berhasil diteruskan ke ${forwardedCount} tujuan (msgId=${msgId}).`
       );
     }
 

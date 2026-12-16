@@ -1176,9 +1176,21 @@ export class WhatsAppBotRuntime {
         rememberSentId,
         shouldDeferStoryMedia: ({ isPriority }) => {
           if (!isPriority && this.powerThermalSnapshot.nonEssentialPaused) {
+            const reasons: string[] = [];
+            if (this.powerThermalSnapshot.thermalThrottled) {
+              reasons.push(`thermal=${this.powerThermalSnapshot.thermalState}`);
+            }
+            if (this.powerThermalSnapshot.backpressurePaused) {
+              reasons.push(
+                `backpressure=${this.powerThermalSnapshot.backpressureLevel ?? 'HIGH'}`
+              );
+            }
+            if (reasons.length === 0) {
+              reasons.push(`mode=${this.powerThermalSnapshot.batteryMode}`);
+            }
             return {
               defer: true,
-              reason: `thermal=${this.powerThermalSnapshot.thermalState}`,
+              reason: reasons.join(', '),
             };
           }
           return { defer: false };
@@ -1186,6 +1198,24 @@ export class WhatsAppBotRuntime {
         onStoryMediaDeferred: () => {
           this.deferredStoryDownloads += 1;
         },
+        isSocketActive: (sock) =>
+          !this.runtimeShuttingDown &&
+          !this.stoppedByUser &&
+          this.activeSocket === sock &&
+          this.connectionState === 'CONNECTED',
+        enqueueDeferredResume: (msgId, task) =>
+          this.storyQueue
+            .enqueue(({ signal }) => task(signal), false, {
+              jobKey: `story-resume:${this.botId}:${msgId}`,
+              traceStore: this.incidentTraceStore,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: 'STORY_PROCESS',
+              stage: 'STORY_RESUME',
+              failureSource: 'storyHandler',
+              receivedAtMs: Date.now(),
+            })
+            .then(() => undefined),
         resolveDestination: (sock, ctx) => {
           const resolved = this.forwardingRouter.resolveDestination(sock, ctx);
           return resolved.jid;
@@ -1368,6 +1398,7 @@ export class WhatsAppBotRuntime {
     const prevMode = this.powerThermalSnapshot.batteryMode;
     const prevInterval = this.powerThermalSnapshot.schedulerIntervalMs;
     const prevBp = this.powerThermalSnapshot.backpressureLevel ?? 'NORMAL';
+    const prevNonEssentialPaused = this.powerThermalSnapshot.nonEssentialPaused;
     const nextBp = bp?.level ?? 'NORMAL';
     const changed =
       prevThermal !== thermalState ||
@@ -1434,6 +1465,17 @@ export class WhatsAppBotRuntime {
 
     if (prevInterval !== effective.schedulerIntervalMs && !this.runtimeShuttingDown && this.schedulerTicker) {
       this.scheduleNextSchedulerTick();
+    }
+
+    if (
+      !effective.nonEssentialPaused &&
+      (prevNonEssentialPaused || this.storyHandler.getDeferredStoriesCount() > 0) &&
+      !this.runtimeShuttingDown &&
+      !this.stoppedByUser
+    ) {
+      void this.storyHandler.resumeDeferredStories(`policy_recovered:${sourceEvent}`, {
+        ignoreBackoff: true,
+      });
     }
   }
 
@@ -5577,6 +5619,7 @@ export class WhatsAppBotRuntime {
 
   async stopBot(): Promise<void> {
     this.clearTimers();
+    this.storyHandler.cancelDeferredStories('Stopped by operator');
     this.cancelQueuedAndActiveWork('Stopped by operator');
     this.stoppedByUser = true;
     this.desiredState = 'STOPPED';
@@ -5957,6 +6000,7 @@ export class WhatsAppBotRuntime {
     // CRITICAL: NEVER set stoppedByUser = true during process/app shutdown!
     // Otherwise app restart or Android reboot treats the bot as manually stopped and skips auto-recovery.
     this.clearTimers();
+    this.storyHandler.dispose('Runtime shutting down');
     if (this.schedulerTicker) {
       clearTimeout(this.schedulerTicker);
       this.schedulerTicker = null;
@@ -6314,6 +6358,12 @@ export class WhatsAppBotRuntime {
 
         for (const item of statusMsgs) {
           const storyJobKey = item.msg.key?.id ? `story:${this.botId}:${item.msg.key.id}` : undefined;
+          const qPending = this.storyQueue.getPendingCount();
+          this.logger.push(
+            'INFO',
+            'STORY',
+            `Event story diterima & masuk antrean (msgId=${item.msg.key?.id ?? 'unknown'}, priority=${String(item.isPriority)}, queuePending=${qPending.priority + qPending.normal}).`
+          );
           void this.storyQueue
             .enqueue(
               ({ queueDelayMs, signal }) => {
@@ -7039,7 +7089,7 @@ export class WhatsAppBotRuntime {
     }
 
     // Offload passive heavy tasks (group story tag, view-once download, priority chat forwarding)
-    // to bounded background worker so interactive messages & commands respond immediately.
+    // and Private Chat Forwarder independently so priorityNumbers is NEVER required for private forwarding.
     if (!msg.key.fromMe) {
       const rawMsg = msg.message;
       const rawRecord = rawMsg as Record<string, unknown>;
@@ -7055,32 +7105,31 @@ export class WhatsAppBotRuntime {
           rawMsg.audioMessage?.viewOnce
       );
       const hasPriorityTargets = (cfg.priorityNumbers?.length ?? 0) > 0;
+      const senderIsPrioritySync = hasPriorityTargets
+        ? isPrioritySender(cfg, msg.key, (msg as { participant?: string }).participant).isPriority
+        : false;
       const shouldPrivateForward = !isGroup && this.privateChatForwarder.isEnabled();
 
-      if (hasGroupStoryMention || isViewOnce || hasPriorityTargets || shouldPrivateForward) {
+      if (hasGroupStoryMention || isViewOnce || hasPriorityTargets) {
         void this.backgroundTaskQueue
           .enqueue(
             async (meta) => {
-              if (meta.signal.aborted || this.runtimeShuttingDown) return;
+              if (meta.signal.aborted || this.runtimeShuttingDown) return false;
               const bgStartMs = Date.now();
               if (hasGroupStoryMention) {
                 await this.storyHandler.handlePossibleGroupStoryTag(sock, msg);
               }
-              if (meta.signal.aborted) return;
+              if (meta.signal.aborted) return false;
               if (isViewOnce) {
                 await this.storyHandler.handlePossibleViewOnce(sock, msg);
               }
-              if (meta.signal.aborted) return;
+              if (meta.signal.aborted) return false;
               if (hasPriorityTargets) {
                 if (isGroup) {
                   await this.messageMonitor.handlePriorityGroupChat(sock, msg);
                 } else {
                   await this.messageMonitor.handlePriorityPersonalChat(sock, msg);
                 }
-              }
-              if (meta.signal.aborted) return;
-              if (shouldPrivateForward) {
-                await this.privateChatForwarder.processIncomingPrivateMessage(sock, msg, receivedAtMs);
               }
               const bgDoneMs = Date.now();
               this.latencyTracker.record('BACKGROUND_MEDIA', {
@@ -7089,9 +7138,10 @@ export class WhatsAppBotRuntime {
                 execMs: Math.max(0, bgDoneMs - bgStartMs),
                 atMs: bgDoneMs,
               });
+              return true;
             },
             {
-              priority: isViewOnce,
+              priority: isViewOnce || senderIsPrioritySync,
               isNonEssential: !hasPriorityTargets && !isViewOnce,
               jobKey: msg.key?.id ? `bg-media:${this.botId}:${msg.key.id}` : undefined,
               traceStore: this.incidentTraceStore,
@@ -7108,6 +7158,62 @@ export class WhatsAppBotRuntime {
               err instanceof Error ? err.message : 'Background media task error'
             );
             this.logger.push('WARN', 'SYSTEM', `Tugas background media gagal: ${reason}`);
+          });
+      }
+
+      if (shouldPrivateForward) {
+        const pfMsgId = msg.key?.id ?? '-';
+        this.logger.push(
+          'INFO',
+          'AUTOMATION',
+          `Event chat pribadi masuk antrean penerusan (msgId=${pfMsgId}, priority=${String(senderIsPrioritySync)}, tipe=${summary.mediaKind || summary.contentType || 'MESSAGE'}).`
+        );
+        void this.backgroundTaskQueue
+          .enqueue(
+            async (meta) => {
+              if (meta.signal.aborted || this.runtimeShuttingDown) return false;
+              const pfStartMs = Date.now();
+              await this.privateChatForwarder.processIncomingPrivateMessage(sock, msg, receivedAtMs);
+              const pfDoneMs = Date.now();
+              this.latencyTracker.record('BACKGROUND_MEDIA', {
+                totalMs: Math.max(0, pfDoneMs - receivedAtMs),
+                queueDelayMs: meta.queueDelayMs,
+                execMs: Math.max(0, pfDoneMs - pfStartMs),
+                atMs: pfDoneMs,
+              });
+              return true;
+            },
+            {
+              priority: senderIsPrioritySync,
+              isNonEssential: false,
+              jobKey: msg.key?.id ? `pforward:${this.botId}:${msg.key.id}` : undefined,
+              traceStore: this.incidentTraceStore,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: 'BACKGROUND_MEDIA',
+              stage: 'PRIVATE_FORWARD',
+              failureSource: 'privateChatForwarder',
+              receivedAtMs,
+            }
+          )
+          .then((executed) => {
+            if (executed === null && !this.runtimeShuttingDown && !this.stoppedByUser) {
+              this.logger.push(
+                'WARN',
+                'AUTOMATION',
+                `Tugas penerusan chat pribadi tidak dijalankan (dibatalkan/antrean penuh, msgId=${pfMsgId}).`
+              );
+            }
+          })
+          .catch((err) => {
+            const reason = sanitizeLogText(
+              err instanceof Error ? err.message : 'Private chat forwarder task error'
+            );
+            this.logger.push(
+              'ERROR',
+              'AUTOMATION',
+              `Tugas penerusan chat pribadi gagal (msgId=${pfMsgId}): ${reason}`
+            );
           });
       }
     }

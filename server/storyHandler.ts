@@ -19,7 +19,7 @@ import {
   resolveGroupMetadataSafe,
   toBaileysGroupJid,
 } from './groupIdentity.ts';
-import { maskPhoneNumber, normalizePhoneDigits, type StructuredBotLogger } from './logger.ts';
+import { maskPhoneNumber, normalizePhoneDigits, sanitizeLogText, type StructuredBotLogger } from './logger.ts';
 import {
   extractJidDigits,
   isLidJid,
@@ -189,6 +189,49 @@ interface DownloadedMediaOutcome {
   gifPlayback?: boolean;
 }
 
+interface DeferredStoryEntry {
+  msgId: string;
+  sock: WASocket;
+  msg: WAMessage;
+  unwrapped: NonNullable<ReturnType<typeof extractMessageContent>>;
+  contentType: string;
+  participantJid: string;
+  senderInfo: { displayName: string; phoneLabel: string; pnDigits: string; allLidJids: string[] };
+  resolvedFilterDigits: string[];
+  senderLabel: string;
+  uploadedAtMs: number | null;
+  receivedAtMs: number;
+  attempts: number;
+  maxAttempts: number;
+  deferredAtMs: number;
+  nextAttemptAtMs: number;
+  lastReason: string;
+}
+
+const MAX_DEFERRED_STORIES = 100;
+
+function formatStoryErrorDetails(err: unknown): { code: string; cause: string } {
+  const rec = (err && typeof err === 'object' ? err : {}) as {
+    code?: unknown;
+    statusCode?: unknown;
+    errno?: unknown;
+    name?: unknown;
+    message?: unknown;
+    output?: { statusCode?: unknown };
+  };
+  const rawCode =
+    rec.code ??
+    rec.output?.statusCode ??
+    rec.statusCode ??
+    rec.errno ??
+    (err instanceof Error && err.name && err.name !== 'Error' ? err.name : undefined) ??
+    'UNKNOWN_ERROR';
+  const code = String(rawCode).trim() || 'UNKNOWN_ERROR';
+  const rawCause = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+  const cause = sanitizeLogText(rawCause || 'Unknown error');
+  return { code, cause };
+}
+
 export function isTransientMediaDownloadError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
   if (!msg) return true;
@@ -295,6 +338,13 @@ export interface StoryHandlerCallbacks {
     reason?: string;
   };
   onStoryMediaDeferred?: () => void;
+  isSocketActive?: (sock: WASocket) => boolean;
+  enqueueDeferredResume?: (
+    msgId: string,
+    task: (signal: AbortSignal) => Promise<void>
+  ) => Promise<void>;
+  deferredRetryDelayMs?: number;
+  maxDeferredRetries?: number;
   resolveDestination?: (
     sock: WASocket,
     ctx: { pluginId: string; contactDigits?: string; category: string }
@@ -327,6 +377,12 @@ export class StoryAndMediaHandler {
   private readonly seenStatusIds = new Set<string>();
   private readonly inFlightStatusIds = new Set<string>();
   private readonly seenCallIds = new Set<string>();
+  private readonly deferredStories = new Map<string, DeferredStoryEntry>();
+  private deferredFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private deferredFlushInFlight = false;
+  private disposed = false;
+  private readonly deferredRetryDelayMs: number;
+  private readonly maxDeferredRetries: number;
 
   constructor(
     storageRootDir: string,
@@ -342,6 +398,8 @@ export class StoryAndMediaHandler {
     this.contactManager = contactManager;
     this.logger = logger;
     this.callbacks = callbacks;
+    this.deferredRetryDelayMs = Math.max(20, Math.floor(callbacks.deferredRetryDelayMs ?? 3000));
+    this.maxDeferredRetries = Math.max(1, Math.floor(callbacks.maxDeferredRetries ?? 4));
     this.loadMediaIndex();
   }
 
@@ -669,7 +727,7 @@ export class StoryAndMediaHandler {
     this.logger.push(
       'INFO',
       logCat,
-      `Tujuan pengiriman media ${kind}: ${config.forwardTargetMode} (domain=@${destDomain}, buffer=${downloaded.item.sizeLabel}, mime=${downloaded.item.mimeType}).`
+      `Forwarding media ${kind} dimulai (msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}, domain=@${destDomain}, buffer=${downloaded.item.sizeLabel}, mime=${downloaded.item.mimeType}).`
     );
 
     const lang = config.language;
@@ -764,18 +822,503 @@ export class StoryAndMediaHandler {
       this.logger.push(
         'INFO',
         logCat,
-        `Pengiriman media ${kind} ke tujuan aktif berhasil (outMsgId=${sentId ?? 'ok'}).`
+        `Pengiriman media ${kind} ke tujuan aktif berhasil (msgId=${downloaded.item.id}, outMsgId=${sentId ?? 'ok'}).`
       );
       return true;
     } catch (err) {
-      const reason = err instanceof Error ? err.message : 'Unknown sendMessage error';
+      const { code, cause } = formatStoryErrorDetails(err);
       this.logger.push(
         'ERROR',
         logCat,
-        `Pengiriman media ${kind} ke tujuan aktif gagal: ${reason}`
+        `Pengiriman media ${kind} ke tujuan aktif gagal (msgId=${downloaded.item.id}, errorCode=${code}): ${cause}`
       );
       return false;
     }
+  }
+
+  getDeferredStoriesCount(): number {
+    return this.deferredStories.size;
+  }
+
+  cancelDeferredStories(reason = 'Cancelled'): number {
+    if (this.deferredFlushTimer) {
+      clearTimeout(this.deferredFlushTimer);
+      this.deferredFlushTimer = null;
+    }
+    const count = this.deferredStories.size;
+    if (count > 0) {
+      this.deferredStories.clear();
+      this.logger.push(
+        'INFO',
+        'STORY',
+        `Membersihkan ${count} antrean story tertunda (${sanitizeLogText(reason)}).`
+      );
+    }
+    return count;
+  }
+
+  dispose(reason = 'Disposed'): void {
+    this.disposed = true;
+    this.cancelDeferredStories(reason);
+  }
+
+  private scheduleDeferredFlush(): void {
+    if (this.disposed || this.deferredStories.size === 0) return;
+    if (this.deferredFlushTimer) {
+      clearTimeout(this.deferredFlushTimer);
+      this.deferredFlushTimer = null;
+    }
+    const now = Date.now();
+    let earliestMs = now + this.deferredRetryDelayMs;
+    for (const entry of this.deferredStories.values()) {
+      if (entry.nextAttemptAtMs < earliestMs) {
+        earliestMs = entry.nextAttemptAtMs;
+      }
+    }
+    const waitMs = Math.max(15, earliestMs - now);
+    this.deferredFlushTimer = setTimeout(() => {
+      this.deferredFlushTimer = null;
+      void this.resumeDeferredStories('retry_timer');
+    }, waitMs);
+    this.deferredFlushTimer.unref?.();
+  }
+
+  private isPrioritySenderDigits(candidateDigits: string[]): boolean {
+    const config = this.configManager.get();
+    const normalizedPriorityDigits = new Set(
+      (config.priorityNumbers ?? []).map((n) => normalizePhoneDigits(n)).filter((d) => d.length >= 6)
+    );
+    return candidateDigits.some((d) => normalizedPriorityDigits.has(d));
+  }
+
+  private async executeStoryMediaAndForward(params: {
+    sock: WASocket;
+    msg: WAMessage;
+    msgId: string;
+    unwrapped: NonNullable<ReturnType<typeof extractMessageContent>>;
+    contentType: string;
+    participantJid: string;
+    senderInfo: { displayName: string; phoneLabel: string; pnDigits: string; allLidJids: string[] };
+    resolvedFilterDigits: string[];
+    senderLabel: string;
+    uploadedAtMs: number | null;
+    receivedAtMs: number;
+    isDeferredResume?: boolean;
+  }): Promise<{
+    deferred: boolean;
+    deferReason?: string;
+    downloadMs: number;
+    forwardMs: number;
+    actionParts: string[];
+    mediaResult: {
+      kind: 'IMAGE' | 'VIDEO' | 'AUDIO';
+      caption?: string;
+      fileName: string;
+      buffer?: Buffer;
+      mimeType?: string;
+      gifPlayback?: boolean;
+      ptt?: boolean;
+    } | null;
+  }> {
+    const {
+      sock,
+      msg,
+      msgId,
+      unwrapped,
+      contentType,
+      participantJid,
+      senderInfo,
+      resolvedFilterDigits,
+      senderLabel,
+      uploadedAtMs,
+      receivedAtMs,
+      isDeferredResume,
+    } = params;
+    const config = this.configManager.get();
+    const actionParts: string[] = [];
+    let downloadMs = 0;
+    let forwardMs = 0;
+
+    if (!config.downloadMediaStatus) {
+      this.logger.push(
+        'INFO',
+        'STORY',
+        `Pengunduhan & forward story tidak memenuhi konfigurasi fitur (downloadMediaStatus=OFF, msgId=${msgId}).`
+      );
+      return { deferred: false, downloadMs, forwardMs, actionParts, mediaResult: null };
+    }
+
+    const isPrioritySenderStatus = this.isPrioritySenderDigits(resolvedFilterDigits);
+    if (this.callbacks.shouldDeferStoryMedia) {
+      const deferral = this.callbacks.shouldDeferStoryMedia({
+        isPriority: isPrioritySenderStatus,
+        senderDigits: senderInfo.pnDigits || resolvedFilterDigits[0] || '',
+      });
+      if (deferral.defer) {
+        if (!isDeferredResume) {
+          this.callbacks.onStoryMediaDeferred?.();
+          if (!this.disposed && !this.deferredStories.has(msgId)) {
+            if (this.deferredStories.size >= MAX_DEFERRED_STORIES) {
+              const oldestKey = this.deferredStories.keys().next().value;
+              if (oldestKey) {
+                this.deferredStories.delete(oldestKey);
+                this.seenStatusIds.add(oldestKey);
+                this.logger.push(
+                  'WARN',
+                  'STORY',
+                  `Antrean story tertunda penuh (${MAX_DEFERRED_STORIES}); entri tertua (msgId=${oldestKey}) dilewati.`
+                );
+              }
+            }
+            const now = Date.now();
+            const reasonLabel = deferral.reason || 'proteksi termal/backpressure';
+            this.deferredStories.set(msgId, {
+              msgId,
+              sock,
+              msg,
+              unwrapped,
+              contentType,
+              participantJid,
+              senderInfo,
+              resolvedFilterDigits,
+              senderLabel,
+              uploadedAtMs,
+              receivedAtMs,
+              attempts: 0,
+              maxAttempts: this.maxDeferredRetries,
+              deferredAtMs: now,
+              nextAttemptAtMs: now + this.deferredRetryDelayMs,
+              lastReason: reasonLabel,
+            });
+            this.scheduleDeferredFlush();
+            this.logger.push(
+              'WARN',
+              'STORY',
+              `Unduhan media story non-prioritas ditunda sementara (msgId=${msgId}, priority=false, reason=${reasonLabel}, retryIn=${this.deferredRetryDelayMs}ms, attempt=0/${this.maxDeferredRetries}).`
+            );
+          }
+        }
+        return {
+          deferred: true,
+          deferReason: deferral.reason || 'proteksi termal/backpressure',
+          downloadMs,
+          forwardMs,
+          actionParts,
+          mediaResult: null,
+        };
+      }
+    }
+
+    if (contentType === 'conversation' || contentType === 'extendedTextMessage') {
+      const textBody =
+        contentType === 'conversation'
+          ? unwrapped.conversation ?? ''
+          : unwrapped.extendedTextMessage?.text ?? '';
+      if (textBody.trim().length > 0) {
+        const destJid = this.callbacks.resolveDestination
+          ? this.callbacks.resolveDestination(sock, {
+              pluginId: 'story-downloader',
+              contactDigits: senderInfo.pnDigits || resolvedFilterDigits[0] || '',
+              category: 'STORY',
+            })
+          : resolveForwardDestinationJid(sock, config);
+        if (!destJid || destJid === 'status@broadcast' || !destJid.includes('@')) {
+          this.logger.push(
+            'ERROR',
+            'STORY',
+            `Pengiriman story teks gagal (msgId=${msgId}): tujuan penerusan tidak valid atau tidak tersedia (mode=${config.forwardTargetMode}, target=${destJid ?? 'null'}).`
+          );
+        } else if (this.isStoryDedupedAcrossBots(destJid, msgId)) {
+          this.logger.push(
+            'INFO',
+            'STORY',
+            `Pengiriman story teks (msgId=${msgId}) dilewati karena sudah diteruskan bot lain.`
+          );
+        } else {
+          const textCaption = this.buildStoryForwardCaption({
+            displayName: senderInfo.displayName,
+            phoneNumberLabel: senderInfo.phoneLabel,
+            storyType: 'TEKS',
+            uploadedAtMs,
+            bodyText: textBody,
+          });
+          this.logger.push(
+            'INFO',
+            'STORY',
+            `Forwarding story teks dimulai (msgId=${msgId}, mode=${config.forwardTargetMode}).`
+          );
+          const fwdStart = Date.now();
+          try {
+            const sent = await sock.sendMessage(destJid, { text: textCaption });
+            forwardMs = Date.now() - fwdStart;
+            this.callbacks.rememberSentId(sent?.key?.id);
+            this.markStoryDedupedAcrossBots(destJid, msgId);
+            this.callbacks.patchStats((prev) => ({
+              ...prev,
+              messagesOut: (prev.messagesOut ?? 0) + 1,
+            }));
+            this.logger.push(
+              'INFO',
+              'STORY',
+              `Pengiriman story teks ke tujuan aktif berhasil (msgId=${msgId}, outMsgId=${sent?.key?.id ?? 'ok'}, forwardMs=${forwardMs}).`
+            );
+            actionParts.push('Teks Story');
+          } catch (err) {
+            forwardMs = Date.now() - fwdStart;
+            const { code, cause } = formatStoryErrorDetails(err);
+            this.logger.push(
+              'ERROR',
+              'STORY',
+              `Pengiriman story teks gagal (msgId=${msgId}, errorCode=${code}): ${cause}`
+            );
+          }
+        }
+      } else {
+        this.logger.push('INFO', 'STORY', `Story teks (msgId=${msgId}) kosong — dilewati.`);
+      }
+      return { deferred: false, downloadMs, forwardMs, actionParts, mediaResult: null };
+    }
+
+    const dlStart = Date.now();
+    const downloaded = await this.tryDownloadMedia(
+      sock,
+      msg,
+      unwrapped,
+      contentType,
+      senderInfo.pnDigits ? `${senderInfo.pnDigits}@s.whatsapp.net` : participantJid,
+      senderLabel,
+      'STATUS_STORY'
+    );
+    downloadMs = Date.now() - dlStart;
+    if (!downloaded) {
+      return { deferred: false, downloadMs, forwardMs, actionParts, mediaResult: null };
+    }
+
+    this.callbacks.patchStats((prev) => ({
+      ...prev,
+      mediaDownloaded: prev.mediaDownloaded + 1,
+    }));
+    const fwdStart = Date.now();
+    const sentOk = await this.sendMediaToOwnerPrivateChat(
+      sock,
+      downloaded,
+      senderInfo.displayName,
+      senderInfo.phoneLabel,
+      uploadedAtMs
+    );
+    forwardMs = Date.now() - fwdStart;
+    actionParts.push(`Media (${downloaded.item.fileName}, forwarded=${String(sentOk)})`);
+    return {
+      deferred: false,
+      downloadMs,
+      forwardMs,
+      actionParts,
+      mediaResult: {
+        kind: downloaded.item.kind,
+        caption: downloaded.item.caption,
+        fileName: downloaded.item.fileName,
+        buffer: downloaded.buffer,
+        mimeType: downloaded.item.mimeType,
+        gifPlayback: downloaded.gifPlayback,
+        ptt: downloaded.ptt,
+      },
+    };
+  }
+
+  async resumeDeferredStories(
+    trigger = 'manual',
+    options?: { ignoreBackoff?: boolean }
+  ): Promise<number> {
+    if (this.disposed || this.deferredFlushInFlight || this.deferredStories.size === 0) {
+      return 0;
+    }
+    this.deferredFlushInFlight = true;
+    let resumedCount = 0;
+    const scheduledTasks: Array<Promise<void>> = [];
+
+    try {
+      const now = Date.now();
+      const snapshot = Array.from(this.deferredStories.values());
+      for (const entry of snapshot) {
+        if (this.disposed) break;
+        if (!options?.ignoreBackoff && entry.nextAttemptAtMs > now) {
+          continue;
+        }
+
+        if (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(entry.sock)) {
+          this.deferredStories.delete(entry.msgId);
+          this.logger.push(
+            'WARN',
+            'STORY',
+            `Story tertunda dibatalkan karena koneksi WhatsApp tidak lagi aktif (msgId=${entry.msgId}).`
+          );
+          continue;
+        }
+
+        const config = this.configManager.get();
+        if (!config.downloadMediaStatus) {
+          this.deferredStories.delete(entry.msgId);
+          this.seenStatusIds.add(entry.msgId);
+          this.logger.push(
+            'INFO',
+            'STORY',
+            `Story tertunda dibatalkan karena downloadMediaStatus=OFF (msgId=${entry.msgId}).`
+          );
+          continue;
+        }
+
+        const filterCheck = this.isAllowedByFilter(entry.resolvedFilterDigits);
+        if (!filterCheck.allowed) {
+          this.deferredStories.delete(entry.msgId);
+          this.seenStatusIds.add(entry.msgId);
+          this.logger.push(
+            'INFO',
+            'STORY',
+            `Story tertunda dilewati karena perubahan filter (${filterCheck.reason}, msgId=${entry.msgId}).`
+          );
+          continue;
+        }
+
+        const isPriority = this.isPrioritySenderDigits(entry.resolvedFilterDigits);
+        if (this.callbacks.shouldDeferStoryMedia) {
+          const deferral = this.callbacks.shouldDeferStoryMedia({
+            isPriority,
+            senderDigits: entry.senderInfo.pnDigits || entry.resolvedFilterDigits[0] || '',
+          });
+          if (deferral.defer) {
+            entry.attempts += 1;
+            entry.lastReason = deferral.reason || 'proteksi termal/backpressure';
+            if (entry.attempts >= entry.maxAttempts) {
+              this.deferredStories.delete(entry.msgId);
+              this.seenStatusIds.add(entry.msgId);
+              this.logger.push(
+                'ERROR',
+                'STORY',
+                `Story tertunda melebihi batas retry (${entry.attempts}/${entry.maxAttempts}, msgId=${entry.msgId}, reason=${entry.lastReason}) — dibersihkan.`
+              );
+            } else {
+              const backoffMs = Math.min(
+                30_000,
+                this.deferredRetryDelayMs * Math.pow(2, entry.attempts - 1)
+              );
+              entry.nextAttemptAtMs = Date.now() + backoffMs;
+              this.logger.push(
+                'WARN',
+                'STORY',
+                `Story tertunda masih menunggu kondisi pulih (msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+              );
+            }
+            continue;
+          }
+        }
+
+        this.deferredStories.delete(entry.msgId);
+        if (this.seenStatusIds.has(entry.msgId) || this.inFlightStatusIds.has(entry.msgId)) {
+          continue;
+        }
+
+        const deferredDurationMs = Math.max(0, Date.now() - entry.deferredAtMs);
+        this.logger.push(
+          'INFO',
+          'STORY',
+          `Story tertunda dilanjutkan kembali (msgId=${entry.msgId}, trigger=${trigger}, deferredMs=${deferredDurationMs}, attempt=${entry.attempts + 1}).`
+        );
+        resumedCount += 1;
+
+        const runResumed = async (signal?: AbortSignal) => {
+          if (this.disposed || signal?.aborted) return;
+          if (this.seenStatusIds.has(entry.msgId) || this.inFlightStatusIds.has(entry.msgId)) {
+            return;
+          }
+          if (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(entry.sock)) {
+            this.logger.push(
+              'WARN',
+              'STORY',
+              `Resume story tertunda dibatalkan karena socket tidak lagi aktif (msgId=${entry.msgId}).`
+            );
+            return;
+          }
+          this.inFlightStatusIds.add(entry.msgId);
+          try {
+            const outcome = await this.executeStoryMediaAndForward({
+              sock: entry.sock,
+              msg: entry.msg,
+              msgId: entry.msgId,
+              unwrapped: entry.unwrapped,
+              contentType: entry.contentType,
+              participantJid: entry.participantJid,
+              senderInfo: entry.senderInfo,
+              resolvedFilterDigits: entry.resolvedFilterDigits,
+              senderLabel: entry.senderLabel,
+              uploadedAtMs: entry.uploadedAtMs,
+              receivedAtMs: entry.receivedAtMs,
+              isDeferredResume: true,
+            });
+            if (outcome.deferred) {
+              entry.attempts += 1;
+              entry.lastReason = outcome.deferReason || 'proteksi termal/backpressure';
+              if (entry.attempts < entry.maxAttempts && !this.disposed) {
+                const backoffMs = Math.min(
+                  30_000,
+                  this.deferredRetryDelayMs * Math.pow(2, entry.attempts - 1)
+                );
+                entry.nextAttemptAtMs = Date.now() + backoffMs;
+                this.deferredStories.set(entry.msgId, entry);
+                this.scheduleDeferredFlush();
+                this.logger.push(
+                  'WARN',
+                  'STORY',
+                  `Story tertunda kembali ditunda saat eksekusi (msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+                );
+              } else {
+                this.seenStatusIds.add(entry.msgId);
+                this.logger.push(
+                  'ERROR',
+                  'STORY',
+                  `Story tertunda gagal dilanjutkan setelah batas retry (msgId=${entry.msgId}, reason=${entry.lastReason}).`
+                );
+              }
+              return;
+            }
+            const totalLatencyMs = Math.max(0, Date.now() - entry.receivedAtMs);
+            if (outcome.actionParts.length > 0) {
+              this.logger.push(
+                'INFO',
+                'STORY',
+                `Ringkasan status tertunda selesai (${entry.senderLabel}): ${outcome.actionParts.join(' · ')} [dl=${outcome.downloadMs}ms, fwd=${outcome.forwardMs}ms, total=${totalLatencyMs}ms].`
+              );
+            }
+            this.seenStatusIds.add(entry.msgId);
+          } finally {
+            this.inFlightStatusIds.delete(entry.msgId);
+          }
+        };
+
+        const p = this.callbacks.enqueueDeferredResume
+          ? this.callbacks.enqueueDeferredResume(entry.msgId, (signal) => runResumed(signal))
+          : runResumed();
+        scheduledTasks.push(
+          p.catch((err) => {
+            const { code, cause } = formatStoryErrorDetails(err);
+            this.logger.push(
+              'ERROR',
+              'STORY',
+              `Eksekusi ulang story tertunda gagal (msgId=${entry.msgId}, errorCode=${code}): ${cause}`
+            );
+          })
+        );
+      }
+
+      if (scheduledTasks.length > 0) {
+        await Promise.allSettled(scheduledTasks);
+      }
+    } finally {
+      this.deferredFlushInFlight = false;
+      if (!this.disposed && this.deferredStories.size > 0) {
+        this.scheduleDeferredFlush();
+      }
+    }
+    return resumedCount;
   }
 
   async handleStatusMessage(
@@ -806,7 +1349,11 @@ export class StoryAndMediaHandler {
     }
 
     const msgId = msg.key.id || `status_${Date.now()}`;
-    if (this.seenStatusIds.has(msgId) || this.inFlightStatusIds.has(msgId)) {
+    if (
+      this.seenStatusIds.has(msgId) ||
+      this.inFlightStatusIds.has(msgId) ||
+      this.deferredStories.has(msgId)
+    ) {
       return;
     }
 
@@ -869,10 +1416,11 @@ export class StoryAndMediaHandler {
 
     this.inFlightStatusIds.add(msgId);
     try {
+      const isPrioritySenderStatus = this.isPrioritySenderDigits(resolvedFilterDigits);
       this.logger.push(
         'INFO',
         'STORY',
-        `Status terdeteksi (msgId=${msgId}, tipe=${contentType}, pengirim=${senderLabel}, autoDownload=${String(config.downloadMediaStatus)}, lid=${isLidJid(msg.key.participant) ? 'ya' : 'tidak'}, queueDelayMs=${queueDelayMs}).`
+        `Status terdeteksi (msgId=${msgId}, tipe=${contentType}, pengirim=${senderLabel}, priority=${String(isPrioritySenderStatus)}, autoDownload=${String(config.downloadMediaStatus)}, lid=${isLidJid(msg.key.participant) ? 'ya' : 'tidak'}, queueDelayMs=${queueDelayMs}).`
       );
 
       const filterCheck = this.isAllowedByFilter(resolvedFilterDigits);
@@ -880,15 +1428,13 @@ export class StoryAndMediaHandler {
         this.logger.push(
           'INFO',
           'STORY',
-          `Status dari ${senderLabel} dilewati karena filter (${filterCheck.reason}).`
+          `Status dari ${senderLabel} dilewati karena filter (${filterCheck.reason} — tidak memenuhi konfigurasi, msgId=${msgId}).`
         );
         this.seenStatusIds.add(msgId);
         return;
       }
 
       const actionParts: string[] = [];
-      let downloadMs = 0;
-      let forwardMs = 0;
 
       // Jalankan autoRead & autoLike secara paralel agar tidak memblokir unduh & forward story
       const runReadAndLike = async (): Promise<void> => {
@@ -946,149 +1492,28 @@ export class StoryAndMediaHandler {
         }
       };
 
-      const runMediaAndForward = async (): Promise<{
-        kind: 'IMAGE' | 'VIDEO' | 'AUDIO';
-        caption?: string;
-        fileName: string;
-        buffer?: Buffer;
-        mimeType?: string;
-        gifPlayback?: boolean;
-        ptt?: boolean;
-      } | null> => {
-        if (!config.downloadMediaStatus) {
-          this.logger.push(
-            'INFO',
-            'STORY',
-            `Pengunduhan & forward story (msgId=${msgId}) tidak dijalankan karena downloadMediaStatus=OFF.`
-          );
-          return null;
-        }
-        const normalizedPriorityDigits = new Set(
-          (config.priorityNumbers ?? []).map((n) => normalizePhoneDigits(n)).filter((d) => d.length >= 6)
-        );
-        const isPrioritySenderStatus = resolvedFilterDigits.some((d) => normalizedPriorityDigits.has(d));
-        if (this.callbacks.shouldDeferStoryMedia) {
-          const deferral = this.callbacks.shouldDeferStoryMedia({
-            isPriority: isPrioritySenderStatus,
-            senderDigits: senderInfo.pnDigits || resolvedFilterDigits[0] || '',
-          });
-          if (deferral.defer) {
-            this.callbacks.onStoryMediaDeferred?.();
-            this.logger.push(
-              'WARN',
-              'STORY',
-              `Unduhan media story non-prioritas ditunda sementara (${deferral.reason || 'proteksi termal'}).`
-            );
-            return null;
-          }
-        }
-        if (contentType === 'conversation' || contentType === 'extendedTextMessage') {
-          const textBody =
-            contentType === 'conversation'
-              ? unwrapped.conversation ?? ''
-              : unwrapped.extendedTextMessage?.text ?? '';
-          if (textBody.trim().length > 0) {
-            const destJid = this.callbacks.resolveDestination
-              ? this.callbacks.resolveDestination(sock, {
-                  pluginId: 'story-downloader',
-                  contactDigits: senderInfo.pnDigits || resolvedFilterDigits[0] || '',
-                  category: 'STORY',
-                })
-              : resolveForwardDestinationJid(sock, config);
-            if (!destJid || destJid === 'status@broadcast' || !destJid.includes('@')) {
-              this.logger.push(
-                'ERROR',
-                'STORY',
-                `Pengiriman story teks gagal: tujuan penerusan tidak valid atau tidak tersedia (mode=${config.forwardTargetMode}, target=${destJid ?? 'null'}).`
-              );
-            } else if (this.isStoryDedupedAcrossBots(destJid, msgId)) {
-              this.logger.push(
-                'INFO',
-                'STORY',
-                `Pengiriman story teks (msgId=${msgId}) dilewati karena sudah diteruskan bot lain.`
-              );
-            } else {
-              const textCaption = this.buildStoryForwardCaption({
-                displayName: senderInfo.displayName,
-                phoneNumberLabel: senderInfo.phoneLabel,
-                storyType: 'TEKS',
-                uploadedAtMs,
-                bodyText: textBody,
-              });
-              const fwdStart = Date.now();
-              try {
-                const sent = await sock.sendMessage(destJid, { text: textCaption });
-                forwardMs = Date.now() - fwdStart;
-                this.callbacks.rememberSentId(sent?.key?.id);
-                this.markStoryDedupedAcrossBots(destJid, msgId);
-                this.callbacks.patchStats((prev) => ({
-                  ...prev,
-                  messagesOut: (prev.messagesOut ?? 0) + 1,
-                }));
-                this.logger.push(
-                  'INFO',
-                  'STORY',
-                  `Pengiriman story teks ke tujuan aktif berhasil (msgId=${msgId}, outMsgId=${sent?.key?.id ?? 'ok'}, forwardMs=${forwardMs}).`
-                );
-                actionParts.push('Teks Story');
-              } catch (err) {
-                forwardMs = Date.now() - fwdStart;
-                const reason = err instanceof Error ? err.message : 'Unknown sendMessage error';
-                this.logger.push('ERROR', 'STORY', `Pengiriman story teks gagal: ${reason}`);
-              }
-            }
-          } else {
-            this.logger.push('INFO', 'STORY', `Story teks (msgId=${msgId}) kosong — dilewati.`);
-          }
-          return null;
-        }
-
-        const dlStart = Date.now();
-        const downloaded = await this.tryDownloadMedia(
+      const [, mediaOutcome] = await Promise.all([
+        runReadAndLike(),
+        this.executeStoryMediaAndForward({
           sock,
           msg,
+          msgId,
           unwrapped,
           contentType,
-          senderInfo.pnDigits ? `${senderInfo.pnDigits}@s.whatsapp.net` : participantJid,
+          participantJid,
+          senderInfo,
+          resolvedFilterDigits,
           senderLabel,
-          'STATUS_STORY'
-        );
-        downloadMs = Date.now() - dlStart;
-        if (!downloaded) return null;
-
-        this.callbacks.patchStats((prev) => ({
-          ...prev,
-          mediaDownloaded: prev.mediaDownloaded + 1,
-        }));
-        const fwdStart = Date.now();
-        const sentOk = await this.sendMediaToOwnerPrivateChat(
-          sock,
-          downloaded,
-          senderInfo.displayName,
-          senderInfo.phoneLabel,
-          uploadedAtMs
-        );
-        forwardMs = Date.now() - fwdStart;
-        actionParts.push(`Media (${downloaded.item.fileName}, forwarded=${String(sentOk)})`);
-        return {
-          kind: downloaded.item.kind,
-          caption: downloaded.item.caption,
-          fileName: downloaded.item.fileName,
-          buffer: downloaded.buffer,
-          mimeType: downloaded.item.mimeType,
-          gifPlayback: downloaded.gifPlayback,
-          ptt: downloaded.ptt,
-        };
-      };
-
-      const [, mediaResult] = await Promise.all([
-        runReadAndLike(),
-        runMediaAndForward(),
+          uploadedAtMs,
+          receivedAtMs,
+        }),
       ]);
+
+      const combinedActionParts = [...actionParts, ...mediaOutcome.actionParts];
 
       if (this.callbacks.onPriorityStory) {
         try {
-          await this.callbacks.onPriorityStory(sock, msg, mediaResult);
+          await this.callbacks.onPriorityStory(sock, msg, mediaOutcome.mediaResult);
         } catch (err) {
           const reason = err instanceof Error ? err.message : 'Unknown priority story error';
           this.logger.push('ERROR', 'PRIORITY', `Forward story prioritas gagal: ${reason}`);
@@ -1096,14 +1521,17 @@ export class StoryAndMediaHandler {
       }
 
       const totalLatencyMs = Math.max(0, Date.now() - receivedAtMs);
-      if (actionParts.length > 0) {
+      if (combinedActionParts.length > 0) {
         this.logger.push(
           'INFO',
           'STORY',
-          `Ringkasan status (${senderLabel}): ${actionParts.join(' · ')} [queue=${queueDelayMs}ms, dl=${downloadMs}ms, fwd=${forwardMs}ms, total=${totalLatencyMs}ms, originalEventAtMs=${uploadedAtMs ?? 'null'}].`
+          `Ringkasan status (${senderLabel}): ${combinedActionParts.join(' · ')} [queue=${queueDelayMs}ms, dl=${mediaOutcome.downloadMs}ms, fwd=${mediaOutcome.forwardMs}ms, total=${totalLatencyMs}ms, originalEventAtMs=${uploadedAtMs ?? 'null'}].`
         );
       }
-      this.seenStatusIds.add(msgId);
+
+      if (!mediaOutcome.deferred) {
+        this.seenStatusIds.add(msgId);
+      }
     } finally {
       this.inFlightStatusIds.delete(msgId);
     }
@@ -1430,12 +1858,12 @@ export class StoryAndMediaHandler {
         );
         return { item, buffer, ptt, gifPlayback };
       } catch (err) {
-        const reason = err instanceof Error ? err.message : 'Download failed';
+        const { code, cause } = formatStoryErrorDetails(err);
         if (attempt < maxAttempts && isTransientMediaDownloadError(err)) {
           this.logger.push(
             'WARN',
             logCat,
-            `Unduhan media percobaan #${attempt} gagal sementara (msgId=${msgId}, tipe=${kind}): ${reason} — mencoba ulang...`
+            `Unduhan media percobaan #${attempt} gagal sementara (msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause} — mencoba ulang...`
           );
           await new Promise((r) => setTimeout(r, 200));
           continue;
@@ -1443,7 +1871,7 @@ export class StoryAndMediaHandler {
         this.logger.push(
           'ERROR',
           logCat,
-          `Unduhan media gagal (msgId=${msgId}, tipe=${kind}): ${reason}`
+          `Unduhan media gagal (msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause}`
         );
         return null;
       }
