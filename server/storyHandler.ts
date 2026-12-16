@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import pino from 'pino';
@@ -191,6 +192,7 @@ interface DownloadedMediaOutcome {
 
 interface DeferredStoryEntry {
   msgId: string;
+  traceId: string;
   sock: WASocket;
   msg: WAMessage;
   unwrapped: NonNullable<ReturnType<typeof extractMessageContent>>;
@@ -209,6 +211,10 @@ interface DeferredStoryEntry {
 }
 
 const MAX_DEFERRED_STORIES = 100;
+
+export function createStoryTraceId(): string {
+  return `st_${crypto.randomBytes(4).toString('hex')}`;
+}
 
 function formatStoryErrorDetails(err: unknown): { code: string; cause: string } {
   const rec = (err && typeof err === 'object' ? err : {}) as {
@@ -249,6 +255,31 @@ export function isTransientMediaDownloadError(err: unknown): boolean {
     return false;
   }
   return true;
+}
+
+export function isPermanentStorySendError(err: unknown): boolean {
+  const rec = (err && typeof err === 'object' ? err : {}) as {
+    statusCode?: unknown;
+    output?: { statusCode?: unknown };
+  };
+  const code = Number(rec.output?.statusCode ?? rec.statusCode ?? NaN);
+  if (code === 400 || code === 401 || code === 403 || code === 404 || code === 410) {
+    return true;
+  }
+  const msg = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
+  if (!msg) return false;
+  return (
+    msg.includes('400') ||
+    msg.includes('401') ||
+    msg.includes('403') ||
+    msg.includes('404') ||
+    msg.includes('forbidden') ||
+    msg.includes('unauthorized') ||
+    msg.includes('not-acceptable') ||
+    msg.includes('not registered') ||
+    msg.includes('invalid jid') ||
+    msg.includes('blocked')
+  );
 }
 
 export class StoryPriorityQueue {
@@ -345,6 +376,8 @@ export interface StoryHandlerCallbacks {
   ) => Promise<void>;
   deferredRetryDelayMs?: number;
   maxDeferredRetries?: number;
+  forwardRetryDelayMs?: number;
+  maxForwardAttempts?: number;
   resolveDestination?: (
     sock: WASocket,
     ctx: { pluginId: string; contactDigits?: string; category: string }
@@ -383,6 +416,8 @@ export class StoryAndMediaHandler {
   private disposed = false;
   private readonly deferredRetryDelayMs: number;
   private readonly maxDeferredRetries: number;
+  private readonly forwardRetryDelayMs: number;
+  private readonly maxForwardAttempts: number;
 
   constructor(
     storageRootDir: string,
@@ -399,7 +434,9 @@ export class StoryAndMediaHandler {
     this.logger = logger;
     this.callbacks = callbacks;
     this.deferredRetryDelayMs = Math.max(20, Math.floor(callbacks.deferredRetryDelayMs ?? 3000));
-    this.maxDeferredRetries = Math.max(1, Math.floor(callbacks.maxDeferredRetries ?? 4));
+    this.maxDeferredRetries = Math.max(1, Math.floor(callbacks.maxDeferredRetries ?? 6));
+    this.forwardRetryDelayMs = Math.max(10, Math.floor(callbacks.forwardRetryDelayMs ?? 200));
+    this.maxForwardAttempts = Math.max(1, Math.min(5, Math.floor(callbacks.maxForwardAttempts ?? 3)));
     this.loadMediaIndex();
   }
 
@@ -460,7 +497,9 @@ export class StoryAndMediaHandler {
           if (item && !seen.has(item.id)) {
             seen.add(item.id);
             cleaned.push(item);
-            this.seenStatusIds.add(item.id);
+            if (item.forwardedToOwner) {
+              this.seenStatusIds.add(item.id);
+            }
           }
         }
         this.capturedMedia = cleaned;
@@ -681,45 +720,62 @@ export class StoryAndMediaHandler {
     return { displayName, phoneLabel, pnDigits, allLidJids: identity.lidJids };
   }
 
+  hasPendingOrHandledStory(msgId: string | undefined | null): boolean {
+    if (!msgId) return false;
+    return (
+      this.seenStatusIds.has(msgId) ||
+      this.inFlightStatusIds.has(msgId) ||
+      this.deferredStories.has(msgId)
+    );
+  }
+
   private async sendMediaToOwnerPrivateChat(
     sock: WASocket,
     downloaded: DownloadedMediaOutcome,
     senderDisplayName: string,
     phoneNumberLabel: string,
-    uploadedAtMs: number | null
+    uploadedAtMs: number | null,
+    options?: { traceId?: string; pnDigits?: string }
   ): Promise<boolean> {
     if (downloaded.item.forwardedToOwner) {
       return true;
     }
     const config = this.configManager.get();
-    const senderDigits = normalizePhoneDigits(
-      (downloaded.item.senderJid.split('@')[0] ?? '').split(':')[0] ?? ''
-    );
+    const traceId = options?.traceId || createStoryTraceId();
+    const senderDigits =
+      options?.pnDigits ||
+      (isPhoneNumberJid(downloaded.item.senderJid)
+        ? normalizePhoneDigits((downloaded.item.senderJid.split('@')[0] ?? '').split(':')[0] ?? '')
+        : '');
     const pluginId = downloaded.item.source === 'VIEW_ONCE' ? 'view-once' : 'story-downloader';
     const destJid = this.callbacks.resolveDestination
       ? this.callbacks.resolveDestination(sock, {
           pluginId,
-          contactDigits: senderDigits,
+          contactDigits: senderDigits || undefined,
           category: downloaded.item.source === 'VIEW_ONCE' ? 'MEDIA' : 'STORY',
         })
       : resolveForwardDestinationJid(sock, config);
     const kind = downloaded.item.kind;
-    const logCat = downloaded.item.source === 'VIEW_ONCE' ? 'VIEW_ONCE' : 'STORY';
+    const isStory = downloaded.item.source === 'STATUS_STORY';
+    const logCat = isStory ? 'STORY' : 'VIEW_ONCE';
 
     if (!destJid || destJid === 'status@broadcast' || !destJid.includes('@')) {
       this.logger.push(
         'ERROR',
         logCat,
-        `Pengiriman media ${kind} gagal: tujuan penerusan tidak valid atau tidak tersedia (mode=${config.forwardTargetMode}, target=${destJid ?? 'null'}).`
+        `${isStory ? '[STORY_FORWARD_FAILED] ' : ''}Pengiriman media ${kind} gagal: tujuan penerusan tidak valid atau tidak tersedia (traceId=${traceId}, msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}, target=${destJid ?? 'null'}).`
       );
       return false;
     }
 
-    if (
-      downloaded.item.source === 'STATUS_STORY' &&
-      this.isStoryDedupedAcrossBots(destJid, downloaded.item.id)
-    ) {
+    if (isStory && this.isStoryDedupedAcrossBots(destJid, downloaded.item.id)) {
       downloaded.item.forwardedToOwner = true;
+      this.saveMediaIndex();
+      this.logger.push(
+        'INFO',
+        logCat,
+        `[STORY_DEDUP_SKIPPED] Pengiriman media ${kind} dilewati karena sudah diteruskan bot lain (traceId=${traceId}, msgId=${downloaded.item.id}).`
+      );
       return true;
     }
 
@@ -727,7 +783,7 @@ export class StoryAndMediaHandler {
     this.logger.push(
       'INFO',
       logCat,
-      `Forwarding media ${kind} dimulai (msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}, domain=@${destDomain}, buffer=${downloaded.item.sizeLabel}, mime=${downloaded.item.mimeType}).`
+      `${isStory ? '[STORY_FORWARD_STARTED] ' : ''}Forwarding media ${kind} dimulai (traceId=${traceId}, msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}, domain=@${destDomain}, buffer=${downloaded.item.sizeLabel}, mime=${downloaded.item.mimeType}).`
     );
 
     const lang = config.language;
@@ -741,99 +797,124 @@ export class StoryAndMediaHandler {
       uploadedAtMs
     );
 
-    try {
-      let sentId: string | undefined | null;
-      const activeTrace = getActiveJobTraceContext();
-      if (activeTrace?.traceStore) {
-        activeTrace.stage = 'STORY_FORWARD';
-        activeTrace.traceStore.appendEvent(activeTrace.traceId, {
-          eventType: 'PROCESSING',
-          stage: 'STORY_FORWARD',
-          attempt: activeTrace.attempt,
-          attemptId: activeTrace.attemptId,
-          message: `Mengirim media ${kind} (${downloaded.item.sizeLabel}) ke tujuan aktif`,
-        });
+    let audioCaptionSent = false;
+    for (let attempt = 1; attempt <= this.maxForwardAttempts; attempt += 1) {
+      if (this.disposed || (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(sock))) {
+        this.logger.push(
+          'WARN',
+          logCat,
+          `${isStory ? '[STORY_FORWARD_FAILED] ' : ''}Pengiriman media ${kind} dihentikan karena runtime/socket tidak lagi aktif (traceId=${traceId}, msgId=${downloaded.item.id}, attempt=${attempt}).`
+        );
+        return false;
       }
-      if (kind === 'IMAGE') {
-        const sent = await withScopedBaileysTempWorkspace(
-          { feature: 'story-media-upload', botId: this.callbacks.botId },
-          async () =>
-            await sock.sendMessage(destJid, {
-              image: downloaded.buffer,
-              caption,
-              mimetype: downloaded.item.mimeType || 'image/jpeg',
-            })
-        );
-        sentId = sent?.key?.id;
-        this.callbacks.rememberSentId(sentId);
-        this.callbacks.patchStats((prev) => ({
-          ...prev,
-          messagesOut: (prev.messagesOut ?? 0) + 1,
-        }));
-      } else if (kind === 'VIDEO') {
-        const sent = await withScopedBaileysTempWorkspace(
-          { feature: 'story-media-upload', botId: this.callbacks.botId },
-          async () =>
-            await sock.sendMessage(destJid, {
-              video: downloaded.buffer,
-              caption,
-              mimetype: downloaded.item.mimeType || 'video/mp4',
-              gifPlayback: Boolean(downloaded.gifPlayback),
-            })
-        );
-        sentId = sent?.key?.id;
-        this.callbacks.rememberSentId(sentId);
-        this.callbacks.patchStats((prev) => ({
-          ...prev,
-          messagesOut: (prev.messagesOut ?? 0) + 1,
-        }));
-      } else {
-        if (downloaded.item.source === 'STATUS_STORY') {
-          const textSent = await sock.sendMessage(destJid, { text: caption });
-          this.callbacks.rememberSentId(textSent?.key?.id);
+
+      try {
+        let sentId: string | undefined | null;
+        const activeTrace = getActiveJobTraceContext();
+        if (activeTrace?.traceStore) {
+          activeTrace.stage = 'STORY_FORWARD';
+          activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+            eventType: 'PROCESSING',
+            stage: 'STORY_FORWARD',
+            attempt: activeTrace.attempt,
+            attemptId: activeTrace.attemptId,
+            message: `Mengirim media ${kind} (${downloaded.item.sizeLabel}) ke tujuan aktif (attempt=${attempt})`,
+          });
+        }
+        if (kind === 'IMAGE') {
+          const sent = await withScopedBaileysTempWorkspace(
+            { feature: 'story-media-upload', botId: this.callbacks.botId },
+            async () =>
+              await sock.sendMessage(destJid, {
+                image: downloaded.buffer,
+                caption,
+                mimetype: downloaded.item.mimeType || 'image/jpeg',
+              })
+          );
+          sentId = sent?.key?.id;
+          this.callbacks.rememberSentId(sentId);
+          this.callbacks.patchStats((prev) => ({
+            ...prev,
+            messagesOut: (prev.messagesOut ?? 0) + 1,
+          }));
+        } else if (kind === 'VIDEO') {
+          const sent = await withScopedBaileysTempWorkspace(
+            { feature: 'story-media-upload', botId: this.callbacks.botId },
+            async () =>
+              await sock.sendMessage(destJid, {
+                video: downloaded.buffer,
+                caption,
+                mimetype: downloaded.item.mimeType || 'video/mp4',
+                gifPlayback: Boolean(downloaded.gifPlayback),
+              })
+          );
+          sentId = sent?.key?.id;
+          this.callbacks.rememberSentId(sentId);
+          this.callbacks.patchStats((prev) => ({
+            ...prev,
+            messagesOut: (prev.messagesOut ?? 0) + 1,
+          }));
+        } else {
+          if (isStory && !audioCaptionSent) {
+            const textSent = await sock.sendMessage(destJid, { text: caption });
+            audioCaptionSent = true;
+            this.callbacks.rememberSentId(textSent?.key?.id);
+            this.callbacks.patchStats((prev) => ({
+              ...prev,
+              messagesOut: (prev.messagesOut ?? 0) + 1,
+            }));
+          }
+          const sent = await withScopedBaileysTempWorkspace(
+            { feature: 'story-media-upload', botId: this.callbacks.botId },
+            async () =>
+              await sock.sendMessage(destJid, {
+                audio: downloaded.buffer,
+                mimetype: downloaded.item.mimeType || 'audio/ogg; codecs=opus',
+                ptt: Boolean(downloaded.ptt),
+              })
+          );
+          sentId = sent?.key?.id;
+          this.callbacks.rememberSentId(sentId);
           this.callbacks.patchStats((prev) => ({
             ...prev,
             messagesOut: (prev.messagesOut ?? 0) + 1,
           }));
         }
-        const sent = await withScopedBaileysTempWorkspace(
-          { feature: 'story-media-upload', botId: this.callbacks.botId },
-          async () =>
-            await sock.sendMessage(destJid, {
-              audio: downloaded.buffer,
-              mimetype: downloaded.item.mimeType || 'audio/ogg; codecs=opus',
-              ptt: Boolean(downloaded.ptt),
-            })
+
+        if (isStory) {
+          this.markStoryDedupedAcrossBots(destJid, downloaded.item.id);
+        }
+        downloaded.item.forwardedToOwner = true;
+        this.saveMediaIndex();
+
+        this.logger.push(
+          'INFO',
+          logCat,
+          `${isStory ? '[STORY_FORWARD_SUCCESS] ' : ''}Pengiriman media ${kind} ke tujuan aktif berhasil (traceId=${traceId}, msgId=${downloaded.item.id}, outMsgId=${sentId ?? 'ok'}, attempt=${attempt}).`
         );
-        sentId = sent?.key?.id;
-        this.callbacks.rememberSentId(sentId);
-        this.callbacks.patchStats((prev) => ({
-          ...prev,
-          messagesOut: (prev.messagesOut ?? 0) + 1,
-        }));
+        return true;
+      } catch (err) {
+        const { code, cause } = formatStoryErrorDetails(err);
+        const permanent = isPermanentStorySendError(err);
+        if (!permanent && attempt < this.maxForwardAttempts && !this.disposed) {
+          const waitMs = this.forwardRetryDelayMs * attempt;
+          this.logger.push(
+            'WARN',
+            logCat,
+            `Pengiriman media ${kind} gagal sementara pada percobaan #${attempt}/${this.maxForwardAttempts} (traceId=${traceId}, msgId=${downloaded.item.id}, errorCode=${code}): ${cause} — mencoba ulang dalam ${waitMs}ms...`
+          );
+          await new Promise((r) => setTimeout(r, waitMs));
+          continue;
+        }
+        this.logger.push(
+          'ERROR',
+          logCat,
+          `${isStory ? '[STORY_FORWARD_FAILED] ' : ''}Pengiriman media ${kind} ke tujuan aktif gagal (traceId=${traceId}, msgId=${downloaded.item.id}, errorCode=${code}, attempt=${attempt}): ${cause}`
+        );
+        return false;
       }
-
-      if (downloaded.item.source === 'STATUS_STORY') {
-        this.markStoryDedupedAcrossBots(destJid, downloaded.item.id);
-      }
-      downloaded.item.forwardedToOwner = true;
-      this.saveMediaIndex();
-
-      this.logger.push(
-        'INFO',
-        logCat,
-        `Pengiriman media ${kind} ke tujuan aktif berhasil (msgId=${downloaded.item.id}, outMsgId=${sentId ?? 'ok'}).`
-      );
-      return true;
-    } catch (err) {
-      const { code, cause } = formatStoryErrorDetails(err);
-      this.logger.push(
-        'ERROR',
-        logCat,
-        `Pengiriman media ${kind} ke tujuan aktif gagal (msgId=${downloaded.item.id}, errorCode=${code}): ${cause}`
-      );
-      return false;
     }
+    return false;
   }
 
   getDeferredStoriesCount(): number {
@@ -895,6 +976,7 @@ export class StoryAndMediaHandler {
     sock: WASocket;
     msg: WAMessage;
     msgId: string;
+    traceId: string;
     unwrapped: NonNullable<ReturnType<typeof extractMessageContent>>;
     contentType: string;
     participantJid: string;
@@ -907,6 +989,7 @@ export class StoryAndMediaHandler {
   }): Promise<{
     deferred: boolean;
     deferReason?: string;
+    markAsSeen: boolean;
     downloadMs: number;
     forwardMs: number;
     actionParts: string[];
@@ -924,6 +1007,7 @@ export class StoryAndMediaHandler {
       sock,
       msg,
       msgId,
+      traceId,
       unwrapped,
       contentType,
       participantJid,
@@ -943,9 +1027,9 @@ export class StoryAndMediaHandler {
       this.logger.push(
         'INFO',
         'STORY',
-        `Pengunduhan & forward story tidak memenuhi konfigurasi fitur (downloadMediaStatus=OFF, msgId=${msgId}).`
+        `[STORY_ELIGIBILITY_CHECK] Pengunduhan & forward story tidak memenuhi konfigurasi fitur (traceId=${traceId}, msgId=${msgId}, eligible=false, reason=downloadMediaStatus_disabled, downloadMediaStatus=OFF).`
       );
-      return { deferred: false, downloadMs, forwardMs, actionParts, mediaResult: null };
+      return { deferred: false, markAsSeen: true, downloadMs, forwardMs, actionParts, mediaResult: null };
     }
 
     const isPrioritySenderStatus = this.isPrioritySenderDigits(resolvedFilterDigits);
@@ -962,11 +1046,10 @@ export class StoryAndMediaHandler {
               const oldestKey = this.deferredStories.keys().next().value;
               if (oldestKey) {
                 this.deferredStories.delete(oldestKey);
-                this.seenStatusIds.add(oldestKey);
                 this.logger.push(
                   'WARN',
                   'STORY',
-                  `Antrean story tertunda penuh (${MAX_DEFERRED_STORIES}); entri tertua (msgId=${oldestKey}) dilewati.`
+                  `[STORY_DEFERRED] Antrean story tertunda penuh (${MAX_DEFERRED_STORIES}); entri tertua (msgId=${oldestKey}) dibersihkan.`
                 );
               }
             }
@@ -974,6 +1057,7 @@ export class StoryAndMediaHandler {
             const reasonLabel = deferral.reason || 'proteksi termal/backpressure';
             this.deferredStories.set(msgId, {
               msgId,
+              traceId,
               sock,
               msg,
               unwrapped,
@@ -994,13 +1078,14 @@ export class StoryAndMediaHandler {
             this.logger.push(
               'WARN',
               'STORY',
-              `Unduhan media story non-prioritas ditunda sementara (msgId=${msgId}, priority=false, reason=${reasonLabel}, retryIn=${this.deferredRetryDelayMs}ms, attempt=0/${this.maxDeferredRetries}).`
+              `[STORY_DEFERRED] Unduhan media story non-prioritas ditunda sementara (traceId=${traceId}, msgId=${msgId}, priority=false, reason=${reasonLabel}, retryIn=${this.deferredRetryDelayMs}ms, attempt=0/${this.maxDeferredRetries}).`
             );
           }
         }
         return {
           deferred: true,
           deferReason: deferral.reason || 'proteksi termal/backpressure',
+          markAsSeen: false,
           downloadMs,
           forwardMs,
           actionParts,
@@ -1018,7 +1103,7 @@ export class StoryAndMediaHandler {
         const destJid = this.callbacks.resolveDestination
           ? this.callbacks.resolveDestination(sock, {
               pluginId: 'story-downloader',
-              contactDigits: senderInfo.pnDigits || resolvedFilterDigits[0] || '',
+              contactDigits: senderInfo.pnDigits || undefined,
               category: 'STORY',
             })
           : resolveForwardDestinationJid(sock, config);
@@ -1026,28 +1111,36 @@ export class StoryAndMediaHandler {
           this.logger.push(
             'ERROR',
             'STORY',
-            `Pengiriman story teks gagal (msgId=${msgId}): tujuan penerusan tidak valid atau tidak tersedia (mode=${config.forwardTargetMode}, target=${destJid ?? 'null'}).`
+            `[STORY_FORWARD_FAILED] Pengiriman story teks gagal (traceId=${traceId}, msgId=${msgId}): tujuan penerusan tidak valid atau tidak tersedia (mode=${config.forwardTargetMode}, target=${destJid ?? 'null'}).`
           );
-        } else if (this.isStoryDedupedAcrossBots(destJid, msgId)) {
+          return { deferred: false, markAsSeen: false, downloadMs, forwardMs, actionParts, mediaResult: null };
+        }
+        if (this.isStoryDedupedAcrossBots(destJid, msgId)) {
           this.logger.push(
             'INFO',
             'STORY',
-            `Pengiriman story teks (msgId=${msgId}) dilewati karena sudah diteruskan bot lain.`
+            `[STORY_DEDUP_SKIPPED] Pengiriman story teks (traceId=${traceId}, msgId=${msgId}) dilewati karena sudah diteruskan bot lain.`
           );
-        } else {
-          const textCaption = this.buildStoryForwardCaption({
-            displayName: senderInfo.displayName,
-            phoneNumberLabel: senderInfo.phoneLabel,
-            storyType: 'TEKS',
-            uploadedAtMs,
-            bodyText: textBody,
-          });
-          this.logger.push(
-            'INFO',
-            'STORY',
-            `Forwarding story teks dimulai (msgId=${msgId}, mode=${config.forwardTargetMode}).`
-          );
-          const fwdStart = Date.now();
+          return { deferred: false, markAsSeen: true, downloadMs, forwardMs, actionParts, mediaResult: null };
+        }
+        const textCaption = this.buildStoryForwardCaption({
+          displayName: senderInfo.displayName,
+          phoneNumberLabel: senderInfo.phoneLabel,
+          storyType: 'TEKS',
+          uploadedAtMs,
+          bodyText: textBody,
+        });
+        this.logger.push(
+          'INFO',
+          'STORY',
+          `[STORY_FORWARD_STARTED] Forwarding story teks dimulai (traceId=${traceId}, msgId=${msgId}, mode=${config.forwardTargetMode}).`
+        );
+        const fwdStart = Date.now();
+        let textSentOk = false;
+        for (let attempt = 1; attempt <= this.maxForwardAttempts; attempt += 1) {
+          if (this.disposed || (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(sock))) {
+            break;
+          }
           try {
             const sent = await sock.sendMessage(destJid, { text: textCaption });
             forwardMs = Date.now() - fwdStart;
@@ -1060,40 +1153,68 @@ export class StoryAndMediaHandler {
             this.logger.push(
               'INFO',
               'STORY',
-              `Pengiriman story teks ke tujuan aktif berhasil (msgId=${msgId}, outMsgId=${sent?.key?.id ?? 'ok'}, forwardMs=${forwardMs}).`
+              `[STORY_FORWARD_SUCCESS] Pengiriman story teks ke tujuan aktif berhasil (traceId=${traceId}, msgId=${msgId}, outMsgId=${sent?.key?.id ?? 'ok'}, forwardMs=${forwardMs}, attempt=${attempt}).`
             );
             actionParts.push('Teks Story');
+            textSentOk = true;
+            break;
           } catch (err) {
             forwardMs = Date.now() - fwdStart;
             const { code, cause } = formatStoryErrorDetails(err);
+            const permanent = isPermanentStorySendError(err);
+            if (!permanent && attempt < this.maxForwardAttempts && !this.disposed) {
+              await new Promise((r) => setTimeout(r, this.forwardRetryDelayMs * attempt));
+              continue;
+            }
             this.logger.push(
               'ERROR',
               'STORY',
-              `Pengiriman story teks gagal (msgId=${msgId}, errorCode=${code}): ${cause}`
+              `[STORY_FORWARD_FAILED] Pengiriman story teks gagal (traceId=${traceId}, msgId=${msgId}, errorCode=${code}, attempt=${attempt}): ${cause}`
             );
+            break;
           }
         }
-      } else {
-        this.logger.push('INFO', 'STORY', `Story teks (msgId=${msgId}) kosong — dilewati.`);
+        return {
+          deferred: false,
+          markAsSeen: textSentOk,
+          downloadMs,
+          forwardMs,
+          actionParts,
+          mediaResult: null,
+        };
       }
-      return { deferred: false, downloadMs, forwardMs, actionParts, mediaResult: null };
+      this.logger.push(
+        'INFO',
+        'STORY',
+        `[STORY_ELIGIBILITY_CHECK] Story teks (traceId=${traceId}, msgId=${msgId}) kosong — dilewati.`
+      );
+      return { deferred: false, markAsSeen: true, downloadMs, forwardMs, actionParts, mediaResult: null };
     }
 
     const dlStart = Date.now();
-    const downloaded = await this.tryDownloadMedia(
+    const dlResult = await this.tryDownloadMedia(
       sock,
       msg,
       unwrapped,
       contentType,
       senderInfo.pnDigits ? `${senderInfo.pnDigits}@s.whatsapp.net` : participantJid,
       senderLabel,
-      'STATUS_STORY'
+      'STATUS_STORY',
+      traceId
     );
     downloadMs = Date.now() - dlStart;
-    if (!downloaded) {
-      return { deferred: false, downloadMs, forwardMs, actionParts, mediaResult: null };
+    if (!dlResult.outcome) {
+      return {
+        deferred: false,
+        markAsSeen: !dlResult.transientFailure,
+        downloadMs,
+        forwardMs,
+        actionParts,
+        mediaResult: null,
+      };
     }
 
+    const downloaded = dlResult.outcome;
     this.callbacks.patchStats((prev) => ({
       ...prev,
       mediaDownloaded: prev.mediaDownloaded + 1,
@@ -1104,12 +1225,14 @@ export class StoryAndMediaHandler {
       downloaded,
       senderInfo.displayName,
       senderInfo.phoneLabel,
-      uploadedAtMs
+      uploadedAtMs,
+      { traceId, pnDigits: senderInfo.pnDigits || undefined }
     );
     forwardMs = Date.now() - fwdStart;
     actionParts.push(`Media (${downloaded.item.fileName}, forwarded=${String(sentOk)})`);
     return {
       deferred: false,
+      markAsSeen: sentOk,
       downloadMs,
       forwardMs,
       actionParts,
@@ -1150,7 +1273,7 @@ export class StoryAndMediaHandler {
           this.logger.push(
             'WARN',
             'STORY',
-            `Story tertunda dibatalkan karena koneksi WhatsApp tidak lagi aktif (msgId=${entry.msgId}).`
+            `[STORY_DEFERRED] Story tertunda dibatalkan karena koneksi WhatsApp tidak lagi aktif (traceId=${entry.traceId}, msgId=${entry.msgId}).`
           );
           continue;
         }
@@ -1162,7 +1285,7 @@ export class StoryAndMediaHandler {
           this.logger.push(
             'INFO',
             'STORY',
-            `Story tertunda dibatalkan karena downloadMediaStatus=OFF (msgId=${entry.msgId}).`
+            `[STORY_ELIGIBILITY_CHECK] Story tertunda dibatalkan karena downloadMediaStatus=OFF (traceId=${entry.traceId}, msgId=${entry.msgId}).`
           );
           continue;
         }
@@ -1174,7 +1297,7 @@ export class StoryAndMediaHandler {
           this.logger.push(
             'INFO',
             'STORY',
-            `Story tertunda dilewati karena perubahan filter (${filterCheck.reason}, msgId=${entry.msgId}).`
+            `[STORY_ELIGIBILITY_CHECK] Story tertunda dilewati karena perubahan filter (${filterCheck.reason}, traceId=${entry.traceId}, msgId=${entry.msgId}).`
           );
           continue;
         }
@@ -1190,11 +1313,10 @@ export class StoryAndMediaHandler {
             entry.lastReason = deferral.reason || 'proteksi termal/backpressure';
             if (entry.attempts >= entry.maxAttempts) {
               this.deferredStories.delete(entry.msgId);
-              this.seenStatusIds.add(entry.msgId);
               this.logger.push(
                 'ERROR',
                 'STORY',
-                `Story tertunda melebihi batas retry (${entry.attempts}/${entry.maxAttempts}, msgId=${entry.msgId}, reason=${entry.lastReason}) — dibersihkan.`
+                `[STORY_DOWNLOAD_FAILED] Story tertunda melebihi batas retry (${entry.attempts}/${entry.maxAttempts}, traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}) — dibersihkan.`
               );
             } else {
               const backoffMs = Math.min(
@@ -1205,7 +1327,7 @@ export class StoryAndMediaHandler {
               this.logger.push(
                 'WARN',
                 'STORY',
-                `Story tertunda masih menunggu kondisi pulih (msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+                `[STORY_DEFERRED] Story tertunda masih menunggu kondisi pulih (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
               );
             }
             continue;
@@ -1214,6 +1336,11 @@ export class StoryAndMediaHandler {
 
         this.deferredStories.delete(entry.msgId);
         if (this.seenStatusIds.has(entry.msgId) || this.inFlightStatusIds.has(entry.msgId)) {
+          this.logger.push(
+            'INFO',
+            'STORY',
+            `[STORY_DEDUP_SKIPPED] Resume story tertunda dilewati dedup (traceId=${entry.traceId}, msgId=${entry.msgId}).`
+          );
           continue;
         }
 
@@ -1221,7 +1348,7 @@ export class StoryAndMediaHandler {
         this.logger.push(
           'INFO',
           'STORY',
-          `Story tertunda dilanjutkan kembali (msgId=${entry.msgId}, trigger=${trigger}, deferredMs=${deferredDurationMs}, attempt=${entry.attempts + 1}).`
+          `[STORY_RESUMED] Story tertunda dilanjutkan kembali (traceId=${entry.traceId}, msgId=${entry.msgId}, trigger=${trigger}, deferredMs=${deferredDurationMs}, attempt=${entry.attempts + 1}).`
         );
         resumedCount += 1;
 
@@ -1234,7 +1361,7 @@ export class StoryAndMediaHandler {
             this.logger.push(
               'WARN',
               'STORY',
-              `Resume story tertunda dibatalkan karena socket tidak lagi aktif (msgId=${entry.msgId}).`
+              `[STORY_DEFERRED] Resume story tertunda dibatalkan karena socket tidak lagi aktif (traceId=${entry.traceId}, msgId=${entry.msgId}).`
             );
             return;
           }
@@ -1244,6 +1371,7 @@ export class StoryAndMediaHandler {
               sock: entry.sock,
               msg: entry.msg,
               msgId: entry.msgId,
+              traceId: entry.traceId,
               unwrapped: entry.unwrapped,
               contentType: entry.contentType,
               participantJid: entry.participantJid,
@@ -1268,14 +1396,13 @@ export class StoryAndMediaHandler {
                 this.logger.push(
                   'WARN',
                   'STORY',
-                  `Story tertunda kembali ditunda saat eksekusi (msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+                  `[STORY_DEFERRED] Story tertunda kembali ditunda saat eksekusi (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
                 );
               } else {
-                this.seenStatusIds.add(entry.msgId);
                 this.logger.push(
                   'ERROR',
                   'STORY',
-                  `Story tertunda gagal dilanjutkan setelah batas retry (msgId=${entry.msgId}, reason=${entry.lastReason}).`
+                  `[STORY_DOWNLOAD_FAILED] Story tertunda gagal dilanjutkan setelah batas retry (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}).`
                 );
               }
               return;
@@ -1285,10 +1412,12 @@ export class StoryAndMediaHandler {
               this.logger.push(
                 'INFO',
                 'STORY',
-                `Ringkasan status tertunda selesai (${entry.senderLabel}): ${outcome.actionParts.join(' · ')} [dl=${outcome.downloadMs}ms, fwd=${outcome.forwardMs}ms, total=${totalLatencyMs}ms].`
+                `Ringkasan status tertunda selesai (${entry.senderLabel}, traceId=${entry.traceId}): ${outcome.actionParts.join(' · ')} [dl=${outcome.downloadMs}ms, fwd=${outcome.forwardMs}ms, total=${totalLatencyMs}ms].`
               );
             }
-            this.seenStatusIds.add(entry.msgId);
+            if (outcome.markAsSeen) {
+              this.seenStatusIds.add(entry.msgId);
+            }
           } finally {
             this.inFlightStatusIds.delete(entry.msgId);
           }
@@ -1303,7 +1432,7 @@ export class StoryAndMediaHandler {
             this.logger.push(
               'ERROR',
               'STORY',
-              `Eksekusi ulang story tertunda gagal (msgId=${entry.msgId}, errorCode=${code}): ${cause}`
+              `[STORY_DOWNLOAD_FAILED] Eksekusi ulang story tertunda gagal (traceId=${entry.traceId}, msgId=${entry.msgId}, errorCode=${code}): ${cause}`
             );
           })
         );
@@ -1324,18 +1453,27 @@ export class StoryAndMediaHandler {
   async handleStatusMessage(
     sock: WASocket,
     msg: WAMessage,
-    options?: { receivedAtMs?: number; queueDelayMs?: number }
+    options?: { receivedAtMs?: number; queueDelayMs?: number; traceId?: string }
   ): Promise<void> {
     const receivedAtMs = options?.receivedAtMs ?? Date.now();
     const startedAtMs = Date.now();
     const queueDelayMs = options?.queueDelayMs ?? Math.max(0, startedAtMs - receivedAtMs);
+    const traceId = options?.traceId || createStoryTraceId();
+
+    if (!options?.traceId) {
+      this.logger.push(
+        'INFO',
+        'STORY',
+        `[STORY_RECEIVED] Event story diterima (traceId=${traceId}, msgId=${msg.key?.id ?? 'unknown'}, source=direct_handler).`
+      );
+    }
 
     if (!msg.message) {
       const stubType = (msg as { messageStubType?: unknown }).messageStubType;
       this.logger.push(
         'WARN',
         'STORY',
-        `Event status@broadcast diterima tanpa payload msg.message (msgId=${msg.key?.id ?? 'unknown'}, stub=${String(stubType ?? 'none')}).`
+        `[STORY_ELIGIBILITY_CHECK] Event status@broadcast diterima tanpa payload msg.message (traceId=${traceId}, msgId=${msg.key?.id ?? 'unknown'}, stub=${String(stubType ?? 'none')}, eligible=false, reason=missing_payload).`
       );
       return;
     }
@@ -1343,7 +1481,7 @@ export class StoryAndMediaHandler {
       this.logger.push(
         'INFO',
         'STORY',
-        `Status sendiri di status@broadcast dilewati (msgId=${msg.key?.id ?? 'unknown'}, fromMe=true).`
+        `[STORY_ELIGIBILITY_CHECK] Status sendiri di status@broadcast dilewati (traceId=${traceId}, msgId=${msg.key?.id ?? 'unknown'}, fromMe=true, eligible=false, reason=from_me).`
       );
       return;
     }
@@ -1354,6 +1492,16 @@ export class StoryAndMediaHandler {
       this.inFlightStatusIds.has(msgId) ||
       this.deferredStories.has(msgId)
     ) {
+      const dedupReason = this.seenStatusIds.has(msgId)
+        ? 'already_seen'
+        : this.inFlightStatusIds.has(msgId)
+          ? 'in_flight'
+          : 'already_deferred';
+      this.logger.push(
+        'INFO',
+        'STORY',
+        `[STORY_DEDUP_SKIPPED] Status dilewati dedup (traceId=${traceId}, msgId=${msgId}, reason=${dedupReason}).`
+      );
       return;
     }
 
@@ -1363,7 +1511,7 @@ export class StoryAndMediaHandler {
       this.logger.push(
         'WARN',
         'STORY',
-        `Status tidak dapat di-unwrap (msgId=${msgId}, tipeAwal=${getContentType(msg.message) ?? 'unknown'}).`
+        `[STORY_ELIGIBILITY_CHECK] Status tidak dapat di-unwrap (traceId=${traceId}, msgId=${msgId}, tipeAwal=${getContentType(msg.message) ?? 'unknown'}, eligible=false, reason=unwrap_failed).`
       );
       return;
     }
@@ -1379,7 +1527,7 @@ export class StoryAndMediaHandler {
       this.logger.push(
         'INFO',
         'STORY',
-        `Frame kontrol status@broadcast dilewati (msgId=${msgId}, tipe=${contentType ?? 'unknown'}).`
+        `[STORY_ELIGIBILITY_CHECK] Frame kontrol status@broadcast dilewati (traceId=${traceId}, msgId=${msgId}, tipe=${contentType ?? 'unknown'}, eligible=false, reason=control_frame).`
       );
       return;
     }
@@ -1409,7 +1557,7 @@ export class StoryAndMediaHandler {
       this.logger.push(
         'WARN',
         'STORY',
-        `Status (msgId=${msgId}, tipe=${contentType}) tidak memiliki participant JID yang valid — dilewati.`
+        `[STORY_ELIGIBILITY_CHECK] Status (traceId=${traceId}, msgId=${msgId}, tipe=${contentType}) tidak memiliki participant JID yang valid — dilewati (eligible=false, reason=missing_participant).`
       );
       return;
     }
@@ -1417,10 +1565,12 @@ export class StoryAndMediaHandler {
     this.inFlightStatusIds.add(msgId);
     try {
       const isPrioritySenderStatus = this.isPrioritySenderDigits(resolvedFilterDigits);
+      const hasLid = isLidJid(msg.key.participant) || isLidJid(extraParticipant);
+      const lidResolved = hasLid ? (resolvedFilterDigits.length > 0 ? 'ya' : 'tidak') : 'na';
       this.logger.push(
         'INFO',
         'STORY',
-        `Status terdeteksi (msgId=${msgId}, tipe=${contentType}, pengirim=${senderLabel}, priority=${String(isPrioritySenderStatus)}, autoDownload=${String(config.downloadMediaStatus)}, lid=${isLidJid(msg.key.participant) ? 'ya' : 'tidak'}, queueDelayMs=${queueDelayMs}).`
+        `Status terdeteksi (traceId=${traceId}, msgId=${msgId}, tipe=${contentType}, pengirim=${senderLabel}, priority=${String(isPrioritySenderStatus)}, autoDownload=${String(config.downloadMediaStatus)}, lid=${hasLid ? 'ya' : 'tidak'}, lidResolved=${lidResolved}, queueDelayMs=${queueDelayMs}).`
       );
 
       const filterCheck = this.isAllowedByFilter(resolvedFilterDigits);
@@ -1428,11 +1578,17 @@ export class StoryAndMediaHandler {
         this.logger.push(
           'INFO',
           'STORY',
-          `Status dari ${senderLabel} dilewati karena filter (${filterCheck.reason} — tidak memenuhi konfigurasi, msgId=${msgId}).`
+          `[STORY_ELIGIBILITY_CHECK] Status dari ${senderLabel} dilewati karena filter (${filterCheck.reason} — tidak memenuhi konfigurasi, traceId=${traceId}, msgId=${msgId}, eligible=false, priority=${String(isPrioritySenderStatus)}).`
         );
         this.seenStatusIds.add(msgId);
         return;
       }
+
+      this.logger.push(
+        'INFO',
+        'STORY',
+        `[STORY_ELIGIBILITY_CHECK] Story memenuhi konfigurasi downloader (traceId=${traceId}, msgId=${msgId}, eligible=true, priority=${String(isPrioritySenderStatus)}, downloadMediaStatus=${String(config.downloadMediaStatus)}, reason=${isPrioritySenderStatus ? 'eligible_priority' : 'eligible_non_priority'}).`
+      );
 
       const actionParts: string[] = [];
 
@@ -1498,6 +1654,7 @@ export class StoryAndMediaHandler {
           sock,
           msg,
           msgId,
+          traceId,
           unwrapped,
           contentType,
           participantJid,
@@ -1525,11 +1682,11 @@ export class StoryAndMediaHandler {
         this.logger.push(
           'INFO',
           'STORY',
-          `Ringkasan status (${senderLabel}): ${combinedActionParts.join(' · ')} [queue=${queueDelayMs}ms, dl=${mediaOutcome.downloadMs}ms, fwd=${mediaOutcome.forwardMs}ms, total=${totalLatencyMs}ms, originalEventAtMs=${uploadedAtMs ?? 'null'}].`
+          `Ringkasan status (${senderLabel}, traceId=${traceId}): ${combinedActionParts.join(' · ')} [queue=${queueDelayMs}ms, dl=${mediaOutcome.downloadMs}ms, fwd=${mediaOutcome.forwardMs}ms, total=${totalLatencyMs}ms, originalEventAtMs=${uploadedAtMs ?? 'null'}].`
         );
       }
 
-      if (!mediaOutcome.deferred) {
+      if (!mediaOutcome.deferred && mediaOutcome.markAsSeen) {
         this.seenStatusIds.add(msgId);
       }
     } finally {
@@ -1569,7 +1726,7 @@ export class StoryAndMediaHandler {
       return true;
     }
 
-    const downloaded = await this.tryDownloadMedia(
+    const dlRes = await this.tryDownloadMedia(
       sock,
       msg,
       unwrapped,
@@ -1578,7 +1735,8 @@ export class StoryAndMediaHandler {
       senderLabel,
       'VIEW_ONCE'
     );
-    if (downloaded) {
+    if (dlRes.outcome) {
+      const downloaded = dlRes.outcome;
       this.callbacks.patchStats((prev) => ({
         ...prev,
         viewOnceCaptured: prev.viewOnceCaptured + 1,
@@ -1709,9 +1867,12 @@ export class StoryAndMediaHandler {
     contentType: string,
     senderJid: string,
     senderLabel: string,
-    source: 'STATUS_STORY' | 'VIEW_ONCE'
-  ): Promise<DownloadedMediaOutcome | null> {
-    const logCat = source === 'VIEW_ONCE' ? 'VIEW_ONCE' : 'STORY';
+    source: 'STATUS_STORY' | 'VIEW_ONCE',
+    traceId?: string
+  ): Promise<{ outcome: DownloadedMediaOutcome | null; transientFailure: boolean }> {
+    const isStory = source === 'STATUS_STORY';
+    const logCat = isStory ? 'STORY' : 'VIEW_ONCE';
+    const effectiveTraceId = traceId || createStoryTraceId();
 
     let kind: 'IMAGE' | 'VIDEO' | 'AUDIO' | null = null;
     let mimeType = '';
@@ -1736,9 +1897,9 @@ export class StoryAndMediaHandler {
       this.logger.push(
         'INFO',
         logCat,
-        `Status/pesan tipe "${contentType}" bukan media foto/video/audio — dilewati tanpa error.`
+        `Status/pesan tipe "${contentType}" bukan media foto/video/audio (traceId=${effectiveTraceId}) — dilewati tanpa error.`
       );
-      return null;
+      return { outcome: null, transientFailure: false };
     }
 
     const msgId = (msg.key.id || `${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -1751,7 +1912,15 @@ export class StoryAndMediaHandler {
       if (fs.existsSync(existingAbs)) {
         const buf = fs.readFileSync(existingAbs);
         if (buf.length > 0) {
-          return { item: existing, buffer: buf, ptt, gifPlayback };
+          this.logger.push(
+            'INFO',
+            logCat,
+            `${isStory ? '[STORY_DOWNLOAD_SUCCESS] ' : ''}Media ditemukan di penyimpanan lokal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, fromCache=true).`
+          );
+          return {
+            outcome: { item: existing, buffer: buf, ptt, gifPlayback },
+            transientFailure: false,
+          };
         }
       }
     }
@@ -1759,10 +1928,10 @@ export class StoryAndMediaHandler {
     this.logger.push(
       'INFO',
       logCat,
-      `Unduhan media dimulai (msgId=${msgId}, tipe=${kind}, mime=${mimeType}).`
+      `${isStory ? '[STORY_DOWNLOAD_STARTED] ' : ''}Unduhan media dimulai (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, mime=${mimeType}).`
     );
 
-    const maxAttempts = 2;
+    const maxAttempts = 3;
     const reuploadFn =
       typeof sock?.updateMediaMessage === 'function'
         ? (m: WAMessage) => sock.updateMediaMessage(m)
@@ -1802,15 +1971,15 @@ export class StoryAndMediaHandler {
 
         if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
           if (attempt < maxAttempts) {
-            await new Promise((r) => setTimeout(r, 180));
+            await new Promise((r) => setTimeout(r, 180 * attempt));
             continue;
           }
           this.logger.push(
             'WARN',
             logCat,
-            `Unduhan media gagal (msgId=${msgId}, tipe=${kind}): buffer kosong setelah dekripsi.`
+            `${isStory ? '[STORY_DOWNLOAD_FAILED] ' : ''}Unduhan media gagal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}): buffer kosong setelah dekripsi.`
           );
-          return null;
+          return { outcome: null, transientFailure: true };
         }
 
         const senderDigits =
@@ -1854,29 +2023,30 @@ export class StoryAndMediaHandler {
         this.logger.push(
           'INFO',
           logCat,
-          `Unduhan media berhasil (msgId=${msgId}, tipe=${kind}, ukuran=${sizeLabel}, mime=${mimeType}, file=${fileName}${attempt > 1 ? `, retryAttempt=${attempt}` : ''}).`
+          `${isStory ? '[STORY_DOWNLOAD_SUCCESS] ' : ''}Unduhan media berhasil (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, ukuran=${sizeLabel}, mime=${mimeType}, file=${fileName}${attempt > 1 ? `, retryAttempt=${attempt}` : ''}).`
         );
-        return { item, buffer, ptt, gifPlayback };
+        return { outcome: { item, buffer, ptt, gifPlayback }, transientFailure: false };
       } catch (err) {
         const { code, cause } = formatStoryErrorDetails(err);
-        if (attempt < maxAttempts && isTransientMediaDownloadError(err)) {
+        const isTransient = isTransientMediaDownloadError(err);
+        if (attempt < maxAttempts && isTransient) {
           this.logger.push(
             'WARN',
             logCat,
-            `Unduhan media percobaan #${attempt} gagal sementara (msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause} — mencoba ulang...`
+            `Unduhan media percobaan #${attempt} gagal sementara (attempt=${attempt}/${maxAttempts}, traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause} — mencoba ulang...`
           );
-          await new Promise((r) => setTimeout(r, 200));
+          await new Promise((r) => setTimeout(r, 180 * attempt));
           continue;
         }
         this.logger.push(
           'ERROR',
           logCat,
-          `Unduhan media gagal (msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause}`
+          `${isStory ? '[STORY_DOWNLOAD_FAILED] ' : ''}Unduhan media gagal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause}`
         );
-        return null;
+        return { outcome: null, transientFailure: isTransient };
       }
     }
-    return null;
+    return { outcome: null, transientFailure: true };
   }
 
   async postStory(sock: WASocket | null, payload: PostStoryPayload): Promise<PostStoryResult> {

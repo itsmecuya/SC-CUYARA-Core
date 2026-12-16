@@ -102,6 +102,39 @@ function round1(val: number): number {
   return Math.round(val * 10) / 10;
 }
 
+/**
+ * On Linux/Android, os.freemem() reports MemFree (ignoring reclaimable page cache/buffers),
+ * which routinely sits below 8-14% on healthy phones and falsely trips HIGH/CRITICAL backpressure.
+ * MemAvailable reflects actual memory available to processes without swapping.
+ */
+export function parseLinuxProcMeminfoAvailableBytes(rawMeminfo: string): number | null {
+  if (!rawMeminfo) return null;
+  const availMatch = /^MemAvailable:\s+(\d+)\s+kB/m.exec(rawMeminfo);
+  if (availMatch) {
+    const kb = Number(availMatch[1]);
+    if (Number.isFinite(kb) && kb > 0) {
+      return kb * 1024;
+    }
+  }
+  const getKb = (field: string): number => {
+    const m = new RegExp(`^${field}:\\s+(\\d+)\\s+kB`, 'm').exec(rawMeminfo);
+    const val = m ? Number(m[1]) : 0;
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  };
+  const fallbackKb = getKb('MemFree') + getKb('Buffers') + getKb('Cached') + getKb('SReclaimable');
+  return fallbackKb > 0 ? fallbackKb * 1024 : null;
+}
+
+function readLinuxAvailableRamBytes(): number | null {
+  if (process.platform !== 'linux') return null;
+  try {
+    const raw = fs.readFileSync('/proc/meminfo', 'utf8');
+    return parseLinuxProcMeminfoAvailableBytes(raw);
+  } catch {
+    return null;
+  }
+}
+
 const DIR_SIZE_CACHE_TTL_MS = 15_000;
 const dirSizeCache = new Map<string, { bytes: number; expiresAtMs: number }>();
 
@@ -439,7 +472,12 @@ export class RuntimeIntelligenceService {
     const v8HeapLimitMb = round1(heapStats.heap_size_limit / (1024 * 1024));
     const effectiveHeapTotalMb = Math.max(round1(mem.heapTotal / (1024 * 1024)), v8HeapLimitMb);
     const osTotal = os.totalmem();
-    const osFree = os.freemem();
+    const rawOsFree = os.freemem();
+    const linuxAvail = readLinuxAvailableRamBytes();
+    const osFree =
+      linuxAvail !== null && linuxAvail > 0
+        ? Math.min(osTotal, Math.max(rawOsFree, linuxAvail))
+        : rawOsFree;
     const osUsedPct = osTotal > 0 ? round1(((osTotal - osFree) / osTotal) * 100) : 0;
     const storageBytes = getDirBytesSafe(this.storageRootDir);
 

@@ -45,10 +45,10 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // node_modules/dotenv/lib/main.js
 var require_main = __commonJS({
   "node_modules/dotenv/lib/main.js"(exports2, module2) {
-    var fs50 = require("fs");
-    var path43 = require("path");
+    var fs51 = require("fs");
+    var path44 = require("path");
     var os5 = require("os");
-    var crypto29 = require("crypto");
+    var crypto32 = require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -177,7 +177,7 @@ var require_main = __commonJS({
       if (options && options.path && options.path.length > 0) {
         if (Array.isArray(options.path)) {
           for (const filepath of options.path) {
-            if (fs50.existsSync(filepath)) {
+            if (fs51.existsSync(filepath)) {
               possibleVaultPath = filepath.endsWith(".vault") ? filepath : `${filepath}.vault`;
             }
           }
@@ -185,15 +185,15 @@ var require_main = __commonJS({
           possibleVaultPath = options.path.endsWith(".vault") ? options.path : `${options.path}.vault`;
         }
       } else {
-        possibleVaultPath = path43.resolve(process.cwd(), ".env.vault");
+        possibleVaultPath = path44.resolve(process.cwd(), ".env.vault");
       }
-      if (fs50.existsSync(possibleVaultPath)) {
+      if (fs51.existsSync(possibleVaultPath)) {
         return possibleVaultPath;
       }
       return null;
     }
     function _resolveHome(envPath) {
-      return envPath[0] === "~" ? path43.join(os5.homedir(), envPath.slice(1)) : envPath;
+      return envPath[0] === "~" ? path44.join(os5.homedir(), envPath.slice(1)) : envPath;
     }
     function _configVault(options) {
       const debug31 = parseBoolean2(process.env.DOTENV_CONFIG_DEBUG || options && options.debug);
@@ -210,7 +210,7 @@ var require_main = __commonJS({
       return { parsed };
     }
     function configDotenv(options) {
-      const dotenvPath = path43.resolve(process.cwd(), ".env");
+      const dotenvPath = path44.resolve(process.cwd(), ".env");
       let encoding = "utf8";
       let processEnv = process.env;
       if (options && options.processEnv != null) {
@@ -238,13 +238,13 @@ var require_main = __commonJS({
       }
       let lastError;
       const parsedAll = {};
-      for (const path44 of optionPaths) {
+      for (const path45 of optionPaths) {
         try {
-          const parsed = DotenvModule.parse(fs50.readFileSync(path44, { encoding }));
+          const parsed = DotenvModule.parse(fs51.readFileSync(path45, { encoding }));
           DotenvModule.populate(parsedAll, parsed, options);
         } catch (e2) {
           if (debug31) {
-            _debug(`failed to load ${path44} ${e2.message}`);
+            _debug(`failed to load ${path45} ${e2.message}`);
           }
           lastError = e2;
         }
@@ -257,7 +257,7 @@ var require_main = __commonJS({
         const shortPaths = [];
         for (const filePath of optionPaths) {
           try {
-            const relative = path43.relative(process.cwd(), filePath);
+            const relative = path44.relative(process.cwd(), filePath);
             shortPaths.push(relative);
           } catch (e2) {
             if (debug31) {
@@ -292,7 +292,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto29.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto32.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error) {
@@ -1667,8 +1667,8 @@ var require_node = __commonJS({
           }
           break;
         case "FILE":
-          var fs50 = require("fs");
-          stream2 = new fs50.SyncWriteStream(fd3, { autoClose: false });
+          var fs51 = require("fs");
+          stream2 = new fs51.SyncWriteStream(fd3, { autoClose: false });
           stream2._type = "fs";
           break;
         case "PIPE":
@@ -14470,11 +14470,11 @@ var require_mime_types = __commonJS({
       }
       return exts[0];
     }
-    function lookup(path43) {
-      if (!path43 || typeof path43 !== "string") {
+    function lookup(path44) {
+      if (!path44 || typeof path44 !== "string") {
         return false;
       }
-      var extension3 = extname("x." + path43).toLowerCase().substr(1);
+      var extension3 = extname("x." + path44).toLowerCase().substr(1);
       if (!extension3) {
         return false;
       }
@@ -18875,7 +18875,7 @@ var require_path_to_regexp = __commonJS({
   "node_modules/path-to-regexp/index.js"(exports2, module2) {
     module2.exports = pathToRegexp;
     var MATCHING_GROUP_REGEXP = /\\.|\((?:\?<(.*?)>)?(?!\?)/g;
-    function pathToRegexp(path43, keys, options) {
+    function pathToRegexp(path44, keys, options) {
       options = options || {};
       keys = keys || [];
       var strict = options.strict;
@@ -18889,8 +18889,8 @@ var require_path_to_regexp = __commonJS({
       var pos = 0;
       var backtrack = "";
       var m2;
-      if (path43 instanceof RegExp) {
-        while (m2 = MATCHING_GROUP_REGEXP.exec(path43.source)) {
+      if (path44 instanceof RegExp) {
+        while (m2 = MATCHING_GROUP_REGEXP.exec(path44.source)) {
           if (m2[0][0] === "\\") continue;
           keys.push({
             name: m2[1] || name++,
@@ -18898,18 +18898,18 @@ var require_path_to_regexp = __commonJS({
             offset: m2.index
           });
         }
-        return path43;
+        return path44;
       }
-      if (Array.isArray(path43)) {
-        path43 = path43.map(function(value) {
+      if (Array.isArray(path44)) {
+        path44 = path44.map(function(value) {
           return pathToRegexp(value, keys, options).source;
         });
-        return new RegExp(path43.join("|"), flags);
+        return new RegExp(path44.join("|"), flags);
       }
-      if (typeof path43 !== "string") {
+      if (typeof path44 !== "string") {
         throw new TypeError("path must be a string, array of strings, or regular expression");
       }
-      path43 = path43.replace(
+      path44 = path44.replace(
         /\\.|(\/)?(\.)?:(\w+)(\(.*?\))?(\*)?(\?)?|[.*]|\/\(/g,
         function(match2, slash, format, key, capture, star, optional, offset) {
           if (match2[0] === "\\") {
@@ -18926,7 +18926,7 @@ var require_path_to_regexp = __commonJS({
           if (slash || format) {
             backtrack = "";
           } else {
-            backtrack += path43.slice(pos, offset);
+            backtrack += path44.slice(pos, offset);
           }
           pos = offset + match2.length;
           if (match2 === "*") {
@@ -18956,7 +18956,7 @@ var require_path_to_regexp = __commonJS({
           return result;
         }
       );
-      while (m2 = MATCHING_GROUP_REGEXP.exec(path43)) {
+      while (m2 = MATCHING_GROUP_REGEXP.exec(path44)) {
         if (m2[0][0] === "\\") continue;
         if (keysOffset + i3 === keys.length || keys[keysOffset + i3].offset > m2.index) {
           keys.splice(keysOffset + i3, 0, {
@@ -18968,13 +18968,13 @@ var require_path_to_regexp = __commonJS({
         }
         i3++;
       }
-      path43 += strict ? "" : path43[path43.length - 1] === "/" ? "?" : "/?";
+      path44 += strict ? "" : path44[path44.length - 1] === "/" ? "?" : "/?";
       if (end) {
-        path43 += "$";
-      } else if (path43[path43.length - 1] !== "/") {
-        path43 += lookahead ? "(?=/|$)" : "(?:/|$)";
+        path44 += "$";
+      } else if (path44[path44.length - 1] !== "/") {
+        path44 += lookahead ? "(?=/|$)" : "(?:/|$)";
       }
-      return new RegExp("^" + path43, flags);
+      return new RegExp("^" + path44, flags);
     }
   }
 });
@@ -18987,19 +18987,19 @@ var require_layer = __commonJS({
     var debug31 = require_src()("express:router:layer");
     var hasOwnProperty = Object.prototype.hasOwnProperty;
     module2.exports = Layer;
-    function Layer(path43, options, fn) {
+    function Layer(path44, options, fn) {
       if (!(this instanceof Layer)) {
-        return new Layer(path43, options, fn);
+        return new Layer(path44, options, fn);
       }
-      debug31("new %o", path43);
+      debug31("new %o", path44);
       var opts = options || {};
       this.handle = fn;
       this.name = fn.name || "<anonymous>";
       this.params = void 0;
       this.path = void 0;
-      this.regexp = pathRegexp(path43, this.keys = [], opts);
-      this.regexp.fast_star = path43 === "*";
-      this.regexp.fast_slash = path43 === "/" && opts.end === false;
+      this.regexp = pathRegexp(path44, this.keys = [], opts);
+      this.regexp.fast_star = path44 === "*";
+      this.regexp.fast_slash = path44 === "/" && opts.end === false;
     }
     Layer.prototype.handle_error = function handle_error(error, req, res, next) {
       var fn = this.handle;
@@ -19023,20 +19023,20 @@ var require_layer = __commonJS({
         next(err2);
       }
     };
-    Layer.prototype.match = function match2(path43) {
+    Layer.prototype.match = function match2(path44) {
       var match3;
-      if (path43 != null) {
+      if (path44 != null) {
         if (this.regexp.fast_slash) {
           this.params = {};
           this.path = "";
           return true;
         }
         if (this.regexp.fast_star) {
-          this.params = { "0": decode_param(path43) };
-          this.path = path43;
+          this.params = { "0": decode_param(path44) };
+          this.path = path44;
           return true;
         }
-        match3 = this.regexp.exec(path43);
+        match3 = this.regexp.exec(path44);
       }
       if (!match3) {
         this.params = void 0;
@@ -19129,10 +19129,10 @@ var require_route = __commonJS({
     var slice = Array.prototype.slice;
     var toString3 = Object.prototype.toString;
     module2.exports = Route;
-    function Route(path43) {
-      this.path = path43;
+    function Route(path44) {
+      this.path = path44;
       this.stack = [];
-      debug31("new %o", path43);
+      debug31("new %o", path44);
       this.methods = {};
     }
     Route.prototype._handles_method = function _handles_method(method) {
@@ -19344,8 +19344,8 @@ var require_router = __commonJS({
         if (++sync > 100) {
           return setImmediate(next, err2);
         }
-        var path43 = getPathname(req);
-        if (path43 == null) {
+        var path44 = getPathname(req);
+        if (path44 == null) {
           return done(layerError);
         }
         var layer;
@@ -19353,7 +19353,7 @@ var require_router = __commonJS({
         var route;
         while (match2 !== true && idx < stack.length) {
           layer = stack[idx++];
-          match2 = matchLayer(layer, path43);
+          match2 = matchLayer(layer, path44);
           route = layer.route;
           if (typeof match2 !== "boolean") {
             layerError = layerError || match2;
@@ -19391,18 +19391,18 @@ var require_router = __commonJS({
           } else if (route) {
             layer.handle_request(req, res, next);
           } else {
-            trim_prefix(layer, layerError, layerPath, path43);
+            trim_prefix(layer, layerError, layerPath, path44);
           }
           sync = 0;
         });
       }
-      function trim_prefix(layer, layerError, layerPath, path43) {
+      function trim_prefix(layer, layerError, layerPath, path44) {
         if (layerPath.length !== 0) {
-          if (layerPath !== path43.slice(0, layerPath.length)) {
+          if (layerPath !== path44.slice(0, layerPath.length)) {
             next(layerError);
             return;
           }
-          var c = path43[layerPath.length];
+          var c = path44[layerPath.length];
           if (c && c !== "/" && c !== ".") return next(layerError);
           debug31("trim prefix (%s) from url %s", layerPath, req.url);
           removed = layerPath;
@@ -19480,7 +19480,7 @@ var require_router = __commonJS({
     };
     proto2.use = function use(fn) {
       var offset = 0;
-      var path43 = "/";
+      var path44 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -19488,7 +19488,7 @@ var require_router = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path43 = fn;
+          path44 = fn;
         }
       }
       var callbacks = flatten(slice.call(arguments, offset));
@@ -19500,8 +19500,8 @@ var require_router = __commonJS({
         if (typeof fn !== "function") {
           throw new TypeError("Router.use() requires a middleware function but got a " + gettype(fn));
         }
-        debug31("use %o %s", path43, fn.name || "<anonymous>");
-        var layer = new Layer(path43, {
+        debug31("use %o %s", path44, fn.name || "<anonymous>");
+        var layer = new Layer(path44, {
           sensitive: this.caseSensitive,
           strict: false,
           end: false
@@ -19511,9 +19511,9 @@ var require_router = __commonJS({
       }
       return this;
     };
-    proto2.route = function route(path43) {
-      var route2 = new Route(path43);
-      var layer = new Layer(path43, {
+    proto2.route = function route(path44) {
+      var route2 = new Route(path44);
+      var layer = new Layer(path44, {
         sensitive: this.caseSensitive,
         strict: this.strict,
         end: true
@@ -19523,8 +19523,8 @@ var require_router = __commonJS({
       return route2;
     };
     methods.concat("all").forEach(function(method) {
-      proto2[method] = function(path43) {
-        var route = this.route(path43);
+      proto2[method] = function(path44) {
+        var route = this.route(path44);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
@@ -19560,9 +19560,9 @@ var require_router = __commonJS({
       }
       return toString3.call(obj).replace(objectRegExp, "$1");
     }
-    function matchLayer(layer, path43) {
+    function matchLayer(layer, path44) {
       try {
-        return layer.match(path43);
+        return layer.match(path44);
       } catch (err2) {
         return err2;
       }
@@ -19680,13 +19680,13 @@ var require_view = __commonJS({
   "node_modules/express/lib/view.js"(exports2, module2) {
     "use strict";
     var debug31 = require_src()("express:view");
-    var path43 = require("path");
-    var fs50 = require("fs");
-    var dirname = path43.dirname;
-    var basename3 = path43.basename;
-    var extname = path43.extname;
-    var join4 = path43.join;
-    var resolve = path43.resolve;
+    var path44 = require("path");
+    var fs51 = require("fs");
+    var dirname = path44.dirname;
+    var basename3 = path44.basename;
+    var extname = path44.extname;
+    var join4 = path44.join;
+    var resolve = path44.resolve;
     module2.exports = View;
     function View(name, options) {
       var opts = options || {};
@@ -19715,17 +19715,17 @@ var require_view = __commonJS({
       this.path = this.lookup(fileName);
     }
     View.prototype.lookup = function lookup(name) {
-      var path44;
+      var path45;
       var roots = [].concat(this.root);
       debug31('lookup "%s"', name);
-      for (var i3 = 0; i3 < roots.length && !path44; i3++) {
+      for (var i3 = 0; i3 < roots.length && !path45; i3++) {
         var root = roots[i3];
         var loc = resolve(root, name);
         var dir = dirname(loc);
         var file = basename3(loc);
-        path44 = this.resolve(dir, file);
+        path45 = this.resolve(dir, file);
       }
-      return path44;
+      return path45;
     };
     View.prototype.render = function render(options, callback) {
       debug31('render "%s"', this.path);
@@ -19733,21 +19733,21 @@ var require_view = __commonJS({
     };
     View.prototype.resolve = function resolve2(dir, file) {
       var ext = this.ext;
-      var path44 = join4(dir, file);
-      var stat4 = tryStat(path44);
+      var path45 = join4(dir, file);
+      var stat4 = tryStat(path45);
       if (stat4 && stat4.isFile()) {
-        return path44;
+        return path45;
       }
-      path44 = join4(dir, basename3(file, ext), "index" + ext);
-      stat4 = tryStat(path44);
+      path45 = join4(dir, basename3(file, ext), "index" + ext);
+      stat4 = tryStat(path45);
       if (stat4 && stat4.isFile()) {
-        return path44;
+        return path45;
       }
     };
-    function tryStat(path44) {
-      debug31('stat "%s"', path44);
+    function tryStat(path45) {
+      debug31('stat "%s"', path45);
       try {
-        return fs50.statSync(path44);
+        return fs51.statSync(path45);
       } catch (e2) {
         return void 0;
       }
@@ -19981,14 +19981,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = etag;
-    var crypto29 = require("crypto");
+    var crypto32 = require("crypto");
     var Stats2 = require("fs").Stats;
     var toString3 = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash2 = crypto29.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash2 = crypto32.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash2 + '"';
     }
@@ -20101,8 +20101,8 @@ var require_types = __commonJS({
 // node_modules/mime/mime.js
 var require_mime = __commonJS({
   "node_modules/mime/mime.js"(exports2, module2) {
-    var path43 = require("path");
-    var fs50 = require("fs");
+    var path44 = require("path");
+    var fs51 = require("fs");
     function Mime() {
       this.types = /* @__PURE__ */ Object.create(null);
       this.extensions = /* @__PURE__ */ Object.create(null);
@@ -20123,7 +20123,7 @@ var require_mime = __commonJS({
     };
     Mime.prototype.load = function(file) {
       this._loading = file;
-      var map = {}, content = fs50.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
+      var map = {}, content = fs51.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
       lines.forEach(function(line) {
         var fields = line.replace(/\s*#.*|^\s*|\s*$/g, "").split(/\s+/);
         map[fields.shift()] = fields;
@@ -20131,8 +20131,8 @@ var require_mime = __commonJS({
       this.define(map);
       this._loading = null;
     };
-    Mime.prototype.lookup = function(path44, fallback) {
-      var ext = path44.replace(/^.*[\.\/\\]/, "").toLowerCase();
+    Mime.prototype.lookup = function(path45, fallback) {
+      var ext = path45.replace(/^.*[\.\/\\]/, "").toLowerCase();
       return this.types[ext] || fallback || this.default_type;
     };
     Mime.prototype.extension = function(mimeType) {
@@ -20361,33 +20361,33 @@ var require_send = __commonJS({
     var escapeHtml2 = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
-    var fs50 = require("fs");
+    var fs51 = require("fs");
     var mime = require_mime();
     var ms = require_ms2();
     var onFinished = require_on_finished();
     var parseRange = require_range_parser();
-    var path43 = require("path");
+    var path44 = require("path");
     var statuses = require_statuses();
     var Stream4 = require("stream");
     var util = require("util");
-    var extname = path43.extname;
-    var join4 = path43.join;
-    var normalize = path43.normalize;
-    var resolve = path43.resolve;
-    var sep = path43.sep;
+    var extname = path44.extname;
+    var join4 = path44.join;
+    var normalize = path44.normalize;
+    var resolve = path44.resolve;
+    var sep = path44.sep;
     var BYTES_RANGE_REGEXP = /^ *bytes=/;
     var MAX_MAXAGE = 60 * 60 * 24 * 365 * 1e3;
     var UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
     module2.exports = send;
     module2.exports.mime = mime;
-    function send(req, path44, options) {
-      return new SendStream(req, path44, options);
+    function send(req, path45, options) {
+      return new SendStream(req, path45, options);
     }
-    function SendStream(req, path44, options) {
+    function SendStream(req, path45, options) {
       Stream4.call(this);
       var opts = options || {};
       this.options = opts;
-      this.path = path44;
+      this.path = path45;
       this.req = req;
       this._acceptRanges = opts.acceptRanges !== void 0 ? Boolean(opts.acceptRanges) : true;
       this._cacheControl = opts.cacheControl !== void 0 ? Boolean(opts.cacheControl) : true;
@@ -20433,8 +20433,8 @@ var require_send = __commonJS({
       this._index = index2;
       return this;
     }, "send.index: pass index as option");
-    SendStream.prototype.root = function root(path44) {
-      this._root = resolve(String(path44));
+    SendStream.prototype.root = function root(path45) {
+      this._root = resolve(String(path45));
       debug31("root %s", this._root);
       return this;
     };
@@ -20547,10 +20547,10 @@ var require_send = __commonJS({
       var lastModified = this.res.getHeader("Last-Modified");
       return parseHttpDate(lastModified) <= parseHttpDate(ifRange);
     };
-    SendStream.prototype.redirect = function redirect(path44) {
+    SendStream.prototype.redirect = function redirect(path45) {
       var res = this.res;
       if (hasListeners(this, "directory")) {
-        this.emit("directory", res, path44);
+        this.emit("directory", res, path45);
         return;
       }
       if (this.hasTrailingSlash()) {
@@ -20570,42 +20570,42 @@ var require_send = __commonJS({
     SendStream.prototype.pipe = function pipe(res) {
       var root = this._root;
       this.res = res;
-      var path44 = decode(this.path);
-      if (path44 === -1) {
+      var path45 = decode(this.path);
+      if (path45 === -1) {
         this.error(400);
         return res;
       }
-      if (~path44.indexOf("\0")) {
+      if (~path45.indexOf("\0")) {
         this.error(400);
         return res;
       }
       var parts;
       if (root !== null) {
-        if (path44) {
-          path44 = normalize("." + sep + path44);
+        if (path45) {
+          path45 = normalize("." + sep + path45);
         }
-        if (UP_PATH_REGEXP.test(path44)) {
-          debug31('malicious path "%s"', path44);
+        if (UP_PATH_REGEXP.test(path45)) {
+          debug31('malicious path "%s"', path45);
           this.error(403);
           return res;
         }
-        parts = path44.split(sep);
-        path44 = normalize(join4(root, path44));
+        parts = path45.split(sep);
+        path45 = normalize(join4(root, path45));
       } else {
-        if (UP_PATH_REGEXP.test(path44)) {
-          debug31('malicious path "%s"', path44);
+        if (UP_PATH_REGEXP.test(path45)) {
+          debug31('malicious path "%s"', path45);
           this.error(403);
           return res;
         }
-        parts = normalize(path44).split(sep);
-        path44 = resolve(path44);
+        parts = normalize(path45).split(sep);
+        path45 = resolve(path45);
       }
       if (containsDotFile(parts)) {
         var access = this._dotfiles;
         if (access === void 0) {
           access = parts[parts.length - 1][0] === "." ? this._hidden ? "allow" : "ignore" : "allow";
         }
-        debug31('%s dotfile "%s"', access, path44);
+        debug31('%s dotfile "%s"', access, path45);
         switch (access) {
           case "allow":
             break;
@@ -20619,13 +20619,13 @@ var require_send = __commonJS({
         }
       }
       if (this._index.length && this.hasTrailingSlash()) {
-        this.sendIndex(path44);
+        this.sendIndex(path45);
         return res;
       }
-      this.sendFile(path44);
+      this.sendFile(path45);
       return res;
     };
-    SendStream.prototype.send = function send2(path44, stat4) {
+    SendStream.prototype.send = function send2(path45, stat4) {
       var len = stat4.size;
       var options = this.options;
       var opts = {};
@@ -20637,9 +20637,9 @@ var require_send = __commonJS({
         this.headersAlreadySent();
         return;
       }
-      debug31('pipe "%s"', path44);
-      this.setHeader(path44, stat4);
-      this.type(path44);
+      debug31('pipe "%s"', path45);
+      this.setHeader(path45, stat4);
+      this.type(path45);
       if (this.isConditionalGET()) {
         if (this.isPreconditionFailure()) {
           this.error(412);
@@ -20688,28 +20688,28 @@ var require_send = __commonJS({
         res.end();
         return;
       }
-      this.stream(path44, opts);
+      this.stream(path45, opts);
     };
-    SendStream.prototype.sendFile = function sendFile(path44) {
+    SendStream.prototype.sendFile = function sendFile(path45) {
       var i3 = 0;
       var self2 = this;
-      debug31('stat "%s"', path44);
-      fs50.stat(path44, function onstat(err2, stat4) {
-        if (err2 && err2.code === "ENOENT" && !extname(path44) && path44[path44.length - 1] !== sep) {
+      debug31('stat "%s"', path45);
+      fs51.stat(path45, function onstat(err2, stat4) {
+        if (err2 && err2.code === "ENOENT" && !extname(path45) && path45[path45.length - 1] !== sep) {
           return next(err2);
         }
         if (err2) return self2.onStatError(err2);
-        if (stat4.isDirectory()) return self2.redirect(path44);
-        self2.emit("file", path44, stat4);
-        self2.send(path44, stat4);
+        if (stat4.isDirectory()) return self2.redirect(path45);
+        self2.emit("file", path45, stat4);
+        self2.send(path45, stat4);
       });
       function next(err2) {
         if (self2._extensions.length <= i3) {
           return err2 ? self2.onStatError(err2) : self2.error(404);
         }
-        var p = path44 + "." + self2._extensions[i3++];
+        var p = path45 + "." + self2._extensions[i3++];
         debug31('stat "%s"', p);
-        fs50.stat(p, function(err3, stat4) {
+        fs51.stat(p, function(err3, stat4) {
           if (err3) return next(err3);
           if (stat4.isDirectory()) return next();
           self2.emit("file", p, stat4);
@@ -20717,7 +20717,7 @@ var require_send = __commonJS({
         });
       }
     };
-    SendStream.prototype.sendIndex = function sendIndex(path44) {
+    SendStream.prototype.sendIndex = function sendIndex(path45) {
       var i3 = -1;
       var self2 = this;
       function next(err2) {
@@ -20725,9 +20725,9 @@ var require_send = __commonJS({
           if (err2) return self2.onStatError(err2);
           return self2.error(404);
         }
-        var p = join4(path44, self2._index[i3]);
+        var p = join4(path45, self2._index[i3]);
         debug31('stat "%s"', p);
-        fs50.stat(p, function(err3, stat4) {
+        fs51.stat(p, function(err3, stat4) {
           if (err3) return next(err3);
           if (stat4.isDirectory()) return next();
           self2.emit("file", p, stat4);
@@ -20736,10 +20736,10 @@ var require_send = __commonJS({
       }
       next();
     };
-    SendStream.prototype.stream = function stream(path44, options) {
+    SendStream.prototype.stream = function stream(path45, options) {
       var self2 = this;
       var res = this.res;
-      var stream2 = fs50.createReadStream(path44, options);
+      var stream2 = fs51.createReadStream(path45, options);
       this.emit("stream", stream2);
       stream2.pipe(res);
       function cleanup() {
@@ -20754,10 +20754,10 @@ var require_send = __commonJS({
         self2.emit("end");
       });
     };
-    SendStream.prototype.type = function type(path44) {
+    SendStream.prototype.type = function type(path45) {
       var res = this.res;
       if (res.getHeader("Content-Type")) return;
-      var type2 = mime.lookup(path44);
+      var type2 = mime.lookup(path45);
       if (!type2) {
         debug31("no content-type");
         return;
@@ -20766,9 +20766,9 @@ var require_send = __commonJS({
       debug31("content-type %s", type2);
       res.setHeader("Content-Type", type2 + (charset ? "; charset=" + charset : ""));
     };
-    SendStream.prototype.setHeader = function setHeader2(path44, stat4) {
+    SendStream.prototype.setHeader = function setHeader2(path45, stat4) {
       var res = this.res;
-      this.emit("headers", res, path44, stat4);
+      this.emit("headers", res, path45, stat4);
       if (this._acceptRanges && !res.getHeader("Accept-Ranges")) {
         debug31("accept ranges");
         res.setHeader("Accept-Ranges", "bytes");
@@ -20827,9 +20827,9 @@ var require_send = __commonJS({
       }
       return err2 instanceof Error ? createError(status, err2, { expose: false }) : createError(status, err2);
     }
-    function decode(path44) {
+    function decode(path45) {
       try {
-        return decodeURIComponent(path44);
+        return decodeURIComponent(path45);
       } catch (err2) {
         return -1;
       }
@@ -21754,10 +21754,10 @@ var require_utils2 = __commonJS({
     var querystring = require("querystring");
     exports2.etag = createETagGenerator({ weak: false });
     exports2.wetag = createETagGenerator({ weak: true });
-    exports2.isAbsolute = function(path43) {
-      if ("/" === path43[0]) return true;
-      if (":" === path43[1] && ("\\" === path43[2] || "/" === path43[2])) return true;
-      if ("\\\\" === path43.substring(0, 2)) return true;
+    exports2.isAbsolute = function(path44) {
+      if ("/" === path44[0]) return true;
+      if (":" === path44[1] && ("\\" === path44[2] || "/" === path44[2])) return true;
+      if ("\\\\" === path44.substring(0, 2)) return true;
     };
     exports2.flatten = deprecate3.function(
       flatten,
@@ -21969,7 +21969,7 @@ var require_application = __commonJS({
     };
     app.use = function use(fn) {
       var offset = 0;
-      var path43 = "/";
+      var path44 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -21977,7 +21977,7 @@ var require_application = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path43 = fn;
+          path44 = fn;
         }
       }
       var fns = flatten(slice.call(arguments, offset));
@@ -21988,12 +21988,12 @@ var require_application = __commonJS({
       var router = this._router;
       fns.forEach(function(fn2) {
         if (!fn2 || !fn2.handle || !fn2.set) {
-          return router.use(path43, fn2);
+          return router.use(path44, fn2);
         }
-        debug31(".use app under %s", path43);
-        fn2.mountpath = path43;
+        debug31(".use app under %s", path44);
+        fn2.mountpath = path44;
         fn2.parent = this;
-        router.use(path43, function mounted_app(req, res, next) {
+        router.use(path44, function mounted_app(req, res, next) {
           var orig = req.app;
           fn2.handle(req, res, function(err2) {
             setPrototypeOf(req, orig.request);
@@ -22005,9 +22005,9 @@ var require_application = __commonJS({
       }, this);
       return this;
     };
-    app.route = function route(path43) {
+    app.route = function route(path44) {
       this.lazyrouter();
-      return this._router.route(path43);
+      return this._router.route(path44);
     };
     app.engine = function engine(ext, fn) {
       if (typeof fn !== "function") {
@@ -22058,7 +22058,7 @@ var require_application = __commonJS({
       }
       return this;
     };
-    app.path = function path43() {
+    app.path = function path44() {
       return this.parent ? this.parent.path() + this.mountpath : "";
     };
     app.enabled = function enabled(setting) {
@@ -22074,19 +22074,19 @@ var require_application = __commonJS({
       return this.set(setting, false);
     };
     methods.forEach(function(method) {
-      app[method] = function(path43) {
+      app[method] = function(path44) {
         if (method === "get" && arguments.length === 1) {
-          return this.set(path43);
+          return this.set(path44);
         }
         this.lazyrouter();
-        var route = this._router.route(path43);
+        var route = this._router.route(path44);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
     });
-    app.all = function all(path43) {
+    app.all = function all(path44) {
       this.lazyrouter();
-      var route = this._router.route(path43);
+      var route = this._router.route(path44);
       var args = slice.call(arguments, 1);
       for (var i3 = 0; i3 < methods.length; i3++) {
         route[methods[i3]].apply(route, args);
@@ -22854,7 +22854,7 @@ var require_request = __commonJS({
       var subdomains2 = !isIP3(hostname) ? hostname.split(".").reverse() : [hostname];
       return subdomains2.slice(offset);
     });
-    defineGetter(req, "path", function path43() {
+    defineGetter(req, "path", function path44() {
       return parse2(this).pathname;
     });
     defineGetter(req, "hostname", function hostname() {
@@ -22906,11 +22906,11 @@ var require_request = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports2) {
-    var crypto29 = require("crypto");
+    var crypto32 = require("crypto");
     exports2.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto29.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto32.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports2.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -22919,7 +22919,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto29.createHash("sha1").update(str).digest("hex");
+      return crypto32.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -23176,7 +23176,7 @@ var require_response = __commonJS({
     var http6 = require("http");
     var isAbsolute = require_utils2().isAbsolute;
     var onFinished = require_on_finished();
-    var path43 = require("path");
+    var path44 = require("path");
     var statuses = require_statuses();
     var merge = require_utils_merge();
     var sign = require_cookie_signature().sign;
@@ -23185,9 +23185,9 @@ var require_response = __commonJS({
     var setCharset = require_utils2().setCharset;
     var cookie = require_cookie();
     var send = require_send();
-    var extname = path43.extname;
+    var extname = path44.extname;
     var mime = send.mime;
-    var resolve = path43.resolve;
+    var resolve = path44.resolve;
     var vary = require_vary();
     var res = Object.create(http6.ServerResponse.prototype);
     module2.exports = res;
@@ -23364,26 +23364,26 @@ var require_response = __commonJS({
       this.type("txt");
       return this.send(body);
     };
-    res.sendFile = function sendFile(path44, options, callback) {
+    res.sendFile = function sendFile(path45, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
       var next = req.next;
       var opts = options || {};
-      if (!path44) {
+      if (!path45) {
         throw new TypeError("path argument is required to res.sendFile");
       }
-      if (typeof path44 !== "string") {
+      if (typeof path45 !== "string") {
         throw new TypeError("path must be a string to res.sendFile");
       }
       if (typeof options === "function") {
         done = options;
         opts = {};
       }
-      if (!opts.root && !isAbsolute(path44)) {
+      if (!opts.root && !isAbsolute(path45)) {
         throw new TypeError("path must be absolute or specify root to res.sendFile");
       }
-      var pathname = encodeURI(path44);
+      var pathname = encodeURI(path45);
       var file = send(req, pathname, opts);
       sendfile(res2, file, opts, function(err2) {
         if (done) return done(err2);
@@ -23393,7 +23393,7 @@ var require_response = __commonJS({
         }
       });
     };
-    res.sendfile = function(path44, options, callback) {
+    res.sendfile = function(path45, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
@@ -23403,7 +23403,7 @@ var require_response = __commonJS({
         done = options;
         opts = {};
       }
-      var file = send(req, path44, opts);
+      var file = send(req, path45, opts);
       sendfile(res2, file, opts, function(err2) {
         if (done) return done(err2);
         if (err2 && err2.code === "EISDIR") return next();
@@ -23416,7 +23416,7 @@ var require_response = __commonJS({
       res.sendfile,
       "res.sendfile: Use res.sendFile instead"
     );
-    res.download = function download(path44, filename, options, callback) {
+    res.download = function download(path45, filename, options, callback) {
       var done = callback;
       var name = filename;
       var opts = options || null;
@@ -23433,7 +23433,7 @@ var require_response = __commonJS({
         opts = filename;
       }
       var headers = {
-        "Content-Disposition": contentDisposition(name || path44)
+        "Content-Disposition": contentDisposition(name || path45)
       };
       if (opts && opts.headers) {
         var keys = Object.keys(opts.headers);
@@ -23446,7 +23446,7 @@ var require_response = __commonJS({
       }
       opts = Object.create(opts);
       opts.headers = headers;
-      var fullPath = !opts.root ? resolve(path44) : path44;
+      var fullPath = !opts.root ? resolve(path45) : path45;
       return this.sendFile(fullPath, opts, done);
     };
     res.contentType = res.type = function contentType(type) {
@@ -23747,11 +23747,11 @@ var require_serve_static = __commonJS({
         }
         var forwardError = !fallthrough;
         var originalUrl = parseUrl2.original(req);
-        var path43 = parseUrl2(req).pathname;
-        if (path43 === "/" && originalUrl.pathname.substr(-1) !== "/") {
-          path43 = "";
+        var path44 = parseUrl2(req).pathname;
+        if (path44 === "/" && originalUrl.pathname.substr(-1) !== "/") {
+          path44 = "";
         }
-        var stream = send(req, path43, opts);
+        var stream = send(req, path44, opts);
         stream.on("directory", onDirectory);
         if (setHeaders) {
           stream.on("headers", setHeaders);
@@ -24232,9 +24232,19 @@ var require_permessage_deflate = __commonJS({
        * @private
        */
       acceptAsClient(response) {
+        if (response.length > 1) {
+          throw new Error("Multiple extension negotiation responses");
+        }
         const params = response[0];
-        if (this._options.clientNoContextTakeover === false && params.client_no_context_takeover) {
+        if (!params.client_no_context_takeover) {
+          if (this._options.clientNoContextTakeover) {
+            params.client_no_context_takeover = true;
+          }
+        } else if (this._options.clientNoContextTakeover === false) {
           throw new Error('Unexpected parameter "client_no_context_takeover"');
+        }
+        if (this._options.serverNoContextTakeover && !params.server_no_context_takeover) {
+          throw new Error('Missing parameter "server_no_context_takeover"');
         }
         if (!params.client_max_window_bits) {
           if (typeof this._options.clientMaxWindowBits === "number") {
@@ -24244,6 +24254,9 @@ var require_permessage_deflate = __commonJS({
           throw new Error(
             'Unexpected or invalid parameter "client_max_window_bits"'
           );
+        }
+        if (typeof this._options.serverMaxWindowBits === "number" && (!params.server_max_window_bits || params.server_max_window_bits > this._options.serverMaxWindowBits)) {
+          throw new Error('Missing or invalid parameter "server_max_window_bits"');
         }
         return params;
       }
@@ -26856,7 +26869,16 @@ var require_websocket = __commonJS({
         req = websocket._req = null;
         emitErrorAndClose(websocket, err2);
       });
+      req.on("information", (info) => {
+        if (req[kAborted]) return;
+        abortHandshake(
+          websocket,
+          req,
+          `Unexpected server response: ${info.statusCode}`
+        );
+      });
       req.on("response", (res) => {
+        if (req[kAborted]) return;
         const location = res.headers.location;
         const statusCode = res.statusCode;
         if (location && opts.followRedirects && statusCode >= 300 && statusCode < 400) {
@@ -26883,6 +26905,7 @@ var require_websocket = __commonJS({
         }
       });
       req.on("upgrade", (res, socket, head) => {
+        if (req[kAborted]) return;
         websocket.emit("upgrade", res);
         if (websocket.readyState !== WebSocket2.CONNECTING) return;
         req = websocket._req = null;
@@ -27361,8 +27384,10 @@ var require_websocket_server = __commonJS({
           this._server = http6.createServer((req, res) => {
             const body = http6.STATUS_CODES[426];
             res.writeHead(426, {
+              Connection: "Upgrade",
               "Content-Length": body.length,
-              "Content-Type": "text/plain"
+              "Content-Type": "text/plain",
+              Upgrade: "websocket"
             });
             res.end(body);
           });
@@ -27483,7 +27508,9 @@ var require_websocket_server = __commonJS({
         const version2 = req.headers["sec-websocket-version"];
         if (req.method !== "GET") {
           const message = "Invalid HTTP method";
-          abortHandshakeOrEmitwsClientError(this, req, socket, 405, message);
+          abortHandshakeOrEmitwsClientError(this, req, socket, 405, message, {
+            Allow: "GET"
+          });
           return;
         }
         if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
@@ -32371,7 +32398,7 @@ var require_session_builder = __commonJS({
     var BaseKeyType = require_base_key_type();
     var ChainType = require_chain_type();
     var SessionRecord3 = require_session_record();
-    var crypto29 = require_crypto();
+    var crypto32 = require_crypto();
     var curve2 = require_curve();
     var errors = require_errors();
     var queueJob = require_queue_job();
@@ -32492,7 +32519,7 @@ var require_session_builder = __commonJS({
           const a4 = curve2.calculateAgreement(theirEphemeralPubKey, ourEphemeralKey.privKey);
           sharedSecret.set(new Uint8Array(a4), 32 * 4);
         }
-        const masterKey = crypto29.deriveSecrets(
+        const masterKey = crypto32.deriveSecrets(
           Buffer.from(sharedSecret),
           Buffer.alloc(32),
           Buffer.from("WhisperText")
@@ -32521,7 +32548,7 @@ var require_session_builder = __commonJS({
       calculateSendingRatchet(session, remoteKey) {
         const ratchet = session.currentRatchet;
         const sharedSecret = curve2.calculateAgreement(remoteKey, ratchet.ephemeralKeyPair.privKey);
-        const masterKey = crypto29.deriveSecrets(sharedSecret, ratchet.rootKey, Buffer.from("WhisperRatchet"));
+        const masterKey = crypto32.deriveSecrets(sharedSecret, ratchet.rootKey, Buffer.from("WhisperRatchet"));
         session.addChain(ratchet.ephemeralKeyPair.pubKey, {
           messageKeys: {},
           chainKey: {
@@ -33121,7 +33148,7 @@ var require_session_cipher = __commonJS({
     var ProtocolAddress3 = require_protocol_address();
     var SessionBuilder3 = require_session_builder();
     var SessionRecord3 = require_session_record();
-    var crypto29 = require_crypto();
+    var crypto32 = require_crypto();
     var curve2 = require_curve();
     var errors = require_errors();
     var protobufs = require_protobufs();
@@ -33188,7 +33215,7 @@ var require_session_cipher = __commonJS({
             throw new Error("Tried to encrypt on a receiving chain");
           }
           this.fillMessageKeys(chain, chain.chainKey.counter + 1);
-          const keys = crypto29.deriveSecrets(
+          const keys = crypto32.deriveSecrets(
             chain.messageKeys[chain.chainKey.counter],
             Buffer.alloc(32),
             Buffer.from("WhisperMessageKeys")
@@ -33198,14 +33225,14 @@ var require_session_cipher = __commonJS({
           msg.ephemeralKey = session.currentRatchet.ephemeralKeyPair.pubKey;
           msg.counter = chain.chainKey.counter;
           msg.previousCounter = session.currentRatchet.previousCounter;
-          msg.ciphertext = crypto29.encrypt(keys[0], data, keys[2].slice(0, 16));
+          msg.ciphertext = crypto32.encrypt(keys[0], data, keys[2].slice(0, 16));
           const msgBuf = protobufs.WhisperMessage.encode(msg).finish();
           const macInput = Buffer.alloc(msgBuf.byteLength + 33 * 2 + 1);
           macInput.set(ourIdentityKey.pubKey);
           macInput.set(session.indexInfo.remoteIdentityKey, 33);
           macInput[33 * 2] = this._encodeTupleByte(VERSION, VERSION);
           macInput.set(msgBuf, 33 * 2 + 1);
-          const mac = crypto29.calculateMAC(keys[1], macInput);
+          const mac = crypto32.calculateMAC(keys[1], macInput);
           const result = Buffer.alloc(msgBuf.byteLength + 9);
           result[0] = this._encodeTupleByte(VERSION, VERSION);
           result.set(msgBuf, 1);
@@ -33332,7 +33359,7 @@ var require_session_cipher = __commonJS({
         }
         const messageKey = chain.messageKeys[message.counter];
         delete chain.messageKeys[message.counter];
-        const keys = crypto29.deriveSecrets(
+        const keys = crypto32.deriveSecrets(
           messageKey,
           Buffer.alloc(32),
           Buffer.from("WhisperMessageKeys")
@@ -33343,8 +33370,8 @@ var require_session_cipher = __commonJS({
         macInput.set(ourIdentityKey.pubKey, 33);
         macInput[33 * 2] = this._encodeTupleByte(VERSION, VERSION);
         macInput.set(messageProto, 33 * 2 + 1);
-        crypto29.verifyMAC(macInput, keys[1], messageBuffer.slice(-8), 8);
-        const plaintext = crypto29.decrypt(keys[0], message.ciphertext, keys[2].slice(0, 16));
+        crypto32.verifyMAC(macInput, keys[1], messageBuffer.slice(-8), 8);
+        const plaintext = crypto32.decrypt(keys[0], message.ciphertext, keys[2].slice(0, 16));
         delete session.pendingPreKey;
         return plaintext;
       }
@@ -33359,8 +33386,8 @@ var require_session_cipher = __commonJS({
           throw new errors.SessionError("Chain closed");
         }
         const key = chain.chainKey.key;
-        chain.messageKeys[chain.chainKey.counter + 1] = crypto29.calculateMAC(key, Buffer.from([1]));
-        chain.chainKey.key = crypto29.calculateMAC(key, Buffer.from([2]));
+        chain.messageKeys[chain.chainKey.counter + 1] = crypto32.calculateMAC(key, Buffer.from([1]));
+        chain.chainKey.key = crypto32.calculateMAC(key, Buffer.from([2]));
         chain.chainKey.counter += 1;
         return this.fillMessageKeys(chain, counter);
       }
@@ -33387,7 +33414,7 @@ var require_session_cipher = __commonJS({
       calculateRatchet(session, remoteKey, sending) {
         let ratchet = session.currentRatchet;
         const sharedSecret = curve2.calculateAgreement(remoteKey, ratchet.ephemeralKeyPair.privKey);
-        const masterKey = crypto29.deriveSecrets(
+        const masterKey = crypto32.deriveSecrets(
           sharedSecret,
           ratchet.rootKey,
           Buffer.from("WhisperRatchet"),
@@ -33512,10 +33539,10 @@ var require_reach = __commonJS({
       }
       const isChainArray = Array.isArray(chain);
       Assert(!isChainArray || !options.separator, "Separator option is not valid for array-based chain");
-      const path43 = isChainArray ? chain : chain.split(options.separator || ".");
+      const path44 = isChainArray ? chain : chain.split(options.separator || ".");
       let ref = obj;
-      for (let i3 = 0; i3 < path43.length; ++i3) {
-        let key = path43[i3];
+      for (let i3 = 0; i3 < path44.length; ++i3) {
+        let key = path44[i3];
         const type = options.iterables && internals.iterables(ref);
         if (Array.isArray(ref) || type === "set") {
           const number = Number(key);
@@ -33525,7 +33552,7 @@ var require_reach = __commonJS({
         }
         if (!ref || typeof ref === "function" && options.functions === false || // Defaults to true
         !type && ref[key] === void 0) {
-          Assert(!options.strict || i3 + 1 === path43.length, "Missing segment", key, "in reach path ", chain);
+          Assert(!options.strict || i3 + 1 === path44.length, "Missing segment", key, "in reach path ", chain);
           Assert(typeof ref === "object" || options.functions === true || typeof ref !== "function", "Invalid segment", key, "in reach path ", chain);
           ref = options.default;
           break;
@@ -33842,8 +33869,8 @@ var require_applyToDefaults = __commonJS({
       const nullOverride = options.nullOverride !== void 0 ? options.nullOverride : false;
       return Merge(copy, source, { nullOverride, mergeArrays: false });
     };
-    internals.reachCopy = function(dst, src, path43) {
-      for (const segment of path43) {
+    internals.reachCopy = function(dst, src, path44) {
+      for (const segment of path44) {
         if (!(segment in src)) {
           return;
         }
@@ -33855,14 +33882,14 @@ var require_applyToDefaults = __commonJS({
       }
       const value = src;
       let ref = dst;
-      for (let i3 = 0; i3 < path43.length - 1; ++i3) {
-        const segment = path43[i3];
+      for (let i3 = 0; i3 < path44.length - 1; ++i3) {
+        const segment = path44[i3];
         if (typeof ref[segment] !== "object") {
           ref[segment] = {};
         }
         ref = ref[segment];
       }
-      ref[path43[path43.length - 1]] = value;
+      ref[path44[path44.length - 1]] = value;
     };
   }
 });
@@ -36554,9 +36581,9 @@ var NotRegularFileError;
 var init_NotRegularFileError = __esm({
   "node_modules/strtok3/lib/NotRegularFileError.js"() {
     NotRegularFileError = class extends Error {
-      constructor(path43) {
-        super(`Not a regular file: ${path43}`);
-        this.path = path43;
+      constructor(path44) {
+        super(`Not a regular file: ${path44}`);
+        this.path = path44;
         this.name = "NotRegularFileError";
       }
     };
@@ -46509,11 +46536,11 @@ function linkParents(element) {
   return element;
 }
 function getElementPath(element) {
-  let path43 = "";
+  let path44 = "";
   if (element.parent && element.parent.name !== "dtd") {
-    path43 += `${getElementPath(element.parent)}/`;
+    path44 += `${getElementPath(element.parent)}/`;
   }
-  return path43 + element.name;
+  return path44 + element.name;
 }
 var import_debug13, debug13, EbmlContentError, ParseAction, EbmlIterator;
 var init_EbmlIterator = __esm({
@@ -51312,8 +51339,8 @@ var require_req = __commonJS({
       if (req.originalUrl) {
         _req.url = req.originalUrl;
       } else {
-        const path43 = req.path;
-        _req.url = typeof path43 === "string" ? path43 : req.url ? req.url.path || req.url : void 0;
+        const path44 = req.path;
+        _req.url = typeof path44 === "string" ? path44 : req.url ? req.url.path || req.url : void 0;
       }
       if (req.query) {
         _req.query = req.query;
@@ -51478,14 +51505,14 @@ var require_redact = __commonJS({
       }
       return obj;
     }
-    function parsePath(path43) {
+    function parsePath(path44) {
       const parts = [];
       let current = "";
       let inBrackets = false;
       let inQuotes = false;
       let quoteChar = "";
-      for (let i3 = 0; i3 < path43.length; i3++) {
-        const char = path43[i3];
+      for (let i3 = 0; i3 < path44.length; i3++) {
+        const char = path44[i3];
         if (!inBrackets && char === ".") {
           if (current) {
             parts.push(current);
@@ -51616,10 +51643,10 @@ var require_redact = __commonJS({
       return current;
     }
     function redactPaths(obj, paths, censor, remove = false) {
-      for (const path43 of paths) {
-        const parts = parsePath(path43);
+      for (const path44 of paths) {
+        const parts = parsePath(path44);
         if (parts.includes("*")) {
-          redactWildcardPath(obj, parts, censor, path43, remove);
+          redactWildcardPath(obj, parts, censor, path44, remove);
         } else {
           if (remove) {
             removeKey(obj, parts);
@@ -51704,8 +51731,8 @@ var require_redact = __commonJS({
           }
         } else {
           if (afterWildcard.includes("*")) {
-            const wrappedCensor = typeof censor === "function" ? (value, path43) => {
-              const fullPath = [...pathArray.slice(0, pathLength), ...path43];
+            const wrappedCensor = typeof censor === "function" ? (value, path44) => {
+              const fullPath = [...pathArray.slice(0, pathLength), ...path44];
               return censor(value, fullPath);
             } : censor;
             redactWildcardPath(current, afterWildcard, wrappedCensor, originalPath, remove);
@@ -51740,8 +51767,8 @@ var require_redact = __commonJS({
         return null;
       }
       const pathStructure = /* @__PURE__ */ new Map();
-      for (const path43 of pathsToClone) {
-        const parts = parsePath(path43);
+      for (const path44 of pathsToClone) {
+        const parts = parsePath(path44);
         let current = pathStructure;
         for (let i3 = 0; i3 < parts.length; i3++) {
           const part = parts[i3];
@@ -51793,24 +51820,24 @@ var require_redact = __commonJS({
       }
       return cloneSelectively(obj, pathStructure);
     }
-    function validatePath(path43) {
-      if (typeof path43 !== "string") {
+    function validatePath(path44) {
+      if (typeof path44 !== "string") {
         throw new Error("Paths must be (non-empty) strings");
       }
-      if (path43 === "") {
+      if (path44 === "") {
         throw new Error("Invalid redaction path ()");
       }
-      if (path43.includes("..")) {
-        throw new Error(`Invalid redaction path (${path43})`);
+      if (path44.includes("..")) {
+        throw new Error(`Invalid redaction path (${path44})`);
       }
-      if (path43.includes(",")) {
-        throw new Error(`Invalid redaction path (${path43})`);
+      if (path44.includes(",")) {
+        throw new Error(`Invalid redaction path (${path44})`);
       }
       let bracketCount = 0;
       let inQuotes = false;
       let quoteChar = "";
-      for (let i3 = 0; i3 < path43.length; i3++) {
-        const char = path43[i3];
+      for (let i3 = 0; i3 < path44.length; i3++) {
+        const char = path44[i3];
         if ((char === '"' || char === "'") && bracketCount > 0) {
           if (!inQuotes) {
             inQuotes = true;
@@ -51824,20 +51851,20 @@ var require_redact = __commonJS({
         } else if (char === "]" && !inQuotes) {
           bracketCount--;
           if (bracketCount < 0) {
-            throw new Error(`Invalid redaction path (${path43})`);
+            throw new Error(`Invalid redaction path (${path44})`);
           }
         }
       }
       if (bracketCount !== 0) {
-        throw new Error(`Invalid redaction path (${path43})`);
+        throw new Error(`Invalid redaction path (${path44})`);
       }
     }
     function validatePaths(paths) {
       if (!Array.isArray(paths)) {
         throw new TypeError("paths must be an array");
       }
-      for (const path43 of paths) {
-        validatePath(path43);
+      for (const path44 of paths) {
+        validatePath(path44);
       }
     }
     function slowRedact(options = {}) {
@@ -52005,8 +52032,8 @@ var require_redaction = __commonJS({
         if (shape[k2] === null) {
           o[k2] = (value) => topCensor(value, [k2]);
         } else {
-          const wrappedCensor = typeof censor === "function" ? (value, path43) => {
-            return censor(value, [k2, ...path43]);
+          const wrappedCensor = typeof censor === "function" ? (value, path44) => {
+            return censor(value, [k2, ...path44]);
           } : censor;
           o[k2] = Redact({
             paths: shape[k2],
@@ -52224,10 +52251,10 @@ var require_atomic_sleep = __commonJS({
 var require_sonic_boom = __commonJS({
   "node_modules/sonic-boom/index.js"(exports2, module2) {
     "use strict";
-    var fs50 = require("fs");
+    var fs51 = require("fs");
     var EventEmitter4 = require("events");
     var inherits = require("util").inherits;
-    var path43 = require("path");
+    var path44 = require("path");
     var sleep2 = require_atomic_sleep();
     var assert = require("assert");
     var BUSY_WRITE_TIMEOUT = 100;
@@ -52281,20 +52308,20 @@ var require_sonic_boom = __commonJS({
       const mode = sonic.mode;
       if (sonic.sync) {
         try {
-          if (sonic.mkdir) fs50.mkdirSync(path43.dirname(file), { recursive: true });
-          const fd2 = fs50.openSync(file, flags, mode);
+          if (sonic.mkdir) fs51.mkdirSync(path44.dirname(file), { recursive: true });
+          const fd2 = fs51.openSync(file, flags, mode);
           fileOpened(null, fd2);
         } catch (err2) {
           fileOpened(err2);
           throw err2;
         }
       } else if (sonic.mkdir) {
-        fs50.mkdir(path43.dirname(file), { recursive: true }, (err2) => {
+        fs51.mkdir(path44.dirname(file), { recursive: true }, (err2) => {
           if (err2) return fileOpened(err2);
-          fs50.open(file, flags, mode, fileOpened);
+          fs51.open(file, flags, mode, fileOpened);
         });
       } else {
-        fs50.open(file, flags, mode, fileOpened);
+        fs51.open(file, flags, mode, fileOpened);
       }
     }
     function SonicBoom(opts) {
@@ -52335,8 +52362,8 @@ var require_sonic_boom = __commonJS({
         this.flush = flushBuffer;
         this.flushSync = flushBufferSync;
         this._actualWrite = actualWriteBuffer;
-        fsWriteSync = () => fs50.writeSync(this.fd, this._writingBuf);
-        fsWrite = () => fs50.write(this.fd, this._writingBuf, this.release);
+        fsWriteSync = () => fs51.writeSync(this.fd, this._writingBuf);
+        fsWrite = () => fs51.write(this.fd, this._writingBuf, this.release);
       } else if (contentMode === void 0 || contentMode === kContentModeUtf8) {
         this._writingBuf = "";
         this.write = write2;
@@ -52345,15 +52372,15 @@ var require_sonic_boom = __commonJS({
         this._actualWrite = actualWrite;
         fsWriteSync = () => {
           if (Buffer.isBuffer(this._writingBuf)) {
-            return fs50.writeSync(this.fd, this._writingBuf);
+            return fs51.writeSync(this.fd, this._writingBuf);
           }
-          return fs50.writeSync(this.fd, this._writingBuf, "utf8");
+          return fs51.writeSync(this.fd, this._writingBuf, "utf8");
         };
         fsWrite = () => {
           if (Buffer.isBuffer(this._writingBuf)) {
-            return fs50.write(this.fd, this._writingBuf, this.release);
+            return fs51.write(this.fd, this._writingBuf, this.release);
           }
-          return fs50.write(this.fd, this._writingBuf, "utf8", this.release);
+          return fs51.write(this.fd, this._writingBuf, "utf8", this.release);
         };
       } else {
         throw new Error(`SonicBoom supports "${kContentModeUtf8}" and "${kContentModeBuffer}", but passed ${contentMode}`);
@@ -52410,7 +52437,7 @@ var require_sonic_boom = __commonJS({
           }
         }
         if (this._fsync) {
-          fs50.fsyncSync(this.fd);
+          fs51.fsyncSync(this.fd);
         }
         const len = this._len;
         if (this._reopening) {
@@ -52524,7 +52551,7 @@ var require_sonic_boom = __commonJS({
       const onDrain = () => {
         if (!this._fsync) {
           try {
-            fs50.fsync(this.fd, (err2) => {
+            fs51.fsync(this.fd, (err2) => {
               this._flushPending = false;
               cb(err2);
             });
@@ -52626,7 +52653,7 @@ var require_sonic_boom = __commonJS({
       const fd2 = this.fd;
       this.once("ready", () => {
         if (fd2 !== this.fd) {
-          fs50.close(fd2, (err2) => {
+          fs51.close(fd2, (err2) => {
             if (err2) {
               return this.emit("error", err2);
             }
@@ -52675,7 +52702,7 @@ var require_sonic_boom = __commonJS({
           buf = this._bufs[0];
         }
         try {
-          const n = Buffer.isBuffer(buf) ? fs50.writeSync(this.fd, buf) : fs50.writeSync(this.fd, buf, "utf8");
+          const n = Buffer.isBuffer(buf) ? fs51.writeSync(this.fd, buf) : fs51.writeSync(this.fd, buf, "utf8");
           const releasedBufObj = releaseWritingBuf(buf, this._len, n);
           buf = releasedBufObj.writingBuf;
           this._len = releasedBufObj.len;
@@ -52691,7 +52718,7 @@ var require_sonic_boom = __commonJS({
         }
       }
       try {
-        fs50.fsyncSync(this.fd);
+        fs51.fsyncSync(this.fd);
       } catch {
       }
     }
@@ -52712,7 +52739,7 @@ var require_sonic_boom = __commonJS({
           buf = mergeBuf(this._bufs[0], this._lens[0]);
         }
         try {
-          const n = fs50.writeSync(this.fd, buf);
+          const n = fs51.writeSync(this.fd, buf);
           buf = buf.subarray(n);
           this._len = Math.max(this._len - n, 0);
           if (buf.length <= 0) {
@@ -52740,13 +52767,13 @@ var require_sonic_boom = __commonJS({
       this._writingBuf = this._writingBuf.length ? this._writingBuf : this._bufs.shift() || "";
       if (this.sync) {
         try {
-          const written = Buffer.isBuffer(this._writingBuf) ? fs50.writeSync(this.fd, this._writingBuf) : fs50.writeSync(this.fd, this._writingBuf, "utf8");
+          const written = Buffer.isBuffer(this._writingBuf) ? fs51.writeSync(this.fd, this._writingBuf) : fs51.writeSync(this.fd, this._writingBuf, "utf8");
           release2(null, written);
         } catch (err2) {
           release2(err2);
         }
       } else {
-        fs50.write(this.fd, this._writingBuf, release2);
+        fs51.write(this.fd, this._writingBuf, release2);
       }
     }
     function actualWriteBuffer() {
@@ -52755,7 +52782,7 @@ var require_sonic_boom = __commonJS({
       this._writingBuf = this._writingBuf.length ? this._writingBuf : mergeBuf(this._bufs.shift(), this._lens.shift());
       if (this.sync) {
         try {
-          const written = fs50.writeSync(this.fd, this._writingBuf);
+          const written = fs51.writeSync(this.fd, this._writingBuf);
           release2(null, written);
         } catch (err2) {
           release2(err2);
@@ -52764,7 +52791,7 @@ var require_sonic_boom = __commonJS({
         if (kCopyBuffer) {
           this._writingBuf = Buffer.from(this._writingBuf);
         }
-        fs50.write(this.fd, this._writingBuf, release2);
+        fs51.write(this.fd, this._writingBuf, release2);
       }
     }
     function actualClose(sonic) {
@@ -52780,12 +52807,12 @@ var require_sonic_boom = __commonJS({
       sonic._lens = [];
       assert(typeof sonic.fd === "number", `sonic.fd must be a number, got ${typeof sonic.fd}`);
       try {
-        fs50.fsync(sonic.fd, closeWrapped);
+        fs51.fsync(sonic.fd, closeWrapped);
       } catch {
       }
       function closeWrapped() {
         if (sonic.fd !== 1 && sonic.fd !== 2) {
-          fs50.close(sonic.fd, done);
+          fs51.close(sonic.fd, done);
         } else {
           done();
         }
@@ -55538,8 +55565,8 @@ var require_redaction2 = __commonJS({
         if (shape[k2] === null) {
           o[k2] = (value) => topCensor(value, [k2]);
         } else {
-          const wrappedCensor = typeof censor === "function" ? (value, path43) => {
-            return censor(value, [k2, ...path43]);
+          const wrappedCensor = typeof censor === "function" ? (value, path44) => {
+            return censor(value, [k2, ...path44]);
           } : censor;
           o[k2] = Redact({
             paths: shape[k2],
@@ -56382,15 +56409,15 @@ var require_transport2 = __commonJS({
       if (!unquoted) {
         return false;
       }
-      let path43 = unquoted;
-      if (path43.startsWith("file://")) {
+      let path44 = unquoted;
+      if (path44.startsWith("file://")) {
         try {
-          path43 = fileURLToPath2(path43);
+          path44 = fileURLToPath2(path44);
         } catch {
           return false;
         }
       }
-      return isAbsolute(path43) && !existsSync(path43);
+      return isAbsolute(path44) && !existsSync(path44);
     }
     function stripQuotes(value) {
       const first = value[0];
@@ -64517,31 +64544,31 @@ var require_node_domexception = __commonJS({
 });
 
 // node_modules/fetch-blob/from.js
-var import_node_fs10, import_node_path8, import_node_domexception, stat2, blobFromSync, blobFrom, fileFrom, fileFromSync, fromBlob2, fromFile2, BlobDataItem;
+var import_node_fs11, import_node_path9, import_node_domexception, stat2, blobFromSync, blobFrom, fileFrom, fileFromSync, fromBlob2, fromFile2, BlobDataItem;
 var init_from = __esm({
   "node_modules/fetch-blob/from.js"() {
-    import_node_fs10 = require("node:fs");
-    import_node_path8 = require("node:path");
+    import_node_fs11 = require("node:fs");
+    import_node_path9 = require("node:path");
     import_node_domexception = __toESM(require_node_domexception(), 1);
     init_file();
     init_fetch_blob();
-    ({ stat: stat2 } = import_node_fs10.promises);
-    blobFromSync = (path43, type) => fromBlob2((0, import_node_fs10.statSync)(path43), path43, type);
-    blobFrom = (path43, type) => stat2(path43).then((stat4) => fromBlob2(stat4, path43, type));
-    fileFrom = (path43, type) => stat2(path43).then((stat4) => fromFile2(stat4, path43, type));
-    fileFromSync = (path43, type) => fromFile2((0, import_node_fs10.statSync)(path43), path43, type);
-    fromBlob2 = (stat4, path43, type = "") => new fetch_blob_default([new BlobDataItem({
-      path: path43,
+    ({ stat: stat2 } = import_node_fs11.promises);
+    blobFromSync = (path44, type) => fromBlob2((0, import_node_fs11.statSync)(path44), path44, type);
+    blobFrom = (path44, type) => stat2(path44).then((stat4) => fromBlob2(stat4, path44, type));
+    fileFrom = (path44, type) => stat2(path44).then((stat4) => fromFile2(stat4, path44, type));
+    fileFromSync = (path44, type) => fromFile2((0, import_node_fs11.statSync)(path44), path44, type);
+    fromBlob2 = (stat4, path44, type = "") => new fetch_blob_default([new BlobDataItem({
+      path: path44,
       size: stat4.size,
       lastModified: stat4.mtimeMs,
       start: 0
     })], { type });
-    fromFile2 = (stat4, path43, type = "") => new file_default([new BlobDataItem({
-      path: path43,
+    fromFile2 = (stat4, path44, type = "") => new file_default([new BlobDataItem({
+      path: path44,
       size: stat4.size,
       lastModified: stat4.mtimeMs,
       start: 0
-    })], (0, import_node_path8.basename)(path43), { type, lastModified: stat4.mtimeMs });
+    })], (0, import_node_path9.basename)(path44), { type, lastModified: stat4.mtimeMs });
     BlobDataItem = class _BlobDataItem {
       #path;
       #start;
@@ -64568,7 +64595,7 @@ var init_from = __esm({
         if (mtimeMs > this.lastModified) {
           throw new import_node_domexception.default("The requested file could not be read, typically due to permission problems that have occurred after a reference to a file was acquired.", "NotReadableError");
         }
-        yield* (0, import_node_fs10.createReadStream)(this.#path, {
+        yield* (0, import_node_fs11.createReadStream)(this.#path, {
           start: this.#start,
           end: this.#start + this.size - 1
         });
@@ -69386,22 +69413,22 @@ var require_crypto3 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.NodeCrypto = void 0;
-    var crypto29 = require("crypto");
+    var crypto32 = require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto29.createHash("sha256").update(str).digest("base64");
+        return crypto32.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto29.randomBytes(count).toString("base64");
+        return crypto32.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto29.createVerify("RSA-SHA256");
+        const verifier = crypto32.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto29.createSign("RSA-SHA256");
+        const signer = crypto32.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -69419,7 +69446,7 @@ var require_crypto3 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto29.createHash("sha256").update(str).digest("hex");
+        return crypto32.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -69431,7 +69458,7 @@ var require_crypto3 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer2(key);
-        return toArrayBuffer(crypto29.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto32.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports2.NodeCrypto = NodeCrypto;
@@ -69662,9 +69689,9 @@ var require_util2 = __commonJS({
     exports2.removeUndefinedValuesInObject = removeUndefinedValuesInObject;
     exports2.isValidFile = isValidFile;
     exports2.getWellKnownCertificateConfigFileLocation = getWellKnownCertificateConfigFileLocation;
-    var fs50 = require("fs");
+    var fs51 = require("fs");
     var os5 = require("os");
-    var path43 = require("path");
+    var path44 = require("path");
     var WELL_KNOWN_CERTIFICATE_CONFIG_FILE = "certificate_config.json";
     var CLOUDSDK_CONFIG_DIRECTORY = "gcloud";
     function snakeToCamel(str) {
@@ -69750,15 +69777,15 @@ var require_util2 = __commonJS({
     }
     async function isValidFile(filePath) {
       try {
-        const stats = await fs50.promises.lstat(filePath);
+        const stats = await fs51.promises.lstat(filePath);
         return stats.isFile();
       } catch (e2) {
         return false;
       }
     }
     function getWellKnownCertificateConfigFileLocation() {
-      const configDir = process.env.CLOUDSDK_CONFIG || (_isWindows() ? path43.join(process.env.APPDATA || "", CLOUDSDK_CONFIG_DIRECTORY) : path43.join(process.env.HOME || "", ".config", CLOUDSDK_CONFIG_DIRECTORY));
-      return path43.join(configDir, WELL_KNOWN_CERTIFICATE_CONFIG_FILE);
+      const configDir = process.env.CLOUDSDK_CONFIG || (_isWindows() ? path44.join(process.env.APPDATA || "", CLOUDSDK_CONFIG_DIRECTORY) : path44.join(process.env.HOME || "", ".config", CLOUDSDK_CONFIG_DIRECTORY));
+      return path44.join(configDir, WELL_KNOWN_CERTIFICATE_CONFIG_FILE);
     }
     function _isWindows() {
       return os5.platform().startsWith("win");
@@ -70286,10 +70313,10 @@ var require_oauth2client = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto29 = (0, crypto_1.createCrypto)();
-        const randomString = crypto29.randomBytesBase64(96);
+        const crypto32 = (0, crypto_1.createCrypto)();
+        const randomString = crypto32.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto29.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto32.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -70730,7 +70757,7 @@ var require_oauth2client = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto29 = (0, crypto_1.createCrypto)();
+        const crypto32 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -70743,7 +70770,7 @@ var require_oauth2client = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto29.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto32.decodeBase64StringUtf8(segments[0]));
         } catch (err2) {
           if (err2 instanceof Error) {
             err2.message = `Can't parse token envelope: ${segments[0]}': ${err2.message}`;
@@ -70754,7 +70781,7 @@ var require_oauth2client = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto29.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto32.decodeBase64StringUtf8(segments[1]));
         } catch (err2) {
           if (err2 instanceof Error) {
             err2.message = `Can't parse token payload '${segments[0]}`;
@@ -70771,7 +70798,7 @@ var require_oauth2client = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto29.verify(cert, signed, signature);
+        const verified = await crypto32.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -71146,14 +71173,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports2, module2) {
     var Buffer4 = require_safe_buffer().Buffer;
-    var crypto29 = require("crypto");
+    var crypto32 = require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util = require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto29.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto32.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -71243,17 +71270,17 @@ var require_jwa = __commonJS({
       return function sign(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto29.createHmac("sha" + bits2, secret);
+        var hmac = crypto32.createHmac("sha" + bits2, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase64(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual2 = "timingSafeEqual" in crypto29 ? function timingSafeEqual3(a, b) {
+    var timingSafeEqual2 = "timingSafeEqual" in crypto32 ? function timingSafeEqual3(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto29.timingSafeEqual(a, b);
+      return crypto32.timingSafeEqual(a, b);
     } : function timingSafeEqual3(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -71270,7 +71297,7 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto29.createSign("RSA-SHA" + bits2);
+        var signer = crypto32.createSign("RSA-SHA" + bits2);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig);
       };
@@ -71280,7 +71307,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto29.createVerify("RSA-SHA" + bits2);
+        var verifier = crypto32.createVerify("RSA-SHA" + bits2);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -71289,11 +71316,11 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto29.createSign("RSA-SHA" + bits2);
+        var signer = crypto32.createSign("RSA-SHA" + bits2);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto29.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto29.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto32.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto32.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig);
       };
@@ -71303,12 +71330,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto29.createVerify("RSA-SHA" + bits2);
+        var verifier = crypto32.createVerify("RSA-SHA" + bits2);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto29.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto29.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto32.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto32.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -71704,11 +71731,11 @@ var require_getCredentials = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.getCredentials = getCredentials;
-    var path43 = require("path");
-    var fs50 = require("fs");
+    var path44 = require("path");
+    var fs51 = require("fs");
     var util_1 = require("util");
     var errorWithCode_1 = require_errorWithCode();
-    var readFile2 = fs50.readFile ? (0, util_1.promisify)(fs50.readFile) : async () => {
+    var readFile2 = fs51.readFile ? (0, util_1.promisify)(fs51.readFile) : async () => {
       throw new errorWithCode_1.ErrorWithCode("use key rather than keyFile.", "MISSING_CREDENTIALS");
     };
     var ExtensionFiles;
@@ -71776,7 +71803,7 @@ var require_getCredentials = __commonJS({
        * @returns An instance of a class that implements ICredentialsProvider.
        */
       static create(keyFilePath) {
-        const keyFileExtension = path43.extname(keyFilePath);
+        const keyFileExtension = path44.extname(keyFilePath);
         switch (keyFileExtension) {
           case ExtensionFiles.JSON:
             return new JsonCredentialsProvider(keyFilePath);
@@ -73385,12 +73412,12 @@ var require_filesubjecttokensupplier = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.FileSubjectTokenSupplier = void 0;
     var util_1 = require("util");
-    var fs50 = require("fs");
-    var readFile2 = (0, util_1.promisify)(fs50.readFile ?? (() => {
+    var fs51 = require("fs");
+    var readFile2 = (0, util_1.promisify)(fs51.readFile ?? (() => {
     }));
-    var realpath = (0, util_1.promisify)(fs50.realpath ?? (() => {
+    var realpath = (0, util_1.promisify)(fs51.realpath ?? (() => {
     }));
-    var lstat = (0, util_1.promisify)(fs50.lstat ?? (() => {
+    var lstat = (0, util_1.promisify)(fs51.lstat ?? (() => {
     }));
     var FileSubjectTokenSupplier = class {
       filePath;
@@ -73508,7 +73535,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.CertificateSubjectTokenSupplier = exports2.InvalidConfigurationError = exports2.CertificateSourceUnavailableError = exports2.CERTIFICATE_CONFIGURATION_ENV_VARIABLE = void 0;
     var util_1 = require_util2();
-    var fs50 = require("fs");
+    var fs51 = require("fs");
     var crypto_1 = require("crypto");
     var https3 = require("https");
     exports2.CERTIFICATE_CONFIGURATION_ENV_VARIABLE = "GOOGLE_API_CERTIFICATE_CONFIG";
@@ -73602,7 +73629,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
         const configPath = this.certificateConfigPath;
         let fileContents;
         try {
-          fileContents = await fs50.promises.readFile(configPath, "utf8");
+          fileContents = await fs51.promises.readFile(configPath, "utf8");
         } catch (err2) {
           throw new CertificateSourceUnavailableError(`Failed to read certificate config file at: ${configPath}`);
         }
@@ -73627,14 +73654,14 @@ var require_certificatesubjecttokensupplier = __commonJS({
       async #getKeyAndCert(certPath, keyPath) {
         let cert, key;
         try {
-          cert = await fs50.promises.readFile(certPath);
+          cert = await fs51.promises.readFile(certPath);
           new crypto_1.X509Certificate(cert);
         } catch (err2) {
           const message = err2 instanceof Error ? err2.message : String(err2);
           throw new CertificateSourceUnavailableError(`Failed to read certificate file at ${certPath}: ${message}`);
         }
         try {
-          key = await fs50.promises.readFile(keyPath);
+          key = await fs51.promises.readFile(keyPath);
           (0, crypto_1.createPrivateKey)(key);
         } catch (err2) {
           const message = err2 instanceof Error ? err2.message : String(err2);
@@ -73653,7 +73680,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
           return JSON.stringify([leafCert.raw.toString("base64")]);
         }
         try {
-          const chainPems = await fs50.promises.readFile(this.trustChainPath, "utf8");
+          const chainPems = await fs51.promises.readFile(this.trustChainPath, "utf8");
           const pemBlocks = chainPems.match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
           const chainCerts = pemBlocks.map((pem, index) => {
             try {
@@ -73884,14 +73911,14 @@ var require_awsrequestsigner = __commonJS({
       }
     };
     exports2.AwsRequestSigner = AwsRequestSigner;
-    async function sign(crypto29, key, msg) {
-      return await crypto29.signWithHmacSha256(key, msg);
+    async function sign(crypto32, key, msg) {
+      return await crypto32.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto29, key, dateStamp, region, serviceName) {
-      const kDate = await sign(crypto29, `AWS4${key}`, dateStamp);
-      const kRegion = await sign(crypto29, kDate, region);
-      const kService = await sign(crypto29, kRegion, serviceName);
-      const kSigning = await sign(crypto29, kService, "aws4_request");
+    async function getSigningKey(crypto32, key, dateStamp, region, serviceName) {
+      const kDate = await sign(crypto32, `AWS4${key}`, dateStamp);
+      const kRegion = await sign(crypto32, kDate, region);
+      const kService = await sign(crypto32, kRegion, serviceName);
+      const kSigning = await sign(crypto32, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -74355,7 +74382,7 @@ var require_pluggable_auth_handler = __commonJS({
     exports2.PluggableAuthHandler = exports2.ExecutableError = void 0;
     var executable_response_1 = require_executable_response();
     var childProcess = require("child_process");
-    var fs50 = require("fs");
+    var fs51 = require("fs");
     var ExecutableError = class extends Error {
       /**
        * The exit code returned by the executable.
@@ -74440,14 +74467,14 @@ var require_pluggable_auth_handler = __commonJS({
         }
         let filePath;
         try {
-          filePath = await fs50.promises.realpath(this.outputFile);
+          filePath = await fs51.promises.realpath(this.outputFile);
         } catch {
           return void 0;
         }
-        if (!(await fs50.promises.lstat(filePath)).isFile()) {
+        if (!(await fs51.promises.lstat(filePath)).isFile()) {
           return void 0;
         }
-        const responseString = await fs50.promises.readFile(filePath, {
+        const responseString = await fs51.promises.readFile(filePath, {
           encoding: "utf8"
         });
         if (responseString === "") {
@@ -74857,8 +74884,8 @@ var require_gdchclient = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GdchClient = exports2.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto29 = require("crypto");
-    var fs50 = require("fs");
+    var crypto32 = require("crypto");
+    var fs51 = require("fs");
     var https3 = require("https");
     var oauth2client_1 = require_oauth2client();
     var DEFAULT_LIFETIME_IN_SECONDS = 3600;
@@ -75048,7 +75075,7 @@ var require_gdchclient = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto29.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto32.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -75081,7 +75108,7 @@ var require_gdchclient = __commonJS({
         const currentPath = this.caCertPath;
         this.caAgentPromise = (async () => {
           try {
-            const ca = await fs50.promises.readFile(currentPath);
+            const ca = await fs51.promises.readFile(currentPath);
             return new https3.Agent({ ca });
           } catch (err2) {
             if (this.cachedCaCertPath === currentPath) {
@@ -75141,11 +75168,11 @@ var require_googleauth = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GoogleAuth = exports2.GoogleAuthExceptionMessages = void 0;
     var child_process_1 = require("child_process");
-    var fs50 = require("fs");
+    var fs51 = require("fs");
     var gaxios_1 = require_src5();
     var gcpMetadata = require_src7();
     var os5 = require("os");
-    var path43 = require("path");
+    var path44 = require("path");
     var crypto_1 = require_crypto4();
     var computeclient_1 = require_computeclient();
     var idtokenclient_1 = require_idtokenclient();
@@ -75430,20 +75457,20 @@ var require_googleauth = __commonJS({
         if (!configDir) {
           if (this._isWindows()) {
             if (process.env["APPDATA"]) {
-              configDir = path43.join(process.env["APPDATA"], "gcloud");
+              configDir = path44.join(process.env["APPDATA"], "gcloud");
             }
           } else {
             const home = process.env["HOME"];
             if (home) {
-              configDir = path43.join(home, ".config", "gcloud");
+              configDir = path44.join(home, ".config", "gcloud");
             }
           }
         }
         if (!configDir) {
           return null;
         }
-        const location = path43.join(configDir, "application_default_credentials.json");
-        if (!fs50.existsSync(location)) {
+        const location = path44.join(configDir, "application_default_credentials.json");
+        if (!fs51.existsSync(location)) {
           return null;
         }
         const client = await this._getApplicationCredentialsFromFilePath(location, options);
@@ -75460,8 +75487,8 @@ var require_googleauth = __commonJS({
           throw new Error("The file path is invalid.");
         }
         try {
-          filePath = fs50.realpathSync(filePath);
-          if (!fs50.lstatSync(filePath).isFile()) {
+          filePath = fs51.realpathSync(filePath);
+          if (!fs51.lstatSync(filePath).isFile()) {
             throw new Error();
           }
         } catch (err2) {
@@ -75470,7 +75497,7 @@ var require_googleauth = __commonJS({
           }
           throw err2;
         }
-        const readStream = fs50.createReadStream(filePath);
+        const readStream = fs51.createReadStream(filePath);
         return this.fromStream(readStream, options);
       }
       /**
@@ -75797,8 +75824,8 @@ var require_googleauth = __commonJS({
         if (this.jsonContent) {
           return this._cacheClientFromJSON(this.jsonContent, this.clientOptions);
         } else if (this.keyFilename) {
-          const filePath = path43.resolve(this.keyFilename);
-          const stream = fs50.createReadStream(filePath);
+          const filePath = path44.resolve(this.keyFilename);
+          const stream = fs51.createReadStream(filePath);
           return await this.fromStreamAsync(stream, this.clientOptions);
         } else if (this.apiKey) {
           const client = await this.fromAPIKey(this.apiKey, this.clientOptions);
@@ -75911,24 +75938,24 @@ var require_googleauth = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto29 = (0, crypto_1.createCrypto)();
+        const crypto32 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign = await crypto29.sign(client.key, data);
+          const sign = await crypto32.sign(client.key, data);
           return sign;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto29, creds.client_email, data, endpoint);
+        return this.signBlob(crypto32, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto29, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto32, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto29.encodeBase64StringUtf8(data)
+            payload: crypto32.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -77885,10 +77912,10 @@ var require_segments = __commonJS({
       const segs = getSegmentsFromString(data, Utils.isKanjiModeEnabled());
       const nodes = buildNodes(segs);
       const graph = buildGraph(nodes, version2);
-      const path43 = dijkstra.find_path(graph.map, "start", "end");
+      const path44 = dijkstra.find_path(graph.map, "start", "end");
       const optimizedSegs = [];
-      for (let i3 = 1; i3 < path43.length - 1; i3++) {
-        optimizedSegs.push(graph.table[path43[i3]].node);
+      for (let i3 = 1; i3 < path44.length - 1; i3++) {
+        optimizedSegs.push(graph.table[path44[i3]].node);
       }
       return exports2.fromArray(mergeSegments(optimizedSegs));
     };
@@ -80324,7 +80351,7 @@ var require_utils5 = __commonJS({
 // node_modules/qrcode/lib/renderer/png.js
 var require_png2 = __commonJS({
   "node_modules/qrcode/lib/renderer/png.js"(exports2) {
-    var fs50 = require("fs");
+    var fs51 = require("fs");
     var PNG = require_png().PNG;
     var Utils = require_utils5();
     exports2.render = function render(qrData, options) {
@@ -80365,7 +80392,7 @@ var require_png2 = __commonJS({
       });
       png.pack();
     };
-    exports2.renderToFile = function renderToFile(path43, qrData, options, cb) {
+    exports2.renderToFile = function renderToFile(path44, qrData, options, cb) {
       if (typeof cb === "undefined") {
         cb = options;
         options = void 0;
@@ -80376,7 +80403,7 @@ var require_png2 = __commonJS({
         called = true;
         cb.apply(null, args);
       };
-      const stream = fs50.createWriteStream(path43);
+      const stream = fs51.createWriteStream(path44);
       stream.on("error", done);
       stream.on("close", done);
       exports2.renderToFileStream(stream, qrData, options);
@@ -80438,14 +80465,14 @@ var require_utf82 = __commonJS({
       }
       return output;
     };
-    exports2.renderToFile = function renderToFile(path43, qrData, options, cb) {
+    exports2.renderToFile = function renderToFile(path44, qrData, options, cb) {
       if (typeof cb === "undefined") {
         cb = options;
         options = void 0;
       }
-      const fs50 = require("fs");
+      const fs51 = require("fs");
       const utf8 = exports2.render(qrData, options);
-      fs50.writeFile(path43, utf8, cb);
+      fs51.writeFile(path44, utf8, cb);
     };
   }
 });
@@ -80566,7 +80593,7 @@ var require_svg_tag = __commonJS({
       return str;
     }
     function qrToPath(data, size, margin) {
-      let path43 = "";
+      let path44 = "";
       let moveBy = 0;
       let newRow = false;
       let lineLength = 0;
@@ -80577,19 +80604,19 @@ var require_svg_tag = __commonJS({
         if (data[i3]) {
           lineLength++;
           if (!(i3 > 0 && col > 0 && data[i3 - 1])) {
-            path43 += newRow ? svgCmd("M", col + margin, 0.5 + row + margin) : svgCmd("m", moveBy, 0);
+            path44 += newRow ? svgCmd("M", col + margin, 0.5 + row + margin) : svgCmd("m", moveBy, 0);
             moveBy = 0;
             newRow = false;
           }
           if (!(col + 1 < size && data[i3 + 1])) {
-            path43 += svgCmd("h", lineLength);
+            path44 += svgCmd("h", lineLength);
             lineLength = 0;
           }
         } else {
           moveBy++;
         }
       }
-      return path43;
+      return path44;
     }
     exports2.render = function render(qrData, options, cb) {
       const opts = Utils.getOptions(options);
@@ -80597,10 +80624,10 @@ var require_svg_tag = __commonJS({
       const data = qrData.modules.data;
       const qrcodesize = size + opts.margin * 2;
       const bg = !opts.color.light.a ? "" : "<path " + getColorAttrib(opts.color.light, "fill") + ' d="M0 0h' + qrcodesize + "v" + qrcodesize + 'H0z"/>';
-      const path43 = "<path " + getColorAttrib(opts.color.dark, "stroke") + ' d="' + qrToPath(data, size, opts.margin) + '"/>';
+      const path44 = "<path " + getColorAttrib(opts.color.dark, "stroke") + ' d="' + qrToPath(data, size, opts.margin) + '"/>';
       const viewBox = 'viewBox="0 0 ' + qrcodesize + " " + qrcodesize + '"';
       const width = !opts.width ? "" : 'width="' + opts.width + '" height="' + opts.width + '" ';
-      const svgTag = '<svg xmlns="http://www.w3.org/2000/svg" ' + width + viewBox + ' shape-rendering="crispEdges">' + bg + path43 + "</svg>\n";
+      const svgTag = '<svg xmlns="http://www.w3.org/2000/svg" ' + width + viewBox + ' shape-rendering="crispEdges">' + bg + path44 + "</svg>\n";
       if (typeof cb === "function") {
         cb(null, svgTag);
       }
@@ -80614,15 +80641,15 @@ var require_svg = __commonJS({
   "node_modules/qrcode/lib/renderer/svg.js"(exports2) {
     var svgTagRenderer = require_svg_tag();
     exports2.render = svgTagRenderer.render;
-    exports2.renderToFile = function renderToFile(path43, qrData, options, cb) {
+    exports2.renderToFile = function renderToFile(path44, qrData, options, cb) {
       if (typeof cb === "undefined") {
         cb = options;
         options = void 0;
       }
-      const fs50 = require("fs");
+      const fs51 = require("fs");
       const svgTag = exports2.render(qrData, options);
       const xmlStr = '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">' + svgTag;
-      fs50.writeFile(path43, xmlStr, cb);
+      fs51.writeFile(path44, xmlStr, cb);
     };
   }
 });
@@ -80780,8 +80807,8 @@ var require_server = __commonJS({
         cb
       };
     }
-    function getTypeFromFilename(path43) {
-      return path43.slice((path43.lastIndexOf(".") - 1 >>> 0) + 2).toLowerCase();
+    function getTypeFromFilename(path44) {
+      return path44.slice((path44.lastIndexOf(".") - 1 >>> 0) + 2).toLowerCase();
     }
     function getRendererFromType(type) {
       switch (type) {
@@ -80845,17 +80872,17 @@ var require_server = __commonJS({
       const renderer = getRendererFromType(params.opts.type);
       return render(renderer.renderToBuffer, text, params);
     };
-    exports2.toFile = function toFile(path43, text, opts, cb) {
-      if (typeof path43 !== "string" || !(typeof text === "string" || typeof text === "object")) {
+    exports2.toFile = function toFile(path44, text, opts, cb) {
+      if (typeof path44 !== "string" || !(typeof text === "string" || typeof text === "object")) {
         throw new Error("Invalid argument");
       }
       if (arguments.length < 3 && !canPromise()) {
         throw new Error("Too few arguments provided");
       }
       const params = checkParams(text, opts, cb);
-      const type = params.opts.type || getTypeFromFilename(path43);
+      const type = params.opts.type || getTypeFromFilename(path44);
       const renderer = getRendererFromType(type);
-      const renderToFile = renderer.renderToFile.bind(null, path43);
+      const renderToFile = renderer.renderToFile.bind(null, path44);
       return render(renderToFile, text, params);
     };
     exports2.toFileStream = function toFileStream(stream, text, opts) {
@@ -97514,14 +97541,14 @@ var require_svgPath = __commonJS({
       ["Z", 0],
       ["z", 0]
     ]);
-    var parse2 = function(path43) {
+    var parse2 = function(path44) {
       var cmd;
       var ret = [];
       var args = [];
       var curArg = "";
       var foundDecimal = false;
       var params = 0;
-      for (var _i = 0, path_1 = path43; _i < path_1.length; _i++) {
+      for (var _i = 0, path_1 = path44; _i < path_1.length; _i++) {
         var c = path_1[_i];
         if (parameters.has(c)) {
           params = parameters.get(c);
@@ -97835,8 +97862,8 @@ var require_svgPath = __commonJS({
       ];
       return result;
     };
-    exports2.svgPathToOperators = function(path43) {
-      return apply(parse2(path43));
+    exports2.svgPathToOperators = function(path44) {
+      return apply(parse2(path44));
     };
   }
 });
@@ -98019,7 +98046,7 @@ var require_operations = __commonJS({
         operators_1.popGraphicsState()
       ]).filter(Boolean);
     };
-    exports2.drawSvgPath = function(path43, options) {
+    exports2.drawSvgPath = function(path44, options) {
       var _a3, _b2, _c;
       return tslib_1.__spreadArrays([
         operators_1.pushGraphicsState(),
@@ -98033,7 +98060,7 @@ var require_operations = __commonJS({
         options.borderWidth && operators_1.setLineWidth(options.borderWidth),
         options.borderLineCap && operators_1.setLineCap(options.borderLineCap),
         operators_1.setDashPattern((_b2 = options.borderDashArray) !== null && _b2 !== void 0 ? _b2 : [], (_c = options.borderDashPhase) !== null && _c !== void 0 ? _c : 0)
-      ], svgPath_1.svgPathToOperators(path43), [
+      ], svgPath_1.svgPathToOperators(path44), [
         // prettier-ignore
         options.color && options.borderWidth ? operators_1.fillAndStroke() : options.color ? operators_1.fill() : options.borderColor ? operators_1.stroke() : operators_1.closePath(),
         operators_1.popGraphicsState()
@@ -102331,12 +102358,12 @@ var require_PDFPage = __commonJS({
             graphicsState: graphicsStateKey
           }));
         };
-        PDFPage2.prototype.drawSvgPath = function(path43, options) {
+        PDFPage2.prototype.drawSvgPath = function(path44, options) {
           var _a3, _b2, _c, _d, _e, _f, _g, _h, _j;
           if (options === void 0) {
             options = {};
           }
-          utils_1.assertIs(path43, "path", ["string"]);
+          utils_1.assertIs(path44, "path", ["string"]);
           utils_1.assertOrUndefined(options.x, "options.x", ["number"]);
           utils_1.assertOrUndefined(options.y, "options.y", ["number"]);
           utils_1.assertOrUndefined(options.scale, "options.scale", ["number"]);
@@ -102365,7 +102392,7 @@ var require_PDFPage = __commonJS({
             options.borderColor = colors_1.rgb(0, 0, 0);
           }
           var contentStream = this.getContentStream();
-          contentStream.push.apply(contentStream, operations_1.drawSvgPath(path43, {
+          contentStream.push.apply(contentStream, operations_1.drawSvgPath(path44, {
             x: (_a3 = options.x) !== null && _a3 !== void 0 ? _a3 : this.x,
             y: (_b2 = options.y) !== null && _b2 !== void 0 ? _b2 : this.y,
             scale: options.scale,
@@ -105737,8 +105764,8 @@ var require_utils9 = __commonJS({
       var result = transform[inputType][outputType](input);
       return result;
     };
-    exports2.resolve = function(path43) {
-      var parts = path43.split("/");
+    exports2.resolve = function(path44) {
+      var parts = path44.split("/");
       var result = [];
       for (var index = 0; index < parts.length; index++) {
         var part = parts[index];
@@ -107376,18 +107403,18 @@ var require_object = __commonJS({
       var object = new ZipObject(name, zipObjectContent, o);
       this.files[name] = object;
     };
-    var parentFolder = function(path43) {
-      if (path43.slice(-1) === "/") {
-        path43 = path43.substring(0, path43.length - 1);
+    var parentFolder = function(path44) {
+      if (path44.slice(-1) === "/") {
+        path44 = path44.substring(0, path44.length - 1);
       }
-      var lastSlash = path43.lastIndexOf("/");
-      return lastSlash > 0 ? path43.substring(0, lastSlash) : "";
+      var lastSlash = path44.lastIndexOf("/");
+      return lastSlash > 0 ? path44.substring(0, lastSlash) : "";
     };
-    var forceTrailingSlash = function(path43) {
-      if (path43.slice(-1) !== "/") {
-        path43 += "/";
+    var forceTrailingSlash = function(path44) {
+      if (path44.slice(-1) !== "/") {
+        path44 += "/";
       }
-      return path43;
+      return path44;
     };
     var folderAdd = function(name, createFolders) {
       createFolders = typeof createFolders !== "undefined" ? createFolders : defaults.createFolders;
@@ -143113,7 +143140,7 @@ var require_fontkit_umd = __commonJS({
           return cmds.join("");
         };
         _proto.mapPoints = function mapPoints(fn) {
-          var path43 = new Path2();
+          var path44 = new Path2();
           for (var _iterator2 = _createForOfIteratorHelperLoose$l(this.commands), _step2; !(_step2 = _iterator2()).done; ) {
             var c = _step2.value;
             var args = [];
@@ -143121,9 +143148,9 @@ var require_fontkit_umd = __commonJS({
               var _fn = fn(c.args[i4], c.args[i4 + 1]), x3 = _fn[0], y2 = _fn[1];
               args.push(x3, y2);
             }
-            path43[c.command].apply(path43, args);
+            path44[c.command].apply(path44, args);
           }
-          return path43;
+          return path44;
         };
         _proto.transform = function transform2(m0, m1, m2, m3, m4, m5) {
           return this.mapPoints(function(x3, y2) {
@@ -143733,7 +143760,7 @@ var require_fontkit_umd = __commonJS({
         };
         _proto2._getPath = function _getPath() {
           var contours = this._getContours();
-          var path43 = new Path();
+          var path44 = new Path();
           for (var i4 = 0; i4 < contours.length; i4++) {
             var contour = contours[i4];
             var firstPt = contour[0];
@@ -143750,32 +143777,32 @@ var require_fontkit_umd = __commonJS({
               }
               var curvePt = firstPt;
             }
-            path43.moveTo(firstPt.x, firstPt.y);
+            path44.moveTo(firstPt.x, firstPt.y);
             for (var j2 = start; j2 < contour.length; j2++) {
               var pt = contour[j2];
               var prevPt = j2 === 0 ? firstPt : contour[j2 - 1];
               if (prevPt.onCurve && pt.onCurve) {
-                path43.lineTo(pt.x, pt.y);
+                path44.lineTo(pt.x, pt.y);
               } else if (prevPt.onCurve && !pt.onCurve) {
                 var curvePt = pt;
               } else if (!prevPt.onCurve && !pt.onCurve) {
                 var midX = (prevPt.x + pt.x) / 2;
                 var midY = (prevPt.y + pt.y) / 2;
-                path43.quadraticCurveTo(prevPt.x, prevPt.y, midX, midY);
+                path44.quadraticCurveTo(prevPt.x, prevPt.y, midX, midY);
                 var curvePt = pt;
               } else if (!prevPt.onCurve && pt.onCurve) {
-                path43.quadraticCurveTo(curvePt.x, curvePt.y, pt.x, pt.y);
+                path44.quadraticCurveTo(curvePt.x, curvePt.y, pt.x, pt.y);
                 var curvePt = null;
               } else {
                 throw new Error("Unknown TTF path state");
               }
             }
             if (curvePt) {
-              path43.quadraticCurveTo(curvePt.x, curvePt.y, firstPt.x, firstPt.y);
+              path44.quadraticCurveTo(curvePt.x, curvePt.y, firstPt.x, firstPt.y);
             }
-            path43.closePath();
+            path44.closePath();
           }
-          return path43;
+          return path44;
         };
         return TTFGlyph2;
       })(Glyph);
@@ -143812,7 +143839,7 @@ var require_fontkit_umd = __commonJS({
           var str = cff.topDict.CharStrings[this.id];
           var end = str.offset + str.length;
           stream.pos = str.offset;
-          var path43 = new Path();
+          var path44 = new Path();
           var stack = [];
           var trans = [];
           var width = null;
@@ -143845,9 +143872,9 @@ var require_fontkit_umd = __commonJS({
           }
           function moveTo(x4, y3) {
             if (open2) {
-              path43.closePath();
+              path44.closePath();
             }
-            path43.moveTo(x4, y3);
+            path44.moveTo(x4, y3);
             open2 = true;
           }
           var parse2 = function parse3() {
@@ -143875,7 +143902,7 @@ var require_fontkit_umd = __commonJS({
                     while (stack.length >= 2) {
                       x3 += stack.shift();
                       y2 += stack.shift();
-                      path43.lineTo(x3, y2);
+                      path44.lineTo(x3, y2);
                     }
                     break;
                   case 6:
@@ -143888,7 +143915,7 @@ var require_fontkit_umd = __commonJS({
                       } else {
                         y2 += stack.shift();
                       }
-                      path43.lineTo(x3, y2);
+                      path44.lineTo(x3, y2);
                       phase = !phase;
                     }
                     break;
@@ -143900,7 +143927,7 @@ var require_fontkit_umd = __commonJS({
                       var c2y = c1y + stack.shift();
                       x3 = c2x + stack.shift();
                       y2 = c2y + stack.shift();
-                      path43.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
+                      path44.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
                     }
                     break;
                   case 10:
@@ -143930,7 +143957,7 @@ var require_fontkit_umd = __commonJS({
                       checkWidth();
                     }
                     if (open2) {
-                      path43.closePath();
+                      path44.closePath();
                       open2 = false;
                     }
                     break;
@@ -143994,17 +144021,17 @@ var require_fontkit_umd = __commonJS({
                       var c2y = c1y + stack.shift();
                       x3 = c2x + stack.shift();
                       y2 = c2y + stack.shift();
-                      path43.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
+                      path44.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
                     }
                     x3 += stack.shift();
                     y2 += stack.shift();
-                    path43.lineTo(x3, y2);
+                    path44.lineTo(x3, y2);
                     break;
                   case 25:
                     while (stack.length >= 8) {
                       x3 += stack.shift();
                       y2 += stack.shift();
-                      path43.lineTo(x3, y2);
+                      path44.lineTo(x3, y2);
                     }
                     var c1x = x3 + stack.shift();
                     var c1y = y2 + stack.shift();
@@ -144012,7 +144039,7 @@ var require_fontkit_umd = __commonJS({
                     var c2y = c1y + stack.shift();
                     x3 = c2x + stack.shift();
                     y2 = c2y + stack.shift();
-                    path43.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
+                    path44.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
                     break;
                   case 26:
                     if (stack.length % 2) {
@@ -144025,7 +144052,7 @@ var require_fontkit_umd = __commonJS({
                       c2y = c1y + stack.shift();
                       x3 = c2x;
                       y2 = c2y + stack.shift();
-                      path43.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
+                      path44.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
                     }
                     break;
                   case 27:
@@ -144039,7 +144066,7 @@ var require_fontkit_umd = __commonJS({
                       c2y = c1y + stack.shift();
                       x3 = c2x + stack.shift();
                       y2 = c2y;
-                      path43.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
+                      path44.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
                     }
                     break;
                   case 28:
@@ -144079,7 +144106,7 @@ var require_fontkit_umd = __commonJS({
                         x3 = c2x + stack.shift();
                         y2 = c2y + (stack.length === 1 ? stack.shift() : 0);
                       }
-                      path43.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
+                      path44.bezierCurveTo(c1x, c1y, c2x, c2y, x3, y2);
                       phase = !phase;
                     }
                     break;
@@ -144215,8 +144242,8 @@ var require_fontkit_umd = __commonJS({
                         var c6y = c5y;
                         x3 = c6x;
                         y2 = c6y;
-                        path43.bezierCurveTo(c1x, c1y, c2x, c2y, c3x, c3y);
-                        path43.bezierCurveTo(c4x, c4y, c5x, c5y, c6x, c6y);
+                        path44.bezierCurveTo(c1x, c1y, c2x, c2y, c3x, c3y);
+                        path44.bezierCurveTo(c4x, c4y, c5x, c5y, c6x, c6y);
                         break;
                       case 35:
                         var pts = [];
@@ -144225,8 +144252,8 @@ var require_fontkit_umd = __commonJS({
                           y2 += stack.shift();
                           pts.push(x3, y2);
                         }
-                        path43.bezierCurveTo.apply(path43, pts.slice(0, 6));
-                        path43.bezierCurveTo.apply(path43, pts.slice(6));
+                        path44.bezierCurveTo.apply(path44, pts.slice(0, 6));
+                        path44.bezierCurveTo.apply(path44, pts.slice(6));
                         stack.shift();
                         break;
                       case 36:
@@ -144244,8 +144271,8 @@ var require_fontkit_umd = __commonJS({
                         c6y = c5y;
                         x3 = c6x;
                         y2 = c6y;
-                        path43.bezierCurveTo(c1x, c1y, c2x, c2y, c3x, c3y);
-                        path43.bezierCurveTo(c4x, c4y, c5x, c5y, c6x, c6y);
+                        path44.bezierCurveTo(c1x, c1y, c2x, c2y, c3x, c3y);
+                        path44.bezierCurveTo(c4x, c4y, c5x, c5y, c6x, c6y);
                         break;
                       case 37:
                         var startx = x3;
@@ -144264,8 +144291,8 @@ var require_fontkit_umd = __commonJS({
                           y2 += stack.shift();
                         }
                         pts.push(x3, y2);
-                        path43.bezierCurveTo.apply(path43, pts.slice(0, 6));
-                        path43.bezierCurveTo.apply(path43, pts.slice(6));
+                        path44.bezierCurveTo.apply(path44, pts.slice(0, 6));
+                        path44.bezierCurveTo.apply(path44, pts.slice(6));
                         break;
                       default:
                         throw new Error("Unknown op: 12 " + op);
@@ -144289,9 +144316,9 @@ var require_fontkit_umd = __commonJS({
           };
           parse2();
           if (open2) {
-            path43.closePath();
+            path44.closePath();
           }
-          return path43;
+          return path44;
         };
         return CFFGlyph2;
       })(Glyph);
@@ -145005,7 +145032,7 @@ var require_fontkit_umd = __commonJS({
         function TTFGlyphEncoder2() {
         }
         var _proto = TTFGlyphEncoder2.prototype;
-        _proto.encodeSimple = function encodeSimple2(path43, instructions) {
+        _proto.encodeSimple = function encodeSimple2(path44, instructions) {
           if (instructions === void 0) {
             instructions = [];
           }
@@ -145016,14 +145043,14 @@ var require_fontkit_umd = __commonJS({
           var same = 0;
           var lastX = 0, lastY = 0, lastFlag = 0;
           var pointCount = 0;
-          for (var i4 = 0; i4 < path43.commands.length; i4++) {
-            var c = path43.commands[i4];
+          for (var i4 = 0; i4 < path44.commands.length; i4++) {
+            var c = path44.commands[i4];
             for (var j2 = 0; j2 < c.args.length; j2 += 2) {
               var x3 = c.args[j2];
               var y2 = c.args[j2 + 1];
               var flag = 0;
               if (c.command === "quadraticCurveTo" && j2 === 2) {
-                var next = path43.commands[i4 + 1];
+                var next = path44.commands[i4 + 1];
                 if (next && next.command === "quadraticCurveTo") {
                   var midX = (lastX + next.args[0]) / 2;
                   var midY = (lastY + next.args[1]) / 2;
@@ -145056,10 +145083,10 @@ var require_fontkit_umd = __commonJS({
               endPtsOfContours.push(pointCount - 1);
             }
           }
-          if (path43.commands.length > 1 && path43.commands[path43.commands.length - 1].command !== "closePath") {
+          if (path44.commands.length > 1 && path44.commands[path44.commands.length - 1].command !== "closePath") {
             endPtsOfContours.push(pointCount - 1);
           }
-          var bbox = path43.bbox;
+          var bbox = path44.bbox;
           var glyf2 = {
             numberOfContours: endPtsOfContours.length,
             xMin: bbox.minX,
@@ -145261,7 +145288,7 @@ var require_fontkit_umd = __commonJS({
             var gid = _step2.value;
             this.charstrings.push(this.cff.getCharString(gid));
             var glyph2 = this.font.getGlyph(gid);
-            var path43 = glyph2.path;
+            var path44 = glyph2.path;
             for (var subr in glyph2._usedGsubrs) {
               gsubrs[subr] = true;
             }
@@ -145302,7 +145329,7 @@ var require_fontkit_umd = __commonJS({
             used_fds[fd2] = true;
             topDict.FDSelect.fds.push(topDict.FDArray.length - 1);
             var glyph2 = this.font.getGlyph(gid);
-            var path43 = glyph2.path;
+            var path44 = glyph2.path;
             for (var subr in glyph2._usedSubrs) {
               used_subrs[used_subrs.length - 1][subr] = true;
             }
@@ -145322,7 +145349,7 @@ var require_fontkit_umd = __commonJS({
           for (var _iterator3 = _createForOfIteratorHelperLoose$p(this.glyphs), _step3; !(_step3 = _iterator3()).done; ) {
             var gid = _step3.value;
             var glyph2 = this.font.getGlyph(gid);
-            var path43 = glyph2.path;
+            var path44 = glyph2.path;
             for (var subr in glyph2._usedSubrs) {
               used_subrs[subr] = true;
             }
@@ -149714,11 +149741,11 @@ module.exports = __toCommonJS(server_exports);
 })();
 
 // server.ts
-var import_node_crypto27 = __toESM(require("node:crypto"), 1);
+var import_node_crypto30 = __toESM(require("node:crypto"), 1);
 var import_express2 = __toESM(require_express2(), 1);
-var import_node_fs45 = __toESM(require("node:fs"), 1);
+var import_node_fs46 = __toESM(require("node:fs"), 1);
 var import_node_http4 = __toESM(require("node:http"), 1);
-var import_node_path42 = __toESM(require("node:path"), 1);
+var import_node_path43 = __toESM(require("node:path"), 1);
 var import_node_url3 = require("node:url");
 
 // node_modules/ws/wrapper.mjs
@@ -149733,9 +149760,9 @@ var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
 
 // server/apiController.ts
-var import_node_crypto25 = __toESM(require("node:crypto"), 1);
-var import_node_fs44 = __toESM(require("node:fs"), 1);
-var import_node_path41 = __toESM(require("node:path"), 1);
+var import_node_crypto27 = __toESM(require("node:crypto"), 1);
+var import_node_fs45 = __toESM(require("node:fs"), 1);
+var import_node_path42 = __toESM(require("node:path"), 1);
 var import_express = __toESM(require_express2(), 1);
 
 // server/configManager.ts
@@ -242528,8 +242555,8 @@ async function getMediaKeys(buffer, mediaType) {
     macKey: expandedMediaKey.slice(48, 80)
   };
 }
-var extractVideoThumb = async (path43, destPath, time, size) => new Promise((resolve, reject) => {
-  const cmd = `ffmpeg -ss ${time} -i ${path43} -y -vf scale=${size.width}:-1 -vframes 1 -f image2 ${destPath}`;
+var extractVideoThumb = async (path44, destPath, time, size) => new Promise((resolve, reject) => {
+  const cmd = `ffmpeg -ss ${time} -i ${path44} -y -vf scale=${size.width}:-1 -vframes 1 -f image2 ${destPath}`;
   (0, import_child_process.exec)(cmd, (err2) => {
     if (err2) {
       reject(err2);
@@ -250405,11 +250432,11 @@ var initAuthCreds = () => {
 var import_promises4 = require("fs/promises");
 var import_path2 = require("path");
 var fileLocks = /* @__PURE__ */ new Map();
-var getFileLock = (path43) => {
-  let mutex = fileLocks.get(path43);
+var getFileLock = (path44) => {
+  let mutex = fileLocks.get(path44);
   if (!mutex) {
     mutex = new Mutex();
-    fileLocks.set(path43, mutex);
+    fileLocks.set(path44, mutex);
   }
   return mutex;
 };
@@ -261367,15 +261394,16 @@ function formatGroupDisplayLabel(entry) {
 
 // server/logger.ts
 var SENSITIVE_PATTERNS = [
-  /(noiseKey|signedIdentityKey|signedPreKey|advSecretKey|pairingKey|pairingCode|pairing_code|privateKey|encKey|macKey|auth_info|creds\.json|me\.id)(["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi,
-  /(bearer|token|secret|password|apikey|api_key|x-goog-api-key|session_key|ownerPin|recoveryCode|pin)\s*[:=]\s*\S+/gi
+  /(noiseKey|signedIdentityKey|signedPreKey|advSecretKey|pairingKey|pairingCode|pairing_code|privateKey|encKey|macKey|auth_info|creds\.json|me\.id|qrCode|qr_code|qrData|authToken|sessionToken|encryptionKey|masterKey)(["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi,
+  /(bearer|token|secret|password|apikey|api_key|authorization|x-api-key|x-goog-api-key|x-cuyara-relay-secret|x-cuyara-remote-token|relaySecret|hostSecret|session_key|ownerPin|recoveryCode|pin)\s*[:=]\s*\S+/gi
 ];
 var BEARER_SPACE_PATTERN = /\b(bearer)\s+\S+/gi;
-var QUERY_KEY_PATTERN = /([?&]key=)[^&\s"']+/gi;
+var QUERY_KEY_PATTERN = /([?&](?:key|rt|rt_pair|secret|ot|dt|lt|signature|sig|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+|expires|access_token|refresh_token|auth|code|token)=)[^&\s"']+/gi;
 var RAW_KEY_PATTERNS = [
   /\bAIza[0-9A-Za-z_-]{16,}\b/g,
   /\bsk-(?:proj-|or-v1-)?[0-9A-Za-z_-]{14,}\b/g
 ];
+var RAW_REMOTE_TOKEN_PATTERN = /\b(?:cyr|cyd)_[0-9A-Za-z_-]{12,}\b/g;
 function sanitizeLogText(raw) {
   let sanitized = String(raw ?? "");
   for (const rx of SENSITIVE_PATTERNS) {
@@ -261386,6 +261414,7 @@ function sanitizeLogText(raw) {
   for (const rx of RAW_KEY_PATTERNS) {
     sanitized = sanitized.replace(rx, "[REDACTED_API_KEY]");
   }
+  sanitized = sanitized.replace(RAW_REMOTE_TOKEN_PATTERN, "[REDACTED_REMOTE_TOKEN]");
   return sanitized;
 }
 function maskPhoneNumber(rawPhoneOrJid, sensorNomor) {
@@ -261807,7 +261836,8 @@ var ConfigManager = class {
     }
   }
   writeToDisk(nextConfig) {
-    const tmpPath = `${this.configFilePath}.tmp`;
+    import_node_fs2.default.mkdirSync(import_node_path.default.dirname(this.configFilePath), { recursive: true });
+    const tmpPath = `${this.configFilePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     import_node_fs2.default.writeFileSync(tmpPath, JSON.stringify(nextConfig, null, 2), "utf8");
     import_node_fs2.default.renameSync(tmpPath, this.configFilePath);
   }
@@ -261840,8 +261870,1700 @@ var ConfigManager = class {
 };
 
 // server/pluginManager.ts
+var import_node_fs5 = __toESM(require("node:fs"), 1);
+var import_node_path4 = __toESM(require("node:path"), 1);
+
+// server/tempDirectoryManager.ts
+var import_node_async_hooks2 = require("node:async_hooks");
+var import_node_crypto3 = __toESM(require("node:crypto"), 1);
+var import_node_fs4 = __toESM(require("node:fs"), 1);
+var import_node_module = require("node:module");
+var import_node_os = __toESM(require("node:os"), 1);
+var import_node_path3 = __toESM(require("node:path"), 1);
+
+// server/incidentDiagnostics.ts
+var import_node_async_hooks = require("node:async_hooks");
+var import_node_crypto2 = __toESM(require("node:crypto"), 1);
 var import_node_fs3 = __toESM(require("node:fs"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
+
+// server/runtimeLifecycle.ts
+var import_node_crypto = __toESM(require("node:crypto"), 1);
+function generateRuntimeInstanceId(prefix = "node") {
+  const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, "") || "node";
+  const rand = import_node_crypto.default.randomBytes(3).toString("hex");
+  return `${cleanPrefix}-${Date.now().toString(36)}-${rand}`;
+}
+function sanitizeDiagnosticMessage(raw, maxLen = 280) {
+  const rawText = raw instanceof Error ? `${raw.name ? `${raw.name}: ` : ""}${raw.message}` : typeof raw === "string" ? raw : String(raw ?? "Unknown error");
+  const firstPass = sanitizeLogText(rawText).replace(/\b(bearer)\s+\S+/gi, "$1 [REDACTED]").replace(/(pin|password|secret|token|apikey|api_key|bearer|cookie|session|pairingcode|qrcode|qr_code)\s*[:=]\s*\S+/gi, "$1=[REDACTED]").replace(/\bAIza[0-9A-Za-z_-]{16,}\b/g, "[REDACTED_KEY]").replace(/\bsk-[0-9A-Za-z_-]{12,}\b/g, "[REDACTED_KEY]").replace(/\b[0-9A-Za-z._-]{4,40}(?::\d+)?@(?:s\.whatsapp\.net|lid|g\.us|c\.us|newsletter)\b/gi, "[REDACTED_JID]").replace(/(?<![A-Za-z0-9_#.-])(?:\+?62|08)(?:[\s-]?\d){7,13}\b/g, "[REDACTED_PHONE]").replace(/(?<![A-Za-z0-9_#.-])\+\d{1,3}[\s-]?\d{2,4}(?:[\s-]?\d{2,5}){2,3}\b/g, "[REDACTED_PHONE]").replace(/\b[0-9]+@[A-Za-z0-9+/=]{20,},[A-Za-z0-9+/=]{20,},[A-Za-z0-9+/=]{16,}(?:,[A-Za-z0-9+/=]+)?\b/g, "[REDACTED_QR]").replace(/\s+/g, " ").trim();
+  if (!firstPass) return "Unknown error";
+  return firstPass.length > maxLen ? `${firstPass.slice(0, maxLen - 3)}...` : firstPass;
+}
+function classifyRuntimeError(err2, context) {
+  const errorName = err2 instanceof Error && err2.name ? err2.name : typeof err2 === "object" && err2 !== null ? "RuntimeError" : "UnknownError";
+  const sanitizedMessage = sanitizeDiagnosticMessage(err2);
+  const code = String(err2?.code ?? "").toUpperCase();
+  const lower2 = sanitizedMessage.toLowerCase();
+  if (!context.serverReady) {
+    return {
+      fatal: true,
+      category: "FATAL_STARTUP",
+      errorName,
+      sanitizedMessage
+    };
+  }
+  if (code === "ENOMEM" || code === "ERR_WORKER_OUT_OF_MEMORY" || lower2.includes("out of memory") || lower2.includes("allocation failed")) {
+    return {
+      fatal: true,
+      category: "FATAL_RUNTIME",
+      errorName,
+      sanitizedMessage
+    };
+  }
+  if (context.source === "serverError" && (code === "EADDRINUSE" || code === "EACCES" || code === "EADDRNOTAVAIL")) {
+    return {
+      fatal: true,
+      category: "FATAL_RUNTIME",
+      errorName,
+      sanitizedMessage
+    };
+  }
+  return {
+    fatal: false,
+    category: "NON_FATAL_ASYNC",
+    errorName,
+    sanitizedMessage
+  };
+}
+function logSafeLifecycleEvent(event, payload) {
+  const safeRecord = {
+    ts: (/* @__PURE__ */ new Date()).toISOString(),
+    instanceId: payload.instanceId,
+    event,
+    state: payload.state
+  };
+  if (typeof payload.port === "number" && payload.port > 0) {
+    safeRecord.port = payload.port;
+  }
+  if (payload.waStatus) {
+    safeRecord.waStatus = payload.waStatus;
+  }
+  if (payload.reason) {
+    safeRecord.reason = sanitizeDiagnosticMessage(payload.reason);
+  }
+  if (payload.extra) {
+    for (const [k2, v] of Object.entries(payload.extra)) {
+      safeRecord[k2] = typeof v === "string" ? sanitizeDiagnosticMessage(v, 180) : v;
+    }
+  }
+  console.log(`[CUYARA-LIFECYCLE] ${JSON.stringify(safeRecord)}`);
+}
+var RuntimeLifecycleSupervisor = class {
+  constructor(options) {
+    this.readyAtMs = null;
+    this.startupDurationMs = null;
+    this.lifecycleState = "STARTING";
+    this.serverReady = false;
+    this.restartReason = null;
+    this.lastError = null;
+    this.warningCount = 0;
+    this.lastWarningAtMs = null;
+    this.lastWarningMessage = null;
+    this.fatalCount = 0;
+    this.boundPort = 0;
+    this.heartbeatTimer = null;
+    this.instanceId = options?.instanceId || generateRuntimeInstanceId("cuyara");
+    const now = options?.bootStartedAtMs ?? Date.now();
+    this.bootStartedAtMs = now;
+    this.heartbeatAtMs = now;
+  }
+  markReady(port) {
+    const now = Date.now();
+    this.boundPort = port;
+    if (this.readyAtMs === null) {
+      this.readyAtMs = now;
+      this.startupDurationMs = Math.max(0, now - this.bootStartedAtMs);
+    }
+    this.heartbeatAtMs = now;
+    this.serverReady = true;
+    this.lifecycleState = "READY";
+    this.lastError = null;
+    logSafeLifecycleEvent("RUNTIME_READY", {
+      instanceId: this.instanceId,
+      state: this.lifecycleState,
+      port,
+      extra: { startupDurationMs: this.startupDurationMs }
+    });
+  }
+  markRecovering(reason) {
+    this.heartbeatAtMs = Date.now();
+    this.restartReason = sanitizeDiagnosticMessage(reason);
+    if (this.serverReady) {
+      this.lifecycleState = "RECOVERING";
+    }
+    logSafeLifecycleEvent("RUNTIME_RECOVERING", {
+      instanceId: this.instanceId,
+      state: this.lifecycleState,
+      port: this.boundPort,
+      reason: this.restartReason
+    });
+  }
+  markRestarting(reason) {
+    this.serverReady = false;
+    this.lifecycleState = "RESTARTING";
+    this.restartReason = sanitizeDiagnosticMessage(reason);
+    logSafeLifecycleEvent("RUNTIME_RESTARTING", {
+      instanceId: this.instanceId,
+      state: this.lifecycleState,
+      port: this.boundPort,
+      reason: this.restartReason
+    });
+  }
+  markError(reason) {
+    this.fatalCount += 1;
+    this.serverReady = false;
+    this.lifecycleState = "ERROR";
+    this.lastError = sanitizeDiagnosticMessage(reason);
+    logSafeLifecycleEvent("RUNTIME_ERROR", {
+      instanceId: this.instanceId,
+      state: this.lifecycleState,
+      port: this.boundPort,
+      reason: this.lastError,
+      extra: { fatalCount: this.fatalCount }
+    });
+  }
+  recordNonFatalWarning(source, err2) {
+    const classified = classifyRuntimeError(err2, {
+      serverReady: this.serverReady,
+      source: source === "unhandledRejection" ? "unhandledRejection" : "uncaughtException"
+    });
+    const now = Date.now();
+    this.heartbeatAtMs = now;
+    this.warningCount += 1;
+    this.lastWarningAtMs = now;
+    this.lastWarningMessage = `[${source}] ${classified.sanitizedMessage}`;
+    logSafeLifecycleEvent("NON_FATAL_ERROR_ISOLATED", {
+      instanceId: this.instanceId,
+      state: this.lifecycleState,
+      port: this.boundPort,
+      reason: this.lastWarningMessage,
+      extra: { warningCount: this.warningCount, errorName: classified.errorName }
+    });
+    return classified;
+  }
+  beatHeartbeat(nowMs = Date.now()) {
+    this.heartbeatAtMs = nowMs;
+    return this.heartbeatAtMs;
+  }
+  startHeartbeatLoop(onBeat, intervalMs = 5e3) {
+    this.stopHeartbeatLoop();
+    this.heartbeatTimer = setInterval(() => {
+      const ts = this.beatHeartbeat();
+      try {
+        onBeat?.(ts, this.instanceId);
+      } catch {
+      }
+    }, Math.max(1e3, intervalMs));
+    this.heartbeatTimer.unref?.();
+  }
+  stopHeartbeatLoop() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+  getSnapshot(nowMs = Date.now()) {
+    return {
+      instanceId: this.instanceId,
+      ready: this.serverReady,
+      lifecycleState: this.lifecycleState,
+      bootStartedAtMs: this.bootStartedAtMs,
+      readyAtMs: this.readyAtMs,
+      startupDurationMs: this.startupDurationMs,
+      heartbeatAtMs: this.heartbeatAtMs,
+      heartbeatAgeMs: Math.max(0, nowMs - this.heartbeatAtMs),
+      restartReason: this.restartReason,
+      lastError: this.lastError,
+      warningCount: this.warningCount,
+      lastWarningAtMs: this.lastWarningAtMs,
+      lastWarningMessage: this.lastWarningMessage,
+      fatalCount: this.fatalCount
+    };
+  }
+};
+
+// server/incidentDiagnostics.ts
+var jobTraceAls = new import_node_async_hooks.AsyncLocalStorage();
+function getActiveJobTraceContext() {
+  return jobTraceAls.getStore();
+}
+function runWithJobTraceContext(ctx, fn) {
+  return jobTraceAls.run(ctx, fn);
+}
+function generateTraceId(prefix = "trc") {
+  return `${prefix}_${Date.now().toString(36)}_${import_node_crypto2.default.randomBytes(4).toString("hex")}`;
+}
+function generateJobId(prefix = "job") {
+  return `${prefix}_${Date.now().toString(36)}_${import_node_crypto2.default.randomBytes(3).toString("hex")}`;
+}
+function formatAttemptId(jobId, attempt) {
+  const safeAttempt = Math.max(1, Math.floor(attempt));
+  return `${jobId}#try-${safeAttempt}`;
+}
+function extractErrorDetails(err2) {
+  if (err2 && typeof err2 === "object") {
+    const rec = err2;
+    const name = typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : "Error";
+    const rawCode = typeof rec.code === "string" || typeof rec.code === "number" ? String(rec.code).trim() : "causeCode" in rec && typeof rec.causeCode === "string" ? String(rec.causeCode).trim() : rec.cause && typeof rec.cause === "object" && "code" in rec.cause ? String(rec.cause.code ?? "").trim() : "";
+    const rawStatus = typeof rec.output?.statusCode === "number" ? rec.output.statusCode : typeof rec.statusCode === "number" ? rec.statusCode : typeof rec.status === "number" ? rec.status : null;
+    const message = typeof rec.message === "string" && rec.message.trim() ? rec.message : sanitizeDiagnosticMessage(err2, 360);
+    return {
+      name,
+      code: rawCode || null,
+      statusCode: rawStatus,
+      message: sanitizeDiagnosticMessage(message, 360)
+    };
+  }
+  return {
+    name: typeof err2 === "string" ? "StringError" : "UnknownError",
+    code: null,
+    statusCode: null,
+    message: sanitizeDiagnosticMessage(err2, 360)
+  };
+}
+function classifyCoreError(err2, ctx) {
+  const details = extractErrorDetails(err2);
+  const stage = String(ctx?.stage || "EXECUTION").trim() || "EXECUTION";
+  const failureSource = String(ctx?.failureSource || ctx?.subsystem || "RUNTIME").trim() || "RUNTIME";
+  const msgLower = details.message.toLowerCase();
+  const codeUpper = String(details.code || ctx?.errorCodeHint || "").toUpperCase();
+  const subsystemUpper = String(ctx?.subsystem || "").toUpperCase();
+  const stageUpper = stage.toUpperCase();
+  const evidence = [];
+  if (details.name && details.name !== "Error") evidence.push(`name=${details.name}`);
+  if (codeUpper) evidence.push(`code=${codeUpper}`);
+  if (details.statusCode !== null) evidence.push(`status=${details.statusCode}`);
+  if (stage) evidence.push(`stage=${stage}`);
+  const build = (category, disposition, extraEvidence) => {
+    if (extraEvidence) evidence.push(extraEvidence);
+    return {
+      category,
+      disposition,
+      retryable: disposition === "TRANSIENT_RETRYABLE",
+      permanent: disposition === "PERMANENT",
+      intentionalCancel: disposition === "INTENTIONAL_CANCEL",
+      ownerActionRequired: disposition === "OWNER_ACTION_REQUIRED",
+      stage,
+      failureSource,
+      originalErrorName: details.name,
+      errorCode: codeUpper || (details.statusCode !== null ? String(details.statusCode) : null),
+      sanitizedMessage: details.message || "Unknown runtime error",
+      evidence
+    };
+  };
+  if (ctx?.intentionalCancel || details.name === "AbortError" || codeUpper === "ABORT_ERR" || codeUpper === "ERR_CANCELED" || msgLower.includes("abortsignal") || msgLower.includes("cancelled by runtime") || msgLower.includes("dibatalkan") || msgLower.includes("runtime shutting down")) {
+    return build("ABORTED", "INTENTIONAL_CANCEL", "signal_or_abort_matched");
+  }
+  if (details.name === "TimeoutError" || codeUpper === "ETIMEDOUT" || codeUpper === "UND_ERR_HEADERS_TIMEOUT" || codeUpper === "UND_ERR_BODY_TIMEOUT" || msgLower.includes("plugin_timeout:") || msgLower.includes("melewati batas waktu") || msgLower.includes("timed out") || msgLower.includes("timeout")) {
+    return build("TIMEOUT", "TRANSIENT_RETRYABLE", "timeout_signal_matched");
+  }
+  if (details.name === "TempDirectoryError" || stageUpper.includes("TEMP_WORKSPACE") || subsystemUpper === "TEMP_STORAGE" || codeUpper === "ENOSPC" || codeUpper === "EROFS" || codeUpper.startsWith("ERR_TEMP_") || (codeUpper === "EACCES" || codeUpper === "EPERM" || codeUpper === "ENOENT") && (stageUpper.includes("TEMP") || stageUpper.includes("STORAGE") || msgLower.includes("temp") || msgLower.includes("direktori"))) {
+    const needsOwner = codeUpper === "ENOSPC" || codeUpper === "EROFS" || codeUpper === "EACCES" || codeUpper === "EPERM" || codeUpper === "ERR_TEMP_DISK_FULL" || codeUpper === "ERR_TEMP_PERMISSION_DENIED" || codeUpper === "ERR_TEMP_NOT_WRITABLE" || codeUpper === "ERR_TEMP_PUBLIC_STORAGE_FORBIDDEN" || msgLower.includes("read-only") || msgLower.includes("tidak dapat ditulis") || msgLower.includes("disk penuh") || msgLower.includes("public/shared storage");
+    return build(
+      "TEMP_STORAGE_ERROR",
+      needsOwner ? "OWNER_ACTION_REQUIRED" : "TRANSIENT_RETRYABLE",
+      "temp_storage_evidence"
+    );
+  }
+  if (details.statusCode === 401 || details.statusCode === 403 || codeUpper === "OWNER_LOCKED" || codeUpper === "OWNER_REAUTH_REQUIRED" || codeUpper === "UNAUTHORIZED" || msgLower.includes("api key") || msgLower.includes("unauthorized") || msgLower.includes("forbidden") || msgLower.includes("logged out") || msgLower.includes("loggedout") || msgLower.includes("akses ditolak")) {
+    return build("AUTHORIZATION_ERROR", "OWNER_ACTION_REQUIRED", "auth_or_permission_evidence");
+  }
+  if (ctx?.queueFull || codeUpper === "ENOMEM" || codeUpper === "EMFILE" || codeUpper === "RESOURCE_LIMIT" || details.statusCode === 429 || msgLower.includes("antrean") && msgLower.includes("penuh") || msgLower.includes("rate limit") || msgLower.includes("out of memory") || msgLower.includes("heap") || msgLower.includes("thermal")) {
+    const needsOwner = codeUpper === "ENOMEM" || msgLower.includes("out of memory");
+    return build(
+      "RESOURCE_LIMIT",
+      needsOwner ? "OWNER_ACTION_REQUIRED" : "TRANSIENT_RETRYABLE",
+      "resource_or_capacity_limit"
+    );
+  }
+  if (ctx?.botDisconnected || subsystemUpper === "WHATSAPP_CONNECTION" || details.statusCode === 428 || details.statusCode === 440 || details.statusCode === 515 || msgLower.includes("connection closed") || msgLower.includes("whatsapp belum terhubung") || msgLower.includes("whatsapp disconnected") || msgLower.includes("network_offline") || msgLower.includes("session replaced")) {
+    const needsOwner = details.statusCode === 440 || msgLower.includes("digantikan");
+    return build(
+      "WHATSAPP_DISCONNECTED",
+      needsOwner ? "OWNER_ACTION_REQUIRED" : "TRANSIENT_RETRYABLE",
+      "wa_connection_state_evidence"
+    );
+  }
+  if (subsystemUpper === "BAILEYS" || msgLower.includes("baileys") || msgLower.includes("bad mac") || msgLower.includes("prekey") || msgLower.includes("decrypt") || msgLower.includes("stream errored") || msgLower.includes("nosuchsession") || details.statusCode === 408 || details.statusCode === 410) {
+    const permanent = msgLower.includes("bad mac") || msgLower.includes("decrypt") || details.statusCode === 410;
+    return build(
+      "BAILEYS_ERROR",
+      permanent ? "PERMANENT" : "TRANSIENT_RETRYABLE",
+      "baileys_protocol_evidence"
+    );
+  }
+  if (subsystemUpper === "PLUGIN" || failureSource.toLowerCase().includes("plugin") || stageUpper.includes("PLUGIN")) {
+    return build("PLUGIN_ERROR", "PERMANENT", "plugin_stage_or_source");
+  }
+  if (codeUpper === "ENOTFOUND" || codeUpper === "ECONNREFUSED" || codeUpper === "ECONNRESET" || codeUpper === "ENETUNREACH" || codeUpper === "EHOSTUNREACH" || codeUpper === "EAI_AGAIN" || codeUpper === "EPIPE" || codeUpper === "FETCH_ERROR" || details.statusCode !== null && details.statusCode >= 500 || msgLower.includes("network") || msgLower.includes("fetch failed") || msgLower.includes("socket hang up")) {
+    return build("NETWORK_ERROR", "TRANSIENT_RETRYABLE", "network_errno_or_5xx");
+  }
+  if (subsystemUpper === "MEDIA" || subsystemUpper === "STICKER" || subsystemUpper === "QR_PDF" || stageUpper.includes("MEDIA") || stageUpper.includes("STICKER") || stageUpper.includes("FFMPEG") || stageUpper.includes("PDF") || msgLower.includes("ffmpeg") || msgLower.includes("ffprobe") || msgLower.includes("imagemagick") || msgLower.includes("stiker") || msgLower.includes("webp")) {
+    const needsOwner = msgLower.includes("binary") && msgLower.includes("tidak tersedia");
+    return build(
+      "MEDIA_PROCESSING_ERROR",
+      needsOwner ? "OWNER_ACTION_REQUIRED" : "PERMANENT",
+      "media_stage_or_pipeline"
+    );
+  }
+  return build("UNKNOWN_ERROR", "PERMANENT", "insufficient_evidence_for_specific_category");
+}
+var MAX_JOB_TRACES = 200;
+var MAX_TIMELINE_EVENTS = 24;
+var MAX_RETRY_ATTEMPTS = 8;
+var IncidentTraceStore = class {
+  constructor(storageRootDir, options) {
+    this.traces = [];
+    this.traceById = /* @__PURE__ */ new Map();
+    this.persistTimer = null;
+    const resolvedRoot = import_node_path2.default.resolve(storageRootDir);
+    import_node_fs3.default.mkdirSync(resolvedRoot, { recursive: true });
+    this.filePath = resolveSafeSubpath(resolvedRoot, "job-traces.json");
+    this.telemetryBus = options?.telemetryBus;
+    this.maxTraces = typeof options?.maxTraces === "number" && Number.isFinite(options.maxTraces) ? Math.max(1, Math.min(MAX_JOB_TRACES, Math.floor(options.maxTraces))) : MAX_JOB_TRACES;
+    this.loadFromDisk();
+  }
+  loadFromDisk() {
+    if (!import_node_fs3.default.existsSync(this.filePath)) return;
+    try {
+      const parsed = JSON.parse(import_node_fs3.default.readFileSync(this.filePath, "utf8"));
+      if (Array.isArray(parsed.traces)) {
+        this.traces = parsed.traces.slice(0, this.maxTraces);
+        this.rebuildIndex();
+      }
+    } catch {
+      this.traces = [];
+      this.traceById.clear();
+    }
+  }
+  rebuildIndex() {
+    this.traceById.clear();
+    for (const tr of this.traces) {
+      this.traceById.set(tr.traceId, tr);
+    }
+  }
+  schedulePersist() {
+    if (this.persistTimer !== null) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      this.saveToDisk();
+    }, 400);
+    this.persistTimer.unref?.();
+  }
+  saveToDisk() {
+    try {
+      const tmp = `${this.filePath}.${process.pid}.tmp`;
+      import_node_fs3.default.writeFileSync(
+        tmp,
+        JSON.stringify(
+          {
+            version: 1,
+            traces: this.traces.slice(0, this.maxTraces)
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      import_node_fs3.default.renameSync(tmp, this.filePath);
+    } catch {
+    }
+  }
+  dispose() {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    this.saveToDisk();
+  }
+  nextMonotonicTimestamp(trace, candidateMs) {
+    const raw = typeof candidateMs === "number" && Number.isFinite(candidateMs) ? candidateMs : Date.now();
+    const lastTs = trace.timeline.length > 0 ? trace.timeline[trace.timeline.length - 1].timestampMs : trace.startedAtMs;
+    return Math.max(raw, lastTs);
+  }
+  pushTimelineEvent(trace, input) {
+    const ts = this.nextMonotonicTimestamp(trace, input.timestampMs);
+    const ev = {
+      id: `tl_${ts.toString(36)}_${import_node_crypto2.default.randomBytes(3).toString("hex")}`,
+      timestampMs: ts,
+      traceId: trace.traceId,
+      jobId: trace.jobId,
+      ...input.attemptId ? { attemptId: input.attemptId } : {},
+      ...typeof input.attempt === "number" ? { attempt: input.attempt } : {},
+      botId: trace.botId,
+      eventType: input.eventType,
+      stage: input.stage,
+      durationMs: input.durationMs ?? null,
+      ...input.errorCategory ? { errorCategory: input.errorCategory } : {},
+      ...input.failureSource ? { failureSource: input.failureSource } : {},
+      message: sanitizeDiagnosticMessage(input.message, 260)
+    };
+    if (trace.timeline.length >= MAX_TIMELINE_EVENTS) {
+      trace.timeline = [trace.timeline[0], ...trace.timeline.slice(-(MAX_TIMELINE_EVENTS - 2)), ev];
+    } else {
+      trace.timeline.push(ev);
+    }
+    return ev;
+  }
+  createTrace(input) {
+    const startedAtMs = typeof input.receivedAtMs === "number" && Number.isFinite(input.receivedAtMs) ? input.receivedAtMs : Date.now();
+    const traceId = input.traceId?.trim() || generateTraceId("trc");
+    const existing = this.traceById.get(traceId);
+    if (existing) {
+      return existing;
+    }
+    const jobId = input.jobId?.trim() || generateJobId("job");
+    const stage = input.stage?.trim() || "RECEIVED";
+    const record = {
+      traceId,
+      jobId,
+      jobKey: input.jobKey ?? null,
+      botId: String(input.botId || "default").trim() || "default",
+      botLabel: String(input.botLabel || input.botId || "default").trim(),
+      jobType: String(input.jobType || "TASK").trim(),
+      queueName: input.queueName ?? null,
+      stage,
+      startedAtMs,
+      finishedAtMs: null,
+      durationMs: null,
+      retryCount: 0,
+      finalStatus: "ACTIVE",
+      failureSource: null,
+      errorClassification: null,
+      stageDurationsMs: {},
+      retryHistory: [],
+      tempWorkspaces: [],
+      timeline: []
+    };
+    this.pushTimelineEvent(record, {
+      eventType: "RECEIVED",
+      stage,
+      message: input.message || `${record.jobType} diterima untuk diproses.`,
+      durationMs: 0,
+      timestampMs: startedAtMs
+    });
+    this.traces.unshift(record);
+    if (this.traces.length > this.maxTraces) {
+      const removed = this.traces.splice(this.maxTraces);
+      for (const r2 of removed) {
+        this.traceById.delete(r2.traceId);
+      }
+    }
+    this.traceById.set(record.traceId, record);
+    this.schedulePersist();
+    return record;
+  }
+  appendEvent(traceId, input) {
+    const trace = this.traceById.get(traceId);
+    if (!trace) return null;
+    const stage = input.stage?.trim() || trace.stage;
+    trace.stage = stage;
+    if (input.queueName && !trace.queueName) {
+      trace.queueName = input.queueName;
+    }
+    if (typeof input.durationMs === "number" && Number.isFinite(input.durationMs) && input.durationMs >= 0) {
+      trace.stageDurationsMs[stage] = Math.round(input.durationMs);
+    }
+    if (input.eventType === "RETRYING") {
+      trace.finalStatus = "RETRYING";
+    }
+    this.pushTimelineEvent(trace, {
+      eventType: input.eventType,
+      stage,
+      message: input.message,
+      durationMs: input.durationMs ?? null,
+      attempt: input.attempt,
+      attemptId: input.attemptId,
+      errorCategory: input.errorCategory,
+      failureSource: input.failureSource,
+      timestampMs: input.timestampMs
+    });
+    this.schedulePersist();
+    return trace;
+  }
+  attachTempWorkspace(traceId, workspaceName) {
+    const trace = this.traceById.get(traceId);
+    if (!trace || !workspaceName) return;
+    if (!trace.tempWorkspaces.includes(workspaceName) && trace.tempWorkspaces.length < 10) {
+      trace.tempWorkspaces.push(workspaceName);
+      this.schedulePersist();
+    }
+  }
+  recordRetryAttempt(traceId, input) {
+    const trace = this.traceById.get(traceId);
+    if (!trace) return null;
+    const stage = input.stage?.trim() || trace.stage;
+    const classified = classifyCoreError(input.error, {
+      stage,
+      subsystem: trace.jobType,
+      failureSource: input.failureSource
+    });
+    const failedAtMs = input.failedAtMs ?? Date.now();
+    trace.retryCount += 1;
+    trace.finalStatus = "RETRYING";
+    trace.stage = stage;
+    const attemptEntry = {
+      attempt: input.attempt,
+      attemptId: input.attemptId,
+      startedAtMs: input.startedAtMs,
+      failedAtMs,
+      delayMs: Math.max(0, Math.round(input.delayMs)),
+      stage,
+      errorCategory: classified.category,
+      failureSource: classified.failureSource,
+      sanitizedMessage: classified.sanitizedMessage
+    };
+    trace.retryHistory = [...trace.retryHistory, attemptEntry].slice(-MAX_RETRY_ATTEMPTS);
+    this.pushTimelineEvent(trace, {
+      eventType: "RETRYING",
+      stage,
+      attempt: input.attempt,
+      attemptId: input.attemptId,
+      durationMs: Math.max(0, failedAtMs - input.startedAtMs),
+      errorCategory: classified.category,
+      failureSource: classified.failureSource,
+      message: `Retry #${input.attempt} (${input.attemptId}) dijadwalkan dalam ${attemptEntry.delayMs}ms: ${classified.sanitizedMessage}`,
+      timestampMs: failedAtMs
+    });
+    this.schedulePersist();
+    return trace;
+  }
+  completeTrace(traceId, input) {
+    const trace = this.traceById.get(traceId);
+    if (!trace) return null;
+    if (trace.finalStatus === "FAILED" || trace.finalStatus === "CANCELLED") {
+      return trace;
+    }
+    const finishedAtMs = this.nextMonotonicTimestamp(trace, input?.finishedAtMs);
+    const totalMs = typeof input?.durationMs === "number" && Number.isFinite(input.durationMs) ? Math.max(0, Math.round(input.durationMs)) : Math.max(0, finishedAtMs - trace.startedAtMs);
+    const stage = input?.stage?.trim() || "COMPLETED";
+    trace.stage = stage;
+    trace.finishedAtMs = finishedAtMs;
+    trace.durationMs = totalMs;
+    trace.finalStatus = "COMPLETED";
+    trace.stageDurationsMs[stage] = totalMs;
+    this.pushTimelineEvent(trace, {
+      eventType: "COMPLETED",
+      stage,
+      durationMs: totalMs,
+      attempt: input?.attempt,
+      attemptId: input?.attemptId,
+      message: input?.message || `${trace.jobType} selesai (${totalMs}ms).`,
+      timestampMs: finishedAtMs
+    });
+    this.schedulePersist();
+    return trace;
+  }
+  failTrace(traceId, err2, ctx) {
+    const trace = this.traceById.get(traceId);
+    if (!trace) return null;
+    const stage = ctx?.stage?.trim() || trace.stage || "EXECUTION";
+    const classified = classifyCoreError(err2, {
+      ...ctx,
+      stage,
+      subsystem: ctx?.subsystem || trace.jobType
+    });
+    const finishedAtMs = this.nextMonotonicTimestamp(trace, ctx?.finishedAtMs);
+    const totalMs = Math.max(0, finishedAtMs - trace.startedAtMs);
+    trace.stage = stage;
+    trace.finishedAtMs = finishedAtMs;
+    trace.durationMs = totalMs;
+    trace.failureSource = classified.failureSource;
+    trace.errorClassification = classified;
+    trace.finalStatus = classified.intentionalCancel ? "CANCELLED" : "FAILED";
+    trace.stageDurationsMs[stage] = totalMs;
+    this.pushTimelineEvent(trace, {
+      eventType: classified.intentionalCancel ? "CANCELLED" : "FAILED",
+      stage,
+      durationMs: totalMs,
+      attempt: ctx?.attempt,
+      attemptId: ctx?.attemptId,
+      errorCategory: classified.category,
+      failureSource: classified.failureSource,
+      message: `${classified.category}: ${classified.sanitizedMessage}`,
+      timestampMs: finishedAtMs
+    });
+    this.telemetryBus?.emit({
+      source: classified.category === "PLUGIN_ERROR" ? "PLUGIN" : "RUNTIME",
+      category: trace.jobType,
+      eventType: classified.intentionalCancel ? "JOB_CANCELLED" : `JOB_FAILED_${classified.category}`,
+      severity: classified.intentionalCancel ? "INFO" : "ERROR",
+      botId: trace.botId,
+      correlationId: trace.traceId,
+      outcome: classified.intentionalCancel ? "SKIPPED" : "FAILED",
+      message: `[${trace.jobType}/${stage}] ${classified.sanitizedMessage}`,
+      metadata: {
+        jobId: trace.jobId,
+        errorCategory: classified.category,
+        disposition: classified.disposition,
+        failureSource: classified.failureSource,
+        retryCount: trace.retryCount
+      }
+    });
+    this.schedulePersist();
+    return trace;
+  }
+  cancelTrace(traceId, reason, ctx) {
+    const cancelErr = new Error(reason || "Job cancelled");
+    cancelErr.name = "AbortError";
+    return this.failTrace(traceId, cancelErr, {
+      ...ctx,
+      intentionalCancel: true
+    });
+  }
+  getTraceById(traceId) {
+    const tr = this.traceById.get(String(traceId || "").trim());
+    return tr ? structuredClone(tr) : null;
+  }
+  queryTraces(filter) {
+    const limit = Math.max(1, Math.min(200, filter?.limit ?? 60));
+    let list = this.traces;
+    if (filter?.allowedBotIds) {
+      list = list.filter((t2) => filter.allowedBotIds.has(t2.botId));
+    }
+    if (filter?.botId) {
+      list = list.filter((t2) => t2.botId === filter.botId);
+    }
+    if (filter?.status && filter.status !== "ALL") {
+      list = list.filter((t2) => t2.finalStatus === filter.status);
+    }
+    if (filter?.failedOnly) {
+      list = list.filter((t2) => t2.finalStatus === "FAILED");
+    }
+    if (filter?.errorCategory && filter.errorCategory !== "ALL") {
+      list = list.filter((t2) => t2.errorClassification?.category === filter.errorCategory);
+    }
+    if (filter?.jobType) {
+      const jt = filter.jobType.trim().toUpperCase();
+      list = list.filter((t2) => t2.jobType.toUpperCase() === jt);
+    }
+    return {
+      traces: list.slice(0, limit).map((t2) => structuredClone(t2)),
+      totalStored: list.length,
+      updatedAtMs: Date.now()
+    };
+  }
+  getIncidentOverview(options) {
+    const limit = Math.max(1, Math.min(80, options?.limit ?? 25));
+    let scoped = this.traces;
+    if (options?.allowedBotIds) {
+      scoped = scoped.filter((t2) => options.allowedBotIds.has(t2.botId));
+    }
+    if (options?.botId) {
+      scoped = scoped.filter((t2) => t2.botId === options.botId);
+    }
+    const failed = scoped.filter((t2) => t2.finalStatus === "FAILED");
+    const activeCount = scoped.filter((t2) => t2.finalStatus === "ACTIVE" || t2.finalStatus === "RETRYING").length;
+    const countsByCategory = {};
+    const countsByBot = {};
+    let retryableFailedCount = 0;
+    let permanentFailedCount = 0;
+    let ownerActionRequiredCount = 0;
+    for (const item of failed) {
+      const cat = item.errorClassification?.category ?? "UNKNOWN_ERROR";
+      countsByCategory[cat] = (countsByCategory[cat] ?? 0) + 1;
+      countsByBot[item.botId] = (countsByBot[item.botId] ?? 0) + 1;
+      if (item.errorClassification?.retryable) retryableFailedCount += 1;
+      if (item.errorClassification?.permanent) permanentFailedCount += 1;
+      if (item.errorClassification?.ownerActionRequired) ownerActionRequiredCount += 1;
+    }
+    return {
+      totalTrackedTraces: scoped.length,
+      recentFailedCount: failed.length,
+      activeCount,
+      retryableFailedCount,
+      permanentFailedCount,
+      ownerActionRequiredCount,
+      countsByCategory,
+      countsByBot,
+      recentFailures: failed.slice(0, limit).map((t2) => structuredClone(t2)),
+      updatedAtMs: Date.now()
+    };
+  }
+};
+
+// server/tempDirectoryManager.ts
+var CUYARA_TEMP_WORKSPACE_PREFIX = "cuyara-";
+var TempDirectoryError = class extends Error {
+  constructor(code, message, options) {
+    super(message, options?.cause !== void 0 ? { cause: options.cause } : void 0);
+    this.name = "TempDirectoryError";
+    this.code = code;
+    this.causeCode = options?.causeCode;
+    this.targetPath = options?.targetPath;
+    this.feature = options?.feature;
+  }
+};
+var globalObserver = null;
+var lastResolvedTempRoot = null;
+var registeredFallbackRoots = [];
+var activeWorkspaces = /* @__PURE__ */ new Map();
+var rawNativeOsTmpdir = import_node_os.default.tmpdir.bind(import_node_os.default);
+var baileysTempScopeStorage = new import_node_async_hooks2.AsyncLocalStorage();
+var osTmpdirBridgeInstalled = false;
+function isUsableExistingDirectory(dirPath) {
+  const raw = String(dirPath ?? "").trim();
+  if (!raw || !import_node_path3.default.isAbsolute(raw)) return false;
+  if (isForbiddenPublicOrSystemTempPath(raw)) return false;
+  try {
+    return import_node_fs4.default.existsSync(raw) && import_node_fs4.default.statSync(raw).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function resolvedOsTmpdirBridge() {
+  const scopedWorkspacePath = baileysTempScopeStorage.getStore();
+  if (scopedWorkspacePath) {
+    try {
+      if (!import_node_fs4.default.existsSync(scopedWorkspacePath)) {
+        import_node_fs4.default.mkdirSync(scopedWorkspacePath, { recursive: true, mode: 448 });
+      }
+      return scopedWorkspacePath;
+    } catch {
+    }
+  }
+  if (lastResolvedTempRoot && !isUsableExistingDirectory(lastResolvedTempRoot)) {
+    lastResolvedTempRoot = null;
+  }
+  const nativeRaw = String(rawNativeOsTmpdir() ?? "").trim();
+  const envTmp = String(process.env.TMPDIR ?? process.env.TEMP ?? process.env.TMP ?? "").trim();
+  const resolvedEnvTmp = envTmp && import_node_path3.default.isAbsolute(envTmp) && !isForbiddenPublicOrSystemTempPath(envTmp) ? import_node_path3.default.resolve(envTmp) : "";
+  if (resolvedEnvTmp && nativeRaw !== resolvedEnvTmp && isUsableExistingDirectory(resolvedEnvTmp)) {
+    return resolvedEnvTmp;
+  }
+  if (nativeRaw && !isForbiddenPublicOrSystemTempPath(nativeRaw)) {
+    return nativeRaw;
+  }
+  if (lastResolvedTempRoot) {
+    return lastResolvedTempRoot;
+  }
+  try {
+    return ensureTempRoot({ feature: "os-tmpdir-autofallback", syncProcessEnv: false });
+  } catch {
+    return resolvedEnvTmp || nativeRaw;
+  }
+}
+function installOsTmpdirBridge() {
+  if (osTmpdirBridgeInstalled && import_node_os.default.tmpdir === resolvedOsTmpdirBridge) {
+    return true;
+  }
+  try {
+    const desc = Object.getOwnPropertyDescriptor(import_node_os.default, "tmpdir");
+    if (desc && !desc.writable && !desc.configurable) {
+      return false;
+    }
+    import_node_os.default.tmpdir = resolvedOsTmpdirBridge;
+    try {
+      (0, import_node_module.syncBuiltinESMExports)();
+    } catch {
+    }
+    osTmpdirBridgeInstalled = import_node_os.default.tmpdir === resolvedOsTmpdirBridge;
+    return osTmpdirBridgeInstalled;
+  } catch {
+    return false;
+  }
+}
+function getActiveScopedBaileysTempDir() {
+  return baileysTempScopeStorage.getStore();
+}
+function setTempDirectoryObserver(observer) {
+  globalObserver = observer;
+}
+function registerTempFallbackRoot(storageOrTempRoot) {
+  const raw = String(storageOrTempRoot ?? "").trim();
+  if (!raw || !import_node_path3.default.isAbsolute(raw)) return;
+  const normalized = import_node_path3.default.resolve(raw);
+  const candidate = import_node_path3.default.basename(normalized).toLowerCase() === "tmp" ? normalized : import_node_path3.default.join(normalized, "tmp");
+  if (isForbiddenPublicOrSystemTempPath(candidate)) return;
+  if (!registeredFallbackRoots.includes(candidate)) {
+    registeredFallbackRoots.push(candidate);
+  }
+}
+function unregisterTempFallbackRoot(storageOrTempRoot) {
+  const raw = String(storageOrTempRoot ?? "").trim();
+  if (!raw) return;
+  const normalized = import_node_path3.default.resolve(raw);
+  const asTmp = import_node_path3.default.join(normalized, "tmp");
+  for (let i3 = registeredFallbackRoots.length - 1; i3 >= 0; i3 -= 1) {
+    const item = registeredFallbackRoots[i3];
+    if (item === normalized || item === asTmp || item.startsWith(`${normalized}${import_node_path3.default.sep}`)) {
+      registeredFallbackRoots.splice(i3, 1);
+    }
+  }
+  if (lastResolvedTempRoot && (lastResolvedTempRoot === normalized || lastResolvedTempRoot === asTmp || lastResolvedTempRoot.startsWith(`${normalized}${import_node_path3.default.sep}`))) {
+    lastResolvedTempRoot = null;
+  }
+}
+function isTempWorkspaceActive(workspacePath) {
+  const raw = String(workspacePath ?? "").trim();
+  if (!raw) return false;
+  const resolved = import_node_path3.default.resolve(raw);
+  if (activeWorkspaces.has(resolved)) return true;
+  try {
+    if (import_node_fs4.default.existsSync(resolved)) {
+      const real = import_node_fs4.default.realpathSync(resolved);
+      if (activeWorkspaces.has(real)) return true;
+    }
+  } catch {
+  }
+  return false;
+}
+function emitTempEvent(event, localObserver) {
+  const payload = {
+    ...event,
+    timestampMs: Date.now()
+  };
+  try {
+    localObserver?.(payload);
+  } catch {
+  }
+  try {
+    globalObserver?.(payload);
+  } catch {
+  }
+}
+function extractErrnoCode(err2) {
+  if (err2 && typeof err2 === "object" && "code" in err2) {
+    const code = err2.code;
+    if (typeof code === "string" && code.trim()) {
+      return code.trim();
+    }
+  }
+  return "";
+}
+function classifyFsFailure(err2, targetPath, action, feature) {
+  const errno = extractErrnoCode(err2);
+  const rawMessage = err2 instanceof Error ? err2.message : String(err2 ?? "Unknown error");
+  if (errno === "EACCES" || errno === "EPERM") {
+    return new TempDirectoryError(
+      "ERR_TEMP_PERMISSION_DENIED",
+      `Izin ditolak (${errno}) saat ${action} di direktori sementara "${targetPath}": ${rawMessage}`,
+      { causeCode: errno, targetPath, feature, cause: err2 }
+    );
+  }
+  if (errno === "ENOSPC" || errno === "EDQUOT") {
+    return new TempDirectoryError(
+      "ERR_TEMP_DISK_FULL",
+      `Penyimpanan penuh (${errno}) saat ${action} di direktori sementara "${targetPath}": ${rawMessage}`,
+      { causeCode: errno, targetPath, feature, cause: err2 }
+    );
+  }
+  if (errno === "EROFS") {
+    return new TempDirectoryError(
+      "ERR_TEMP_NOT_WRITABLE",
+      `Direktori sementara "${targetPath}" bersifat read-only (${errno}) dan tidak dapat ditulis.`,
+      { causeCode: errno, targetPath, feature, cause: err2 }
+    );
+  }
+  if (errno === "ENOTDIR" || errno === "EEXIST") {
+    return new TempDirectoryError(
+      "ERR_TEMP_ROOT_INVALID",
+      `Path direktori sementara "${targetPath}" tidak valid (${errno}): ${rawMessage}`,
+      { causeCode: errno, targetPath, feature, cause: err2 }
+    );
+  }
+  if (errno === "ENOENT") {
+    return new TempDirectoryError(
+      "ERR_TEMP_CREATE_FAILED",
+      `Direktori induk untuk "${targetPath}" tidak tersedia (${errno}) saat ${action}: ${rawMessage}`,
+      { causeCode: errno, targetPath, feature, cause: err2 }
+    );
+  }
+  return new TempDirectoryError(
+    "ERR_TEMP_NOT_WRITABLE",
+    `Gagal ${action} di direktori sementara "${targetPath}"${errno ? ` (${errno})` : ""}: ${rawMessage}`,
+    { causeCode: errno || void 0, targetPath, feature, cause: err2 }
+  );
+}
+function normalizePosixLikePath(inputPath) {
+  return import_node_path3.default.resolve(inputPath).replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+}
+function isAndroidRuntimeEnvironment() {
+  if (process.env.CUYARA_ANDROID_LOCAL_RUNTIME === "1") return true;
+  if (process.platform === "android") return true;
+  return Boolean(globalThis.__cuyaraAndroidHost);
+}
+function isForbiddenPublicOrSystemTempPath(candidatePath) {
+  const raw = String(candidatePath ?? "").trim();
+  if (!raw) return true;
+  const checkSingle = (p) => {
+    const normalized = normalizePosixLikePath(p);
+    const lower2 = normalized.toLowerCase();
+    if (lower2 === "/") return true;
+    if (isAndroidRuntimeEnvironment() && lower2 === "/tmp") return true;
+    if (lower2 === "/data/local/tmp" || lower2.startsWith("/data/local/tmp/")) return true;
+    if (lower2 === "/sdcard" || lower2.startsWith("/sdcard/")) return true;
+    if (lower2 === "/mnt/sdcard" || lower2.startsWith("/mnt/sdcard/")) return true;
+    if (lower2 === "/storage/emulated" || lower2.startsWith("/storage/emulated/")) return true;
+    if (lower2 === "/storage/self" || lower2.startsWith("/storage/self/")) return true;
+    if (/^\/storage\/[a-z0-9._-]+(?:\/|$)/i.test(normalized)) return true;
+    return false;
+  };
+  if (!import_node_path3.default.isAbsolute(raw)) {
+    return false;
+  }
+  if (checkSingle(raw)) {
+    return true;
+  }
+  try {
+    let cursor = import_node_path3.default.resolve(raw);
+    for (let i3 = 0; i3 < 16; i3 += 1) {
+      if (import_node_fs4.default.existsSync(cursor)) {
+        const real = import_node_fs4.default.realpathSync(cursor);
+        if (checkSingle(real)) return true;
+        break;
+      }
+      const parent = import_node_path3.default.dirname(cursor);
+      if (parent === cursor) break;
+      cursor = parent;
+    }
+  } catch {
+  }
+  return false;
+}
+function validateWritableDirectory(dirPath, options) {
+  const feature = options?.feature || "temp-root";
+  const raw = String(dirPath ?? "").trim();
+  if (!raw) {
+    throw new TempDirectoryError(
+      "ERR_TEMP_ROOT_INVALID",
+      "Path direktori sementara kosong dan tidak dapat digunakan.",
+      { targetPath: raw, feature }
+    );
+  }
+  if (!import_node_path3.default.isAbsolute(raw)) {
+    throw new TempDirectoryError(
+      "ERR_TEMP_ROOT_INVALID",
+      `Path direktori sementara harus berupa path absolut (ditemukan path relatif: "${raw}").`,
+      { targetPath: raw, feature }
+    );
+  }
+  const resolved = import_node_path3.default.resolve(raw);
+  if (isForbiddenPublicOrSystemTempPath(resolved)) {
+    throw new TempDirectoryError(
+      "ERR_TEMP_PUBLIC_STORAGE_FORBIDDEN",
+      `Direktori sementara "${resolved}" ditolak karena berada di shared/public storage Android atau path sistem terlarang.`,
+      { targetPath: resolved, feature }
+    );
+  }
+  const enforceLeastPrivilegeOwnerDir = (dir, stat4) => {
+    try {
+      const uid = typeof process.getuid === "function" ? process.getuid() : null;
+      if (!stat4 || uid === null || stat4.uid === uid) {
+        if (stat4 && (stat4.mode & 128) === 0) {
+          return;
+        }
+        if (!stat4 || (stat4.mode & 63) !== 0) {
+          const tightenedMode = stat4 ? stat4.mode & 448 : 448;
+          import_node_fs4.default.chmodSync(dir, tightenedMode || 448);
+        }
+      }
+    } catch {
+    }
+  };
+  if (import_node_fs4.default.existsSync(resolved)) {
+    let existingStat;
+    try {
+      existingStat = import_node_fs4.default.statSync(resolved);
+    } catch (err2) {
+      throw classifyFsFailure(err2, resolved, "memeriksa direktori", feature);
+    }
+    if (!existingStat.isDirectory()) {
+      throw new TempDirectoryError(
+        "ERR_TEMP_ROOT_INVALID",
+        `Path direktori sementara "${resolved}" bukan sebuah direktori.`,
+        { targetPath: resolved, feature }
+      );
+    }
+    enforceLeastPrivilegeOwnerDir(resolved, existingStat);
+  } else {
+    try {
+      import_node_fs4.default.mkdirSync(resolved, { recursive: true, mode: 448 });
+    } catch (err2) {
+      throw classifyFsFailure(err2, resolved, "membuat direktori", feature);
+    }
+    let stat4;
+    try {
+      stat4 = import_node_fs4.default.statSync(resolved);
+    } catch (err2) {
+      throw classifyFsFailure(err2, resolved, "memeriksa direktori", feature);
+    }
+    if (!stat4.isDirectory()) {
+      throw new TempDirectoryError(
+        "ERR_TEMP_ROOT_INVALID",
+        `Path direktori sementara "${resolved}" bukan sebuah direktori.`,
+        { targetPath: resolved, feature }
+      );
+    }
+    enforceLeastPrivilegeOwnerDir(resolved, stat4);
+  }
+  if (isForbiddenPublicOrSystemTempPath(resolved)) {
+    throw new TempDirectoryError(
+      "ERR_TEMP_PUBLIC_STORAGE_FORBIDDEN",
+      `Direktori sementara "${resolved}" mengarah ke shared/public storage Android yang dilarang.`,
+      { targetPath: resolved, feature }
+    );
+  }
+  const probeName = `.cuyara-write-probe-${process.pid}-${Date.now()}-${import_node_crypto3.default.randomUUID().slice(0, 8)}`;
+  const probePath = import_node_path3.default.join(resolved, probeName);
+  try {
+    import_node_fs4.default.writeFileSync(probePath, "", { flag: "wx", mode: 384 });
+  } catch (err2) {
+    throw classifyFsFailure(err2, resolved, "menguji izin tulis", feature);
+  } finally {
+    try {
+      if (import_node_fs4.default.existsSync(probePath)) {
+        import_node_fs4.default.unlinkSync(probePath);
+      }
+    } catch {
+    }
+  }
+  return resolved;
+}
+function getSafeOsTmpdirRaw() {
+  try {
+    return String(rawNativeOsTmpdir() ?? "").trim();
+  } catch {
+    return "";
+  }
+}
+function collectFallbackCandidates(_options) {
+  const candidates = [];
+  const push = (val) => {
+    const trimmed = String(val ?? "").trim();
+    if (!trimmed) return;
+    if (!candidates.includes(trimmed)) {
+      candidates.push(trimmed);
+    }
+  };
+  push(process.env.TMPDIR);
+  push(process.env.TEMP);
+  push(process.env.TMP);
+  push(getSafeOsTmpdirRaw());
+  const botStorage = String(process.env.BOT_STORAGE_DIR ?? "").trim();
+  if (botStorage && import_node_path3.default.isAbsolute(botStorage)) {
+    push(import_node_path3.default.join(import_node_path3.default.resolve(botStorage), "tmp"));
+  }
+  for (const reg of registeredFallbackRoots) {
+    push(reg);
+  }
+  const homeDir = String(process.env.HOME ?? "").trim();
+  if (homeDir && import_node_path3.default.isAbsolute(homeDir) && normalizePosixLikePath(homeDir) !== "/") {
+    push(import_node_path3.default.join(import_node_path3.default.resolve(homeDir), ".cuyara-tmp"));
+  }
+  if (!isAndroidRuntimeEnvironment()) {
+    push("/tmp");
+    push("/tmp/cuyara-core-tmp");
+  }
+  try {
+    const osHome = String(import_node_os.default.homedir() ?? "").trim();
+    if (osHome && import_node_path3.default.isAbsolute(osHome) && normalizePosixLikePath(osHome) !== "/") {
+      push(import_node_path3.default.join(import_node_path3.default.resolve(osHome), ".cuyara-tmp"));
+    }
+  } catch {
+  }
+  return candidates;
+}
+function ensureTempRoot(options) {
+  const feature = options?.feature || "temp-root";
+  const explicitTempRoot = options?.tempRoot !== void 0 ? String(options.tempRoot).trim() : "";
+  const envOverride = !options?.ignoreEnvOverride ? String(process.env.CUYARA_TEMP_DIR ?? "").trim() : "";
+  const strictCandidate = explicitTempRoot || envOverride;
+  let validatedRoot;
+  if (strictCandidate) {
+    validatedRoot = validateWritableDirectory(strictCandidate, { feature });
+  } else {
+    if (options?.strictEnvTempDir) {
+      const envTmp = String(process.env.TMPDIR ?? "").trim();
+      if (envTmp) {
+        validateWritableDirectory(envTmp, { feature });
+      }
+    }
+    const candidates = collectFallbackCandidates(options);
+    const failures = [];
+    let resolved = null;
+    for (const candidate of candidates) {
+      if (!import_node_path3.default.isAbsolute(candidate)) {
+        const msg = `Mengabaikan kandidat temp relatif "${candidate}" (tidak bergantung pada CWD).`;
+        failures.push(msg);
+        emitTempEvent({
+          event: "TEMP_ROOT_CANDIDATE_SKIPPED",
+          feature,
+          botId: options?.botId,
+          tempRoot: candidate,
+          success: false,
+          errorCode: "ERR_TEMP_ROOT_INVALID",
+          errorMessage: msg
+        });
+        continue;
+      }
+      try {
+        resolved = validateWritableDirectory(candidate, { feature });
+        break;
+      } catch (err2) {
+        const tempErr = err2 instanceof TempDirectoryError ? err2 : classifyFsFailure(err2, candidate, "memvalidasi kandidat temp", feature);
+        failures.push(`${candidate}: ${tempErr.message}`);
+        emitTempEvent({
+          event: "TEMP_ROOT_CANDIDATE_SKIPPED",
+          feature,
+          botId: options?.botId,
+          tempRoot: candidate,
+          success: false,
+          errorCode: tempErr.code,
+          errorMessage: tempErr.message
+        });
+      }
+    }
+    if (!resolved) {
+      const err2 = new TempDirectoryError(
+        "ERR_TEMP_NOT_WRITABLE",
+        `Tidak ada direktori sementara privat yang valid dan writable. Kandidat dicoba: ${failures.length > 0 ? failures.join(" | ") : "(kosong)"}`,
+        { feature }
+      );
+      emitTempEvent({
+        event: "TEMP_OPERATION_FAILED",
+        feature,
+        botId: options?.botId,
+        tempRoot: "",
+        success: false,
+        errorCode: err2.code,
+        errorMessage: err2.message
+      });
+      throw err2;
+    }
+    validatedRoot = resolved;
+  }
+  const shouldSyncProcessEnv = options?.syncProcessEnv !== void 0 ? options.syncProcessEnv : !explicitTempRoot;
+  if (shouldSyncProcessEnv) {
+    process.env.TMPDIR = validatedRoot;
+    process.env.TEMP = validatedRoot;
+    process.env.TMP = validatedRoot;
+    installOsTmpdirBridge();
+  }
+  if (!explicitTempRoot && lastResolvedTempRoot !== validatedRoot) {
+    lastResolvedTempRoot = validatedRoot;
+    emitTempEvent({
+      event: "TEMP_ROOT_RESOLVED",
+      feature,
+      botId: options?.botId,
+      tempRoot: validatedRoot,
+      success: true
+    });
+  }
+  return validatedRoot;
+}
+function normalizeWorkspacePrefix(prefix, feature, botId) {
+  const raw = String(prefix ?? "").trim();
+  const cleanBot = String(botId ?? "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 12);
+  const botSegment = cleanBot && cleanBot !== "default" ? `${cleanBot}-` : "";
+  const baseSource = raw || `${CUYARA_TEMP_WORKSPACE_PREFIX}${botSegment}${feature || "work"}-`;
+  let cleaned = baseSource.replace(/[^a-zA-Z0-9_-]/g, "-").replace(/-+/g, "-");
+  if (!cleaned.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) {
+    cleaned = `${CUYARA_TEMP_WORKSPACE_PREFIX}${cleaned.replace(/^-+/, "")}`;
+  }
+  if (botSegment && !cleaned.includes(botSegment)) {
+    cleaned = `${CUYARA_TEMP_WORKSPACE_PREFIX}${botSegment}${cleaned.slice(CUYARA_TEMP_WORKSPACE_PREFIX.length)}`;
+  }
+  if (!cleaned.endsWith("-")) {
+    cleaned = `${cleaned}-`;
+  }
+  return cleaned.slice(0, 48);
+}
+function getKnownAllowedCleanupRoots(expectedRoot) {
+  const roots = [];
+  const add2 = (candidate) => {
+    const raw = String(candidate ?? "").trim();
+    if (!raw || !import_node_path3.default.isAbsolute(raw)) return;
+    if (isForbiddenPublicOrSystemTempPath(raw)) return;
+    const resolved = import_node_path3.default.resolve(raw);
+    if (!roots.includes(resolved)) {
+      roots.push(resolved);
+    }
+    try {
+      if (import_node_fs4.default.existsSync(resolved)) {
+        const real = import_node_fs4.default.realpathSync(resolved);
+        if (!isForbiddenPublicOrSystemTempPath(real) && !roots.includes(real)) {
+          roots.push(real);
+        }
+      }
+    } catch {
+    }
+  };
+  add2(expectedRoot);
+  add2(lastResolvedTempRoot);
+  add2(process.env.CUYARA_TEMP_DIR);
+  add2(process.env.TMPDIR);
+  add2(process.env.TEMP);
+  add2(process.env.TMP);
+  add2(getSafeOsTmpdirRaw());
+  const botStorage = String(process.env.BOT_STORAGE_DIR ?? "").trim();
+  if (botStorage && import_node_path3.default.isAbsolute(botStorage)) {
+    add2(import_node_path3.default.join(import_node_path3.default.resolve(botStorage), "tmp"));
+  }
+  for (const reg of registeredFallbackRoots) {
+    add2(reg);
+  }
+  if (!isAndroidRuntimeEnvironment()) {
+    add2("/tmp");
+    add2("/tmp/cuyara-core-tmp");
+  }
+  return roots;
+}
+function isProtectedPathForCleanup(candidateAbs) {
+  const norm = normalizePosixLikePath(candidateAbs);
+  const protectedCandidates = [
+    "/",
+    process.cwd(),
+    process.env.HOME,
+    process.env.BOT_STORAGE_DIR,
+    lastResolvedTempRoot,
+    ...registeredFallbackRoots
+  ];
+  for (const p of protectedCandidates) {
+    if (!p) continue;
+    if (norm === normalizePosixLikePath(p)) {
+      return true;
+    }
+  }
+  const base = import_node_path3.default.basename(norm);
+  if (base === "auth_info_baileys" || base === "core_data" || base === "core_bot") {
+    return true;
+  }
+  return false;
+}
+function isOwnedTempWorkspace(workspacePath, expectedRoot) {
+  const raw = String(workspacePath ?? "").trim();
+  if (!raw || !import_node_path3.default.isAbsolute(raw)) return false;
+  const target = import_node_path3.default.resolve(raw);
+  if (isForbiddenPublicOrSystemTempPath(target) || isProtectedPathForCleanup(target)) {
+    return false;
+  }
+  const baseName = import_node_path3.default.basename(target);
+  if (!baseName.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) {
+    return false;
+  }
+  let targetReal = target;
+  try {
+    if (import_node_fs4.default.existsSync(target)) {
+      targetReal = import_node_fs4.default.realpathSync(target);
+      if (isForbiddenPublicOrSystemTempPath(targetReal) || isProtectedPathForCleanup(targetReal) || !import_node_path3.default.basename(targetReal).startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) {
+        return false;
+      }
+    }
+  } catch {
+    return false;
+  }
+  const allowedRoots = getKnownAllowedCleanupRoots(expectedRoot);
+  return allowedRoots.some((root) => {
+    const isDirectOrNested = target !== root && target.startsWith(`${root}${import_node_path3.default.sep}`) || targetReal !== root && targetReal.startsWith(`${root}${import_node_path3.default.sep}`);
+    return isDirectOrNested;
+  });
+}
+function safeCleanupTempWorkspace(workspacePath, options) {
+  const feature = options?.feature || "temp-cleanup";
+  const raw = String(workspacePath ?? "").trim();
+  if (!raw) return false;
+  if (!isOwnedTempWorkspace(raw, options?.expectedRoot)) {
+    const err2 = new TempDirectoryError(
+      "ERR_TEMP_UNSAFE_CLEANUP",
+      `Menolak penghapusan direktori di luar kepemilikan CUYARA temp workspace: "${raw}"`,
+      { targetPath: raw, feature }
+    );
+    emitTempEvent(
+      {
+        event: "TEMP_WORKSPACE_CLEANUP_FAILED",
+        feature,
+        botId: options?.botId,
+        jobId: options?.jobId,
+        tempRoot: options?.expectedRoot || lastResolvedTempRoot || "",
+        workspaceName: import_node_path3.default.basename(raw),
+        success: false,
+        errorCode: err2.code,
+        errorMessage: err2.message
+      },
+      options?.observer
+    );
+    throw err2;
+  }
+  const resolved = import_node_path3.default.resolve(raw);
+  if (!options?.allowActiveCleanup && isTempWorkspaceActive(resolved)) {
+    return false;
+  }
+  try {
+    if (!import_node_fs4.default.existsSync(resolved)) {
+      activeWorkspaces.delete(resolved);
+      return true;
+    }
+    import_node_fs4.default.rmSync(resolved, { recursive: true, force: true });
+    const removed = !import_node_fs4.default.existsSync(resolved);
+    if (removed) {
+      activeWorkspaces.delete(resolved);
+    }
+    return removed;
+  } catch (err2) {
+    const msg = err2 instanceof Error ? err2.message : String(err2 ?? "Unknown cleanup failure");
+    emitTempEvent(
+      {
+        event: "TEMP_WORKSPACE_CLEANUP_FAILED",
+        feature,
+        botId: options?.botId,
+        jobId: options?.jobId,
+        tempRoot: options?.expectedRoot || import_node_path3.default.dirname(resolved),
+        workspaceName: import_node_path3.default.basename(resolved),
+        success: false,
+        errorCode: extractErrnoCode(err2) || "ERR_CLEANUP",
+        errorMessage: msg
+      },
+      options?.observer
+    );
+    return false;
+  }
+}
+function createTempWorkspace(options) {
+  const activeTrace = getActiveJobTraceContext();
+  const feature = options?.feature || "media";
+  const botId = options?.botId ?? activeTrace?.botId;
+  const jobId = options?.jobId || activeTrace?.jobId || import_node_crypto3.default.randomUUID().slice(0, 12);
+  let rootDir = ensureTempRoot({
+    tempRoot: options?.tempRoot,
+    feature,
+    botId,
+    syncProcessEnv: options?.syncProcessEnv,
+    strictEnvTempDir: options?.strictEnvTempDir,
+    ignoreEnvOverride: options?.ignoreEnvOverride
+  });
+  const normalizedPrefix = normalizeWorkspacePrefix(options?.prefix, feature, botId);
+  const createdAtMs = Date.now();
+  let workspacePath = "";
+  const createInRoot = (targetRoot) => {
+    import_node_fs4.default.mkdirSync(targetRoot, { recursive: true, mode: 448 });
+    const created = import_node_fs4.default.mkdtempSync(import_node_path3.default.join(targetRoot, normalizedPrefix));
+    try {
+      import_node_fs4.default.chmodSync(created, 448);
+    } catch {
+    }
+    return created;
+  };
+  try {
+    workspacePath = createInRoot(rootDir);
+  } catch (err2) {
+    const errno = extractErrnoCode(err2);
+    const canRecoverFallback = !options?.tempRoot && (options?.ignoreEnvOverride || !String(process.env.CUYARA_TEMP_DIR ?? "").trim()) && (errno === "EACCES" || errno === "EPERM" || errno === "EROFS" || errno === "ENOENT");
+    let recovered = false;
+    if (canRecoverFallback) {
+      lastResolvedTempRoot = null;
+      try {
+        const fallbackRoot = ensureTempRoot({
+          feature,
+          botId,
+          syncProcessEnv: options?.syncProcessEnv,
+          strictEnvTempDir: options?.strictEnvTempDir,
+          ignoreEnvOverride: options?.ignoreEnvOverride
+        });
+        if (fallbackRoot !== rootDir || errno === "ENOENT") {
+          rootDir = fallbackRoot;
+          workspacePath = createInRoot(rootDir);
+          recovered = true;
+        }
+      } catch {
+      }
+    }
+    if (!recovered) {
+      const wrapped = classifyFsFailure(
+        err2,
+        import_node_path3.default.join(rootDir, normalizedPrefix),
+        "membuat workspace sementara",
+        feature
+      );
+      emitTempEvent(
+        {
+          event: "TEMP_OPERATION_FAILED",
+          feature,
+          botId,
+          jobId,
+          tempRoot: rootDir,
+          success: false,
+          errorCode: wrapped.code,
+          errorMessage: wrapped.message
+        },
+        options?.observer
+      );
+      throw wrapped;
+    }
+  }
+  const resolvedWorkspacePath = import_node_path3.default.resolve(workspacePath);
+  const activeInfo = {
+    path: resolvedWorkspacePath,
+    rootDir,
+    feature,
+    botId,
+    jobId,
+    createdAtMs
+  };
+  activeWorkspaces.set(resolvedWorkspacePath, activeInfo);
+  try {
+    const real = import_node_fs4.default.realpathSync(resolvedWorkspacePath);
+    if (real !== resolvedWorkspacePath) {
+      activeWorkspaces.set(real, activeInfo);
+    }
+  } catch {
+  }
+  const workspaceName = import_node_path3.default.basename(resolvedWorkspacePath);
+  if (activeTrace?.traceStore) {
+    activeTrace.traceStore.attachTempWorkspace(activeTrace.traceId, workspaceName);
+    activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+      eventType: "PROCESSING",
+      stage: `TEMP_WORKSPACE:${feature}`,
+      message: `Temp workspace dibuat (${workspaceName})`,
+      attempt: activeTrace.attempt,
+      attemptId: activeTrace.attemptId
+    });
+  }
+  emitTempEvent(
+    {
+      event: "TEMP_WORKSPACE_CREATED",
+      feature,
+      botId,
+      jobId,
+      tempRoot: rootDir,
+      workspaceName,
+      success: true
+    },
+    options?.observer
+  );
+  let cleaned = false;
+  const cleanup = () => {
+    activeWorkspaces.delete(resolvedWorkspacePath);
+    try {
+      if (import_node_fs4.default.existsSync(resolvedWorkspacePath)) {
+        const real = import_node_fs4.default.realpathSync(resolvedWorkspacePath);
+        activeWorkspaces.delete(real);
+      }
+    } catch {
+    }
+    if (cleaned && !import_node_fs4.default.existsSync(resolvedWorkspacePath)) {
+      return true;
+    }
+    const ok = safeCleanupTempWorkspace(resolvedWorkspacePath, {
+      expectedRoot: rootDir,
+      feature,
+      botId,
+      jobId,
+      allowActiveCleanup: true,
+      observer: options?.observer
+    });
+    cleaned = ok;
+    if (ok) {
+      emitTempEvent(
+        {
+          event: "TEMP_WORKSPACE_CLEANED",
+          feature,
+          botId,
+          jobId,
+          tempRoot: rootDir,
+          workspaceName: import_node_path3.default.basename(resolvedWorkspacePath),
+          durationMs: Math.max(0, Date.now() - createdAtMs),
+          success: true
+        },
+        options?.observer
+      );
+    }
+    return ok;
+  };
+  return {
+    path: resolvedWorkspacePath,
+    rootDir,
+    feature,
+    botId,
+    jobId,
+    createdAtMs,
+    cleanup
+  };
+}
+async function withTempWorkspace(options, fn) {
+  const opts = typeof options === "string" ? { feature: options } : options;
+  const workspace = createTempWorkspace(opts);
+  const runWithOptionalTimeout = async () => {
+    const timeoutMs = typeof opts.timeoutMs === "number" && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? Math.max(10, Math.floor(opts.timeoutMs)) : 0;
+    if (timeoutMs === 0 && !opts.signal) {
+      return await fn(workspace);
+    }
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      let timer = null;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        reject(new Error(`Operasi media (${workspace.feature}) dibatalkan (signal aborted).`));
+      };
+      if (opts.signal) {
+        if (opts.signal.aborted) {
+          onAbort();
+          return;
+        }
+        opts.signal.addEventListener("abort", onAbort, { once: true });
+      }
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          opts.signal?.removeEventListener("abort", onAbort);
+          const timeoutErr = new Error(
+            `Operasi media (${workspace.feature}) melewati batas waktu ${timeoutMs}ms.`
+          );
+          timeoutErr.name = "TimeoutError";
+          reject(timeoutErr);
+        }, timeoutMs);
+      }
+      Promise.resolve().then(() => fn(workspace)).then(
+        (val) => {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          opts.signal?.removeEventListener("abort", onAbort);
+          resolve(val);
+        },
+        (err2) => {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          opts.signal?.removeEventListener("abort", onAbort);
+          reject(err2);
+        }
+      );
+    });
+  };
+  try {
+    return await runWithOptionalTimeout();
+  } catch (err2) {
+    emitTempEvent(
+      {
+        event: "TEMP_OPERATION_FAILED",
+        feature: workspace.feature,
+        botId: workspace.botId,
+        jobId: workspace.jobId,
+        tempRoot: workspace.rootDir,
+        workspaceName: import_node_path3.default.basename(workspace.path),
+        durationMs: Math.max(0, Date.now() - workspace.createdAtMs),
+        success: false,
+        errorCode: err2 instanceof TempDirectoryError ? err2.code : extractErrnoCode(err2) || "ERR_OP",
+        errorMessage: err2 instanceof Error ? err2.message : String(err2 ?? "Unknown error")
+      },
+      opts.observer
+    );
+    throw err2;
+  } finally {
+    try {
+      workspace.cleanup();
+    } catch {
+    }
+  }
+}
+function prepareBaileysMediaTempEnvironment(feature = "whatsapp-baileys-media", options) {
+  const root = ensureTempRoot({
+    feature,
+    botId: options?.botId,
+    tempRoot: options?.tempRoot
+  });
+  installOsTmpdirBridge();
+  return root;
+}
+function isBaileysMediaPayload(content) {
+  if (!content || typeof content !== "object") return false;
+  const record = content;
+  return "image" in record || "video" in record || "audio" in record || "sticker" in record || "document" in record || "ptv" in record || "product" in record;
+}
+async function withScopedBaileysTempWorkspace(options, fn) {
+  installOsTmpdirBridge();
+  const opts = typeof options === "string" ? { feature: options } : options;
+  return await withTempWorkspace(opts, async (workspace) => {
+    return await baileysTempScopeStorage.run(workspace.path, () => fn(workspace));
+  });
+}
+var BAILEYS_MEDIA_TEMP_WRAPPED = /* @__PURE__ */ Symbol.for("cuyara.baileysMediaTempWrapped");
+function wrapBaileysSocketMediaTemp(sock, options) {
+  if (!sock || typeof sock.sendMessage !== "function") return sock;
+  const flagged = sock;
+  if (flagged[BAILEYS_MEDIA_TEMP_WRAPPED]) return sock;
+  const rawSendMessage = sock.sendMessage.bind(sock);
+  const wrappedSendMessage = async (...args) => {
+    const content = args[1];
+    if (!isBaileysMediaPayload(content)) {
+      return await rawSendMessage(...args);
+    }
+    if (getActiveScopedBaileysTempDir()) {
+      prepareBaileysMediaTempEnvironment("baileys-send-media", options);
+      return await rawSendMessage(...args);
+    }
+    return await withScopedBaileysTempWorkspace(
+      { feature: "baileys-send-media", botId: options?.botId, tempRoot: options?.tempRoot },
+      async () => await rawSendMessage(...args)
+    );
+  };
+  Object.defineProperty(sock, BAILEYS_MEDIA_TEMP_WRAPPED, {
+    value: true,
+    enumerable: false,
+    configurable: true
+  });
+  sock.sendMessage = wrappedSendMessage;
+  return sock;
+}
+function cleanupStaleTempWorkspaces(maxAgeMs = 6 * 60 * 60 * 1e3, options) {
+  const rootDir = ensureTempRoot({
+    ...options,
+    feature: options?.feature || "stale-temp-cleanup"
+  });
+  let removedCount = 0;
+  let failedCount = 0;
+  let skippedActiveCount = 0;
+  const cutoff = Date.now() - Math.max(0, maxAgeMs);
+  let entries = [];
+  try {
+    entries = import_node_fs4.default.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return { tempRoot: rootDir, removedCount: 0, failedCount: 0, skippedActiveCount: 0 };
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (!entry.name.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) continue;
+    const candidate = import_node_path3.default.join(rootDir, entry.name);
+    if (isTempWorkspaceActive(candidate)) {
+      skippedActiveCount += 1;
+      continue;
+    }
+    try {
+      const stat4 = import_node_fs4.default.statSync(candidate);
+      if (stat4.mtimeMs > cutoff) continue;
+      if (safeCleanupTempWorkspace(candidate, { expectedRoot: rootDir, feature: "stale-temp-cleanup" })) {
+        removedCount += 1;
+        emitTempEvent({
+          event: "TEMP_STALE_CLEANED",
+          feature: "stale-temp-cleanup",
+          tempRoot: rootDir,
+          workspaceName: entry.name,
+          success: true
+        });
+      } else {
+        failedCount += 1;
+      }
+    } catch {
+      failedCount += 1;
+    }
+  }
+  return { tempRoot: rootDir, removedCount, failedCount, skippedActiveCount };
+}
 
 // src/core/timeFormat.ts
 var INDONESIAN_DAYS = [
@@ -262221,22 +263943,22 @@ var PluginManager = class {
     this.executedOccurrences = /* @__PURE__ */ new Set();
     this.inFlightTaskIds = /* @__PURE__ */ new Set();
     this.tickInProgress = false;
-    const resolvedRoot = import_node_path2.default.resolve(storageRootDir);
-    import_node_fs3.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path4.default.resolve(storageRootDir);
+    import_node_fs5.default.mkdirSync(resolvedRoot, { recursive: true });
     this.pluginsPath = resolveSafeSubpath(resolvedRoot, "plugins.json");
     this.scheduledMediaDir = resolveSafeSubpath(resolvedRoot, "scheduled_media");
-    import_node_fs3.default.mkdirSync(this.scheduledMediaDir, { recursive: true });
+    import_node_fs5.default.mkdirSync(this.scheduledMediaDir, { recursive: true });
     this.logger = logger;
     this.callbacks = callbacks;
     this.loadFromDisk();
   }
   loadFromDisk() {
-    if (!import_node_fs3.default.existsSync(this.pluginsPath)) {
+    if (!import_node_fs5.default.existsSync(this.pluginsPath)) {
       this.saveToDisk();
       return;
     }
     try {
-      const raw = JSON.parse(import_node_fs3.default.readFileSync(this.pluginsPath, "utf8"));
+      const raw = JSON.parse(import_node_fs5.default.readFileSync(this.pluginsPath, "utf8"));
       this.autoResponders = Array.isArray(raw.autoResponders) ? raw.autoResponders : [];
       this.scheduledTasks = Array.isArray(raw.scheduledTasks) ? raw.scheduledTasks : [];
       this.scheduleHistory = Array.isArray(raw.scheduleHistory) ? raw.scheduleHistory.slice(0, 200) : [];
@@ -262257,8 +263979,8 @@ var PluginManager = class {
       scheduleHistory: this.scheduleHistory.slice(0, 200),
       executedOccurrences: Array.from(this.executedOccurrences).slice(-500)
     };
-    import_node_fs3.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs3.default.renameSync(tmp, this.pluginsPath);
+    import_node_fs5.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs5.default.renameSync(tmp, this.pluginsPath);
   }
   getSnapshot() {
     return {
@@ -262332,7 +264054,7 @@ var PluginManager = class {
         const cleanFile = (mediaFileName || `sched_${taskId}.bin`).replace(/[^a-zA-Z0-9._-]/g, "_");
         const rel = `${taskId}_${cleanFile}`;
         const abs = resolveSafeSubpath(this.scheduledMediaDir, rel);
-        import_node_fs3.default.writeFileSync(abs, buf);
+        import_node_fs5.default.writeFileSync(abs, buf);
         mediaRelativePath = rel;
         mediaFileName = cleanFile;
       }
@@ -262404,7 +264126,7 @@ var PluginManager = class {
     if (target?.mediaRelativePath) {
       try {
         const abs = resolveSafeSubpath(this.scheduledMediaDir, target.mediaRelativePath);
-        if (import_node_fs3.default.existsSync(abs)) import_node_fs3.default.unlinkSync(abs);
+        if (import_node_fs5.default.existsSync(abs)) import_node_fs5.default.unlinkSync(abs);
       } catch {
       }
     }
@@ -262482,8 +264204,8 @@ var PluginManager = class {
         let mediaBase64;
         if (task.mediaRelativePath) {
           const abs = resolveSafeSubpath(this.scheduledMediaDir, task.mediaRelativePath);
-          if (import_node_fs3.default.existsSync(abs)) {
-            mediaBase64 = import_node_fs3.default.readFileSync(abs).toString("base64");
+          if (import_node_fs5.default.existsSync(abs)) {
+            mediaBase64 = import_node_fs5.default.readFileSync(abs).toString("base64");
           }
         }
         const postType = mediaBase64 && (task.mediaKind === "IMAGE" || task.mediaKind === "VIDEO" || task.mediaKind === "AUDIO") ? task.mediaKind : "TEXT";
@@ -262497,10 +264219,10 @@ var PluginManager = class {
         });
       } else if (task.mediaRelativePath) {
         const abs = resolveSafeSubpath(this.scheduledMediaDir, task.mediaRelativePath);
-        if (!import_node_fs3.default.existsSync(abs)) {
+        if (!import_node_fs5.default.existsSync(abs)) {
           throw new Error("File media lampiran jadwal tidak ditemukan di storage.");
         }
-        const buf = import_node_fs3.default.readFileSync(abs);
+        const buf = import_node_fs5.default.readFileSync(abs);
         let payload;
         if (task.mediaKind === "IMAGE") {
           payload = { image: buf, caption: resolvedText || void 0, mimetype: task.mediaMimeType || "image/jpeg" };
@@ -262516,7 +264238,10 @@ var PluginManager = class {
             caption: resolvedText || void 0
           };
         }
-        const sent = await sock.sendMessage(dest, payload);
+        const sent = await withScopedBaileysTempWorkspace(
+          { feature: "scheduled-media-upload", botId: this.callbacks.botId },
+          async () => await sock.sendMessage(dest, payload)
+        );
         this.callbacks.rememberSentId(sent?.key?.id);
         this.callbacks.patchStats((prev) => ({
           ...prev,
@@ -262646,647 +264371,8 @@ var PluginManager = class {
 };
 
 // server/messageMonitor.ts
-var import_node_fs5 = __toESM(require("node:fs"), 1);
+var import_node_fs6 = __toESM(require("node:fs"), 1);
 var import_pino2 = __toESM(require_pino2(), 1);
-
-// server/tempDirectoryManager.ts
-var import_node_crypto = __toESM(require("node:crypto"), 1);
-var import_node_fs4 = __toESM(require("node:fs"), 1);
-var import_node_os = __toESM(require("node:os"), 1);
-var import_node_path3 = __toESM(require("node:path"), 1);
-var CUYARA_TEMP_WORKSPACE_PREFIX = "cuyara-";
-var TempDirectoryError = class extends Error {
-  constructor(code, message, options) {
-    super(message, options?.cause !== void 0 ? { cause: options.cause } : void 0);
-    this.name = "TempDirectoryError";
-    this.code = code;
-    this.causeCode = options?.causeCode;
-    this.targetPath = options?.targetPath;
-    this.feature = options?.feature;
-  }
-};
-var globalObserver = null;
-var lastResolvedTempRoot = null;
-function setTempDirectoryObserver(observer) {
-  globalObserver = observer;
-}
-function emitTempEvent(event, localObserver) {
-  const payload = {
-    ...event,
-    timestampMs: Date.now()
-  };
-  try {
-    localObserver?.(payload);
-  } catch {
-  }
-  try {
-    globalObserver?.(payload);
-  } catch {
-  }
-}
-function extractErrnoCode(err2) {
-  if (err2 && typeof err2 === "object" && "code" in err2) {
-    const code = err2.code;
-    if (typeof code === "string" && code.trim()) {
-      return code.trim();
-    }
-  }
-  return "";
-}
-function classifyFsFailure(err2, targetPath, action, feature) {
-  const errno = extractErrnoCode(err2);
-  const rawMessage = err2 instanceof Error ? err2.message : String(err2 ?? "Unknown error");
-  if (errno === "EACCES" || errno === "EPERM") {
-    return new TempDirectoryError(
-      "ERR_TEMP_PERMISSION_DENIED",
-      `Izin ditolak (${errno}) saat ${action} di direktori sementara "${targetPath}": ${rawMessage}`,
-      { causeCode: errno, targetPath, feature, cause: err2 }
-    );
-  }
-  if (errno === "ENOSPC" || errno === "EDQUOT") {
-    return new TempDirectoryError(
-      "ERR_TEMP_DISK_FULL",
-      `Penyimpanan penuh (${errno}) saat ${action} di direktori sementara "${targetPath}": ${rawMessage}`,
-      { causeCode: errno, targetPath, feature, cause: err2 }
-    );
-  }
-  if (errno === "EROFS") {
-    return new TempDirectoryError(
-      "ERR_TEMP_NOT_WRITABLE",
-      `Direktori sementara "${targetPath}" bersifat read-only (${errno}) dan tidak dapat ditulis.`,
-      { causeCode: errno, targetPath, feature, cause: err2 }
-    );
-  }
-  if (errno === "ENOTDIR" || errno === "EEXIST") {
-    return new TempDirectoryError(
-      "ERR_TEMP_ROOT_INVALID",
-      `Path direktori sementara "${targetPath}" tidak valid (${errno}): ${rawMessage}`,
-      { causeCode: errno, targetPath, feature, cause: err2 }
-    );
-  }
-  if (errno === "ENOENT") {
-    return new TempDirectoryError(
-      "ERR_TEMP_CREATE_FAILED",
-      `Direktori induk untuk "${targetPath}" tidak tersedia (${errno}) saat ${action}: ${rawMessage}`,
-      { causeCode: errno, targetPath, feature, cause: err2 }
-    );
-  }
-  return new TempDirectoryError(
-    "ERR_TEMP_NOT_WRITABLE",
-    `Gagal ${action} di direktori sementara "${targetPath}"${errno ? ` (${errno})` : ""}: ${rawMessage}`,
-    { causeCode: errno || void 0, targetPath, feature, cause: err2 }
-  );
-}
-function normalizePosixLikePath(inputPath) {
-  return import_node_path3.default.resolve(inputPath).replace(/\\/g, "/").replace(/\/+$/, "") || "/";
-}
-function isAndroidRuntimeEnvironment() {
-  if (process.env.CUYARA_ANDROID_LOCAL_RUNTIME === "1") return true;
-  if (process.platform === "android") return true;
-  return Boolean(globalThis.__cuyaraAndroidHost);
-}
-function isForbiddenPublicOrSystemTempPath(candidatePath) {
-  const raw = String(candidatePath ?? "").trim();
-  if (!raw) return true;
-  const checkSingle = (p) => {
-    const normalized = normalizePosixLikePath(p);
-    const lower2 = normalized.toLowerCase();
-    if (lower2 === "/") return true;
-    if (lower2 === "/data/local/tmp" || lower2.startsWith("/data/local/tmp/")) return true;
-    if (lower2 === "/sdcard" || lower2.startsWith("/sdcard/")) return true;
-    if (lower2 === "/mnt/sdcard" || lower2.startsWith("/mnt/sdcard/")) return true;
-    if (lower2 === "/storage/emulated" || lower2.startsWith("/storage/emulated/")) return true;
-    if (lower2 === "/storage/self" || lower2.startsWith("/storage/self/")) return true;
-    if (/^\/storage\/[a-z0-9._-]+(?:\/|$)/i.test(normalized)) return true;
-    return false;
-  };
-  if (!import_node_path3.default.isAbsolute(raw)) {
-    return false;
-  }
-  if (checkSingle(raw)) {
-    return true;
-  }
-  try {
-    let cursor = import_node_path3.default.resolve(raw);
-    for (let i3 = 0; i3 < 16; i3 += 1) {
-      if (import_node_fs4.default.existsSync(cursor)) {
-        const real = import_node_fs4.default.realpathSync(cursor);
-        if (checkSingle(real)) return true;
-        break;
-      }
-      const parent = import_node_path3.default.dirname(cursor);
-      if (parent === cursor) break;
-      cursor = parent;
-    }
-  } catch {
-  }
-  return false;
-}
-function validateWritableDirectory(dirPath, options) {
-  const feature = options?.feature || "temp-root";
-  const raw = String(dirPath ?? "").trim();
-  if (!raw) {
-    throw new TempDirectoryError(
-      "ERR_TEMP_ROOT_INVALID",
-      "Path direktori sementara kosong dan tidak dapat digunakan.",
-      { targetPath: raw, feature }
-    );
-  }
-  if (!import_node_path3.default.isAbsolute(raw)) {
-    throw new TempDirectoryError(
-      "ERR_TEMP_ROOT_INVALID",
-      `Path direktori sementara harus berupa path absolut (ditemukan path relatif: "${raw}").`,
-      { targetPath: raw, feature }
-    );
-  }
-  const resolved = import_node_path3.default.resolve(raw);
-  if (isForbiddenPublicOrSystemTempPath(resolved)) {
-    throw new TempDirectoryError(
-      "ERR_TEMP_PUBLIC_STORAGE_FORBIDDEN",
-      `Direktori sementara "${resolved}" ditolak karena berada di shared/public storage Android atau path sistem terlarang.`,
-      { targetPath: resolved, feature }
-    );
-  }
-  if (import_node_fs4.default.existsSync(resolved)) {
-    let existingStat;
-    try {
-      existingStat = import_node_fs4.default.statSync(resolved);
-    } catch (err2) {
-      throw classifyFsFailure(err2, resolved, "memeriksa direktori", feature);
-    }
-    if (!existingStat.isDirectory()) {
-      throw new TempDirectoryError(
-        "ERR_TEMP_ROOT_INVALID",
-        `Path direktori sementara "${resolved}" bukan sebuah direktori.`,
-        { targetPath: resolved, feature }
-      );
-    }
-  } else {
-    try {
-      import_node_fs4.default.mkdirSync(resolved, { recursive: true, mode: 448 });
-    } catch (err2) {
-      throw classifyFsFailure(err2, resolved, "membuat direktori", feature);
-    }
-    let stat4;
-    try {
-      stat4 = import_node_fs4.default.statSync(resolved);
-    } catch (err2) {
-      throw classifyFsFailure(err2, resolved, "memeriksa direktori", feature);
-    }
-    if (!stat4.isDirectory()) {
-      throw new TempDirectoryError(
-        "ERR_TEMP_ROOT_INVALID",
-        `Path direktori sementara "${resolved}" bukan sebuah direktori.`,
-        { targetPath: resolved, feature }
-      );
-    }
-  }
-  if (isForbiddenPublicOrSystemTempPath(resolved)) {
-    throw new TempDirectoryError(
-      "ERR_TEMP_PUBLIC_STORAGE_FORBIDDEN",
-      `Direktori sementara "${resolved}" mengarah ke shared/public storage Android yang dilarang.`,
-      { targetPath: resolved, feature }
-    );
-  }
-  const probeName = `.cuyara-write-probe-${process.pid}-${Date.now()}-${import_node_crypto.default.randomUUID().slice(0, 8)}`;
-  const probePath = import_node_path3.default.join(resolved, probeName);
-  try {
-    import_node_fs4.default.writeFileSync(probePath, "", { flag: "wx", mode: 384 });
-  } catch (err2) {
-    throw classifyFsFailure(err2, resolved, "menguji izin tulis", feature);
-  } finally {
-    try {
-      if (import_node_fs4.default.existsSync(probePath)) {
-        import_node_fs4.default.unlinkSync(probePath);
-      }
-    } catch {
-    }
-  }
-  return resolved;
-}
-function getSafeOsTmpdirRaw() {
-  try {
-    return String(import_node_os.default.tmpdir() ?? "").trim();
-  } catch {
-    return "";
-  }
-}
-function collectFallbackCandidates(options) {
-  const candidates = [];
-  const push = (val) => {
-    const trimmed = String(val ?? "").trim();
-    if (!trimmed) return;
-    if (!candidates.includes(trimmed)) {
-      candidates.push(trimmed);
-    }
-  };
-  push(process.env.TMPDIR);
-  push(process.env.TEMP);
-  push(process.env.TMP);
-  push(getSafeOsTmpdirRaw());
-  const botStorage = String(process.env.BOT_STORAGE_DIR ?? "").trim();
-  if (botStorage && import_node_path3.default.isAbsolute(botStorage)) {
-    push(import_node_path3.default.join(import_node_path3.default.resolve(botStorage), "tmp"));
-  }
-  const homeDir = String(process.env.HOME ?? "").trim();
-  if (homeDir && import_node_path3.default.isAbsolute(homeDir) && normalizePosixLikePath(homeDir) !== "/") {
-    push(import_node_path3.default.join(import_node_path3.default.resolve(homeDir), ".cuyara-tmp"));
-  }
-  if (!isAndroidRuntimeEnvironment()) {
-    push("/tmp");
-    push("/tmp/cuyara-core-tmp");
-  }
-  try {
-    const osHome = String(import_node_os.default.homedir() ?? "").trim();
-    if (osHome && import_node_path3.default.isAbsolute(osHome) && normalizePosixLikePath(osHome) !== "/") {
-      push(import_node_path3.default.join(import_node_path3.default.resolve(osHome), ".cuyara-tmp"));
-    }
-  } catch {
-  }
-  return candidates;
-}
-function ensureTempRoot(options) {
-  const feature = options?.feature || "temp-root";
-  const explicitTempRoot = options?.tempRoot !== void 0 ? String(options.tempRoot).trim() : "";
-  const envOverride = !options?.ignoreEnvOverride ? String(process.env.CUYARA_TEMP_DIR ?? "").trim() : "";
-  const strictCandidate = explicitTempRoot || envOverride;
-  let validatedRoot;
-  if (strictCandidate) {
-    validatedRoot = validateWritableDirectory(strictCandidate, { feature });
-  } else {
-    if (options?.strictEnvTempDir) {
-      const envTmp = String(process.env.TMPDIR ?? "").trim();
-      if (envTmp) {
-        validateWritableDirectory(envTmp, { feature });
-      }
-    }
-    const candidates = collectFallbackCandidates(options);
-    const failures = [];
-    let resolved = null;
-    for (const candidate of candidates) {
-      if (!import_node_path3.default.isAbsolute(candidate)) {
-        const msg = `Mengabaikan kandidat temp relatif "${candidate}" (tidak bergantung pada CWD).`;
-        failures.push(msg);
-        emitTempEvent({
-          event: "TEMP_ROOT_CANDIDATE_SKIPPED",
-          feature,
-          tempRoot: candidate,
-          success: false,
-          errorCode: "ERR_TEMP_ROOT_INVALID",
-          errorMessage: msg
-        });
-        continue;
-      }
-      try {
-        resolved = validateWritableDirectory(candidate, { feature });
-        break;
-      } catch (err2) {
-        const tempErr = err2 instanceof TempDirectoryError ? err2 : classifyFsFailure(err2, candidate, "memvalidasi kandidat temp", feature);
-        failures.push(`${candidate}: ${tempErr.message}`);
-        emitTempEvent({
-          event: "TEMP_ROOT_CANDIDATE_SKIPPED",
-          feature,
-          tempRoot: candidate,
-          success: false,
-          errorCode: tempErr.code,
-          errorMessage: tempErr.message
-        });
-      }
-    }
-    if (!resolved) {
-      const err2 = new TempDirectoryError(
-        "ERR_TEMP_NOT_WRITABLE",
-        `Tidak ada direktori sementara privat yang valid dan writable. Kandidat dicoba: ${failures.length > 0 ? failures.join(" | ") : "(kosong)"}`,
-        { feature }
-      );
-      emitTempEvent({
-        event: "TEMP_OPERATION_FAILED",
-        feature,
-        tempRoot: "",
-        success: false,
-        errorCode: err2.code,
-        errorMessage: err2.message
-      });
-      throw err2;
-    }
-    validatedRoot = resolved;
-  }
-  if (options?.syncProcessEnv !== false) {
-    process.env.TMPDIR = validatedRoot;
-    process.env.TEMP = validatedRoot;
-    process.env.TMP = validatedRoot;
-  }
-  if (lastResolvedTempRoot !== validatedRoot) {
-    lastResolvedTempRoot = validatedRoot;
-    emitTempEvent({
-      event: "TEMP_ROOT_RESOLVED",
-      feature,
-      tempRoot: validatedRoot,
-      success: true
-    });
-  }
-  return validatedRoot;
-}
-function normalizeWorkspacePrefix(prefix, feature) {
-  const raw = String(prefix ?? "").trim();
-  const baseSource = raw || `${CUYARA_TEMP_WORKSPACE_PREFIX}${feature || "work"}-`;
-  let cleaned = baseSource.replace(/[^a-zA-Z0-9_-]/g, "-").replace(/-+/g, "-");
-  if (!cleaned.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) {
-    cleaned = `${CUYARA_TEMP_WORKSPACE_PREFIX}${cleaned.replace(/^-+/, "")}`;
-  }
-  if (!cleaned.endsWith("-")) {
-    cleaned = `${cleaned}-`;
-  }
-  return cleaned.slice(0, 40);
-}
-function getKnownAllowedCleanupRoots(expectedRoot) {
-  const roots = [];
-  const add2 = (candidate) => {
-    const raw = String(candidate ?? "").trim();
-    if (!raw || !import_node_path3.default.isAbsolute(raw)) return;
-    if (isForbiddenPublicOrSystemTempPath(raw)) return;
-    const resolved = import_node_path3.default.resolve(raw);
-    if (!roots.includes(resolved)) {
-      roots.push(resolved);
-    }
-    try {
-      if (import_node_fs4.default.existsSync(resolved)) {
-        const real = import_node_fs4.default.realpathSync(resolved);
-        if (!isForbiddenPublicOrSystemTempPath(real) && !roots.includes(real)) {
-          roots.push(real);
-        }
-      }
-    } catch {
-    }
-  };
-  add2(expectedRoot);
-  add2(lastResolvedTempRoot);
-  add2(process.env.CUYARA_TEMP_DIR);
-  add2(process.env.TMPDIR);
-  add2(process.env.TEMP);
-  add2(process.env.TMP);
-  add2(getSafeOsTmpdirRaw());
-  const botStorage = String(process.env.BOT_STORAGE_DIR ?? "").trim();
-  if (botStorage && import_node_path3.default.isAbsolute(botStorage)) {
-    add2(import_node_path3.default.join(import_node_path3.default.resolve(botStorage), "tmp"));
-  }
-  if (!isAndroidRuntimeEnvironment()) {
-    add2("/tmp");
-    add2("/tmp/cuyara-core-tmp");
-  }
-  return roots;
-}
-function isProtectedPathForCleanup(candidateAbs) {
-  const norm = normalizePosixLikePath(candidateAbs);
-  const protectedCandidates = [
-    "/",
-    process.cwd(),
-    process.env.HOME,
-    process.env.BOT_STORAGE_DIR,
-    lastResolvedTempRoot
-  ];
-  for (const p of protectedCandidates) {
-    if (!p) continue;
-    if (norm === normalizePosixLikePath(p)) {
-      return true;
-    }
-  }
-  const base = import_node_path3.default.basename(norm);
-  if (base === "auth_info_baileys" || base === "core_data" || base === "core_bot") {
-    return true;
-  }
-  return false;
-}
-function isOwnedTempWorkspace(workspacePath, expectedRoot) {
-  const raw = String(workspacePath ?? "").trim();
-  if (!raw || !import_node_path3.default.isAbsolute(raw)) return false;
-  const target = import_node_path3.default.resolve(raw);
-  if (isForbiddenPublicOrSystemTempPath(target) || isProtectedPathForCleanup(target)) {
-    return false;
-  }
-  const baseName = import_node_path3.default.basename(target);
-  if (!baseName.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) {
-    return false;
-  }
-  let targetReal = target;
-  try {
-    if (import_node_fs4.default.existsSync(target)) {
-      targetReal = import_node_fs4.default.realpathSync(target);
-      if (isForbiddenPublicOrSystemTempPath(targetReal) || isProtectedPathForCleanup(targetReal) || !import_node_path3.default.basename(targetReal).startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) {
-        return false;
-      }
-    }
-  } catch {
-    return false;
-  }
-  const allowedRoots = getKnownAllowedCleanupRoots(expectedRoot);
-  return allowedRoots.some((root) => {
-    const isDirectOrNested = target !== root && target.startsWith(`${root}${import_node_path3.default.sep}`) || targetReal !== root && targetReal.startsWith(`${root}${import_node_path3.default.sep}`);
-    return isDirectOrNested;
-  });
-}
-function safeCleanupTempWorkspace(workspacePath, options) {
-  const feature = options?.feature || "temp-cleanup";
-  const raw = String(workspacePath ?? "").trim();
-  if (!raw) return false;
-  if (!isOwnedTempWorkspace(raw, options?.expectedRoot)) {
-    const err2 = new TempDirectoryError(
-      "ERR_TEMP_UNSAFE_CLEANUP",
-      `Menolak penghapusan direktori di luar kepemilikan CUYARA temp workspace: "${raw}"`,
-      { targetPath: raw, feature }
-    );
-    emitTempEvent(
-      {
-        event: "TEMP_WORKSPACE_CLEANUP_FAILED",
-        feature,
-        tempRoot: options?.expectedRoot || lastResolvedTempRoot || "",
-        workspaceName: import_node_path3.default.basename(raw),
-        success: false,
-        errorCode: err2.code,
-        errorMessage: err2.message
-      },
-      options?.observer
-    );
-    throw err2;
-  }
-  const resolved = import_node_path3.default.resolve(raw);
-  try {
-    if (!import_node_fs4.default.existsSync(resolved)) {
-      return true;
-    }
-    import_node_fs4.default.rmSync(resolved, { recursive: true, force: true });
-    return !import_node_fs4.default.existsSync(resolved);
-  } catch (err2) {
-    const msg = err2 instanceof Error ? err2.message : String(err2 ?? "Unknown cleanup failure");
-    emitTempEvent(
-      {
-        event: "TEMP_WORKSPACE_CLEANUP_FAILED",
-        feature,
-        tempRoot: options?.expectedRoot || import_node_path3.default.dirname(resolved),
-        workspaceName: import_node_path3.default.basename(resolved),
-        success: false,
-        errorCode: extractErrnoCode(err2) || "ERR_CLEANUP",
-        errorMessage: msg
-      },
-      options?.observer
-    );
-    return false;
-  }
-}
-function createTempWorkspace(options) {
-  const feature = options?.feature || "media";
-  const rootDir = ensureTempRoot({
-    tempRoot: options?.tempRoot,
-    feature,
-    syncProcessEnv: options?.syncProcessEnv,
-    strictEnvTempDir: options?.strictEnvTempDir,
-    ignoreEnvOverride: options?.ignoreEnvOverride
-  });
-  const normalizedPrefix = normalizeWorkspacePrefix(options?.prefix, feature);
-  const createdAtMs = Date.now();
-  let workspacePath = "";
-  try {
-    import_node_fs4.default.mkdirSync(rootDir, { recursive: true, mode: 448 });
-    workspacePath = import_node_fs4.default.mkdtempSync(import_node_path3.default.join(rootDir, normalizedPrefix));
-    try {
-      import_node_fs4.default.chmodSync(workspacePath, 448);
-    } catch {
-    }
-  } catch (err2) {
-    const wrapped = classifyFsFailure(
-      err2,
-      import_node_path3.default.join(rootDir, normalizedPrefix),
-      "membuat workspace sementara",
-      feature
-    );
-    emitTempEvent(
-      {
-        event: "TEMP_OPERATION_FAILED",
-        feature,
-        tempRoot: rootDir,
-        success: false,
-        errorCode: wrapped.code,
-        errorMessage: wrapped.message
-      },
-      options?.observer
-    );
-    throw wrapped;
-  }
-  emitTempEvent(
-    {
-      event: "TEMP_WORKSPACE_CREATED",
-      feature,
-      tempRoot: rootDir,
-      workspaceName: import_node_path3.default.basename(workspacePath),
-      success: true
-    },
-    options?.observer
-  );
-  let cleaned = false;
-  const cleanup = () => {
-    if (cleaned && !import_node_fs4.default.existsSync(workspacePath)) {
-      return true;
-    }
-    const ok = safeCleanupTempWorkspace(workspacePath, {
-      expectedRoot: rootDir,
-      feature,
-      observer: options?.observer
-    });
-    cleaned = ok;
-    if (ok) {
-      emitTempEvent(
-        {
-          event: "TEMP_WORKSPACE_CLEANED",
-          feature,
-          tempRoot: rootDir,
-          workspaceName: import_node_path3.default.basename(workspacePath),
-          durationMs: Math.max(0, Date.now() - createdAtMs),
-          success: true
-        },
-        options?.observer
-      );
-    }
-    return ok;
-  };
-  return {
-    path: workspacePath,
-    rootDir,
-    feature,
-    createdAtMs,
-    cleanup
-  };
-}
-async function withTempWorkspace(options, fn) {
-  const opts = typeof options === "string" ? { feature: options } : options;
-  const workspace = createTempWorkspace(opts);
-  try {
-    return await fn(workspace);
-  } catch (err2) {
-    emitTempEvent(
-      {
-        event: "TEMP_OPERATION_FAILED",
-        feature: workspace.feature,
-        tempRoot: workspace.rootDir,
-        workspaceName: import_node_path3.default.basename(workspace.path),
-        durationMs: Math.max(0, Date.now() - workspace.createdAtMs),
-        success: false,
-        errorCode: err2 instanceof TempDirectoryError ? err2.code : extractErrnoCode(err2) || "ERR_OP",
-        errorMessage: err2 instanceof Error ? err2.message : String(err2 ?? "Unknown error")
-      },
-      opts.observer
-    );
-    throw err2;
-  } finally {
-    try {
-      workspace.cleanup();
-    } catch {
-    }
-  }
-}
-function prepareMediaDownloadTempEnvironment(feature = "whatsapp-media-download") {
-  return ensureTempRoot({ feature });
-}
-function cleanupStaleTempWorkspaces(maxAgeMs = 6 * 60 * 60 * 1e3, options) {
-  const rootDir = ensureTempRoot({
-    ...options,
-    feature: options?.feature || "stale-temp-cleanup"
-  });
-  let removedCount = 0;
-  let failedCount = 0;
-  const cutoff = Date.now() - Math.max(0, maxAgeMs);
-  let entries = [];
-  try {
-    entries = import_node_fs4.default.readdirSync(rootDir, { withFileTypes: true });
-  } catch {
-    return { tempRoot: rootDir, removedCount: 0, failedCount: 0 };
-  }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    if (!entry.name.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) continue;
-    const candidate = import_node_path3.default.join(rootDir, entry.name);
-    try {
-      const stat4 = import_node_fs4.default.statSync(candidate);
-      if (stat4.mtimeMs > cutoff) continue;
-      if (safeCleanupTempWorkspace(candidate, { expectedRoot: rootDir, feature: "stale-temp-cleanup" })) {
-        removedCount += 1;
-        emitTempEvent({
-          event: "TEMP_STALE_CLEANED",
-          feature: "stale-temp-cleanup",
-          tempRoot: rootDir,
-          workspaceName: entry.name,
-          success: true
-        });
-      } else {
-        failedCount += 1;
-      }
-    } catch {
-      failedCount += 1;
-    }
-  }
-  return { tempRoot: rootDir, removedCount, failedCount };
-}
-
-// server/messageMonitor.ts
 function resolveOwnerPrivateChatJid(sock) {
   const rawUserId = typeof sock?.user?.id === "string" && sock.user.id.trim() || typeof sock?.user?.lid === "string" && sock.user.lid.trim() || "";
   if (!rawUserId) return null;
@@ -263708,9 +264794,9 @@ var MessageMonitor = class {
     this.loadPersistedCache();
   }
   loadPersistedCache() {
-    if (!this.cacheFilePath || !import_node_fs5.default.existsSync(this.cacheFilePath)) return;
+    if (!this.cacheFilePath || !import_node_fs6.default.existsSync(this.cacheFilePath)) return;
     try {
-      const raw = import_node_fs5.default.readFileSync(this.cacheFilePath, "utf8");
+      const raw = import_node_fs6.default.readFileSync(this.cacheFilePath, "utf8");
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return;
       for (const item of parsed.slice(-600)) {
@@ -263742,8 +264828,8 @@ var MessageMonitor = class {
     if (!this.cacheFilePath) return;
     try {
       const dir = resolveSafeSubpath(this.callbacks.storageRootDir || ".", ".");
-      if (!import_node_fs5.default.existsSync(dir)) {
-        import_node_fs5.default.mkdirSync(dir, { recursive: true });
+      if (!import_node_fs6.default.existsSync(dir)) {
+        import_node_fs6.default.mkdirSync(dir, { recursive: true });
       }
       const serializable = [];
       for (const entry of this.messageCache.values()) {
@@ -263768,8 +264854,8 @@ var MessageMonitor = class {
         });
       }
       const tmpPath = `${this.cacheFilePath}.tmp`;
-      import_node_fs5.default.writeFileSync(tmpPath, JSON.stringify(serializable.slice(-600)), "utf8");
-      import_node_fs5.default.renameSync(tmpPath, this.cacheFilePath);
+      import_node_fs6.default.writeFileSync(tmpPath, JSON.stringify(serializable.slice(-600)), "utf8");
+      import_node_fs6.default.renameSync(tmpPath, this.cacheFilePath);
       this.persistDirty = false;
       this.firstDirtyAtMs = 0;
     } catch {
@@ -263917,15 +265003,17 @@ var MessageMonitor = class {
     const reuploadFn = typeof sock?.updateMediaMessage === "function" ? (m2) => sock.updateMediaMessage(m2) : void 0;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        prepareMediaDownloadTempEnvironment("message-monitor-download");
-        const buf = this.callbacks.downloadMediaFn ? await this.callbacks.downloadMediaFn(msg, sock) : await downloadMediaMessage(
-          msg,
-          "buffer",
-          {},
-          reuploadFn ? {
-            logger: this.baileysSilentLogger,
-            reuploadRequest: reuploadFn
-          } : void 0
+        const buf = await withScopedBaileysTempWorkspace(
+          { feature: "message-monitor-download", botId: this.callbacks.botId },
+          async () => this.callbacks.downloadMediaFn ? await this.callbacks.downloadMediaFn(msg, sock) : await downloadMediaMessage(
+            msg,
+            "buffer",
+            {},
+            reuploadFn ? {
+              logger: this.baileysSilentLogger,
+              reuploadRequest: reuploadFn
+            } : void 0
+          )
         );
         if (Buffer.isBuffer(buf) && buf.length > 0) {
           return buf;
@@ -263952,7 +265040,10 @@ var MessageMonitor = class {
     return null;
   }
   async forwardPayload(sock, targetJid, payload) {
-    const sent = await sock.sendMessage(targetJid, payload);
+    const sent = isBaileysMediaPayload(payload) ? await withScopedBaileysTempWorkspace(
+      { feature: "message-monitor-upload", botId: this.callbacks.botId },
+      async () => await sock.sendMessage(targetJid, payload)
+    ) : await sock.sendMessage(targetJid, payload);
     const sentId = sent?.key?.id ?? null;
     this.callbacks.rememberSentId(sentId);
     this.callbacks.patchStats((prev) => ({
@@ -264809,15 +265900,15 @@ var ScopedForwardDedupRegistry = class {
 };
 
 // server/personalReminderTodoManager.ts
-var import_node_crypto2 = __toESM(require("node:crypto"), 1);
-var import_node_fs6 = __toESM(require("node:fs"), 1);
-var import_node_path4 = __toESM(require("node:path"), 1);
+var import_node_crypto4 = __toESM(require("node:crypto"), 1);
+var import_node_fs7 = __toESM(require("node:fs"), 1);
+var import_node_path5 = __toESM(require("node:path"), 1);
 var MAX_REMINDERS = 300;
 var MAX_TODOS = 500;
 var MAX_LOGS = 200;
 var DEFAULT_TIMEZONE = "Asia/Jakarta";
 function makeId(prefix) {
-  return `${prefix}_${import_node_crypto2.default.randomBytes(5).toString("hex")}`;
+  return `${prefix}_${import_node_crypto4.default.randomBytes(5).toString("hex")}`;
 }
 function sanitizeTimeZone(raw) {
   const tz = String(raw ?? "").trim() || DEFAULT_TIMEZONE;
@@ -264985,21 +266076,21 @@ var PersonalReminderTodoManager = class {
       logs: [],
       updatedAtMs: Date.now()
     };
-    const resolvedRoot = import_node_path4.default.resolve(storageRootDir);
-    import_node_fs6.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path5.default.resolve(storageRootDir);
+    import_node_fs7.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "personal_reminders_todos.json");
     this.botId = botId;
     this.logger = logger;
     this.loadFromDisk();
   }
   loadFromDisk() {
-    if (!import_node_fs6.default.existsSync(this.filePath)) {
+    if (!import_node_fs7.default.existsSync(this.filePath)) {
       this.saveToDisk();
       return;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs6.default.readFileSync(this.filePath, "utf8")
+        import_node_fs7.default.readFileSync(this.filePath, "utf8")
       );
       this.state = {
         ownerNotificationJid: typeof parsed.ownerNotificationJid === "string" ? resolveBaileysTargetJid(parsed.ownerNotificationJid) : "",
@@ -265030,8 +266121,8 @@ var PersonalReminderTodoManager = class {
       todos: this.state.todos.slice(0, MAX_TODOS),
       logs: this.state.logs.slice(0, MAX_LOGS)
     };
-    import_node_fs6.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs6.default.renameSync(tmp, this.filePath);
+    import_node_fs7.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs7.default.renameSync(tmp, this.filePath);
   }
   getSnapshot() {
     return {
@@ -269538,15 +270629,15 @@ ${confirmed.messageText}`,
 };
 
 // server/imageHostingService.ts
-var import_node_crypto4 = __toESM(require("node:crypto"), 1);
-var import_node_fs9 = __toESM(require("node:fs"), 1);
-var import_node_path7 = __toESM(require("node:path"), 1);
+var import_node_crypto6 = __toESM(require("node:crypto"), 1);
+var import_node_fs10 = __toESM(require("node:fs"), 1);
+var import_node_path8 = __toESM(require("node:path"), 1);
 
 // server/mediaEngine.ts
 var import_promises5 = __toESM(require("node:dns/promises"), 1);
-var import_node_fs7 = __toESM(require("node:fs"), 1);
+var import_node_fs8 = __toESM(require("node:fs"), 1);
 var import_node_net = __toESM(require("node:net"), 1);
-var import_node_path5 = __toESM(require("node:path"), 1);
+var import_node_path6 = __toESM(require("node:path"), 1);
 var import_node_zlib = __toESM(require("node:zlib"), 1);
 
 // server/nativeCommandRunner.ts
@@ -269972,7 +271063,7 @@ async function probeMediaFile(filePath) {
   const fmtDur = Number(parsed.format?.duration);
   const streamDur = videoStream?.durationSec ?? audioStream?.durationSec ?? 0;
   const durationSec = Number.isFinite(fmtDur) && fmtDur > 0 ? fmtDur : Number.isFinite(streamDur) ? streamDur : 0;
-  const sizeBytes = Number(parsed.format?.size) || (import_node_fs7.default.existsSync(filePath) ? import_node_fs7.default.statSync(filePath).size : 0);
+  const sizeBytes = Number(parsed.format?.size) || (import_node_fs8.default.existsSync(filePath) ? import_node_fs8.default.statSync(filePath).size : 0);
   return {
     formatName: String(parsed.format?.format_name || "unknown"),
     durationSec,
@@ -270435,8 +271526,8 @@ async function downloadPublicTikTokVideo(rawUrl, options) {
         return await withTempWorkspace(
           { feature: "tiktok-stream-probe", prefix: "cuyara-tt-" },
           async (ws) => {
-            const probePath = import_node_path5.default.join(ws.path, "tt.mp4");
-            import_node_fs7.default.writeFileSync(probePath, buf);
+            const probePath = import_node_path6.default.join(ws.path, "tt.mp4");
+            import_node_fs8.default.writeFileSync(probePath, buf);
             const probe = await probeMediaFile(probePath);
             if (!probe.hasVideo) {
               throw new Error("Stream TikTok tidak mengandung video yang valid.");
@@ -270556,8 +271647,8 @@ async function downloadPublicTikTokVideo(rawUrl, options) {
         return await withTempWorkspace(
           { feature: "tiktok-candidate-probe", prefix: "cuyara-tt-" },
           async (ws) => {
-            const probePath = import_node_path5.default.join(ws.path, "tt_candidate.mp4");
-            import_node_fs7.default.writeFileSync(probePath, buf);
+            const probePath = import_node_path6.default.join(ws.path, "tt_candidate.mp4");
+            import_node_fs8.default.writeFileSync(probePath, buf);
             const probe = await probeMediaFile(probePath);
             if (!probe.hasVideo) {
               throw new Error("File yang diunduh bukan video valid.");
@@ -270804,30 +271895,32 @@ async function renderAudioVisualBackdropPng(outPngPath, rawTitle = "CUYARA STICK
       ["-y", "-f", "lavfi", "-i", "color=c=#141217:s=720x720:d=1", "-frames:v", "1", outPngPath],
       { timeoutMs: 1e4 }
     );
-    if (import_node_fs7.default.existsSync(outPngPath) && import_node_fs7.default.statSync(outPngPath).size > 0) {
+    if (import_node_fs8.default.existsSync(outPngPath) && import_node_fs8.default.statSync(outPngPath).size > 0) {
       return;
     }
   } catch {
   }
-  import_node_fs7.default.writeFileSync(outPngPath, createAudioCardFallbackPngBuffer(720, false));
+  import_node_fs8.default.writeFileSync(outPngPath, createAudioCardFallbackPngBuffer(720, false));
 }
 var MediaEngine = class {
-  constructor(storageRootDir) {
+  constructor(storageRootDir, options) {
     this.records = [];
-    const root = import_node_path5.default.resolve(storageRootDir);
-    import_node_fs7.default.mkdirSync(root, { recursive: true });
+    const root = import_node_path6.default.resolve(storageRootDir);
+    import_node_fs8.default.mkdirSync(root, { recursive: true });
+    registerTempFallbackRoot(root);
+    this.botId = options?.botId;
     this.outputDir = resolveSafeSubpath(root, "sticker_audio");
     this.indexPath = resolveSafeSubpath(root, "sticker_audio_index.json");
-    import_node_fs7.default.mkdirSync(this.outputDir, { recursive: true });
+    import_node_fs8.default.mkdirSync(this.outputDir, { recursive: true });
     this.loadIndex();
   }
   loadIndex() {
-    if (!import_node_fs7.default.existsSync(this.indexPath)) {
+    if (!import_node_fs8.default.existsSync(this.indexPath)) {
       this.saveIndex();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs7.default.readFileSync(this.indexPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs8.default.readFileSync(this.indexPath, "utf8"));
       if (Array.isArray(parsed)) {
         this.records = parsed.slice(0, 60);
       }
@@ -270836,9 +271929,10 @@ var MediaEngine = class {
     }
   }
   saveIndex() {
-    const tmp = `${this.indexPath}.tmp`;
-    import_node_fs7.default.writeFileSync(tmp, JSON.stringify(this.records.slice(0, 60), null, 2), "utf8");
-    import_node_fs7.default.renameSync(tmp, this.indexPath);
+    import_node_fs8.default.mkdirSync(import_node_path6.default.dirname(this.indexPath), { recursive: true });
+    const tmp = `${this.indexPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    import_node_fs8.default.writeFileSync(tmp, JSON.stringify(this.records.slice(0, 60), null, 2), "utf8");
+    import_node_fs8.default.renameSync(tmp, this.indexPath);
   }
   listStickerAudioRecords() {
     return this.records.map((r2) => ({ ...r2 }));
@@ -270849,7 +271943,7 @@ var MediaEngine = class {
     if (!record) return null;
     try {
       const absPath = resolveSafeSubpath(this.outputDir, record.fileName);
-      if (!import_node_fs7.default.existsSync(absPath)) return null;
+      if (!import_node_fs8.default.existsSync(absPath)) return null;
       return { absPath, record };
     } catch {
       return null;
@@ -270898,7 +271992,7 @@ var MediaEngine = class {
       const downloaded = await downloadSafeAudioFromUrl(input.audioUrl.trim(), MEDIA_MAX_INPUT_BYTES);
       resolvedAudioBuffer = downloaded.buffer;
       resolvedAudioMime = downloaded.mimeType;
-      resolvedAudioName = import_node_path5.default.basename(new URL(downloaded.finalUrl).pathname) || "remote_audio";
+      resolvedAudioName = import_node_path6.default.basename(new URL(downloaded.finalUrl).pathname) || "remote_audio";
     }
     const audioMode = input.audioMode === "KEEP" || input.audioMode === "REPLACE" ? input.audioMode : resolvedAudioBuffer ? "REPLACE" : visualDetected.kind === "VIDEO" ? "KEEP" : "REPLACE";
     if (audioMode === "REPLACE" && !resolvedAudioBuffer) {
@@ -270916,11 +272010,11 @@ var MediaEngine = class {
       throw new Error("Buffer media visual kosong.");
     }
     return await withTempWorkspace(
-      { feature: "sticker-audio-compose", prefix: "cuyara-sa-" },
+      { feature: "sticker-audio-compose", prefix: "cuyara-sa-", botId: this.botId },
       async ({ path: workDir }) => {
         notify("PROBING", 40);
-        const visualRawPath = import_node_path5.default.join(workDir, `visual_in${visualDetected.ext}`);
-        import_node_fs7.default.writeFileSync(visualRawPath, visualBuf);
+        const visualRawPath = import_node_path6.default.join(workDir, `visual_in${visualDetected.ext}`);
+        import_node_fs8.default.writeFileSync(visualRawPath, visualBuf);
         let isStillVisual = visualDetected.kind === "IMAGE";
         let visualInputArg = visualRawPath;
         let animatedFramesPattern = false;
@@ -270928,13 +272022,13 @@ var MediaEngine = class {
         let visualHasAudio = false;
         if (visualDetected.kind === "WEBP") {
           if (!bins.imagemagick) {
-            const decodedPng = import_node_path5.default.join(workDir, "webp_decoded.png");
+            const decodedPng = import_node_path6.default.join(workDir, "webp_decoded.png");
             const convertedByHost = await convertImageViaHost({
               inputPath: visualRawPath,
               outputPath: decodedPng,
               format: "png"
             }).catch(() => false);
-            if (convertedByHost && import_node_fs7.default.existsSync(decodedPng) && import_node_fs7.default.statSync(decodedPng).size > 0) {
+            if (convertedByHost && import_node_fs8.default.existsSync(decodedPng) && import_node_fs8.default.statSync(decodedPng).size > 0) {
               isStillVisual = true;
               visualInputArg = decodedPng;
               visualDurationSec = 0;
@@ -270946,7 +272040,7 @@ var MediaEngine = class {
                   ["-y", "-i", visualRawPath, "-frames:v", "1", decodedPng],
                   { timeoutMs: 15e3 }
                 );
-                ffmpegDecoded = import_node_fs7.default.existsSync(decodedPng) && import_node_fs7.default.statSync(decodedPng).size > 0;
+                ffmpegDecoded = import_node_fs8.default.existsSync(decodedPng) && import_node_fs8.default.statSync(decodedPng).size > 0;
               } catch {
                 ffmpegDecoded = false;
               }
@@ -270964,21 +272058,21 @@ var MediaEngine = class {
               }
             }
           } else {
-            const framePattern = import_node_path5.default.join(workDir, "webp_frame_%04d.png");
+            const framePattern = import_node_path6.default.join(workDir, "webp_frame_%04d.png");
             await runMediaCommand("convert", ["-coalesce", visualRawPath, framePattern], {
               timeoutMs: 2e4
             });
-            const extracted = import_node_fs7.default.readdirSync(workDir).filter((f3) => /^webp_frame_\d{4}\.png$/.test(f3)).sort();
+            const extracted = import_node_fs8.default.readdirSync(workDir).filter((f3) => /^webp_frame_\d{4}\.png$/.test(f3)).sort();
             if (extracted.length === 0) {
               throw new Error("Gagal mengekstrak frame dari file WebP.");
             }
             if (extracted.length === 1) {
               isStillVisual = true;
-              visualInputArg = import_node_path5.default.join(workDir, extracted[0]);
+              visualInputArg = import_node_path6.default.join(workDir, extracted[0]);
             } else {
               isStillVisual = false;
               animatedFramesPattern = true;
-              visualInputArg = import_node_path5.default.join(workDir, "webp_frame_%04d.png");
+              visualInputArg = import_node_path6.default.join(workDir, "webp_frame_%04d.png");
               visualDurationSec = extracted.length / 12;
             }
           }
@@ -271004,8 +272098,8 @@ var MediaEngine = class {
             resolvedAudioMime,
             resolvedAudioName
           );
-          audioPath = import_node_path5.default.join(workDir, `audio_in${audioDetected.ext === ".bin" ? ".media" : audioDetected.ext}`);
-          import_node_fs7.default.writeFileSync(audioPath, resolvedAudioBuffer);
+          audioPath = import_node_path6.default.join(workDir, `audio_in${audioDetected.ext === ".bin" ? ".media" : audioDetected.ext}`);
+          import_node_fs8.default.writeFileSync(audioPath, resolvedAudioBuffer);
           let audioProbe;
           try {
             audioProbe = await probeMediaFile(audioPath);
@@ -271024,7 +272118,7 @@ var MediaEngine = class {
         );
         const box = resolveTargetBox(aspectRatio, quality);
         const vf = buildVideoFilter(aspectRatio, quality);
-        const outPath = import_node_path5.default.join(workDir, "sticker_audio_out.mp4");
+        const outPath = import_node_path6.default.join(workDir, "sticker_audio_out.mp4");
         notify("ENCODING", 65);
         const buildFfmpegArgsForCodec = (videoCodec) => {
           const args = ["-y"];
@@ -271089,7 +272183,7 @@ var MediaEngine = class {
             throw new Error(`Proses encoding MP4 gagal: ${msg}`);
           }
         }
-        if (!import_node_fs7.default.existsSync(outPath) || import_node_fs7.default.statSync(outPath).size === 0) {
+        if (!import_node_fs8.default.existsSync(outPath) || import_node_fs8.default.statSync(outPath).size === 0) {
           throw new Error("Encoding MP4 menghasilkan file kosong.");
         }
         notify("VERIFYING", 90);
@@ -271099,11 +272193,11 @@ var MediaEngine = class {
             `Output MP4 tidak memenuhi syarat video+audio (hasVideo=${outProbe.hasVideo}, hasAudio=${outProbe.hasAudio}).`
           );
         }
-        const finalBuffer = import_node_fs7.default.readFileSync(outPath);
+        const finalBuffer = import_node_fs8.default.readFileSync(outPath);
         const id = `sa_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
         const fileName = `${id}.mp4`;
         const finalAbsPath = resolveSafeSubpath(this.outputDir, fileName);
-        import_node_fs7.default.writeFileSync(finalAbsPath, finalBuffer);
+        import_node_fs8.default.writeFileSync(finalAbsPath, finalBuffer);
         const record = {
           id,
           title: (input.title || "CUYARA Sticker Audio").trim().slice(0, 80) || "CUYARA Sticker Audio",
@@ -271136,9 +272230,9 @@ var MediaEngine = class {
 };
 
 // server/secretCrypto.ts
-var import_node_crypto3 = __toESM(require("node:crypto"), 1);
-var import_node_fs8 = __toESM(require("node:fs"), 1);
-var import_node_path6 = __toESM(require("node:path"), 1);
+var import_node_crypto5 = __toESM(require("node:crypto"), 1);
+var import_node_fs9 = __toESM(require("node:fs"), 1);
+var import_node_path7 = __toESM(require("node:path"), 1);
 var MASTER_KEY_FILE = ".cuyara_master.key";
 var SecretCryptoUnavailableError = class extends Error {
   constructor(message, code = "KEYSTORE_UNAVAILABLE", storageMode = "KEYSTORE_FAILED") {
@@ -271164,7 +272258,7 @@ function normalizeErrorCode(raw, fallback) {
   ];
   return allowed.includes(clean) ? clean : fallback;
 }
-function sanitizeDiagnosticMessage(raw, fallback) {
+function sanitizeDiagnosticMessage2(raw, fallback) {
   const cleaned = String(raw ?? "").trim().replace(/(?:bearer|pin|password|secret|token|apikey|api_key|key)\s*[:=]\s*\S+/gi, "[REDACTED]").replace(/\s+/g, " ");
   return cleaned ? cleaned.slice(0, 240) : fallback;
 }
@@ -271182,8 +272276,8 @@ function isStrictBase64Key32(raw) {
 }
 var SecretCrypto = class {
   constructor(storageRootDir) {
-    const resolvedRoot = import_node_path6.default.resolve(storageRootDir);
-    import_node_fs8.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path7.default.resolve(storageRootDir);
+    import_node_fs9.default.mkdirSync(resolvedRoot, { recursive: true });
     const strictKeystore = process.env.CUYARA_STRICT_KEYSTORE === "1" || process.env.CUYARA_STRICT_KEYSTORE === "true";
     const keystoreStatus = String(process.env.CUYARA_KEYSTORE_STATUS || "").trim().toUpperCase();
     const envErrorCode = process.env.CUYARA_KEYSTORE_ERROR_CODE;
@@ -271194,7 +272288,7 @@ var SecretCrypto = class {
       this.storageMode = "KEYSTORE_FAILED";
       this.available = false;
       this.errorCode = normalizeErrorCode(envErrorCode, "KEYSTORE_UNAVAILABLE");
-      this.diagnostic = sanitizeDiagnosticMessage(
+      this.diagnostic = sanitizeDiagnosticMessage2(
         envDiagnostic,
         "Android Keystore gagal menyiapkan atau membuka master key aplikasi. Penyimpanan rahasia dinonaktifkan secara aman (tanpa fallback plaintext)."
       );
@@ -271225,7 +272319,7 @@ var SecretCrypto = class {
       this.storageMode = "KEYSTORE_FAILED";
       this.available = false;
       this.errorCode = normalizeErrorCode(envErrorCode, "KEYSTORE_MASTER_KEY_MISSING");
-      this.diagnostic = sanitizeDiagnosticMessage(
+      this.diagnostic = sanitizeDiagnosticMessage2(
         envDiagnostic,
         "Mode strict Android Keystore aktif tetapi master key tidak tersedia. Operasi enkripsi diblokir demi keamanan."
       );
@@ -271234,7 +272328,7 @@ var SecretCrypto = class {
     }
     const envSecret = (process.env.CUYARA_SECRET_KEY || "").trim();
     if (envSecret.length > 0) {
-      this.keyBuffer = import_node_crypto3.default.scryptSync(envSecret, "cuyara-core-secret-salt-v1", 32);
+      this.keyBuffer = import_node_crypto5.default.scryptSync(envSecret, "cuyara-core-secret-salt-v1", 32);
       this.storageMode = "ENV_SECRET";
       this.available = true;
       this.errorCode = "NONE";
@@ -271243,9 +272337,9 @@ var SecretCrypto = class {
       return;
     }
     const keyFilePath = resolveSafeSubpath(resolvedRoot, MASTER_KEY_FILE);
-    if (import_node_fs8.default.existsSync(keyFilePath)) {
+    if (import_node_fs9.default.existsSync(keyFilePath)) {
       try {
-        const raw = import_node_fs8.default.readFileSync(keyFilePath, "utf8").trim();
+        const raw = import_node_fs9.default.readFileSync(keyFilePath, "utf8").trim();
         const decoded = isStrictBase64Key32(raw);
         if (decoded) {
           this.keyBuffer = decoded;
@@ -271266,12 +272360,12 @@ var SecretCrypto = class {
       this.warning = this.diagnostic;
       return;
     }
-    const generated = import_node_crypto3.default.randomBytes(32);
+    const generated = import_node_crypto5.default.randomBytes(32);
     const tmpPath = `${keyFilePath}.tmp`;
-    import_node_fs8.default.writeFileSync(tmpPath, generated.toString("base64"), { encoding: "utf8", mode: 384 });
-    import_node_fs8.default.renameSync(tmpPath, keyFilePath);
+    import_node_fs9.default.writeFileSync(tmpPath, generated.toString("base64"), { encoding: "utf8", mode: 384 });
+    import_node_fs9.default.renameSync(tmpPath, keyFilePath);
     try {
-      import_node_fs8.default.chmodSync(keyFilePath, 384);
+      import_node_fs9.default.chmodSync(keyFilePath, 384);
     } catch {
     }
     this.keyBuffer = generated;
@@ -271313,9 +272407,9 @@ var SecretCrypto = class {
   }
   static decryptWithFallbackKeyFile(storageRootDir, payload) {
     try {
-      const keyFilePath = resolveSafeSubpath(import_node_path6.default.resolve(storageRootDir), MASTER_KEY_FILE);
-      if (!import_node_fs8.default.existsSync(keyFilePath)) return null;
-      const raw = import_node_fs8.default.readFileSync(keyFilePath, "utf8").trim();
+      const keyFilePath = resolveSafeSubpath(import_node_path7.default.resolve(storageRootDir), MASTER_KEY_FILE);
+      if (!import_node_fs9.default.existsSync(keyFilePath)) return null;
+      const raw = import_node_fs9.default.readFileSync(keyFilePath, "utf8").trim();
       const decoded = isStrictBase64Key32(raw);
       if (!decoded) return null;
       const parts = String(payload ?? "").trim().split(":");
@@ -271323,7 +272417,7 @@ var SecretCrypto = class {
       const iv = Buffer.from(parts[1], "hex");
       const tag = Buffer.from(parts[2], "hex");
       const ciphertext = Buffer.from(parts[3], "hex");
-      const decipher = import_node_crypto3.default.createDecipheriv("aes-256-gcm", decoded, iv);
+      const decipher = import_node_crypto5.default.createDecipheriv("aes-256-gcm", decoded, iv);
       decipher.setAuthTag(tag);
       const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
       return decrypted.toString("utf8");
@@ -271335,8 +272429,8 @@ var SecretCrypto = class {
     const key = this.assertAvailable();
     const clean = String(plainText ?? "");
     if (!clean) return "";
-    const iv = import_node_crypto3.default.randomBytes(12);
-    const cipher = import_node_crypto3.default.createCipheriv("aes-256-gcm", key, iv);
+    const iv = import_node_crypto5.default.randomBytes(12);
+    const cipher = import_node_crypto5.default.createCipheriv("aes-256-gcm", key, iv);
     const encrypted = Buffer.concat([cipher.update(clean, "utf8"), cipher.final()]);
     const tag = cipher.getAuthTag();
     return `v1:${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
@@ -271352,7 +272446,7 @@ var SecretCrypto = class {
     const iv = Buffer.from(parts[1], "hex");
     const tag = Buffer.from(parts[2], "hex");
     const ciphertext = Buffer.from(parts[3], "hex");
-    const decipher = import_node_crypto3.default.createDecipheriv("aes-256-gcm", key, iv);
+    const decipher = import_node_crypto5.default.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(tag);
     const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     return decrypted.toString("utf8");
@@ -271682,7 +272776,7 @@ function detectNonImageSignature(buf) {
 function inspectMediaBuffer(buf, declaredFileName = "", declaredMimeType = "") {
   const sizeBytes = buf?.length ?? 0;
   const sizeLabel = formatMediaBytes(sizeBytes);
-  const declaredExt = import_node_path7.default.extname(declaredFileName || "").toLowerCase().replace(/^\./, "");
+  const declaredExt = import_node_path8.default.extname(declaredFileName || "").toLowerCase().replace(/^\./, "");
   const cleanDeclaredMime = String(declaredMimeType || "").split(";")[0].trim().toLowerCase();
   const declaredFormat = (declaredExt || cleanDeclaredMime || "unknown").toUpperCase();
   if (!Buffer.isBuffer(buf) || sizeBytes === 0) {
@@ -271862,7 +272956,7 @@ function inspectMediaBuffer(buf, declaredFileName = "", declaredMimeType = "") {
   };
 }
 function normalizeHostedFilename(originalName, canonicalExt) {
-  const baseRaw = import_node_path7.default.basename(String(originalName || "").trim() || `image.${canonicalExt}`);
+  const baseRaw = import_node_path8.default.basename(String(originalName || "").trim() || `image.${canonicalExt}`);
   const withoutExt = baseRaw.replace(/\.[^.]+$/, "");
   const slug = withoutExt.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "").slice(0, 64) || "cuyara_image";
   return `${slug}.${canonicalExt}`;
@@ -271963,8 +273057,8 @@ var ImageHostingService = class {
   constructor(storageRootDir, logger, options) {
     this.uploadCache = /* @__PURE__ */ new Map();
     this.inFlightUploads = /* @__PURE__ */ new Map();
-    const resolvedRoot = import_node_path7.default.resolve(storageRootDir);
-    import_node_fs9.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path8.default.resolve(storageRootDir);
+    import_node_fs10.default.mkdirSync(resolvedRoot, { recursive: true });
     this.storageRootDir = resolvedRoot;
     this.settingsPath = resolveSafeSubpath(resolvedRoot, "image-hosting-settings.json");
     this.cachePath = resolveSafeSubpath(resolvedRoot, "image-hosting-cache.json");
@@ -272007,11 +273101,11 @@ var ImageHostingService = class {
     };
   }
   loadSettings() {
-    if (!import_node_fs9.default.existsSync(this.settingsPath)) {
+    if (!import_node_fs10.default.existsSync(this.settingsPath)) {
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs9.default.readFileSync(this.settingsPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs10.default.readFileSync(this.settingsPath, "utf8"));
       const defaults = this.buildDefaultState(this.state?.dedupTtlMs);
       this.state = {
         provider: parsed.provider === "custom" ? "custom" : "zass-cdn",
@@ -272031,10 +273125,10 @@ var ImageHostingService = class {
     }
   }
   saveSettings() {
-    import_node_fs9.default.mkdirSync(this.storageRootDir, { recursive: true });
+    import_node_fs10.default.mkdirSync(this.storageRootDir, { recursive: true });
     const tmp = `${this.settingsPath}.tmp`;
-    import_node_fs9.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: "utf8", mode: 384 });
-    import_node_fs9.default.renameSync(tmp, this.settingsPath);
+    import_node_fs10.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: "utf8", mode: 384 });
+    import_node_fs10.default.renameSync(tmp, this.settingsPath);
   }
   isCacheEntryFresh(entry, nowMs = Date.now()) {
     if (this.state.dedupTtlMs <= 0) return false;
@@ -272052,9 +273146,9 @@ var ImageHostingService = class {
     return true;
   }
   loadUploadCache() {
-    if (!import_node_fs9.default.existsSync(this.cachePath)) return;
+    if (!import_node_fs10.default.existsSync(this.cachePath)) return;
     try {
-      const parsed = JSON.parse(import_node_fs9.default.readFileSync(this.cachePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs10.default.readFileSync(this.cachePath, "utf8"));
       const nowMs = Date.now();
       let pruned = 0;
       if (Array.isArray(parsed)) {
@@ -272074,11 +273168,11 @@ var ImageHostingService = class {
     }
   }
   saveUploadCache() {
-    import_node_fs9.default.mkdirSync(this.storageRootDir, { recursive: true });
+    import_node_fs10.default.mkdirSync(this.storageRootDir, { recursive: true });
     const entries = Array.from(this.uploadCache.values()).slice(-200);
     const tmp = `${this.cachePath}.tmp`;
-    import_node_fs9.default.writeFileSync(tmp, JSON.stringify(entries, null, 2), "utf8");
-    import_node_fs9.default.renameSync(tmp, this.cachePath);
+    import_node_fs10.default.writeFileSync(tmp, JSON.stringify(entries, null, 2), "utf8");
+    import_node_fs10.default.renameSync(tmp, this.cachePath);
   }
   clearUploadCache() {
     const count = this.uploadCache.size;
@@ -272238,7 +273332,7 @@ var ImageHostingService = class {
       );
     }
     const targetUrl = await this.assertSafeUploadUrl(this.state.uploadUrl);
-    const sha2562 = import_node_crypto4.default.createHash("sha256").update(rawBuf).digest("hex");
+    const sha2562 = import_node_crypto6.default.createHash("sha256").update(rawBuf).digest("hex");
     const dedupKey = `${this.state.provider}::${targetUrl}::${sha2562}`;
     if (!options?.forceReupload) {
       const cached = this.uploadCache.get(dedupKey);
@@ -272434,30 +273528,30 @@ var ImageHostingService = class {
 };
 
 // server/multiBotManager.ts
-var import_node_fs42 = __toESM(require("node:fs"), 1);
-var import_node_path39 = __toESM(require("node:path"), 1);
+var import_node_fs43 = __toESM(require("node:fs"), 1);
+var import_node_path40 = __toESM(require("node:path"), 1);
 
 // server/aiSettingsManager.ts
-var import_node_fs12 = __toESM(require("node:fs"), 1);
-var import_node_path10 = __toESM(require("node:path"), 1);
+var import_node_fs13 = __toESM(require("node:fs"), 1);
+var import_node_path11 = __toESM(require("node:path"), 1);
 
 // server/ecosystemServices.ts
-var import_node_fs11 = __toESM(require("node:fs"), 1);
+var import_node_fs12 = __toESM(require("node:fs"), 1);
 var import_node_os2 = __toESM(require("node:os"), 1);
-var import_node_path9 = __toESM(require("node:path"), 1);
+var import_node_path10 = __toESM(require("node:path"), 1);
 
 // server/geminiClient.ts
-var import_node_crypto5 = __toESM(require("node:crypto"), 1);
+var import_node_crypto7 = __toESM(require("node:crypto"), 1);
 
 // node_modules/@google/genai/dist/node/index.mjs
 var import_p_retry = __toESM(require_p_retry(), 1);
 var import_google_auth_library = __toESM(require_src8(), 1);
 var import_fs4 = require("fs");
-var fs14 = __toESM(require("fs/promises"), 1);
+var fs15 = __toESM(require("fs/promises"), 1);
 var import_promises6 = require("fs/promises");
 var import_node_stream3 = require("node:stream");
 var import_promises7 = require("node:stream/promises");
-var path8 = __toESM(require("path"), 1);
+var path9 = __toESM(require("path"), 1);
 var _defaultBaseGeminiUrl = void 0;
 var _defaultBaseVertexUrl = void 0;
 function getDefaultBaseUrls() {
@@ -277759,7 +278853,7 @@ var Batches = class extends BaseModule {
       params
     );
     const urlParams = body["_url"];
-    const path43 = formatMap("{model}:batchGenerateContent", urlParams);
+    const path44 = formatMap("{model}:batchGenerateContent", urlParams);
     const batch = body["batch"];
     const inputConfig = batch["inputConfig"];
     const requestsWrapper = inputConfig["requests"];
@@ -277780,7 +278874,7 @@ var Batches = class extends BaseModule {
     delete body["config"];
     delete body["_url"];
     delete body["_query"];
-    return { path: path43, body };
+    return { path: path44, body };
   }
   // Helper function to get the first GCS URI
   getGcsUri(src) {
@@ -277836,16 +278930,16 @@ var Batches = class extends BaseModule {
   async createInternal(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = createBatchJobParametersToVertex(this.apiClient, params);
-      path43 = formatMap("batchPredictionJobs", body["_url"]);
+      path44 = formatMap("batchPredictionJobs", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -277860,12 +278954,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = createBatchJobParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{model}:batchGenerateContent", body["_url"]);
+      path44 = formatMap("{model}:batchGenerateContent", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -277890,18 +278984,18 @@ var Batches = class extends BaseModule {
   async createEmbeddingsInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createEmbeddingsBatchJobParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{model}:asyncBatchEmbedContent", body["_url"]);
+      path44 = formatMap("{model}:asyncBatchEmbedContent", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -277930,16 +279024,16 @@ var Batches = class extends BaseModule {
   async get(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getBatchJobParametersToVertex(this.apiClient, params);
-      path43 = formatMap("batchPredictionJobs/{name}", body["_url"]);
+      path44 = formatMap("batchPredictionJobs/{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -277954,12 +279048,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = getBatchJobParametersToMldev(this.apiClient, params);
-      path43 = formatMap("batches/{name}", body["_url"]);
+      path44 = formatMap("batches/{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -277987,16 +279081,16 @@ var Batches = class extends BaseModule {
    */
   async cancel(params) {
     var _a3, _b2, _c, _d;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = cancelBatchJobParametersToVertex(this.apiClient, params);
-      path43 = formatMap("batchPredictionJobs/{name}:cancel", body["_url"]);
+      path44 = formatMap("batchPredictionJobs/{name}:cancel", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -278005,12 +279099,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = cancelBatchJobParametersToMldev(this.apiClient, params);
-      path43 = formatMap("batches/{name}:cancel", body["_url"]);
+      path44 = formatMap("batches/{name}:cancel", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -278022,16 +279116,16 @@ var Batches = class extends BaseModule {
   async listInternal(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listBatchJobsParametersToVertex(params);
-      path43 = formatMap("batchPredictionJobs", body["_url"]);
+      path44 = formatMap("batchPredictionJobs", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -278054,12 +279148,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = listBatchJobsParametersToMldev(params);
-      path43 = formatMap("batches", body["_url"]);
+      path44 = formatMap("batches", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -278096,16 +279190,16 @@ var Batches = class extends BaseModule {
   async delete(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteBatchJobParametersToVertex(this.apiClient, params);
-      path43 = formatMap("batchPredictionJobs/{name}", body["_url"]);
+      path44 = formatMap("batchPredictionJobs/{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -278126,12 +279220,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = deleteBatchJobParametersToMldev(this.apiClient, params);
-      path43 = formatMap("batches/{name}", body["_url"]);
+      path44 = formatMap("batches/{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -279084,16 +280178,16 @@ var Caches = class extends BaseModule {
   async create(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = createCachedContentParametersToVertex(this.apiClient, params);
-      path43 = formatMap("cachedContents", body["_url"]);
+      path44 = formatMap("cachedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -279107,12 +280201,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = createCachedContentParametersToMldev(this.apiClient, params);
-      path43 = formatMap("cachedContents", body["_url"]);
+      path44 = formatMap("cachedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -279140,16 +280234,16 @@ var Caches = class extends BaseModule {
   async get(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getCachedContentParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -279163,12 +280257,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = getCachedContentParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -279196,16 +280290,16 @@ var Caches = class extends BaseModule {
   async delete(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteCachedContentParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -279228,12 +280322,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = deleteCachedContentParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -279273,16 +280367,16 @@ var Caches = class extends BaseModule {
   async update(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = updateCachedContentParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -279296,12 +280390,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = updateCachedContentParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -279318,16 +280412,16 @@ var Caches = class extends BaseModule {
   async listInternal(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listCachedContentsParametersToVertex(params);
-      path43 = formatMap("cachedContents", body["_url"]);
+      path44 = formatMap("cachedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -279350,12 +280444,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = listCachedContentsParametersToMldev(params);
-      path43 = formatMap("cachedContents", body["_url"]);
+      path44 = formatMap("cachedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -279895,18 +280989,18 @@ var Files$1 = class Files extends BaseModule {
   async listInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listFilesParametersToMldev(params);
-      path43 = formatMap("files", body["_url"]);
+      path44 = formatMap("files", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -279932,18 +281026,18 @@ var Files$1 = class Files extends BaseModule {
   async createInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createFileParametersToMldev(params);
-      path43 = formatMap("upload/{api_version}/files", body["_url"]);
+      path44 = formatMap("upload/{api_version}/files", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -279978,18 +281072,18 @@ var Files$1 = class Files extends BaseModule {
   async get(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getFileParametersToMldev(params);
-      path43 = formatMap("files/{file}", body["_url"]);
+      path44 = formatMap("files/{file}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -280019,18 +281113,18 @@ var Files$1 = class Files extends BaseModule {
   async delete(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteFileParametersToMldev(params);
-      path43 = formatMap("files/{file}", body["_url"]);
+      path44 = formatMap("files/{file}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -280056,18 +281150,18 @@ var Files$1 = class Files extends BaseModule {
   async registerFilesInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = internalRegisterFilesParametersToMldev(params);
-      path43 = formatMap("files:register", body["_url"]);
+      path44 = formatMap("files:register", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -280681,11 +281775,11 @@ var segmentSeparatorRE = /[/\\]/;
 var dotSegmentRE = /^(?:\.|%2e){1,2}$/i;
 var baseOverrideRE = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/\\]{2})/;
 function hasDotSegment(value) {
-  const path43 = value.replace(ignoredURLCharsRE, "").split(pathEndRE, 1)[0];
-  return (path43 !== null && path43 !== void 0 ? path43 : "").split(segmentSeparatorRE).some((part) => dotSegmentRE.test(part.replace(trimmedURLCharsRE, "")));
+  const path44 = value.replace(ignoredURLCharsRE, "").split(pathEndRE, 1)[0];
+  return (path44 !== null && path44 !== void 0 ? path44 : "").split(segmentSeparatorRE).some((part) => dotSegmentRE.test(part.replace(trimmedURLCharsRE, "")));
 }
-function overridesBaseURL(path43) {
-  return baseOverrideRE.test(path43.replace(ignoredURLCharsRE, "").replace(trimmedURLCharsRE, ""));
+function overridesBaseURL(path44) {
+  return baseOverrideRE.test(path44.replace(ignoredURLCharsRE, "").replace(trimmedURLCharsRE, ""));
 }
 function isBlankSegment(value) {
   return value.replace(trimmedURLCharsRE, "") === "";
@@ -280699,7 +281793,7 @@ function pathToFunc(pathPattern, options) {
   return function buildURLPath(params = {}) {
     const leadingContributors = [];
     let leadingSegmentFound = false;
-    const path43 = pathPattern.split("/").map((segment) => {
+    const path44 = pathPattern.split("/").map((segment) => {
       const contributors = [];
       const rendered = segment.replace(paramRE, function(_, placeholder) {
         if (!hasOwn.call(params, placeholder)) {
@@ -280727,10 +281821,10 @@ function pathToFunc(pathPattern, options) {
       }
       return rendered;
     }).join("/").replace(/^\/+/, "");
-    if ((options === null || options === void 0 ? void 0 : options.rejectDotSegments) && leadingContributors.length > 0 && overridesBaseURL(path43)) {
+    if ((options === null || options === void 0 ? void 0 : options.rejectDotSegments) && leadingContributors.length > 0 && overridesBaseURL(path44)) {
       throw parameterError(leadingContributors, "must not start the path with a URL scheme or '//'");
     }
-    return path43;
+    return path44;
   };
 }
 var ServerList = [
@@ -282088,16 +283182,16 @@ var ClientSDK = class {
   }
   _createRequest(context, conf, options) {
     var _a3, _b2, _c, _d, _e;
-    const { method, path: path43, query, headers: opHeaders, security } = conf;
+    const { method, path: path44, query, headers: opHeaders, security } = conf;
     const base = (_a3 = conf.baseURL) !== null && _a3 !== void 0 ? _a3 : this._baseURL;
     if (!base) {
       return ERR(new InvalidRequestError("No base URL provided for operation"));
     }
     const baseURL = new URL(base);
     let reqURL;
-    if (path43) {
+    if (path44) {
       baseURL.pathname = baseURL.pathname.replace(/\/+$/, "") + "/";
-      reqURL = new URL(path43, baseURL);
+      reqURL = new URL(path44, baseURL);
       if (!reqURL.search && baseURL.search) {
         reqURL.search = baseURL.search;
       }
@@ -282721,7 +283815,7 @@ async function $do$J(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -282752,7 +283846,7 @@ async function $do$J(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -282800,7 +283894,7 @@ async function $do$I(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -282830,7 +283924,7 @@ async function $do$I(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -282878,7 +283972,7 @@ async function $do$H(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -282908,7 +284002,7 @@ async function $do$H(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -282954,7 +284048,7 @@ async function $do$G(client, api_version, page_size, page_token, template, optio
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token,
@@ -282989,7 +284083,7 @@ async function $do$G(client, api_version, page_size, page_token, template, optio
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body,
@@ -283040,7 +284134,7 @@ async function $do$F(client, id, body, api_version, update_mask, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -283074,7 +284168,7 @@ async function $do$F(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body: body$,
@@ -283119,7 +284213,7 @@ async function $do$E(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -283150,7 +284244,7 @@ async function $do$E(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -283198,7 +284292,7 @@ async function $do$D(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -283228,7 +284322,7 @@ async function $do$D(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -283276,7 +284370,7 @@ async function $do$C(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -283306,7 +284400,7 @@ async function $do$C(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -283351,7 +284445,7 @@ async function $do$B(client, api_version, page_size, page_token, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token
@@ -283385,7 +284479,7 @@ async function $do$B(client, api_version, page_size, page_token, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body,
@@ -283436,7 +284530,7 @@ async function $do$A(client, id, body, api_version, update_mask, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -283470,7 +284564,7 @@ async function $do$A(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body: body$,
@@ -283587,7 +284681,7 @@ async function $do$z(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -283618,7 +284712,7 @@ async function $do$z(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -283666,7 +284760,7 @@ async function $do$y(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -283696,7 +284790,7 @@ async function $do$y(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -283744,7 +284838,7 @@ async function $do$x(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -283774,7 +284868,7 @@ async function $do$x(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -283819,7 +284913,7 @@ async function $do$w(client, api_version, page_size, page_token, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token
@@ -283853,7 +284947,7 @@ async function $do$w(client, api_version, page_size, page_token, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body,
@@ -283904,7 +284998,7 @@ async function $do$v(client, id, body, api_version, update_mask, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -283938,7 +285032,7 @@ async function $do$v(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body: body$,
@@ -284017,7 +285111,7 @@ async function $do$u(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -284048,7 +285142,7 @@ async function $do$u(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -284101,7 +285195,7 @@ async function $do$t(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -284132,7 +285226,7 @@ async function $do$t(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -284180,7 +285274,7 @@ async function $do$s(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -284210,7 +285304,7 @@ async function $do$s(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -284258,7 +285352,7 @@ async function $do$r(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -284288,7 +285382,7 @@ async function $do$r(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -284334,7 +285428,7 @@ async function $do$q(client, api_version, mode, page_size, page_token, options) 
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "mode": payload === null || payload === void 0 ? void 0 : payload.mode,
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
@@ -284369,7 +285463,7 @@ async function $do$q(client, api_version, mode, page_size, page_token, options) 
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body,
@@ -284396,14 +285490,14 @@ async function $do$q(client, api_version, mode, page_size, page_token, options) 
   }
   return [result, { status: "complete", request: req, response }];
 }
-function environmentsFilesList(client, environment, path43, api_version, page_size, page_token, recursive, options) {
-  return new APIPromise($do$p(client, environment, path43, api_version, page_size, page_token, recursive, options));
+function environmentsFilesList(client, environment, path44, api_version, page_size, page_token, recursive, options) {
+  return new APIPromise($do$p(client, environment, path44, api_version, page_size, page_token, recursive, options));
 }
-async function $do$p(client, environment, path43, api_version, page_size, page_token, recursive, options) {
+async function $do$p(client, environment, path44, api_version, page_size, page_token, recursive, options) {
   var _a3, _b2, _c;
   const input = {
     environment,
-    path: path43,
+    path: path44,
     api_version,
     page_size,
     page_token,
@@ -284492,18 +285586,18 @@ var Files2 = class extends ClientSDK {
   /**
    * Retrieves file metadata or directory contents from an environment's snapshot. To download file content, use the download URL returned in the response.
    */
-  list(environment, path43, params, options) {
-    return unwrapAsAPIPromise(environmentsFilesList(this, environment, path43, params === null || params === void 0 ? void 0 : params.api_version, params === null || params === void 0 ? void 0 : params.page_size, params === null || params === void 0 ? void 0 : params.page_token, params === null || params === void 0 ? void 0 : params.recursive, options));
+  list(environment, path44, params, options) {
+    return unwrapAsAPIPromise(environmentsFilesList(this, environment, path44, params === null || params === void 0 ? void 0 : params.api_version, params === null || params === void 0 ? void 0 : params.page_size, params === null || params === void 0 ? void 0 : params.page_token, params === null || params === void 0 ? void 0 : params.recursive, options));
   }
 };
-function environmentsInternalStartUpload(client, environment, path43, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
-  return new APIPromise($do$o(client, environment, path43, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options));
+function environmentsInternalStartUpload(client, environment, path44, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
+  return new APIPromise($do$o(client, environment, path44, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options));
 }
-async function $do$o(client, environment, path43, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
+async function $do$o(client, environment, path44, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
   var _a3, _b2, _c;
   const input = {
     environment,
-    path: path43,
+    path: path44,
     "X-Goog-Upload-Command": x_goog_upload_command,
     "X-Goog-Upload-Header-Content-Length": x_goog_upload_header_content_length,
     "X-Goog-Upload-Header-Content-Type": x_goog_upload_header_content_type,
@@ -284608,8 +285702,8 @@ var Internal = class extends ClientSDK {
    * Upload the file bytes to the URL returned in the `X-Goog-Upload-URL`
    * response header, using the resumable upload protocol.
    */
-  startUpload(environment, path43, params, options) {
-    return unwrapAsAPIPromise(environmentsInternalStartUpload(this, environment, path43, params["X-Goog-Upload-Command"], params["X-Goog-Upload-Header-Content-Length"], params["X-Goog-Upload-Header-Content-Type"], params["X-Goog-Upload-Protocol"], params.api_version, params.extract, params.overwrite, options));
+  startUpload(environment, path44, params, options) {
+    return unwrapAsAPIPromise(environmentsInternalStartUpload(this, environment, path44, params["X-Goog-Upload-Command"], params["X-Goog-Upload-Header-Content-Length"], params["X-Goog-Upload-Header-Content-Type"], params["X-Goog-Upload-Protocol"], params.api_version, params.extract, params.overwrite, options));
   }
 };
 var Environments = class extends ClientSDK {
@@ -284748,7 +285842,7 @@ async function $do$n(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -284778,7 +285872,7 @@ async function $do$n(client, id, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -284825,7 +285919,7 @@ async function $do$m(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: ((_b2 = input === null || input === void 0 ? void 0 : input.body) === null || _b2 === void 0 ? void 0 : _b2.stream) ? "text/event-stream" : "application/json"
@@ -284856,7 +285950,7 @@ async function $do$m(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -284910,7 +286004,7 @@ async function $do$l(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -284940,7 +286034,7 @@ async function $do$l(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -284994,7 +286088,7 @@ async function $do$k(client, id, api_version, include_input, last_event_id, stre
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "include_input": payload.include_input,
     "last_event_id": payload.last_event_id,
@@ -285029,7 +286123,7 @@ async function $do$k(client, id, api_version, include_input, last_event_id, stre
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body,
@@ -285085,7 +286179,7 @@ async function $do$j(client, interaction_id, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -285116,7 +286210,7 @@ async function $do$j(client, interaction_id, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -285169,7 +286263,7 @@ async function $do$i(client, interaction_id, auth_token, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -285199,7 +286293,7 @@ async function $do$i(client, interaction_id, auth_token, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -285284,7 +286378,7 @@ async function $do$h(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -285315,7 +286409,7 @@ async function $do$h(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -285363,7 +286457,7 @@ async function $do$g(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -285393,7 +286487,7 @@ async function $do$g(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -285441,7 +286535,7 @@ async function $do$f(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -285471,7 +286565,7 @@ async function $do$f(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -285521,7 +286615,7 @@ async function $do$e(client, trigger_id, api_version, page_size, page_token, opt
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload.page_size,
     "page_token": payload.page_token
@@ -285555,7 +286649,7 @@ async function $do$e(client, trigger_id, api_version, page_size, page_token, opt
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body,
@@ -285602,7 +286696,7 @@ async function $do$d(client, api_version, filter, page_size, page_token, options
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "filter": payload === null || payload === void 0 ? void 0 : payload.filter,
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
@@ -285637,7 +286731,7 @@ async function $do$d(client, api_version, filter, page_size, page_token, options
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body,
@@ -285686,7 +286780,7 @@ async function $do$c(client, trigger_id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -285716,7 +286810,7 @@ async function $do$c(client, trigger_id, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -285765,7 +286859,7 @@ async function $do$b(client, id, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -285796,7 +286890,7 @@ async function $do$b(client, id, body, api_version, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -285887,7 +286981,7 @@ async function $do$a(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -285918,7 +287012,7 @@ async function $do$a(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -285966,7 +287060,7 @@ async function $do$9(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -285996,7 +287090,7 @@ async function $do$9(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -286044,7 +287138,7 @@ async function $do$8(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -286074,7 +287168,7 @@ async function $do$8(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -286128,7 +287222,7 @@ async function $do$7(client, api_version, accent, contexts, gender, language_cod
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "accent": payload === null || payload === void 0 ? void 0 : payload.accent,
     "context": payload === null || payload === void 0 ? void 0 : payload.contexts,
@@ -286171,7 +287265,7 @@ async function $do$7(client, api_version, accent, contexts, gender, language_cod
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body,
@@ -286248,7 +287342,7 @@ async function $do$6(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -286279,7 +287373,7 @@ async function $do$6(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -286327,7 +287421,7 @@ async function $do$5(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -286357,7 +287451,7 @@ async function $do$5(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -286405,7 +287499,7 @@ async function $do$4(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -286435,7 +287529,7 @@ async function $do$4(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -286480,7 +287574,7 @@ async function $do$3(client, api_version, page_size, page_token, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token
@@ -286514,7 +287608,7 @@ async function $do$3(client, api_version, page_size, page_token, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body,
@@ -286564,7 +287658,7 @@ async function $do$2(client, id, api_version, body, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -286595,7 +287689,7 @@ async function $do$2(client, id, api_version, body, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -286644,7 +287738,7 @@ async function $do$1(client, id, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -286675,7 +287769,7 @@ async function $do$1(client, id, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -286725,7 +287819,7 @@ async function $do(client, id, body, api_version, update_mask, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path43 = pathResult.value;
+  const path44 = pathResult.value;
   const query = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -286759,7 +287853,7 @@ async function $do(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path43,
+    path: path44,
     headers,
     query,
     body: body$,
@@ -287501,8 +288595,8 @@ var GeminiNextGenEnvironmentFiles = class {
       try {
         const req = globalThis.require;
         if (req) {
-          const fs50 = req("fs");
-          buffer = fs50.readFileSync(params.file);
+          const fs51 = req("fs");
+          buffer = fs51.readFileSync(params.file);
         }
       } catch (_j) {
       }
@@ -287510,8 +288604,8 @@ var GeminiNextGenEnvironmentFiles = class {
         try {
           const mod = (_b2 = (_a3 = globalThis.process.mainModule) === null || _a3 === void 0 ? void 0 : _a3.require) !== null && _b2 !== void 0 ? _b2 : globalThis.require;
           if (mod) {
-            const fs50 = mod("fs");
-            buffer = fs50.readFileSync(params.file);
+            const fs51 = mod("fs");
+            buffer = fs51.readFileSync(params.file);
           }
         } catch (_k) {
         }
@@ -293160,15 +294254,15 @@ var ApiClient = class {
       throw new Error("HTTP options are not correctly set.");
     }
   }
-  resolveApiVersionInPath(path43, apiVersion) {
+  resolveApiVersionInPath(path44, apiVersion) {
     const placeholder = "{api_version}";
     if (apiVersion !== "") {
-      return path43.replaceAll(placeholder, apiVersion);
+      return path44.replaceAll(placeholder, apiVersion);
     }
-    return path43.replaceAll(`${placeholder}/`, "").replaceAll(`/${placeholder}`, "").replaceAll(placeholder, "");
+    return path44.replaceAll(`${placeholder}/`, "").replaceAll(`/${placeholder}`, "").replaceAll(placeholder, "");
   }
-  constructUrl(path43, httpOptions, prependProjectLocation) {
-    if (path43.includes("{api_version}")) {
+  constructUrl(path44, httpOptions, prependProjectLocation) {
+    if (path44.includes("{api_version}")) {
       if (!httpOptions || httpOptions.baseUrl === void 0 || httpOptions.apiVersion === void 0) {
         throw new Error("HTTP options are not correctly set.");
       }
@@ -293177,7 +294271,7 @@ var ApiClient = class {
       if (prependProjectLocation) {
         urlElement2.push(this.getBaseResourcePath());
       }
-      const resolvedPath = this.resolveApiVersionInPath(path43, httpOptions.apiVersion);
+      const resolvedPath = this.resolveApiVersionInPath(path44, httpOptions.apiVersion);
       if (resolvedPath !== "") {
         urlElement2.push(resolvedPath);
       }
@@ -293187,8 +294281,8 @@ var ApiClient = class {
     if (prependProjectLocation) {
       urlElement.push(this.getBaseResourcePath());
     }
-    if (path43 !== "") {
-      urlElement.push(path43);
+    if (path44 !== "") {
+      urlElement.push(path44);
     }
     const url = new URL(`${urlElement.join("/")}`);
     return url;
@@ -293490,13 +294584,13 @@ var ApiClient = class {
     if (mimeType === void 0 || mimeType === "") {
       throw new Error("Can not determine mimeType. Please provide mimeType in the config.");
     }
-    const path43 = `upload/{api_version}/${fileSearchStoreName}:uploadToFileSearchStore`;
+    const path44 = `upload/{api_version}/${fileSearchStoreName}:uploadToFileSearchStore`;
     const fileName = this.getFileName(file);
     const body = {};
     if (config != null) {
       uploadToFileSearchStoreConfigToMldev(config, body);
     }
-    const uploadUrl = await this.fetchUploadUrl(path43, sizeBytes, mimeType, fileName, body, config === null || config === void 0 ? void 0 : config.httpOptions);
+    const uploadUrl = await this.fetchUploadUrl(path44, sizeBytes, mimeType, fileName, body, config === null || config === void 0 ? void 0 : config.httpOptions);
     return uploader.uploadToFileSearchStore(file, uploadUrl, this);
   }
   /**
@@ -293509,11 +294603,11 @@ var ApiClient = class {
     const downloader = this.clientOptions.downloader;
     await downloader.download(params, this);
   }
-  async fetchUploadUrl(path43, sizeBytes, mimeType, fileName, body, configHttpOptions) {
+  async fetchUploadUrl(path44, sizeBytes, mimeType, fileName, body, configHttpOptions) {
     var _a3;
     const httpOptions = Object.assign(Object.assign({}, configHttpOptions), { headers: Object.assign(Object.assign(Object.assign({}, configHttpOptions === null || configHttpOptions === void 0 ? void 0 : configHttpOptions.headers), { "Content-Type": "application/json", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": `${sizeBytes}`, "X-Goog-Upload-Header-Content-Type": `${mimeType}` }), fileName ? { "X-Goog-Upload-File-Name": fileName } : {}) });
     const httpResponse = await this.request({
-      path: path43,
+      path: path44,
       body: JSON.stringify(body),
       httpMethod: "POST",
       httpOptions
@@ -295130,16 +296224,16 @@ var Models = class _Models extends BaseModule {
   async generateContentInternal(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateContentParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:generateContent", body["_url"]);
+      path44 = formatMap("{model}:generateContent", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295162,12 +296256,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = generateContentParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{model}:generateContent", body["_url"]);
+      path44 = formatMap("{model}:generateContent", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295193,17 +296287,17 @@ var Models = class _Models extends BaseModule {
   async generateContentStreamInternal(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateContentParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
+      path44 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       const apiClient = this.apiClient;
       response = apiClient.requestStream({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295239,13 +296333,13 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = generateContentParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
+      path44 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       const apiClient = this.apiClient;
       response = apiClient.requestStream({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295305,7 +296399,7 @@ var Models = class _Models extends BaseModule {
   async embedContentInternal(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = embedContentParametersPrivateToVertex(this.apiClient, params, params);
@@ -295315,12 +296409,12 @@ var Models = class _Models extends BaseModule {
       } else if (params.embeddingApiType === EmbeddingApiType.EMBED_CONTENT) {
         endpointUrl = "{model}:embedContent";
       }
-      path43 = formatMap(endpointUrl, body["_url"]);
+      path44 = formatMap(endpointUrl, body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295343,12 +296437,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = embedContentParametersPrivateToMldev(this.apiClient, params);
-      path43 = formatMap("{model}:batchEmbedContents", body["_url"]);
+      path44 = formatMap("{model}:batchEmbedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295377,16 +296471,16 @@ var Models = class _Models extends BaseModule {
   async generateImagesInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateImagesParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:predict", body["_url"]);
+      path44 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295417,16 +296511,16 @@ var Models = class _Models extends BaseModule {
   async editImageInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = editImageParametersInternalToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:predict", body["_url"]);
+      path44 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295457,16 +296551,16 @@ var Models = class _Models extends BaseModule {
   async upscaleImageInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = upscaleImageAPIParametersInternalToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:predict", body["_url"]);
+      path44 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295518,16 +296612,16 @@ var Models = class _Models extends BaseModule {
   async recontextImage(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = recontextImageParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:predict", body["_url"]);
+      path44 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295569,16 +296663,16 @@ var Models = class _Models extends BaseModule {
   async segmentImage(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = segmentImageParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:predict", body["_url"]);
+      path44 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295608,16 +296702,16 @@ var Models = class _Models extends BaseModule {
   async get(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getModelParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -295632,12 +296726,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = getModelParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -295655,16 +296749,16 @@ var Models = class _Models extends BaseModule {
   async listInternal(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listModelsParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{models_url}", body["_url"]);
+      path44 = formatMap("{models_url}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -295687,12 +296781,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = listModelsParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{models_url}", body["_url"]);
+      path44 = formatMap("{models_url}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -295735,16 +296829,16 @@ var Models = class _Models extends BaseModule {
   async update(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = updateModelParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{model}", body["_url"]);
+      path44 = formatMap("{model}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -295759,12 +296853,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = updateModelParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -295793,16 +296887,16 @@ var Models = class _Models extends BaseModule {
   async delete(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteModelParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -295825,12 +296919,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = deleteModelParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -295872,16 +296966,16 @@ var Models = class _Models extends BaseModule {
   async countTokens(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = countTokensParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:countTokens", body["_url"]);
+      path44 = formatMap("{model}:countTokens", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295904,12 +296998,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = countTokensParametersToMldev(this.apiClient, params);
-      path43 = formatMap("{model}:countTokens", body["_url"]);
+      path44 = formatMap("{model}:countTokens", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295953,16 +297047,16 @@ var Models = class _Models extends BaseModule {
   async computeTokens(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = computeTokensParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:computeTokens", body["_url"]);
+      path44 = formatMap("{model}:computeTokens", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -295993,16 +297087,16 @@ var Models = class _Models extends BaseModule {
   async generateVideosInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateVideosParametersToVertex(this.apiClient, params);
-      path43 = formatMap("{model}:predictLongRunning", body["_url"]);
+      path44 = formatMap("{model}:predictLongRunning", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -296109,16 +297203,16 @@ var Operations = class extends BaseModule {
   async getVideosOperationInternal(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getOperationParametersToVertex(params);
-      path43 = formatMap("{operationName}", body["_url"]);
+      path44 = formatMap("{operationName}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -296130,12 +297224,12 @@ var Operations = class extends BaseModule {
       return response;
     } else {
       const body = getOperationParametersToMldev(params);
-      path43 = formatMap("{operationName}", body["_url"]);
+      path44 = formatMap("{operationName}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -296150,16 +297244,16 @@ var Operations = class extends BaseModule {
   async fetchPredictVideosOperationInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = fetchPredictOperationParametersToVertex(params);
-      path43 = formatMap("{resourceName}:fetchPredictOperation", body["_url"]);
+      path44 = formatMap("{resourceName}:fetchPredictOperation", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -296852,20 +297946,20 @@ var Tokens = class extends BaseModule {
   async create(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("The client.tokens.create method is only supported by the Gemini Developer API.");
     } else {
       const body = createAuthTokenParametersToMldev(this.apiClient, params);
-      path43 = formatMap("auth_tokens", body["_url"]);
+      path44 = formatMap("auth_tokens", body["_url"]);
       queryParams = body["_query"];
       delete body["config"];
       delete body["_url"];
       delete body["_query"];
       const transformedBody = convertBidiSetupToTokenSetup(body, params.config);
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(transformedBody),
         httpMethod: "POST",
@@ -296975,18 +298069,18 @@ var Documents = class extends BaseModule {
   async get(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getDocumentParametersToMldev(params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -297007,18 +298101,18 @@ var Documents = class extends BaseModule {
    */
   async delete(params) {
     var _a3, _b2;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteDocumentParametersToMldev(params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -297030,18 +298124,18 @@ var Documents = class extends BaseModule {
   async listInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listDocumentsParametersToMldev(params);
-      path43 = formatMap("{parent}/documents", body["_url"]);
+      path44 = formatMap("{parent}/documents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -297143,23 +298237,23 @@ var FileSearchStores = class extends BaseModule {
       throw new Error(`Invalid uri format (no path): ${uri}`);
     }
     validateUrlPathParameter("uri", rawPath);
-    let path43;
+    let path44;
     try {
-      path43 = decodeURIComponent(rawPath);
+      path44 = decodeURIComponent(rawPath);
     } catch (_b2) {
       throw new Error(`Invalid uri format: ${uri}`);
     }
-    validateUrlPathParameter("uri", path43);
-    if (path43.includes("%")) {
+    validateUrlPathParameter("uri", path44);
+    if (path44.includes("%")) {
       throw new Error(`Invalid uri format (disallowed character in path): ${uri}`);
     }
-    if (path43.startsWith("/")) {
-      path43 = path43.slice(1);
+    if (path44.startsWith("/")) {
+      path44 = path44.slice(1);
     }
-    if (!path43 || path43.startsWith("/") || path43.endsWith("/") || path43.includes("//") || !path43.includes("/media/")) {
+    if (!path44 || path44.startsWith("/") || path44.endsWith("/") || path44.includes("//") || !path44.includes("/media/")) {
       throw new Error(`Invalid uri format: ${uri}. Expected to contain /media/`);
     }
-    return path43;
+    return path44;
   }
   /**
    * Downloads media using a Media ID or URI.
@@ -297203,18 +298297,18 @@ var FileSearchStores = class extends BaseModule {
   async create(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createFileSearchStoreParametersToMldev(this.apiClient, params);
-      path43 = formatMap("fileSearchStores", body["_url"]);
+      path44 = formatMap("fileSearchStores", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -297237,18 +298331,18 @@ var FileSearchStores = class extends BaseModule {
   async get(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getFileSearchStoreParametersToMldev(params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -297269,18 +298363,18 @@ var FileSearchStores = class extends BaseModule {
    */
   async delete(params) {
     var _a3, _b2;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteFileSearchStoreParametersToMldev(params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -297292,18 +298386,18 @@ var FileSearchStores = class extends BaseModule {
   async listInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listFileSearchStoresParametersToMldev(params);
-      path43 = formatMap("fileSearchStores", body["_url"]);
+      path44 = formatMap("fileSearchStores", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -297323,18 +298417,18 @@ var FileSearchStores = class extends BaseModule {
   async uploadToFileSearchStoreInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = uploadToFileSearchStoreParametersToMldev(params);
-      path43 = formatMap("upload/{api_version}/{file_search_store_name}:uploadToFileSearchStore", body["_url"]);
+      path44 = formatMap("upload/{api_version}/{file_search_store_name}:uploadToFileSearchStore", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -297362,18 +298456,18 @@ var FileSearchStores = class extends BaseModule {
   async importFile(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = importFileParametersToMldev(params);
-      path43 = formatMap("{file_search_store_name}:importFile", body["_url"]);
+      path44 = formatMap("{file_search_store_name}:importFile", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -299151,16 +300245,16 @@ var Tunings = class extends BaseModule {
   async getInternal(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getTuningJobParametersToVertex(params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -299181,12 +300275,12 @@ var Tunings = class extends BaseModule {
       });
     } else {
       const body = getTuningJobParametersToMldev(params);
-      path43 = formatMap("{name}", body["_url"]);
+      path44 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -299210,16 +300304,16 @@ var Tunings = class extends BaseModule {
   async listInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listTuningJobsParametersToVertex(params);
-      path43 = formatMap("tuningJobs", body["_url"]);
+      path44 = formatMap("tuningJobs", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -299258,16 +300352,16 @@ var Tunings = class extends BaseModule {
   async cancel(params) {
     var _a3, _b2, _c, _d;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = cancelTuningJobParametersToVertex(params);
-      path43 = formatMap("{name}:cancel", body["_url"]);
+      path44 = formatMap("{name}:cancel", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -299290,12 +300384,12 @@ var Tunings = class extends BaseModule {
       });
     } else {
       const body = cancelTuningJobParametersToMldev(params);
-      path43 = formatMap("{name}:cancel", body["_url"]);
+      path44 = formatMap("{name}:cancel", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -299321,16 +300415,16 @@ var Tunings = class extends BaseModule {
   async tuneInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = createTuningJobParametersPrivateToVertex(params, params);
-      path43 = formatMap("tuningJobs", body["_url"]);
+      path44 = formatMap("tuningJobs", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -299356,18 +300450,18 @@ var Tunings = class extends BaseModule {
   async tuneMldevInternal(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createTuningJobParametersPrivateToMldev(params);
-      path43 = formatMap("tunedModels", body["_url"]);
+      path44 = formatMap("tunedModels", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -299391,16 +300485,16 @@ var Tunings = class extends BaseModule {
   async validateReward(params) {
     var _a3, _b2;
     let response;
-    let path43 = "";
+    let path44 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = validateRewardParametersToVertex(params);
-      path43 = formatMap("{parent}/tuningJobs:validateReinforcementTuningReward", body["_url"]);
+      path44 = formatMap("{parent}/tuningJobs:validateReinforcementTuningReward", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path43,
+        path: path44,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -299513,7 +300607,7 @@ var NodeUploader = class {
   async stat(file) {
     const fileStat = { size: 0, type: void 0 };
     if (typeof file === "string") {
-      const originalStat = await fs14.stat(file);
+      const originalStat = await fs15.stat(file);
       fileStat.size = originalStat.size;
       fileStat.type = this.inferMimeType(file);
       return fileStat;
@@ -299659,9 +300753,9 @@ var NodeUploader = class {
     let response = new HttpResponse(new Response());
     let uploadCommand = "upload";
     let fileHandle;
-    const fileName = path8.basename(file);
+    const fileName = path9.basename(file);
     try {
-      fileHandle = await fs14.open(file, "r");
+      fileHandle = await fs15.open(file, "r");
       if (!fileHandle) {
         throw new Error(`Failed to open file`);
       }
@@ -299944,7 +301038,7 @@ function registerGlobalGeminiConfigResolver(resolver) {
   globalConfigResolver = resolver;
 }
 function hashApiKeyFingerprint(apiKey) {
-  return import_node_crypto5.default.createHash("sha256").update(apiKey, "utf8").digest("hex").slice(0, 24);
+  return import_node_crypto7.default.createHash("sha256").update(apiKey, "utf8").digest("hex").slice(0, 24);
 }
 function clearGeminiClientCache() {
   clientCache.clear();
@@ -300292,16 +301386,16 @@ async function validateSafeWebhookUrl(rawUrl) {
   return validateSafeExternalUrl(rawUrl, "Webhook");
 }
 function getDirectorySizeBytes(dirPath) {
-  if (!import_node_fs11.default.existsSync(dirPath)) return 0;
+  if (!import_node_fs12.default.existsSync(dirPath)) return 0;
   let total = 0;
-  const entries = import_node_fs11.default.readdirSync(dirPath, { withFileTypes: true });
+  const entries = import_node_fs12.default.readdirSync(dirPath, { withFileTypes: true });
   for (const entry of entries) {
-    const full = import_node_path9.default.join(dirPath, entry.name);
+    const full = import_node_path10.default.join(dirPath, entry.name);
     if (entry.isDirectory()) {
       total += getDirectorySizeBytes(full);
     } else if (entry.isFile()) {
       try {
-        total += import_node_fs11.default.statSync(full).size;
+        total += import_node_fs12.default.statSync(full).size;
       } catch {
       }
     }
@@ -300311,20 +301405,20 @@ function getDirectorySizeBytes(dirPath) {
 var PriorityDirectory = class {
   constructor(storageRootDir, configManager) {
     this.entries = [];
-    const resolvedRoot = import_node_path9.default.resolve(storageRootDir);
-    import_node_fs11.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
+    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "priority.json");
     this.configManager = configManager;
     this.load();
     this.syncFromConfig();
   }
   load() {
-    if (!import_node_fs11.default.existsSync(this.filePath)) {
+    if (!import_node_fs12.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.filePath, "utf8"));
       if (Array.isArray(parsed)) {
         this.entries = parsed;
       }
@@ -300334,8 +301428,8 @@ var PriorityDirectory = class {
   }
   save() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs11.default.writeFileSync(tmp, JSON.stringify(this.entries, null, 2), "utf8");
-    import_node_fs11.default.renameSync(tmp, this.filePath);
+    import_node_fs12.default.writeFileSync(tmp, JSON.stringify(this.entries, null, 2), "utf8");
+    import_node_fs12.default.renameSync(tmp, this.filePath);
   }
   syncFromConfig() {
     const cfgNums = (this.configManager.get().priorityNumbers ?? []).map((n) => normalizePhoneDigits(n)).filter((n) => n.length >= 6);
@@ -300416,18 +301510,18 @@ var PriorityDirectory = class {
 var KeywordAlertManager = class {
   constructor(storageRootDir) {
     this.rules = [];
-    const resolvedRoot = import_node_path9.default.resolve(storageRootDir);
-    import_node_fs11.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
+    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "alerts.json");
     this.load();
   }
   load() {
-    if (!import_node_fs11.default.existsSync(this.filePath)) {
+    if (!import_node_fs12.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.filePath, "utf8"));
       if (Array.isArray(parsed)) this.rules = parsed;
     } catch {
       this.rules = [];
@@ -300435,8 +301529,8 @@ var KeywordAlertManager = class {
   }
   save() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs11.default.writeFileSync(tmp, JSON.stringify(this.rules, null, 2), "utf8");
-    import_node_fs11.default.renameSync(tmp, this.filePath);
+    import_node_fs12.default.writeFileSync(tmp, JSON.stringify(this.rules, null, 2), "utf8");
+    import_node_fs12.default.renameSync(tmp, this.filePath);
   }
   list() {
     return this.rules.map((r2) => ({ ...r2 }));
@@ -300498,18 +301592,18 @@ var KeywordAlertManager = class {
 var ContactMonitorManager = class {
   constructor(storageRootDir) {
     this.entries = [];
-    const resolvedRoot = import_node_path9.default.resolve(storageRootDir);
-    import_node_fs11.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
+    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "monitors.json");
     this.load();
   }
   load() {
-    if (!import_node_fs11.default.existsSync(this.filePath)) {
+    if (!import_node_fs12.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.filePath, "utf8"));
       if (Array.isArray(parsed)) this.entries = parsed;
     } catch {
       this.entries = [];
@@ -300517,8 +301611,8 @@ var ContactMonitorManager = class {
   }
   save() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs11.default.writeFileSync(tmp, JSON.stringify(this.entries, null, 2), "utf8");
-    import_node_fs11.default.renameSync(tmp, this.filePath);
+    import_node_fs12.default.writeFileSync(tmp, JSON.stringify(this.entries, null, 2), "utf8");
+    import_node_fs12.default.renameSync(tmp, this.filePath);
   }
   list() {
     return this.entries.map((e2) => ({ ...e2 }));
@@ -300641,19 +301735,19 @@ var GroupManager = class {
     this.mediaSpamBuckets = /* @__PURE__ */ new Map();
     this.warnings = /* @__PURE__ */ new Map();
     this.lastScheduleActionKey = null;
-    const resolvedRoot = import_node_path9.default.resolve(storageRootDir);
-    import_node_fs11.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
+    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "group-settings.json");
     this.warningsPath = resolveSafeSubpath(resolvedRoot, "group-warnings.json");
     this.logger = logger;
     this.load();
   }
   load() {
-    if (!import_node_fs11.default.existsSync(this.filePath)) {
+    if (!import_node_fs12.default.existsSync(this.filePath)) {
       this.save();
     } else {
       try {
-        const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.filePath, "utf8"));
+        const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.filePath, "utf8"));
         this.settings = {
           ...DEFAULT_GROUP_SETTINGS,
           ...parsed,
@@ -300665,9 +301759,9 @@ var GroupManager = class {
         this.settings = { ...DEFAULT_GROUP_SETTINGS };
       }
     }
-    if (import_node_fs11.default.existsSync(this.warningsPath)) {
+    if (import_node_fs12.default.existsSync(this.warningsPath)) {
       try {
-        const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.warningsPath, "utf8"));
+        const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.warningsPath, "utf8"));
         if (Array.isArray(parsed)) {
           const migrated = /* @__PURE__ */ new Map();
           let changed = false;
@@ -300707,17 +301801,17 @@ var GroupManager = class {
   }
   save() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs11.default.writeFileSync(tmp, JSON.stringify(this.settings, null, 2), "utf8");
-    import_node_fs11.default.renameSync(tmp, this.filePath);
+    import_node_fs12.default.writeFileSync(tmp, JSON.stringify(this.settings, null, 2), "utf8");
+    import_node_fs12.default.renameSync(tmp, this.filePath);
   }
   saveWarnings() {
     const tmp = `${this.warningsPath}.tmp`;
-    import_node_fs11.default.writeFileSync(
+    import_node_fs12.default.writeFileSync(
       tmp,
       JSON.stringify(Array.from(this.warnings.values()).slice(0, 500), null, 2),
       "utf8"
     );
-    import_node_fs11.default.renameSync(tmp, this.warningsPath);
+    import_node_fs12.default.renameSync(tmp, this.warningsPath);
   }
   getSettings() {
     return {
@@ -300993,20 +302087,20 @@ var WebhookManager = class {
   constructor(storageRootDir, logger, onDispatchStats) {
     this.endpoints = [];
     this.logs = [];
-    const resolvedRoot = import_node_path9.default.resolve(storageRootDir);
-    import_node_fs11.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
+    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "webhooks.json");
     this.logger = logger;
     this.onDispatchStats = onDispatchStats;
     this.load();
   }
   load() {
-    if (!import_node_fs11.default.existsSync(this.filePath)) {
+    if (!import_node_fs12.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.filePath, "utf8"));
       this.endpoints = Array.isArray(parsed.endpoints) ? parsed.endpoints : [];
       this.logs = Array.isArray(parsed.logs) ? parsed.logs.slice(0, 120) : [];
     } catch {
@@ -301016,12 +302110,12 @@ var WebhookManager = class {
   }
   save() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs11.default.writeFileSync(
+    import_node_fs12.default.writeFileSync(
       tmp,
       JSON.stringify({ endpoints: this.endpoints, logs: this.logs.slice(0, 120) }, null, 2),
       "utf8"
     );
-    import_node_fs11.default.renameSync(tmp, this.filePath);
+    import_node_fs12.default.renameSync(tmp, this.filePath);
   }
   getSnapshot() {
     return {
@@ -301137,8 +302231,8 @@ var TemplateProfileBroadcastManager = class {
     this.profiles = [];
     this.templates = [];
     this.broadcasts = [];
-    const resolvedRoot = import_node_path9.default.resolve(storageRootDir);
-    import_node_fs11.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
+    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "templates-profiles.json");
     this.broadcastsPath = resolveSafeSubpath(resolvedRoot, "broadcasts.json");
     this.configManager = configManager;
@@ -301146,9 +302240,9 @@ var TemplateProfileBroadcastManager = class {
     this.load();
   }
   load() {
-    if (import_node_fs11.default.existsSync(this.filePath)) {
+    if (import_node_fs12.default.existsSync(this.filePath)) {
       try {
-        const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.filePath, "utf8"));
+        const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.filePath, "utf8"));
         this.profiles = Array.isArray(parsed.profiles) ? parsed.profiles : [];
         this.templates = Array.isArray(parsed.templates) ? parsed.templates : [];
       } catch {
@@ -301156,9 +302250,9 @@ var TemplateProfileBroadcastManager = class {
         this.templates = [];
       }
     }
-    if (import_node_fs11.default.existsSync(this.broadcastsPath)) {
+    if (import_node_fs12.default.existsSync(this.broadcastsPath)) {
       try {
-        const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.broadcastsPath, "utf8"));
+        const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.broadcastsPath, "utf8"));
         this.broadcasts = Array.isArray(parsed) ? parsed.slice(0, 60) : [];
       } catch {
         this.broadcasts = [];
@@ -301167,17 +302261,17 @@ var TemplateProfileBroadcastManager = class {
   }
   saveTemplatesProfiles() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs11.default.writeFileSync(
+    import_node_fs12.default.writeFileSync(
       tmp,
       JSON.stringify({ profiles: this.profiles, templates: this.templates }, null, 2),
       "utf8"
     );
-    import_node_fs11.default.renameSync(tmp, this.filePath);
+    import_node_fs12.default.renameSync(tmp, this.filePath);
   }
   saveBroadcasts() {
     const tmp = `${this.broadcastsPath}.tmp`;
-    import_node_fs11.default.writeFileSync(tmp, JSON.stringify(this.broadcasts.slice(0, 60), null, 2), "utf8");
-    import_node_fs11.default.renameSync(tmp, this.broadcastsPath);
+    import_node_fs12.default.writeFileSync(tmp, JSON.stringify(this.broadcasts.slice(0, 60), null, 2), "utf8");
+    import_node_fs12.default.renameSync(tmp, this.broadcastsPath);
   }
   listProfiles() {
     return this.profiles.map((p) => ({ ...p, config: { ...p.config } }));
@@ -301307,18 +302401,18 @@ var TemplateProfileBroadcastManager = class {
 var SecurityAuditManager = class {
   constructor(storageRootDir) {
     this.logs = [];
-    const resolvedRoot = import_node_path9.default.resolve(storageRootDir);
-    import_node_fs11.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
+    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "security.json");
     this.load();
   }
   load() {
-    if (!import_node_fs11.default.existsSync(this.filePath)) {
+    if (!import_node_fs12.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.filePath, "utf8"));
       if (Array.isArray(parsed)) this.logs = parsed.slice(0, 200);
     } catch {
       this.logs = [];
@@ -301326,8 +302420,8 @@ var SecurityAuditManager = class {
   }
   save() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs11.default.writeFileSync(tmp, JSON.stringify(this.logs.slice(0, 200), null, 2), "utf8");
-    import_node_fs11.default.renameSync(tmp, this.filePath);
+    import_node_fs12.default.writeFileSync(tmp, JSON.stringify(this.logs.slice(0, 200), null, 2), "utf8");
+    import_node_fs12.default.renameSync(tmp, this.filePath);
   }
   record(actor, action, allowed, detail) {
     const entry = {
@@ -301348,20 +302442,20 @@ var SecurityAuditManager = class {
 var BackupManager = class {
   constructor(storageRootDir) {
     this.records = [];
-    const resolvedRoot = import_node_path9.default.resolve(storageRootDir);
-    import_node_fs11.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
+    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
     this.backupsDir = resolveSafeSubpath(resolvedRoot, "backups");
     this.indexPath = resolveSafeSubpath(resolvedRoot, "backups_index.json");
-    import_node_fs11.default.mkdirSync(this.backupsDir, { recursive: true });
+    import_node_fs12.default.mkdirSync(this.backupsDir, { recursive: true });
     this.load();
   }
   load() {
-    if (!import_node_fs11.default.existsSync(this.indexPath)) {
+    if (!import_node_fs12.default.existsSync(this.indexPath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs11.default.readFileSync(this.indexPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs12.default.readFileSync(this.indexPath, "utf8"));
       if (Array.isArray(parsed)) this.records = parsed.slice(0, 30);
     } catch {
       this.records = [];
@@ -301369,8 +302463,8 @@ var BackupManager = class {
   }
   save() {
     const tmp = `${this.indexPath}.tmp`;
-    import_node_fs11.default.writeFileSync(tmp, JSON.stringify(this.records.slice(0, 30), null, 2), "utf8");
-    import_node_fs11.default.renameSync(tmp, this.indexPath);
+    import_node_fs12.default.writeFileSync(tmp, JSON.stringify(this.records.slice(0, 30), null, 2), "utf8");
+    import_node_fs12.default.renameSync(tmp, this.indexPath);
   }
   list() {
     return this.records.map((r2) => ({ ...r2 }));
@@ -301384,7 +302478,7 @@ var BackupManager = class {
     const id = generateId("bak");
     const fileName = `cuyara_core_backup_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}_${id}.json`;
     const abs = resolveSafeSubpath(this.backupsDir, fileName);
-    import_node_fs11.default.writeFileSync(abs, jsonText, "utf8");
+    import_node_fs12.default.writeFileSync(abs, jsonText, "utf8");
     const record = {
       id,
       fileName,
@@ -301400,20 +302494,29 @@ var BackupManager = class {
     const record = this.records.find((r2) => r2.id === id);
     if (!record) return null;
     const absPath = resolveSafeSubpath(this.backupsDir, record.fileName);
-    if (!import_node_fs11.default.existsSync(absPath)) return null;
+    if (!import_node_fs12.default.existsSync(absPath)) return null;
     return { absPath, record };
   }
 };
 var SystemMonitorService = class {
   constructor(storageRootDir) {
     this.cachedBinaries = null;
+    this.cachedStorageBytes = null;
+    this.cachedStorageAtMs = 0;
     this.watchdogRestarts = 0;
     this.lastWatchdogNote = null;
-    this.storageRootDir = import_node_path9.default.resolve(storageRootDir);
+    this.storageRootDir = import_node_path10.default.resolve(storageRootDir);
   }
   recordWatchdogRestart(note) {
     this.watchdogRestarts += 1;
     this.lastWatchdogNote = note;
+  }
+  getCachedStorageBytes(nowMs = Date.now()) {
+    if (this.cachedStorageBytes === null || nowMs - this.cachedStorageAtMs >= 15e3) {
+      this.cachedStorageBytes = getDirectorySizeBytes(this.storageRootDir);
+      this.cachedStorageAtMs = nowMs;
+    }
+    return this.cachedStorageBytes;
   }
   getMonitorSnapshot(params) {
     if (!this.cachedBinaries) {
@@ -301427,7 +302530,7 @@ var SystemMonitorService = class {
       heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024) * 10) / 10,
       systemTotalMb: Math.round(import_node_os2.default.totalmem() / (1024 * 1024)),
       systemFreeMb: Math.round(import_node_os2.default.freemem() / (1024 * 1024)),
-      storageUsedBytes: getDirectorySizeBytes(this.storageRootDir),
+      storageUsedBytes: this.getCachedStorageBytes(),
       uptimeMs: params.uptimeMs,
       nodeVersion: process.version,
       baileysVersion: params.baileysVersion,
@@ -301538,14 +302641,14 @@ function buildDefaultStoredSettings() {
   };
 }
 var AiSettingsManager = class {
-  constructor(storageRootDir, crypto29, logger) {
+  constructor(storageRootDir, crypto32, logger) {
     this.health = /* @__PURE__ */ new Map();
     this.decryptedKeyCache = /* @__PURE__ */ new Map();
-    const resolvedRoot = import_node_path10.default.resolve(storageRootDir);
-    import_node_fs12.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path11.default.resolve(storageRootDir);
+    import_node_fs13.default.mkdirSync(resolvedRoot, { recursive: true });
     this.storageRootDir = resolvedRoot;
     this.filePath = resolveSafeSubpath(resolvedRoot, "ai-settings.json");
-    this.crypto = crypto29;
+    this.crypto = crypto32;
     this.logger = logger;
     this.state = buildDefaultStoredSettings();
     this.load();
@@ -301562,13 +302665,13 @@ var AiSettingsManager = class {
   }
   load() {
     this.decryptedKeyCache.clear();
-    if (!import_node_fs12.default.existsSync(this.filePath)) {
+    if (!import_node_fs13.default.existsSync(this.filePath)) {
       this.save();
       this.prewarmGeminiIfConfigured();
       return;
     }
     try {
-      const raw = JSON.parse(import_node_fs12.default.readFileSync(this.filePath, "utf8"));
+      const raw = JSON.parse(import_node_fs13.default.readFileSync(this.filePath, "utf8"));
       const defaults = buildDefaultStoredSettings();
       const providers = { ...defaults.providers };
       if (raw.providers && typeof raw.providers === "object") {
@@ -301598,8 +302701,8 @@ var AiSettingsManager = class {
   }
   save() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs12.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: "utf8", mode: 384 });
-    import_node_fs12.default.renameSync(tmp, this.filePath);
+    import_node_fs13.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: "utf8", mode: 384 });
+    import_node_fs13.default.renameSync(tmp, this.filePath);
   }
   clearHealth(providerId) {
     this.health.delete(providerId);
@@ -302145,8 +303248,8 @@ ${input.sanitizedContext}` : input.promptText;
 };
 
 // server/connectionResilience.ts
-var import_node_fs13 = __toESM(require("node:fs"), 1);
-var import_node_path11 = __toESM(require("node:path"), 1);
+var import_node_fs14 = __toESM(require("node:fs"), 1);
+var import_node_path12 = __toESM(require("node:path"), 1);
 function parseAuthCredsJson(raw) {
   if (!raw || raw.trim().length < 2) {
     return { valid: false, registered: false, meId: null, hasAccountIdentity: false };
@@ -302176,7 +303279,7 @@ function parseAuthCredsJson(raw) {
 }
 function getKernelBootId() {
   try {
-    const raw = import_node_fs13.default.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+    const raw = import_node_fs14.default.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
     if (raw) return raw;
   } catch {
   }
@@ -302184,38 +303287,38 @@ function getKernelBootId() {
 }
 function fsyncDirectorySafe(dirPath) {
   try {
-    const dirFd = import_node_fs13.default.openSync(dirPath, "r");
+    const dirFd = import_node_fs14.default.openSync(dirPath, "r");
     try {
-      import_node_fs13.default.fsyncSync(dirFd);
+      import_node_fs14.default.fsyncSync(dirFd);
     } finally {
-      import_node_fs13.default.closeSync(dirFd);
+      import_node_fs14.default.closeSync(dirFd);
     }
   } catch {
   }
 }
 function atomicWriteFileWithFsync(targetPath, content) {
-  const dir = import_node_path11.default.dirname(targetPath);
-  import_node_fs13.default.mkdirSync(dir, { recursive: true });
+  const dir = import_node_path12.default.dirname(targetPath);
+  import_node_fs14.default.mkdirSync(dir, { recursive: true });
   const tmpPath = `${targetPath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
-  const fd2 = import_node_fs13.default.openSync(tmpPath, "w", 384);
+  const fd2 = import_node_fs14.default.openSync(tmpPath, "w", 384);
   try {
-    import_node_fs13.default.writeFileSync(fd2, content, "utf8");
-    import_node_fs13.default.fsyncSync(fd2);
+    import_node_fs14.default.writeFileSync(fd2, content, "utf8");
+    import_node_fs14.default.fsyncSync(fd2);
   } catch (err2) {
     try {
-      import_node_fs13.default.closeSync(fd2);
+      import_node_fs14.default.closeSync(fd2);
     } catch {
     }
     try {
-      import_node_fs13.default.unlinkSync(tmpPath);
+      import_node_fs14.default.unlinkSync(tmpPath);
     } catch {
     }
     throw err2;
   }
-  import_node_fs13.default.closeSync(fd2);
-  import_node_fs13.default.renameSync(tmpPath, targetPath);
+  import_node_fs14.default.closeSync(fd2);
+  import_node_fs14.default.renameSync(tmpPath, targetPath);
   try {
-    import_node_fs13.default.chmodSync(targetPath, 384);
+    import_node_fs14.default.chmodSync(targetPath, 384);
   } catch {
   }
   fsyncDirectorySafe(dir);
@@ -302329,15 +303432,15 @@ function resolveUnifiedConnectionState(input) {
 }
 
 // server/paymentManager.ts
-var import_node_crypto8 = __toESM(require("node:crypto"), 1);
-var import_node_fs16 = __toESM(require("node:fs"), 1);
-var import_node_path13 = __toESM(require("node:path"), 1);
+var import_node_crypto10 = __toESM(require("node:crypto"), 1);
+var import_node_fs17 = __toESM(require("node:fs"), 1);
+var import_node_path14 = __toESM(require("node:path"), 1);
 var import_qrcode = __toESM(require_lib6(), 1);
 
 // server/businessStoreEngine.ts
-var import_node_crypto6 = __toESM(require("node:crypto"), 1);
-var import_node_fs14 = __toESM(require("node:fs"), 1);
-var import_node_path12 = __toESM(require("node:path"), 1);
+var import_node_crypto8 = __toESM(require("node:crypto"), 1);
+var import_node_fs15 = __toESM(require("node:fs"), 1);
+var import_node_path13 = __toESM(require("node:path"), 1);
 
 // server/businessTypes.ts
 var BUSINESS_ROLE_RANK = {
@@ -302506,14 +303609,14 @@ var DEFAULT_STORE_SETTINGS = {
   receiptFooter: "Terima kasih telah berbelanja di CUYARA Business Center."
 };
 function genId(prefix) {
-  return `${prefix}_${Date.now().toString(36)}_${import_node_crypto6.default.randomBytes(3).toString("hex")}`;
+  return `${prefix}_${Date.now().toString(36)}_${import_node_crypto8.default.randomBytes(3).toString("hex")}`;
 }
 function genCode(prefix) {
   const now = /* @__PURE__ */ new Date();
   const ymd = `${now.getFullYear().toString().slice(-2)}${String(now.getMonth() + 1).padStart(2, "0")}${String(
     now.getDate()
   ).padStart(2, "0")}`;
-  const rand = import_node_crypto6.default.randomBytes(2).toString("hex").toUpperCase();
+  const rand = import_node_crypto8.default.randomBytes(2).toString("hex").toUpperCase();
   return `${prefix}-${ymd}-${rand}`;
 }
 function slugify(raw) {
@@ -302591,17 +303694,19 @@ var BusinessStoreEngine = class {
     this.telemetryBus = null;
     this.automationHook = null;
     this.notificationHook = null;
+    this.automationHooksByBot = /* @__PURE__ */ new Map();
+    this.notificationHooksByBot = /* @__PURE__ */ new Map();
     this.txQueue = Promise.resolve();
     this.recoveryWarnings = [];
-    const resolvedRoot = import_node_path12.default.resolve(storageRootDir);
-    import_node_fs14.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path13.default.resolve(storageRootDir);
+    import_node_fs15.default.mkdirSync(resolvedRoot, { recursive: true });
     this.storageRootDir = resolvedRoot;
     this.centerFilePath = resolveSafeSubpath(resolvedRoot, "business-center.json");
     this.walFilePath = resolveSafeSubpath(resolvedRoot, "business-center.wal.jsonl");
     this.bakFilePath = resolveSafeSubpath(resolvedRoot, "business-center.json.bak");
     this.legacyFilePath = resolveSafeSubpath(resolvedRoot, "business-store.json");
     this.mediaDir = resolveSafeSubpath(resolvedRoot, "store_media");
-    import_node_fs14.default.mkdirSync(this.mediaDir, { recursive: true });
+    import_node_fs15.default.mkdirSync(this.mediaDir, { recursive: true });
     this.logger = logger;
     this.telemetryBus = options?.telemetryBus ?? null;
     this.state = this.createEmptyState();
@@ -302622,8 +303727,50 @@ var BusinessStoreEngine = class {
   setAutomationHook(hook) {
     this.automationHook = hook;
   }
+  registerAutomationHook(botId, hook) {
+    const clean = String(botId || "").trim();
+    if (!clean) return;
+    this.automationHooksByBot.set(clean, hook);
+  }
+  unregisterAutomationHook(botId) {
+    const clean = String(botId || "").trim();
+    if (!clean) return;
+    this.automationHooksByBot.delete(clean);
+  }
   setNotificationHook(hook) {
     this.notificationHook = hook;
+  }
+  registerNotificationHook(botId, hook) {
+    const clean = String(botId || "").trim();
+    if (!clean) return;
+    this.notificationHooksByBot.set(clean, hook);
+  }
+  unregisterNotificationHook(botId) {
+    const clean = String(botId || "").trim();
+    if (!clean) return;
+    this.notificationHooksByBot.delete(clean);
+  }
+  emitAutomationHook(ev) {
+    const targetId = String(ev.botId || "").trim();
+    const scoped = targetId ? this.automationHooksByBot.get(targetId) : void 0;
+    if (scoped) {
+      scoped(ev);
+      return;
+    }
+    const fallback = this.automationHook ?? this.automationHooksByBot.values().next().value;
+    fallback?.(ev);
+  }
+  emitNotificationHook(params) {
+    const targetId = String(params.botId || "").trim();
+    const scoped = targetId ? this.notificationHooksByBot.get(targetId) : void 0;
+    if (scoped) {
+      void scoped(params);
+      return;
+    }
+    const fallback = this.notificationHook ?? this.notificationHooksByBot.values().next().value;
+    if (fallback) {
+      void fallback(params);
+    }
   }
   createEmptyState() {
     const now = Date.now();
@@ -302710,15 +303857,15 @@ var BusinessStoreEngine = class {
     return hydrated;
   }
   tryReadValidWalSnapshot() {
-    if (!import_node_fs14.default.existsSync(this.walFilePath)) return null;
+    if (!import_node_fs15.default.existsSync(this.walFilePath)) return null;
     try {
-      const lines = import_node_fs14.default.readFileSync(this.walFilePath, "utf8").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const lines = import_node_fs15.default.readFileSync(this.walFilePath, "utf8").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       for (let i3 = lines.length - 1; i3 >= 0; i3 -= 1) {
         try {
           const entry = JSON.parse(lines[i3]);
           if (!entry || typeof entry.payload !== "string") continue;
           if (entry.sha256) {
-            const actualSha = import_node_crypto6.default.createHash("sha256").update(entry.payload, "utf8").digest("hex");
+            const actualSha = import_node_crypto8.default.createHash("sha256").update(entry.payload, "utf8").digest("hex");
             if (actualSha !== entry.sha256) continue;
           }
           const parsed = JSON.parse(entry.payload);
@@ -302732,30 +303879,30 @@ var BusinessStoreEngine = class {
     return null;
   }
   tryReadBackupFile() {
-    if (!import_node_fs14.default.existsSync(this.bakFilePath)) return null;
+    if (!import_node_fs15.default.existsSync(this.bakFilePath)) return null;
     try {
-      const parsed = JSON.parse(import_node_fs14.default.readFileSync(this.bakFilePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs15.default.readFileSync(this.bakFilePath, "utf8"));
       return this.hydrateParsedState(parsed);
     } catch {
       return null;
     }
   }
   writeAtomicFsync(filePath, content) {
-    const tmp = `${filePath}.${process.pid}.${Date.now()}.${import_node_crypto6.default.randomBytes(2).toString("hex")}.tmp`;
-    const fd2 = import_node_fs14.default.openSync(tmp, "w", 384);
+    const tmp = `${filePath}.${process.pid}.${Date.now()}.${import_node_crypto8.default.randomBytes(2).toString("hex")}.tmp`;
+    const fd2 = import_node_fs15.default.openSync(tmp, "w", 384);
     try {
-      import_node_fs14.default.writeFileSync(fd2, content, "utf8");
-      import_node_fs14.default.fsyncSync(fd2);
+      import_node_fs15.default.writeFileSync(fd2, content, "utf8");
+      import_node_fs15.default.fsyncSync(fd2);
     } finally {
-      import_node_fs14.default.closeSync(fd2);
+      import_node_fs15.default.closeSync(fd2);
     }
-    import_node_fs14.default.renameSync(tmp, filePath);
+    import_node_fs15.default.renameSync(tmp, filePath);
   }
   loadOrMigrate() {
     const walRecovered = this.tryReadValidWalSnapshot();
-    if (import_node_fs14.default.existsSync(this.centerFilePath)) {
+    if (import_node_fs15.default.existsSync(this.centerFilePath)) {
       try {
-        const parsed = JSON.parse(import_node_fs14.default.readFileSync(this.centerFilePath, "utf8"));
+        const parsed = JSON.parse(import_node_fs15.default.readFileSync(this.centerFilePath, "utf8"));
         const mainState = this.hydrateParsedState(parsed);
         if (walRecovered && walRecovered.updatedAtMs > mainState.updatedAtMs) {
           this.state = walRecovered;
@@ -302770,7 +303917,7 @@ var BusinessStoreEngine = class {
         const corruptName = `business-center.corrupt-${Date.now()}.json`;
         try {
           const corruptPath = resolveSafeSubpath(this.storageRootDir, corruptName);
-          import_node_fs14.default.renameSync(this.centerFilePath, corruptPath);
+          import_node_fs15.default.renameSync(this.centerFilePath, corruptPath);
         } catch {
         }
         const errMsg = err2 instanceof Error ? err2.message : "Corrupt JSON";
@@ -302819,9 +303966,9 @@ var BusinessStoreEngine = class {
       this.save();
       return;
     }
-    if (import_node_fs14.default.existsSync(this.legacyFilePath)) {
+    if (import_node_fs15.default.existsSync(this.legacyFilePath)) {
       try {
-        const legacy = JSON.parse(import_node_fs14.default.readFileSync(this.legacyFilePath, "utf8"));
+        const legacy = JSON.parse(import_node_fs15.default.readFileSync(this.legacyFilePath, "utf8"));
         const base = this.createEmptyState();
         const now = Date.now();
         if (legacy.profile) {
@@ -302924,18 +304071,18 @@ var BusinessStoreEngine = class {
   save() {
     this.state.updatedAtMs = Date.now();
     const serialized = JSON.stringify(this.state, null, 2);
-    const sha2562 = import_node_crypto6.default.createHash("sha256").update(serialized, "utf8").digest("hex");
+    const sha2562 = import_node_crypto8.default.createHash("sha256").update(serialized, "utf8").digest("hex");
     const walLine = JSON.stringify({ ts: this.state.updatedAtMs, sha256: sha2562, payload: serialized }) + "\n";
-    const walFd = import_node_fs14.default.openSync(this.walFilePath, "a", 384);
+    const walFd = import_node_fs15.default.openSync(this.walFilePath, "a", 384);
     try {
-      import_node_fs14.default.writeFileSync(walFd, walLine, "utf8");
-      import_node_fs14.default.fsyncSync(walFd);
+      import_node_fs15.default.writeFileSync(walFd, walLine, "utf8");
+      import_node_fs15.default.fsyncSync(walFd);
     } finally {
-      import_node_fs14.default.closeSync(walFd);
+      import_node_fs15.default.closeSync(walFd);
     }
-    if (import_node_fs14.default.existsSync(this.centerFilePath)) {
+    if (import_node_fs15.default.existsSync(this.centerFilePath)) {
       try {
-        const prev = import_node_fs14.default.readFileSync(this.centerFilePath, "utf8");
+        const prev = import_node_fs15.default.readFileSync(this.centerFilePath, "utf8");
         if (prev.trim()) {
           this.writeAtomicFsync(this.bakFilePath, prev);
         }
@@ -302944,7 +304091,7 @@ var BusinessStoreEngine = class {
     }
     this.writeAtomicFsync(this.centerFilePath, serialized);
     try {
-      import_node_fs14.default.truncateSync(this.walFilePath, 0);
+      import_node_fs15.default.truncateSync(this.walFilePath, 0);
     } catch {
     }
   }
@@ -303389,15 +304536,15 @@ var BusinessStoreEngine = class {
     }
     const fileName = `${prefix}_${Date.now().toString(36)}.${detected.ext}`;
     const absPath = resolveSafeSubpath(this.mediaDir, fileName);
-    import_node_fs14.default.writeFileSync(absPath, buf);
+    import_node_fs15.default.writeFileSync(absPath, buf);
     return fileName;
   }
   getMediaFile(fileName) {
-    const clean = import_node_path12.default.basename(String(fileName ?? "").trim());
+    const clean = import_node_path13.default.basename(String(fileName ?? "").trim());
     if (!clean) return null;
     const absPath = resolveSafeSubpath(this.mediaDir, clean);
-    if (!import_node_fs14.default.existsSync(absPath)) return null;
-    const ext = import_node_path12.default.extname(clean).toLowerCase();
+    if (!import_node_fs15.default.existsSync(absPath)) return null;
+    const ext = import_node_path13.default.extname(clean).toLowerCase();
     const mimeType = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
     return { absPath, mimeType, fileName: clean };
   }
@@ -303409,8 +304556,8 @@ var BusinessStoreEngine = class {
     store.updatedAtMs = Date.now();
     this.save();
     if (prevLogo && prevLogo !== fileName) {
-      const oldAbs = resolveSafeSubpath(this.mediaDir, import_node_path12.default.basename(prevLogo));
-      if (import_node_fs14.default.existsSync(oldAbs)) import_node_fs14.default.unlinkSync(oldAbs);
+      const oldAbs = resolveSafeSubpath(this.mediaDir, import_node_path13.default.basename(prevLogo));
+      if (import_node_fs15.default.existsSync(oldAbs)) import_node_fs15.default.unlinkSync(oldAbs);
     }
     return { ...store };
   }
@@ -303585,8 +304732,8 @@ var BusinessStoreEngine = class {
     if (!target) return;
     this.state.products = this.state.products.filter((p) => p.id !== target.id);
     if (target.imageFileName) {
-      const abs = resolveSafeSubpath(this.mediaDir, import_node_path12.default.basename(target.imageFileName));
-      if (import_node_fs14.default.existsSync(abs)) import_node_fs14.default.unlinkSync(abs);
+      const abs = resolveSafeSubpath(this.mediaDir, import_node_path13.default.basename(target.imageFileName));
+      if (import_node_fs15.default.existsSync(abs)) import_node_fs15.default.unlinkSync(abs);
     }
     this.appendAudit(target.storeId, actor, role, "PRODUCT_DELETED", "PRODUCT", target.id, `${target.sku} - ${target.name} dihapus.`);
     this.save();
@@ -303701,7 +304848,7 @@ var BusinessStoreEngine = class {
         metadata: { storeId: store.id, productId: product.id, sku: product.sku, stock: product.stock, threshold: product.lowStockThreshold }
       }
     );
-    this.automationHook?.({
+    this.emitAutomationHook({
       trigger: "BUSINESS_LOW_STOCK",
       storeId: store.id,
       botId: store.assignedBotId,
@@ -303709,7 +304856,7 @@ var BusinessStoreEngine = class {
       metadata: { storeId: store.id, sku: product.sku, stock: product.stock }
     });
     if (store.settings.whatsappNotifications.notifyOwnerLowStock && store.adminPhones.length > 0) {
-      void this.notificationHook?.({
+      this.emitNotificationHook({
         storeId: store.id,
         botId: store.assignedBotId,
         targetPhones: store.adminPhones,
@@ -304379,7 +305526,7 @@ Sisa Stok: *${product.stock} ${product.unit}* (Batas: ${product.lowStockThreshol
       botId: order.botId,
       metadata: { storeId: store.id, orderCode: order.orderCode, channel, totalAmount: order.totalAmount }
     });
-    this.automationHook?.({
+    this.emitAutomationHook({
       trigger: "BUSINESS_ORDER_CREATED",
       storeId: store.id,
       botId: order.botId,
@@ -304391,7 +305538,7 @@ Sisa Stok: *${product.stock} ${product.unit}* (Batas: ${product.lowStockThreshol
       if (prod) this.checkLowStockAndNotify(store, prod);
     }
     if (store.settings.whatsappNotifications.notifyOwnerNewOrder && store.adminPhones.length > 0 && channel !== "POS") {
-      void this.notificationHook?.({
+      this.emitNotificationHook({
         storeId: store.id,
         botId: order.botId,
         targetPhones: store.adminPhones,
@@ -304483,7 +305630,7 @@ Status: ${order.orderStatus} \xB7 Bayar: ${order.paymentStatus}`
     });
     const store = this.getStoreById(order.storeId);
     if (store.settings.whatsappNotifications.notifyCustomerOrderStatus && order.customerPhone && order.channel !== "POS" && prevStatus !== nextOrderStatus) {
-      void this.notificationHook?.({
+      this.emitNotificationHook({
         storeId: store.id,
         botId: order.botId,
         targetPhones: [order.customerPhone],
@@ -304590,7 +305737,7 @@ Total: ${formatRupiah(order.totalAmount)}`
         botId: order.botId,
         metadata: { orderCode: order.orderCode, txCode: tx.txCode, method: input.method, amount: order.totalAmount }
       });
-      this.automationHook?.({
+      this.emitAutomationHook({
         trigger: "BUSINESS_PAYMENT_PAID",
         storeId: order.storeId,
         botId: order.botId,
@@ -304638,7 +305785,7 @@ Total: ${formatRupiah(order.totalAmount)}`
     this.save();
     const store = this.getStoreById(order.storeId);
     if (store.settings.whatsappNotifications.notifyCustomerPaymentStatus && order.customerPhone && order.channel !== "POS") {
-      void this.notificationHook?.({
+      this.emitNotificationHook({
         storeId: store.id,
         botId: order.botId,
         targetPhones: [order.customerPhone],
@@ -305570,7 +306717,7 @@ Ref: ${tx.txCode}`
 };
 
 // server/businessPrinterEngine.ts
-var import_node_crypto7 = __toESM(require("node:crypto"), 1);
+var import_node_crypto9 = __toESM(require("node:crypto"), 1);
 var import_promises8 = __toESM(require("node:dns/promises"), 1);
 var import_node_net3 = __toESM(require("node:net"), 1);
 var DEFAULT_PRINTER_TEMPLATE = {
@@ -305589,7 +306736,7 @@ var DEFAULT_PRINTER_TEMPLATE = {
   marginCols: 0
 };
 function genPrinterId(prefix) {
-  return `${prefix}_${Date.now().toString(36)}_${import_node_crypto7.default.randomBytes(3).toString("hex")}`;
+  return `${prefix}_${Date.now().toString(36)}_${import_node_crypto9.default.randomBytes(3).toString("hex")}`;
 }
 function resolvePaperColumns(template) {
   const margin = Math.max(0, Math.min(4, Math.floor(Number(template.marginCols || 0))));
@@ -306659,7 +307806,7 @@ var BusinessPrinterEngine = class {
 };
 
 // server/businessWhatsappHandler.ts
-var import_node_fs15 = __toESM(require("node:fs"), 1);
+var import_node_fs16 = __toESM(require("node:fs"), 1);
 var BusinessWhatsappHandler = class {
   constructor(engine, logger) {
     this.carts = /* @__PURE__ */ new Map();
@@ -307175,15 +308322,19 @@ Cek detail: \`${params.prefix}pesanan <kode_pesanan>\``
       isOwner
     });
     try {
-      if (result.imageAbsPath && import_node_fs15.default.existsSync(result.imageAbsPath)) {
-        const sent = await sock.sendMessage(
-          remoteJid,
-          {
-            image: import_node_fs15.default.readFileSync(result.imageAbsPath),
-            mimetype: result.imageMimeType || "image/jpeg",
-            caption: result.text
-          },
-          { quoted: msg }
+      if (result.imageAbsPath && import_node_fs16.default.existsSync(result.imageAbsPath)) {
+        const imageBuf = import_node_fs16.default.readFileSync(result.imageAbsPath);
+        const sent = await withScopedBaileysTempWorkspace(
+          { feature: "store-media-upload", botId },
+          async () => await sock.sendMessage(
+            remoteJid,
+            {
+              image: imageBuf,
+              mimetype: result.imageMimeType || "image/jpeg",
+              caption: result.text
+            },
+            { quoted: msg }
+          )
         );
         rememberSentId(sent?.key?.id);
       } else {
@@ -307826,11 +308977,11 @@ function buildDefaultStoredPayment() {
 }
 var PaymentManager = class {
   constructor(storageRootDir, secretCrypto, logger, onOrderPaid) {
-    const resolvedRoot = import_node_path13.default.resolve(storageRootDir);
-    import_node_fs16.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path14.default.resolve(storageRootDir);
+    import_node_fs17.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "payments.json");
     this.paymentsDir = resolveSafeSubpath(resolvedRoot, "payments");
-    import_node_fs16.default.mkdirSync(this.paymentsDir, { recursive: true });
+    import_node_fs17.default.mkdirSync(this.paymentsDir, { recursive: true });
     this.crypto = secretCrypto;
     this.logger = logger;
     this.onOrderPaid = onOrderPaid;
@@ -307838,12 +308989,12 @@ var PaymentManager = class {
     this.load();
   }
   load() {
-    if (!import_node_fs16.default.existsSync(this.filePath)) {
+    if (!import_node_fs17.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs16.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs17.default.readFileSync(this.filePath, "utf8"));
       this.state = {
         ...buildDefaultStoredPayment(),
         ...parsed,
@@ -307857,8 +309008,8 @@ var PaymentManager = class {
   }
   save() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs16.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: "utf8", mode: 384 });
-    import_node_fs16.default.renameSync(tmp, this.filePath);
+    import_node_fs17.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: "utf8", mode: 384 });
+    import_node_fs17.default.renameSync(tmp, this.filePath);
   }
   isBotAllowed(botId) {
     if (this.state.botScope === "GLOBAL") return true;
@@ -307873,7 +309024,7 @@ var PaymentManager = class {
       paymentNote: this.state.paymentNote,
       staticQrisEnabled: this.state.staticQrisEnabled,
       staticQrisUploaded: Boolean(
-        this.state.staticQrisFileName && import_node_fs16.default.existsSync(resolveSafeSubpath(this.paymentsDir, import_node_path13.default.basename(this.state.staticQrisFileName)))
+        this.state.staticQrisFileName && import_node_fs17.default.existsSync(resolveSafeSubpath(this.paymentsDir, import_node_path14.default.basename(this.state.staticQrisFileName)))
       ),
       staticQrisFileName: this.state.staticQrisFileName,
       staticQrisMimeType: this.state.staticQrisMimeType,
@@ -307953,7 +309104,7 @@ var PaymentManager = class {
     const prevName = this.state.staticQrisFileName;
     const nextName = `static_qris_${Date.now().toString(36)}.${detected.ext}`;
     const absPath = resolveSafeSubpath(this.paymentsDir, nextName);
-    import_node_fs16.default.writeFileSync(absPath, buf);
+    import_node_fs17.default.writeFileSync(absPath, buf);
     this.state.staticQrisFileName = nextName;
     this.state.staticQrisMimeType = detected.mime;
     this.state.staticQrisEnabled = true;
@@ -307961,16 +309112,16 @@ var PaymentManager = class {
     this.state.updatedAtMs = Date.now();
     this.save();
     if (prevName && prevName !== nextName) {
-      const oldAbs = resolveSafeSubpath(this.paymentsDir, import_node_path13.default.basename(prevName));
-      if (import_node_fs16.default.existsSync(oldAbs)) import_node_fs16.default.unlinkSync(oldAbs);
+      const oldAbs = resolveSafeSubpath(this.paymentsDir, import_node_path14.default.basename(prevName));
+      if (import_node_fs17.default.existsSync(oldAbs)) import_node_fs17.default.unlinkSync(oldAbs);
     }
     this.logger.push("INFO", "PAYMENT", `Gambar Static QRIS asli diunggah (${nextName}).`);
     return this.getPublicSettings();
   }
   removeStaticQris() {
     if (this.state.staticQrisFileName) {
-      const abs = resolveSafeSubpath(this.paymentsDir, import_node_path13.default.basename(this.state.staticQrisFileName));
-      if (import_node_fs16.default.existsSync(abs)) import_node_fs16.default.unlinkSync(abs);
+      const abs = resolveSafeSubpath(this.paymentsDir, import_node_path14.default.basename(this.state.staticQrisFileName));
+      if (import_node_fs17.default.existsSync(abs)) import_node_fs17.default.unlinkSync(abs);
     }
     this.state.staticQrisFileName = null;
     this.state.staticQrisMimeType = null;
@@ -307985,9 +309136,9 @@ var PaymentManager = class {
   }
   getStaticQrisFile() {
     if (!this.state.staticQrisFileName) return null;
-    const absPath = resolveSafeSubpath(this.paymentsDir, import_node_path13.default.basename(this.state.staticQrisFileName));
-    if (!import_node_fs16.default.existsSync(absPath)) return null;
-    const buffer = import_node_fs16.default.readFileSync(absPath);
+    const absPath = resolveSafeSubpath(this.paymentsDir, import_node_path14.default.basename(this.state.staticQrisFileName));
+    if (!import_node_fs17.default.existsSync(absPath)) return null;
+    const buffer = import_node_fs17.default.readFileSync(absPath);
     if (buffer.length === 0) return null;
     return {
       absPath,
@@ -308278,13 +309429,13 @@ var PaymentManager = class {
         if (!signatureKey) {
           throw new Error("Webhook Midtrans ditolak: signature_key wajib disertakan.");
         }
-        const expected = import_node_crypto8.default.createHash("sha512").update(`${orderId}${statusCode}${grossAmount}${serverKey}`).digest("hex").toLowerCase();
-        if (expected.length !== signatureKey.length || !import_node_crypto8.default.timingSafeEqual(Buffer.from(expected), Buffer.from(signatureKey))) {
+        const expected = import_node_crypto10.default.createHash("sha512").update(`${orderId}${statusCode}${grossAmount}${serverKey}`).digest("hex").toLowerCase();
+        if (expected.length !== signatureKey.length || !import_node_crypto10.default.timingSafeEqual(Buffer.from(expected), Buffer.from(signatureKey))) {
           throw new Error("Signature webhook Midtrans tidak valid.");
         }
       } else {
         const tokenHeader = getHeader("x-callback-token") || getHeader("x-cuyara-signature");
-        if (!tokenHeader || tokenHeader.length !== webhookSecret.length || !import_node_crypto8.default.timingSafeEqual(Buffer.from(tokenHeader), Buffer.from(webhookSecret))) {
+        if (!tokenHeader || tokenHeader.length !== webhookSecret.length || !import_node_crypto10.default.timingSafeEqual(Buffer.from(tokenHeader), Buffer.from(webhookSecret))) {
           throw new Error("Token webhook pembayaran tidak valid.");
         }
       }
@@ -308293,7 +309444,7 @@ var PaymentManager = class {
         throw new Error("Webhook ditolak: Webhook Secret belum dikonfigurasi.");
       }
       const tokenHeader = getHeader("x-callback-token") || getHeader("x-cuyara-signature");
-      if (!tokenHeader || tokenHeader.length !== webhookSecret.length || !import_node_crypto8.default.timingSafeEqual(Buffer.from(tokenHeader), Buffer.from(webhookSecret))) {
+      if (!tokenHeader || tokenHeader.length !== webhookSecret.length || !import_node_crypto10.default.timingSafeEqual(Buffer.from(tokenHeader), Buffer.from(webhookSecret))) {
         throw new Error("Token webhook pembayaran tidak valid.");
       }
     }
@@ -308412,14 +309563,17 @@ ${summary}` : "",
             `
 CUYARA Payment`
           ].filter(Boolean).join("\n");
-          const sent = await sock.sendMessage(
-            remoteJid,
-            {
-              image: staticFile.buffer,
-              mimetype: staticFile.mimeType,
-              caption
-            },
-            { quoted: msg }
+          const sent = await withScopedBaileysTempWorkspace(
+            { feature: "qris-static-upload", botId },
+            async () => await sock.sendMessage(
+              remoteJid,
+              {
+                image: staticFile.buffer,
+                mimetype: staticFile.mimeType,
+                caption
+              },
+              { quoted: msg }
+            )
           );
           rememberSentId(sent?.key?.id);
           this.logger.push("SUCCESS", "PAYMENT", `[bot:${botId}] QRIS Statis terkirim ke WhatsApp.`);
@@ -308476,14 +309630,17 @@ Untuk QR Maker biasa gunakan \`${prefix}qr <teks/url>\`.`
         `Berlaku s/d: ${formatIndonesianDateTimeWithZone(created.transaction.expiresAtMs)}`,
         isLocalEmvco ? "\u2139\uFE0F Catatan: QRIS lokal tidak memverifikasi transfer otomatis; kirim bukti transfer ke admin untuk konfirmasi manual." : ""
       ].filter(Boolean).join("\n");
-      const sent = await sock.sendMessage(
-        remoteJid,
-        {
-          image: created.qrImageBuffer,
-          mimetype: "image/png",
-          caption
-        },
-        { quoted: msg }
+      const sent = await withScopedBaileysTempWorkspace(
+        { feature: "qris-dynamic-upload", botId },
+        async () => await sock.sendMessage(
+          remoteJid,
+          {
+            image: created.qrImageBuffer,
+            mimetype: "image/png",
+            caption
+          },
+          { quoted: msg }
+        )
       );
       rememberSentId(sent?.key?.id);
       this.logger.push(
@@ -308510,9 +309667,9 @@ ${reason}`
 };
 
 // server/pluginTrust.ts
-var import_node_crypto9 = __toESM(require("node:crypto"), 1);
-var import_node_fs17 = __toESM(require("node:fs"), 1);
-var import_node_path14 = __toESM(require("node:path"), 1);
+var import_node_crypto11 = __toESM(require("node:crypto"), 1);
+var import_node_fs18 = __toESM(require("node:fs"), 1);
+var import_node_path15 = __toESM(require("node:path"), 1);
 var CUYARA_CORE_VERSION = "1.0.0";
 var OFFICIAL_BUNDLED_PLUGIN_HASHES = Object.freeze({
   "example-greeter": "52b7e518343945e896f8dc7e0b00ff7d5f07f34484ee5b67859ac357899c63d7",
@@ -308520,7 +309677,7 @@ var OFFICIAL_BUNDLED_PLUGIN_HASHES = Object.freeze({
 });
 function computeCanonicalPluginDigest(files) {
   const sorted = [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-  const h2 = import_node_crypto9.default.createHash("sha256");
+  const h2 = import_node_crypto11.default.createHash("sha256");
   for (const [relPath, content] of sorted) {
     h2.update(`${relPath}\0${content}\0`);
   }
@@ -308547,11 +309704,11 @@ function buildExternalPluginManifest(input) {
 function listPluginHelperCodeFiles(pluginDir, excludeRelPaths = /* @__PURE__ */ new Set()) {
   const results = [];
   const walk = (dir, relPrefix) => {
-    const entries = import_node_fs17.default.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    const entries = import_node_fs18.default.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     for (const d of entries) {
       if (d.name === "node_modules" || d.name === "data" || d.name.startsWith(".")) continue;
       const rel = relPrefix ? `${relPrefix}/${d.name}` : d.name;
-      const abs = import_node_path14.default.join(dir, d.name);
+      const abs = import_node_path15.default.join(dir, d.name);
       if (d.isDirectory()) {
         walk(abs, rel);
       } else if (d.isFile() && /\.(?:js|mjs|cjs)$/i.test(d.name) && !excludeRelPaths.has(rel)) {
@@ -308559,7 +309716,7 @@ function listPluginHelperCodeFiles(pluginDir, excludeRelPaths = /* @__PURE__ */ 
       }
     }
   };
-  if (import_node_fs17.default.existsSync(pluginDir) && import_node_fs17.default.statSync(pluginDir).isDirectory()) {
+  if (import_node_fs18.default.existsSync(pluginDir) && import_node_fs18.default.statSync(pluginDir).isDirectory()) {
     walk(pluginDir, "");
   }
   return results;
@@ -308567,27 +309724,27 @@ function listPluginHelperCodeFiles(pluginDir, excludeRelPaths = /* @__PURE__ */ 
 function computePluginPackageDigest(params) {
   try {
     const entryAbs = resolveSafeSubpath(params.pluginDir, params.entryFileName);
-    if (!import_node_fs17.default.existsSync(entryAbs) || !import_node_fs17.default.statSync(entryAbs).isFile()) {
+    if (!import_node_fs18.default.existsSync(entryAbs) || !import_node_fs18.default.statSync(entryAbs).isFile()) {
       return null;
     }
     if (params.sourceType === "SINGLE_FILE") {
-      const source = import_node_fs17.default.readFileSync(entryAbs, "utf8");
-      return computeCanonicalPluginDigest([[import_node_path14.default.basename(entryAbs), source]]);
+      const source = import_node_fs18.default.readFileSync(entryAbs, "utf8");
+      return computeCanonicalPluginDigest([[import_node_path15.default.basename(entryAbs), source]]);
     }
     const files = [];
     const included = /* @__PURE__ */ new Set();
-    const manifestAbs = import_node_path14.default.join(params.pluginDir, "manifest.json");
-    if (import_node_fs17.default.existsSync(manifestAbs) && import_node_fs17.default.statSync(manifestAbs).isFile()) {
-      files.push(["manifest.json", import_node_fs17.default.readFileSync(manifestAbs, "utf8")]);
+    const manifestAbs = import_node_path15.default.join(params.pluginDir, "manifest.json");
+    if (import_node_fs18.default.existsSync(manifestAbs) && import_node_fs18.default.statSync(manifestAbs).isFile()) {
+      files.push(["manifest.json", import_node_fs18.default.readFileSync(manifestAbs, "utf8")]);
       included.add("manifest.json");
     }
     const entryRel = params.entryFileName.replace(/\\/g, "/").replace(/^\.\//, "");
-    files.push([entryRel, import_node_fs17.default.readFileSync(entryAbs, "utf8")]);
+    files.push([entryRel, import_node_fs18.default.readFileSync(entryAbs, "utf8")]);
     included.add(entryRel);
     const extraHelpers = listPluginHelperCodeFiles(params.pluginDir, included);
     for (const rel of extraHelpers) {
       const abs = resolveSafeSubpath(params.pluginDir, rel);
-      files.push([rel, import_node_fs17.default.readFileSync(abs, "utf8")]);
+      files.push([rel, import_node_fs18.default.readFileSync(abs, "utf8")]);
     }
     return computeCanonicalPluginDigest(files);
   } catch {
@@ -308676,17 +309833,17 @@ function parseStaticManifestObjectLiteral(sourceBlock) {
 var PluginTrustStore = class {
   constructor(storageRootDir) {
     this.approvals = {};
-    const resolvedRoot = import_node_path14.default.resolve(storageRootDir);
-    import_node_fs17.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path15.default.resolve(storageRootDir);
+    import_node_fs18.default.mkdirSync(resolvedRoot, { recursive: true });
     this.trustPath = resolveSafeSubpath(resolvedRoot, "plugins-trust.json");
     this.keyPath = resolveSafeSubpath(resolvedRoot, ".cuyara_plugin_trust.key");
     this.hmacKey = this.loadOrCreateHmacKey();
     this.loadApprovals();
   }
   loadOrCreateHmacKey() {
-    if (import_node_fs17.default.existsSync(this.keyPath)) {
+    if (import_node_fs18.default.existsSync(this.keyPath)) {
       try {
-        const raw = import_node_fs17.default.readFileSync(this.keyPath, "utf8").trim();
+        const raw = import_node_fs18.default.readFileSync(this.keyPath, "utf8").trim();
         const decoded = Buffer.from(raw, "base64");
         if (decoded.length === 32) {
           return decoded;
@@ -308694,18 +309851,18 @@ var PluginTrustStore = class {
       } catch {
       }
     }
-    const key = import_node_crypto9.default.randomBytes(32);
+    const key = import_node_crypto11.default.randomBytes(32);
     const tmp = `${this.keyPath}.tmp`;
-    import_node_fs17.default.writeFileSync(tmp, key.toString("base64"), { encoding: "utf8", mode: 384 });
-    import_node_fs17.default.renameSync(tmp, this.keyPath);
+    import_node_fs18.default.writeFileSync(tmp, key.toString("base64"), { encoding: "utf8", mode: 384 });
+    import_node_fs18.default.renameSync(tmp, this.keyPath);
     try {
-      import_node_fs17.default.chmodSync(this.keyPath, 384);
+      import_node_fs18.default.chmodSync(this.keyPath, 384);
     } catch {
     }
     return key;
   }
   sign(pluginId, digest) {
-    return import_node_crypto9.default.createHmac("sha256", this.hmacKey).update(`${pluginId}:${digest}`).digest("hex");
+    return import_node_crypto11.default.createHmac("sha256", this.hmacKey).update(`${pluginId}:${digest}`).digest("hex");
   }
   verifyRecord(rec, pluginId, digest) {
     if (!rec || rec.pluginId !== pluginId || rec.digest !== digest || typeof rec.hmac !== "string") {
@@ -308715,15 +309872,15 @@ var PluginTrustStore = class {
     const a = Buffer.from(rec.hmac, "hex");
     const b = Buffer.from(expected, "hex");
     if (a.length !== b.length || a.length === 0) return false;
-    return import_node_crypto9.default.timingSafeEqual(a, b);
+    return import_node_crypto11.default.timingSafeEqual(a, b);
   }
   loadApprovals() {
-    if (!import_node_fs17.default.existsSync(this.trustPath)) {
+    if (!import_node_fs18.default.existsSync(this.trustPath)) {
       this.approvals = {};
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs17.default.readFileSync(this.trustPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs18.default.readFileSync(this.trustPath, "utf8"));
       if (parsed && parsed.approvals && typeof parsed.approvals === "object") {
         this.approvals = parsed.approvals;
       } else {
@@ -308739,8 +309896,8 @@ var PluginTrustStore = class {
       version: 1,
       approvals: this.approvals
     };
-    import_node_fs17.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs17.default.renameSync(tmp, this.trustPath);
+    import_node_fs18.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs18.default.renameSync(tmp, this.trustPath);
   }
   approveOwnerPlugin(pluginId, digest) {
     const cleanId = String(pluginId || "").trim().toLowerCase();
@@ -309064,14 +310221,14 @@ var PluginStoreManager = class {
 };
 
 // server/studentWorkspaceManager.ts
-var import_node_crypto11 = __toESM(require("node:crypto"), 1);
-var import_node_fs19 = __toESM(require("node:fs"), 1);
-var import_node_path16 = __toESM(require("node:path"), 1);
+var import_node_crypto13 = __toESM(require("node:crypto"), 1);
+var import_node_fs20 = __toESM(require("node:fs"), 1);
+var import_node_path17 = __toESM(require("node:path"), 1);
 
 // server/opsToolkitManager.ts
-var import_node_crypto10 = __toESM(require("node:crypto"), 1);
-var import_node_fs18 = __toESM(require("node:fs"), 1);
-var import_node_path15 = __toESM(require("node:path"), 1);
+var import_node_crypto12 = __toESM(require("node:crypto"), 1);
+var import_node_fs19 = __toESM(require("node:fs"), 1);
+var import_node_path16 = __toESM(require("node:path"), 1);
 function sanitizeAndroidThermalStatus(raw) {
   const upper = String(raw ?? "").trim().toUpperCase();
   if (upper === "NONE" || upper === "LIGHT" || upper === "MODERATE" || upper === "SEVERE" || upper === "CRITICAL" || upper === "EMERGENCY" || upper === "SHUTDOWN") {
@@ -309120,7 +310277,7 @@ var DEFAULT_DEVICE_HEALTH_SETTINGS = {
   lastDisconnectSpikeAlertMs: null
 };
 function makeId2(prefix) {
-  return `${prefix}_${import_node_crypto10.default.randomBytes(5).toString("hex")}`;
+  return `${prefix}_${import_node_crypto12.default.randomBytes(5).toString("hex")}`;
 }
 function clampInt2(value, min, max2, fallback) {
   const n = Math.floor(Number(value));
@@ -309183,19 +310340,19 @@ var OpsToolkitManager = class {
     this.lastDeviceHealth = null;
     this.reminders = [];
     this.disconnectTimestamps = [];
-    const resolvedRoot = import_node_path15.default.resolve(storageRootDir);
-    import_node_fs18.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path16.default.resolve(storageRootDir);
+    import_node_fs19.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "ops-toolkit.json");
     this.logger = logger;
     this.load();
   }
   load() {
-    if (!import_node_fs18.default.existsSync(this.filePath)) {
+    if (!import_node_fs19.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs18.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs19.default.readFileSync(this.filePath, "utf8"));
       this.cashEntries = Array.isArray(parsed.cashEntries) ? parsed.cashEntries.slice(0, 2e3) : [];
       this.deviceHealthSettings = {
         ...DEFAULT_DEVICE_HEALTH_SETTINGS,
@@ -309218,8 +310375,8 @@ var OpsToolkitManager = class {
       reminders: this.reminders.slice(0, 300)
     };
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs18.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs18.default.renameSync(tmp, this.filePath);
+    import_node_fs19.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs19.default.renameSync(tmp, this.filePath);
   }
   // ── Cashbook & Order Tracker ────────────────────────────────────────────────
   addCashEntry(input) {
@@ -309631,7 +310788,7 @@ Silakan balas pesan ini dengan ketik *Hadir* untuk mencatat kehadiran Anda.`,
 // server/studentWorkspaceManager.ts
 var STUDENT_SCHEMA_VERSION = 1;
 function makeId3(prefix) {
-  return `${prefix}_${import_node_crypto11.default.randomBytes(5).toString("hex")}`;
+  return `${prefix}_${import_node_crypto13.default.randomBytes(5).toString("hex")}`;
 }
 function cleanText(raw, maxLen = 500) {
   return String(raw ?? "").replace(/\0/g, "").trim().slice(0, maxLen);
@@ -309736,10 +310893,10 @@ function createDefaultTemplates() {
 var StudentWorkspaceManager = class {
   constructor(storageRootDir, logger) {
     this.quarantinedFiles = [];
-    const resolvedRoot = import_node_path16.default.resolve(storageRootDir);
-    import_node_fs19.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path17.default.resolve(storageRootDir);
+    import_node_fs20.default.mkdirSync(resolvedRoot, { recursive: true });
     this.studentDir = resolveSafeSubpath(resolvedRoot, "student");
-    import_node_fs19.default.mkdirSync(this.studentDir, { recursive: true });
+    import_node_fs20.default.mkdirSync(this.studentDir, { recursive: true });
     this.logger = logger;
     this.planner = this.loadDomain("planner", createDefaultPlanner, (d) => this.normalizePlanner(d));
     this.focus = this.loadDomain("focus", createDefaultFocus, (d) => this.normalizeFocus(d));
@@ -309807,23 +310964,23 @@ var StudentWorkspaceManager = class {
       data
     };
     const tmp = `${filePath}.${process.pid}.tmp`;
-    import_node_fs19.default.writeFileSync(tmp, JSON.stringify(envelope, null, 2), "utf8");
-    import_node_fs19.default.renameSync(tmp, filePath);
+    import_node_fs20.default.writeFileSync(tmp, JSON.stringify(envelope, null, 2), "utf8");
+    import_node_fs20.default.renameSync(tmp, filePath);
   }
   quarantineCorruptFile(domain, filePath, reason) {
     try {
       const stamp = Date.now();
       const backupName = `${domain}.corrupt.${stamp}.json`;
       const backupPath = resolveSafeSubpath(this.studentDir, backupName);
-      import_node_fs19.default.copyFileSync(filePath, backupPath);
+      import_node_fs20.default.copyFileSync(filePath, backupPath);
       this.quarantinedFiles.push(backupName);
       const prefix = `${domain}.corrupt.`;
-      const matching = import_node_fs19.default.readdirSync(this.studentDir).filter((f3) => f3.startsWith(prefix) && f3.endsWith(".json")).sort();
+      const matching = import_node_fs20.default.readdirSync(this.studentDir).filter((f3) => f3.startsWith(prefix) && f3.endsWith(".json")).sort();
       while (matching.length > 5) {
         const oldest = matching.shift();
         if (oldest) {
           try {
-            import_node_fs19.default.unlinkSync(resolveSafeSubpath(this.studentDir, oldest));
+            import_node_fs20.default.unlinkSync(resolveSafeSubpath(this.studentDir, oldest));
           } catch {
           }
         }
@@ -309838,13 +310995,13 @@ var StudentWorkspaceManager = class {
   }
   loadDomain(domain, createDefault, normalize) {
     const filePath = this.domainPath(domain);
-    if (!import_node_fs19.default.existsSync(filePath)) {
+    if (!import_node_fs20.default.existsSync(filePath)) {
       const fresh = createDefault();
       this.writeDomain(domain, fresh);
       return fresh;
     }
     try {
-      const rawText = import_node_fs19.default.readFileSync(filePath, "utf8");
+      const rawText = import_node_fs20.default.readFileSync(filePath, "utf8");
       const parsed = JSON.parse(rawText);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("Root JSON bukan objek yang valid");
@@ -310691,7 +311848,7 @@ var StudentWorkspaceManager = class {
       throw new Error("Target JID dan isi pesan antrean WhatsApp wajib diisi.");
     }
     const now = Date.now();
-    const idempotencyKey = cleanText(input.idempotencyKey, 120) || import_node_crypto11.default.createHash("sha256").update(`${input.botId}:${cleanTarget}:${input.kind}:${cleanBody}`).digest("hex").slice(0, 24);
+    const idempotencyKey = cleanText(input.idempotencyKey, 120) || import_node_crypto13.default.createHash("sha256").update(`${input.botId}:${cleanTarget}:${input.kind}:${cleanBody}`).digest("hex").slice(0, 24);
     const existing = this.waQueue.queue.find(
       (q) => q.idempotencyKey === idempotencyKey && (q.status === "PENDING" || q.status === "SENT") && q.expiresAtMs > now
     );
@@ -310771,7 +311928,7 @@ var StudentWorkspaceManager = class {
     if (recentDup) {
       throw new Error(`Pengumuman serupa baru saja dibuat (kode konfirmasi: ${recentDup.token}).`);
     }
-    const token = import_node_crypto11.default.randomBytes(3).toString("hex").toUpperCase();
+    const token = import_node_crypto13.default.randomBytes(3).toString("hex").toUpperCase();
     const names = jids.map((jid, idx) => cleanText(input.targetGroupNames?.[idx] ?? jid, 120) || jid);
     const draft = {
       id: makeId3("ann"),
@@ -311038,9 +312195,9 @@ var StudentWorkspaceManager = class {
 };
 
 // server/connectionNotifier.ts
-var import_node_crypto12 = __toESM(require("node:crypto"), 1);
-var import_node_fs20 = __toESM(require("node:fs"), 1);
-var import_node_path17 = __toESM(require("node:path"), 1);
+var import_node_crypto14 = __toESM(require("node:crypto"), 1);
+var import_node_fs21 = __toESM(require("node:fs"), 1);
+var import_node_path18 = __toESM(require("node:path"), 1);
 var CUYARA_BRAND_FOOTER = "\u2728 CUYARA Assistant - @ITSME.CUYA";
 var RAW_COORDINATE_PAIR_REGEX = /-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/;
 function sanitizeLocationLabel(rawLabel) {
@@ -311081,10 +312238,10 @@ var ConnectionNotifier = class {
     this.inFlightWelcomeNumbers = /* @__PURE__ */ new Set();
     this.inFlightRecoveryKeys = /* @__PURE__ */ new Set();
     this.sentRecoveryKeys = /* @__PURE__ */ new Set();
-    this.storageRootDir = import_node_path17.default.resolve(options.storageRootDir);
-    this.sharedRootDir = import_node_path17.default.resolve(options.sharedRootDir || options.storageRootDir);
-    import_node_fs20.default.mkdirSync(this.storageRootDir, { recursive: true });
-    import_node_fs20.default.mkdirSync(this.sharedRootDir, { recursive: true });
+    this.storageRootDir = import_node_path18.default.resolve(options.storageRootDir);
+    this.sharedRootDir = import_node_path18.default.resolve(options.sharedRootDir || options.storageRootDir);
+    import_node_fs21.default.mkdirSync(this.storageRootDir, { recursive: true });
+    import_node_fs21.default.mkdirSync(this.sharedRootDir, { recursive: true });
     this.statePath = resolveSafeSubpath(this.storageRootDir, "connection-notifications.json");
     this.installationFilePath = resolveSafeSubpath(this.sharedRootDir, "installation-id.json");
     this.logger = options.logger;
@@ -311103,10 +312260,10 @@ var ConnectionNotifier = class {
     atomicWriteFileWithFsync(filePath, JSON.stringify(data, null, 2));
   }
   loadOrCreateInstallationId() {
-    if (import_node_fs20.default.existsSync(this.installationFilePath)) {
+    if (import_node_fs21.default.existsSync(this.installationFilePath)) {
       try {
         const parsed = JSON.parse(
-          import_node_fs20.default.readFileSync(this.installationFilePath, "utf8")
+          import_node_fs21.default.readFileSync(this.installationFilePath, "utf8")
         );
         if (typeof parsed.installationId === "string" && /^cuyara_[a-zA-Z0-9_-]{8,48}$/.test(parsed.installationId)) {
           return parsed.installationId;
@@ -311116,7 +312273,7 @@ var ConnectionNotifier = class {
     }
     const created = {
       version: 1,
-      installationId: `cuyara_${import_node_crypto12.default.randomBytes(8).toString("hex")}`,
+      installationId: `cuyara_${import_node_crypto14.default.randomBytes(8).toString("hex")}`,
       createdAtMs: this.nowFn()
     };
     this.writeJsonAtomic(this.installationFilePath, created);
@@ -311133,14 +312290,14 @@ var ConnectionNotifier = class {
     };
   }
   loadState() {
-    if (!import_node_fs20.default.existsSync(this.statePath)) {
+    if (!import_node_fs21.default.existsSync(this.statePath)) {
       const def = this.buildDefaultState();
       this.writeJsonAtomic(this.statePath, def);
       return def;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs20.default.readFileSync(this.statePath, "utf8")
+        import_node_fs21.default.readFileSync(this.statePath, "utf8")
       );
       const welcomeSentNumbers = {};
       if (parsed.welcomeSentNumbers && typeof parsed.welcomeSentNumbers === "object") {
@@ -312303,11 +313460,11 @@ function findRegistryFeatureByCommand(cmd) {
 }
 
 // server/localSecurityManager.ts
-var import_node_crypto13 = __toESM(require("node:crypto"), 1);
-var import_node_fs21 = __toESM(require("node:fs"), 1);
+var import_node_crypto15 = __toESM(require("node:crypto"), 1);
+var import_node_fs22 = __toESM(require("node:fs"), 1);
 var import_node_net4 = __toESM(require("node:net"), 1);
 var import_node_os3 = __toESM(require("node:os"), 1);
-var import_node_path18 = __toESM(require("node:path"), 1);
+var import_node_path19 = __toESM(require("node:path"), 1);
 var OWNER_LOCK_FILE = "owner-lock.enc";
 var LAN_TOKENS_FILE = "lan-dashboard-tokens.enc";
 var RECOVERY_CODE_COUNT = 6;
@@ -312323,13 +313480,13 @@ function timingSafeHexEqual(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return import_node_crypto13.default.timingSafeEqual(bufA, bufB);
+  return import_node_crypto15.default.timingSafeEqual(bufA, bufB);
 }
 function hashScrypt(secret, saltHex) {
-  return import_node_crypto13.default.scryptSync(secret, saltHex, 64).toString("hex");
+  return import_node_crypto15.default.scryptSync(secret, saltHex, 64).toString("hex");
 }
 function sha256Hex(raw) {
-  return import_node_crypto13.default.createHash("sha256").update(raw, "utf8").digest("hex");
+  return import_node_crypto15.default.createHash("sha256").update(raw, "utf8").digest("hex");
 }
 function normalizeRecoveryCode(raw) {
   return String(raw ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -312340,7 +313497,7 @@ function formatRecoveryCode(rawAlphaNum) {
 }
 function generateHumanSafeChars(length) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = import_node_crypto13.default.randomBytes(length);
+  const bytes = import_node_crypto15.default.randomBytes(length);
   let out = "";
   for (let i3 = 0; i3 < length; i3 += 1) {
     out += alphabet[bytes[i3] % alphabet.length];
@@ -312448,11 +313605,11 @@ var LocalOwnerSecurityManager = class {
     this.recoveryFailedAttempts = 0;
     this.recoveryLockoutUntilMs = null;
     this.waRecoveryOtp = null;
-    this.storageRootDir = import_node_path18.default.resolve(storageRootDir);
-    import_node_fs21.default.mkdirSync(this.storageRootDir, { recursive: true });
+    this.storageRootDir = import_node_path19.default.resolve(storageRootDir);
+    import_node_fs22.default.mkdirSync(this.storageRootDir, { recursive: true });
     this.lockFilePath = resolveSafeSubpath(this.storageRootDir, OWNER_LOCK_FILE);
     this.cryptoBox = new SecretCrypto(this.storageRootDir);
-    this.signingKey = import_node_crypto13.default.randomBytes(32);
+    this.signingKey = import_node_crypto15.default.randomBytes(32);
     this.state = this.loadState();
     if (this.state?.waRecoveryOtp && !this.state.waRecoveryOtp.used && Date.now() < this.state.waRecoveryOtp.expiresAtMs) {
       this.waRecoveryOtp = { ...this.state.waRecoveryOtp };
@@ -312484,7 +313641,7 @@ var LocalOwnerSecurityManager = class {
   loadState() {
     this.lockFileUnreadable = false;
     this.lockFileError = null;
-    if (!import_node_fs21.default.existsSync(this.lockFilePath)) return null;
+    if (!import_node_fs22.default.existsSync(this.lockFilePath)) return null;
     if (!this.cryptoBox.isAvailable()) {
       const diag = this.cryptoBox.getDiagnostics();
       this.lockFileUnreadable = true;
@@ -312492,7 +313649,7 @@ var LocalOwnerSecurityManager = class {
       return null;
     }
     try {
-      const encrypted = import_node_fs21.default.readFileSync(this.lockFilePath, "utf8").trim();
+      const encrypted = import_node_fs22.default.readFileSync(this.lockFilePath, "utf8").trim();
       if (!encrypted) return null;
       try {
         const rawJson = this.cryptoBox.decrypt(encrypted);
@@ -312527,8 +313684,8 @@ var LocalOwnerSecurityManager = class {
   saveState(next) {
     const encrypted = this.cryptoBox.encrypt(JSON.stringify(next));
     const tmp = `${this.lockFilePath}.tmp`;
-    import_node_fs21.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
-    import_node_fs21.default.renameSync(tmp, this.lockFilePath);
+    import_node_fs22.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
+    import_node_fs22.default.renameSync(tmp, this.lockFilePath);
     this.state = next;
     this.lockFileUnreadable = false;
     this.lockFileError = null;
@@ -312539,11 +313696,11 @@ var LocalOwnerSecurityManager = class {
     for (let i3 = 0; i3 < RECOVERY_CODE_COUNT; i3 += 1) {
       const raw = generateHumanSafeChars(8);
       const formatted = formatRecoveryCode(raw);
-      const salt = import_node_crypto13.default.randomBytes(16).toString("hex");
+      const salt = import_node_crypto15.default.randomBytes(16).toString("hex");
       const hash2 = hashScrypt(normalizeRecoveryCode(formatted), salt);
       plaintext.push(formatted);
       hashed.push({
-        id: `rc_${i3 + 1}_${import_node_crypto13.default.randomBytes(3).toString("hex")}`,
+        id: `rc_${i3 + 1}_${import_node_crypto15.default.randomBytes(3).toString("hex")}`,
         salt,
         hash: hash2,
         usedAtMs: null
@@ -312554,7 +313711,7 @@ var LocalOwnerSecurityManager = class {
   signClaims(claims) {
     const body = toBase64Url(JSON.stringify(claims));
     const sig = toBase64Url(
-      import_node_crypto13.default.createHmac("sha256", this.signingKey).update(body).digest()
+      import_node_crypto15.default.createHmac("sha256", this.signingKey).update(body).digest()
     );
     return `cyl1.${body}.${sig}`;
   }
@@ -312566,7 +313723,7 @@ var LocalOwnerSecurityManager = class {
     if (parts.length !== 3) return null;
     const [, body, sig] = parts;
     const expectedSig = toBase64Url(
-      import_node_crypto13.default.createHmac("sha256", this.signingKey).update(body).digest()
+      import_node_crypto15.default.createHmac("sha256", this.signingKey).update(body).digest()
     );
     if (!timingSafeHexEqual(sig, expectedSig)) return null;
     try {
@@ -312633,7 +313790,7 @@ var LocalOwnerSecurityManager = class {
     const now = Date.now();
     const exp = now + OWNER_SESSION_TTL_MS;
     const claims = {
-      sid: import_node_crypto13.default.randomBytes(12).toString("hex"),
+      sid: import_node_crypto15.default.randomBytes(12).toString("hex"),
       scope: "owner_session",
       iat: now,
       exp,
@@ -312645,7 +313802,7 @@ var LocalOwnerSecurityManager = class {
     const now = Date.now();
     const exp = now + OWNER_REAUTH_TTL_MS;
     const claims = {
-      sid: import_node_crypto13.default.randomBytes(12).toString("hex"),
+      sid: import_node_crypto15.default.randomBytes(12).toString("hex"),
       scope: "owner_reauth",
       iat: now,
       exp,
@@ -312666,7 +313823,7 @@ var LocalOwnerSecurityManager = class {
     return this.cryptoBox.getDiagnostics();
   }
   shouldPromptFirstRunSetup() {
-    if (!this.cryptoBox.isAvailable() || this.state || this.lockFileUnreadable || import_node_fs21.default.existsSync(this.lockFilePath)) {
+    if (!this.cryptoBox.isAvailable() || this.state || this.lockFileUnreadable || import_node_fs22.default.existsSync(this.lockFilePath)) {
       return false;
     }
     return process.env.CUYARA_LOCAL_OWNER_SECURITY === "1" || process.env.CUYARA_ANDROID_LOCAL_RUNTIME === "1";
@@ -312720,14 +313877,14 @@ var LocalOwnerSecurityManager = class {
   }
   setupOwner(input) {
     this.cryptoBox.assertAvailable();
-    if (this.state || this.lockFileUnreadable || import_node_fs21.default.existsSync(this.lockFilePath)) {
+    if (this.state || this.lockFileUnreadable || import_node_fs22.default.existsSync(this.lockFilePath)) {
       throw new Error(
         this.lockFileUnreadable ? "Berkas keamanan Owner lokal (owner-lock.enc) ada tetapi tidak dapat didekripsi. Pendaftaran ulang ditolak demi menjaga data Owner yang tersimpan." : "Keamanan Owner lokal sudah terdaftar. Gunakan login PIN atau pemulihan."
       );
     }
     const pin = validateOwnerPinOrPassword(input.pin);
     const displayName = String(input.displayName ?? "").trim().slice(0, 48) || "Owner CUYARA";
-    const pinSalt = import_node_crypto13.default.randomBytes(16).toString("hex");
+    const pinSalt = import_node_crypto15.default.randomBytes(16).toString("hex");
     const pinHash = hashScrypt(pin, pinSalt);
     const now = Date.now();
     const { plaintext, hashed } = this.generateRecoverySet();
@@ -312803,7 +313960,7 @@ var LocalOwnerSecurityManager = class {
     }
     const newPin = validateOwnerPinOrPassword(input.newPin);
     const now = Date.now();
-    const pinSalt = import_node_crypto13.default.randomBytes(16).toString("hex");
+    const pinSalt = import_node_crypto15.default.randomBytes(16).toString("hex");
     const pinHash = hashScrypt(newPin, pinSalt);
     const displayName = typeof input.displayName === "string" && input.displayName.trim() ? input.displayName.trim().slice(0, 48) : this.state.displayName;
     this.saveState({
@@ -312860,7 +314017,7 @@ var LocalOwnerSecurityManager = class {
   issueWhatsAppRecoveryOtp() {
     const raw = generateHumanSafeChars(8);
     const formatted = formatRecoveryCode(raw);
-    const salt = import_node_crypto13.default.randomBytes(16).toString("hex");
+    const salt = import_node_crypto15.default.randomBytes(16).toString("hex");
     const hash2 = hashScrypt(normalizeRecoveryCode(formatted), salt);
     const expiresAtMs = Date.now() + WA_RECOVERY_OTP_TTL_MS;
     const otp = { salt, hash: hash2, expiresAtMs, used: false };
@@ -312965,7 +314122,7 @@ var LocalOwnerSecurityManager = class {
       this.recordRecoveryFailure();
       throw new Error("Kode pemulihan salah, sudah digunakan, atau kedaluwarsa.");
     }
-    const pinSalt = import_node_crypto13.default.randomBytes(16).toString("hex");
+    const pinSalt = import_node_crypto15.default.randomBytes(16).toString("hex");
     const pinHash = hashScrypt(newPin, pinSalt);
     this.saveState({
       ...this.state,
@@ -313003,8 +314160,8 @@ var LanDashboardTokenManager = class {
     this.auditLogs = [];
     this.rateBuckets = /* @__PURE__ */ new Map();
     this.storageLoadFailed = false;
-    const resolvedRoot = import_node_path18.default.resolve(storageRootDir);
-    import_node_fs21.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path19.default.resolve(storageRootDir);
+    import_node_fs22.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, LAN_TOKENS_FILE);
     this.cryptoBox = new SecretCrypto(resolvedRoot);
     const loaded = this.loadState();
@@ -313012,13 +314169,13 @@ var LanDashboardTokenManager = class {
     this.pairings = loaded.pairings;
   }
   loadState() {
-    if (!import_node_fs21.default.existsSync(this.filePath)) return { tokens: [], pairings: [] };
+    if (!import_node_fs22.default.existsSync(this.filePath)) return { tokens: [], pairings: [] };
     if (!this.cryptoBox.isAvailable()) {
       this.storageLoadFailed = true;
       return { tokens: [], pairings: [] };
     }
     try {
-      const encrypted = import_node_fs21.default.readFileSync(this.filePath, "utf8").trim();
+      const encrypted = import_node_fs22.default.readFileSync(this.filePath, "utf8").trim();
       if (!encrypted) return { tokens: [], pairings: [] };
       const parsed = JSON.parse(this.cryptoBox.decrypt(encrypted));
       this.storageLoadFailed = false;
@@ -313033,7 +314190,7 @@ var LanDashboardTokenManager = class {
   }
   saveTokens() {
     this.cryptoBox.assertAvailable();
-    if (this.storageLoadFailed && import_node_fs21.default.existsSync(this.filePath)) {
+    if (this.storageLoadFailed && import_node_fs22.default.existsSync(this.filePath)) {
       throw new SecretCryptoUnavailableError(
         "Berkas token LAN terenkripsi tidak dapat dibaca; penulisan diblokir agar daftar token yang ada tidak tertimpa.",
         "DECRYPT_FAILED",
@@ -313049,8 +314206,8 @@ var LanDashboardTokenManager = class {
     };
     const encrypted = this.cryptoBox.encrypt(JSON.stringify(payload));
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs21.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
-    import_node_fs21.default.renameSync(tmp, this.filePath);
+    import_node_fs22.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
+    import_node_fs22.default.renameSync(tmp, this.filePath);
   }
   toPublic(rec) {
     const now = Date.now();
@@ -313078,10 +314235,10 @@ var LanDashboardTokenManager = class {
     this.cryptoBox.assertAvailable();
     const rawMin = Number(options?.ttlMinutes ?? DEFAULT_LAN_TOKEN_TTL_MIN);
     const ttlMinutes = Number.isFinite(rawMin) ? Math.max(MIN_LAN_TOKEN_TTL_MIN, Math.min(MAX_LAN_TOKEN_TTL_MIN, Math.floor(rawMin))) : DEFAULT_LAN_TOKEN_TTL_MIN;
-    const rawToken = `cyd_${import_node_crypto13.default.randomBytes(24).toString("base64url")}`;
+    const rawToken = `cyd_${import_node_crypto15.default.randomBytes(24).toString("base64url")}`;
     const now = Date.now();
     const rec = {
-      id: `dt_${import_node_crypto13.default.randomBytes(6).toString("hex")}`,
+      id: `dt_${import_node_crypto15.default.randomBytes(6).toString("hex")}`,
       label: String(options?.label ?? "").trim().slice(0, 60) || "#DASBOR LAN",
       tokenHash: sha256Hex(rawToken),
       tokenPreview: `${rawToken.slice(0, 8)}\u2022\u2022\u2022\u2022${rawToken.slice(-4)}`,
@@ -313155,7 +314312,7 @@ var LanDashboardTokenManager = class {
     const ttlMin = Number.isFinite(rawMin) ? Math.max(2, Math.min(60, Math.floor(rawMin))) : DEFAULT_PAIRING_TTL_MIN;
     const now = Date.now();
     const challenge = {
-      pairingId: `pair_${import_node_crypto13.default.randomBytes(6).toString("hex")}`,
+      pairingId: `pair_${import_node_crypto15.default.randomBytes(6).toString("hex")}`,
       pairingCode: generateHumanSafeChars(6),
       deviceLabel: String(options?.deviceLabel ?? "").trim().slice(0, 60) || "Perangkat LAN Baru",
       scope: normalizeLanScope(options?.scope),
@@ -313262,7 +314419,7 @@ var LanDashboardTokenManager = class {
   }
   recordAudit(entry) {
     const item = {
-      id: `naud_${import_node_crypto13.default.randomBytes(5).toString("hex")}`,
+      id: `naud_${import_node_crypto15.default.randomBytes(5).toString("hex")}`,
       timestampMs: Date.now(),
       tokenId: entry.tokenId,
       tokenLabel: entry.tokenLabel,
@@ -313286,252 +314443,78 @@ var LanDashboardTokenManager = class {
 };
 
 // server/runtimeIntelligence.ts
-var import_node_crypto15 = __toESM(require("node:crypto"), 1);
-var import_node_fs22 = __toESM(require("node:fs"), 1);
+var import_node_crypto16 = __toESM(require("node:crypto"), 1);
+var import_node_fs23 = __toESM(require("node:fs"), 1);
 var import_node_os4 = __toESM(require("node:os"), 1);
-var import_node_path19 = __toESM(require("node:path"), 1);
+var import_node_path20 = __toESM(require("node:path"), 1);
 var import_node_perf_hooks = require("node:perf_hooks");
-
-// server/runtimeLifecycle.ts
-var import_node_crypto14 = __toESM(require("node:crypto"), 1);
-function generateRuntimeInstanceId(prefix = "node") {
-  const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, "") || "node";
-  const rand = import_node_crypto14.default.randomBytes(3).toString("hex");
-  return `${cleanPrefix}-${Date.now().toString(36)}-${rand}`;
-}
-function sanitizeDiagnosticMessage2(raw, maxLen = 280) {
-  const rawText = raw instanceof Error ? `${raw.name ? `${raw.name}: ` : ""}${raw.message}` : typeof raw === "string" ? raw : String(raw ?? "Unknown error");
-  const firstPass = sanitizeLogText(rawText).replace(/\b(bearer)\s+\S+/gi, "$1 [REDACTED]").replace(/(pin|password|secret|token|apikey|api_key|bearer|cookie|session)\s*[:=]\s*\S+/gi, "$1=[REDACTED]").replace(/\bAIza[0-9A-Za-z_-]{16,}\b/g, "[REDACTED_KEY]").replace(/\bsk-[0-9A-Za-z_-]{12,}\b/g, "[REDACTED_KEY]").replace(/\s+/g, " ").trim();
-  if (!firstPass) return "Unknown error";
-  return firstPass.length > maxLen ? `${firstPass.slice(0, maxLen - 3)}...` : firstPass;
-}
-function classifyRuntimeError(err2, context) {
-  const errorName = err2 instanceof Error && err2.name ? err2.name : typeof err2 === "object" && err2 !== null ? "RuntimeError" : "UnknownError";
-  const sanitizedMessage = sanitizeDiagnosticMessage2(err2);
-  const code = String(err2?.code ?? "").toUpperCase();
-  const lower2 = sanitizedMessage.toLowerCase();
-  if (!context.serverReady) {
-    return {
-      fatal: true,
-      category: "FATAL_STARTUP",
-      errorName,
-      sanitizedMessage
-    };
-  }
-  if (code === "ENOMEM" || code === "ERR_WORKER_OUT_OF_MEMORY" || lower2.includes("out of memory") || lower2.includes("allocation failed")) {
-    return {
-      fatal: true,
-      category: "FATAL_RUNTIME",
-      errorName,
-      sanitizedMessage
-    };
-  }
-  if (context.source === "serverError" && (code === "EADDRINUSE" || code === "EACCES" || code === "EADDRNOTAVAIL")) {
-    return {
-      fatal: true,
-      category: "FATAL_RUNTIME",
-      errorName,
-      sanitizedMessage
-    };
-  }
-  return {
-    fatal: false,
-    category: "NON_FATAL_ASYNC",
-    errorName,
-    sanitizedMessage
-  };
-}
-function logSafeLifecycleEvent(event, payload) {
-  const safeRecord = {
-    ts: (/* @__PURE__ */ new Date()).toISOString(),
-    instanceId: payload.instanceId,
-    event,
-    state: payload.state
-  };
-  if (typeof payload.port === "number" && payload.port > 0) {
-    safeRecord.port = payload.port;
-  }
-  if (payload.waStatus) {
-    safeRecord.waStatus = payload.waStatus;
-  }
-  if (payload.reason) {
-    safeRecord.reason = sanitizeDiagnosticMessage2(payload.reason);
-  }
-  if (payload.extra) {
-    for (const [k2, v] of Object.entries(payload.extra)) {
-      safeRecord[k2] = typeof v === "string" ? sanitizeDiagnosticMessage2(v, 180) : v;
-    }
-  }
-  console.log(`[CUYARA-LIFECYCLE] ${JSON.stringify(safeRecord)}`);
-}
-var RuntimeLifecycleSupervisor = class {
-  constructor(options) {
-    this.readyAtMs = null;
-    this.startupDurationMs = null;
-    this.lifecycleState = "STARTING";
-    this.serverReady = false;
-    this.restartReason = null;
-    this.lastError = null;
-    this.warningCount = 0;
-    this.lastWarningAtMs = null;
-    this.lastWarningMessage = null;
-    this.fatalCount = 0;
-    this.boundPort = 0;
-    this.heartbeatTimer = null;
-    this.instanceId = options?.instanceId || generateRuntimeInstanceId("cuyara");
-    const now = options?.bootStartedAtMs ?? Date.now();
-    this.bootStartedAtMs = now;
-    this.heartbeatAtMs = now;
-  }
-  markReady(port) {
-    const now = Date.now();
-    this.boundPort = port;
-    if (this.readyAtMs === null) {
-      this.readyAtMs = now;
-      this.startupDurationMs = Math.max(0, now - this.bootStartedAtMs);
-    }
-    this.heartbeatAtMs = now;
-    this.serverReady = true;
-    this.lifecycleState = "READY";
-    this.lastError = null;
-    logSafeLifecycleEvent("RUNTIME_READY", {
-      instanceId: this.instanceId,
-      state: this.lifecycleState,
-      port,
-      extra: { startupDurationMs: this.startupDurationMs }
-    });
-  }
-  markRecovering(reason) {
-    this.heartbeatAtMs = Date.now();
-    this.restartReason = sanitizeDiagnosticMessage2(reason);
-    if (this.serverReady) {
-      this.lifecycleState = "RECOVERING";
-    }
-    logSafeLifecycleEvent("RUNTIME_RECOVERING", {
-      instanceId: this.instanceId,
-      state: this.lifecycleState,
-      port: this.boundPort,
-      reason: this.restartReason
-    });
-  }
-  markRestarting(reason) {
-    this.serverReady = false;
-    this.lifecycleState = "RESTARTING";
-    this.restartReason = sanitizeDiagnosticMessage2(reason);
-    logSafeLifecycleEvent("RUNTIME_RESTARTING", {
-      instanceId: this.instanceId,
-      state: this.lifecycleState,
-      port: this.boundPort,
-      reason: this.restartReason
-    });
-  }
-  markError(reason) {
-    this.fatalCount += 1;
-    this.serverReady = false;
-    this.lifecycleState = "ERROR";
-    this.lastError = sanitizeDiagnosticMessage2(reason);
-    logSafeLifecycleEvent("RUNTIME_ERROR", {
-      instanceId: this.instanceId,
-      state: this.lifecycleState,
-      port: this.boundPort,
-      reason: this.lastError,
-      extra: { fatalCount: this.fatalCount }
-    });
-  }
-  recordNonFatalWarning(source, err2) {
-    const classified = classifyRuntimeError(err2, {
-      serverReady: this.serverReady,
-      source: source === "unhandledRejection" ? "unhandledRejection" : "uncaughtException"
-    });
-    const now = Date.now();
-    this.heartbeatAtMs = now;
-    this.warningCount += 1;
-    this.lastWarningAtMs = now;
-    this.lastWarningMessage = `[${source}] ${classified.sanitizedMessage}`;
-    logSafeLifecycleEvent("NON_FATAL_ERROR_ISOLATED", {
-      instanceId: this.instanceId,
-      state: this.lifecycleState,
-      port: this.boundPort,
-      reason: this.lastWarningMessage,
-      extra: { warningCount: this.warningCount, errorName: classified.errorName }
-    });
-    return classified;
-  }
-  beatHeartbeat(nowMs = Date.now()) {
-    this.heartbeatAtMs = nowMs;
-    return this.heartbeatAtMs;
-  }
-  startHeartbeatLoop(onBeat, intervalMs = 5e3) {
-    this.stopHeartbeatLoop();
-    this.heartbeatTimer = setInterval(() => {
-      const ts = this.beatHeartbeat();
-      try {
-        onBeat?.(ts, this.instanceId);
-      } catch {
-      }
-    }, Math.max(1e3, intervalMs));
-    this.heartbeatTimer.unref?.();
-  }
-  stopHeartbeatLoop() {
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    }
-  }
-  getSnapshot(nowMs = Date.now()) {
-    return {
-      instanceId: this.instanceId,
-      ready: this.serverReady,
-      lifecycleState: this.lifecycleState,
-      bootStartedAtMs: this.bootStartedAtMs,
-      readyAtMs: this.readyAtMs,
-      startupDurationMs: this.startupDurationMs,
-      heartbeatAtMs: this.heartbeatAtMs,
-      heartbeatAgeMs: Math.max(0, nowMs - this.heartbeatAtMs),
-      restartReason: this.restartReason,
-      lastError: this.lastError,
-      warningCount: this.warningCount,
-      lastWarningAtMs: this.lastWarningAtMs,
-      lastWarningMessage: this.lastWarningMessage,
-      fatalCount: this.fatalCount
-    };
-  }
-};
-
-// server/runtimeIntelligence.ts
+var import_node_v8 = __toESM(require("node:v8"), 1);
 function round1(val) {
   if (!Number.isFinite(val)) return 0;
   return Math.round(val * 10) / 10;
 }
-function getDirBytesSafe(dirPath) {
-  if (!import_node_fs22.default.existsSync(dirPath)) return 0;
+function parseLinuxProcMeminfoAvailableBytes(rawMeminfo) {
+  if (!rawMeminfo) return null;
+  const availMatch = /^MemAvailable:\s+(\d+)\s+kB/m.exec(rawMeminfo);
+  if (availMatch) {
+    const kb = Number(availMatch[1]);
+    if (Number.isFinite(kb) && kb > 0) {
+      return kb * 1024;
+    }
+  }
+  const getKb = (field) => {
+    const m2 = new RegExp(`^${field}:\\s+(\\d+)\\s+kB`, "m").exec(rawMeminfo);
+    const val = m2 ? Number(m2[1]) : 0;
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  };
+  const fallbackKb = getKb("MemFree") + getKb("Buffers") + getKb("Cached") + getKb("SReclaimable");
+  return fallbackKb > 0 ? fallbackKb * 1024 : null;
+}
+function readLinuxAvailableRamBytes() {
+  if (process.platform !== "linux") return null;
+  try {
+    const raw = import_node_fs23.default.readFileSync("/proc/meminfo", "utf8");
+    return parseLinuxProcMeminfoAvailableBytes(raw);
+  } catch {
+    return null;
+  }
+}
+var DIR_SIZE_CACHE_TTL_MS = 15e3;
+var dirSizeCache = /* @__PURE__ */ new Map();
+function getDirBytesSafe(dirPath, nowMs = Date.now()) {
+  const cached = dirSizeCache.get(dirPath);
+  if (cached && nowMs < cached.expiresAtMs) {
+    return cached.bytes;
+  }
+  if (!import_node_fs23.default.existsSync(dirPath)) return 0;
   let total = 0;
   const stack = [dirPath];
   while (stack.length > 0) {
     const current = stack.pop();
     let entries = [];
     try {
-      entries = import_node_fs22.default.readdirSync(current, { withFileTypes: true });
+      entries = import_node_fs23.default.readdirSync(current, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const ent of entries) {
       if (ent.name === "node_modules" || ent.name === ".git") continue;
-      const full = import_node_path19.default.join(current, ent.name);
+      const full = import_node_path20.default.join(current, ent.name);
       if (ent.isDirectory()) {
         stack.push(full);
       } else if (ent.isFile()) {
         try {
-          total += import_node_fs22.default.statSync(full).size;
+          total += import_node_fs23.default.statSync(full).size;
         } catch {
         }
       }
     }
   }
+  dirSizeCache.set(dirPath, { bytes: total, expiresAtMs: nowMs + DIR_SIZE_CACHE_TTL_MS });
   return total;
 }
 function classifyIncidentCause(rawMessage, hintSubsystem) {
-  const msg = sanitizeDiagnosticMessage2(rawMessage, 400).toLowerCase();
+  const msg = sanitizeDiagnosticMessage(rawMessage, 400).toLowerCase();
   if (msg.includes("enotfound") || msg.includes("econnrefused") || msg.includes("econnreset") || msg.includes("etimedout") || msg.includes("enetunreach") || msg.includes("eai_again") || msg.includes("network") || msg.includes("dns") || msg.includes("internet") || msg.includes("offline")) {
     return "NETWORK_LOSS";
   }
@@ -313588,12 +314571,16 @@ var RuntimeIntelligenceService = class {
     this.apiSlowCount = 0;
     this.apiErrorCount = 0;
     this.apiLastRecordedAtMs = null;
-    this.storageRootDir = import_node_path19.default.resolve(storageRootDir);
-    import_node_fs22.default.mkdirSync(this.storageRootDir, { recursive: true });
+    this.currentDiagnosisStatus = null;
+    this.previousDiagnosisStatus = null;
+    this.diagnosisChangedAtMs = 0;
+    this.storageRootDir = import_node_path20.default.resolve(storageRootDir);
+    import_node_fs23.default.mkdirSync(this.storageRootDir, { recursive: true });
     this.statePath = resolveSafeSubpath(this.storageRootDir, "runtime-intelligence.json");
     this.hooks = hooks;
+    this.resourceOverrideForTests = options?.resourceOverrideForTests;
     this.bootTimeMs = Date.now();
-    this.bootReason = sanitizeDiagnosticMessage2(
+    this.bootReason = sanitizeDiagnosticMessage(
       options?.bootReason || process.env.CUYARA_BOOT_REASON || "normal_boot",
       120
     );
@@ -313603,6 +314590,7 @@ var RuntimeIntelligenceService = class {
     this.maxBackoffMs = Math.max(this.baseBackoffMs, Math.floor(options?.maxBackoffMs ?? 6e4));
     this.prevCpuUsage = process.cpuUsage();
     this.prevCpuSampleAtMs = Date.now();
+    this.diagnosisChangedAtMs = this.bootTimeMs;
     this.state = this.loadState();
     this.startEventLoopSampler();
   }
@@ -313647,9 +314635,9 @@ var RuntimeIntelligenceService = class {
       accountStates: {},
       incidents: []
     };
-    if (!import_node_fs22.default.existsSync(this.statePath)) return empty;
+    if (!import_node_fs23.default.existsSync(this.statePath)) return empty;
     try {
-      const parsed = JSON.parse(import_node_fs22.default.readFileSync(this.statePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs23.default.readFileSync(this.statePath, "utf8"));
       const rawAccountStates = parsed.accountStates && typeof parsed.accountStates === "object" ? parsed.accountStates : {};
       const accountStates = {};
       for (const [k2, v] of Object.entries(rawAccountStates)) {
@@ -313689,9 +314677,9 @@ var RuntimeIntelligenceService = class {
   }
   saveState() {
     try {
-      const tmp = `${this.statePath}.tmp`;
-      import_node_fs22.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
-      import_node_fs22.default.renameSync(tmp, this.statePath);
+      const tmp = `${this.statePath}.${process.pid}.${Date.now()}.tmp`;
+      import_node_fs23.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
+      import_node_fs23.default.renameSync(tmp, this.statePath);
     } catch {
     }
   }
@@ -313754,14 +314742,19 @@ var RuntimeIntelligenceService = class {
       this.prevCpuSampleAtMs = now;
     }
     const mem = process.memoryUsage();
+    const heapStats = import_node_v8.default.getHeapStatistics();
+    const v8HeapLimitMb = round1(heapStats.heap_size_limit / (1024 * 1024));
+    const effectiveHeapTotalMb = Math.max(round1(mem.heapTotal / (1024 * 1024)), v8HeapLimitMb);
     const osTotal = import_node_os4.default.totalmem();
-    const osFree = import_node_os4.default.freemem();
+    const rawOsFree = import_node_os4.default.freemem();
+    const linuxAvail = readLinuxAvailableRamBytes();
+    const osFree = linuxAvail !== null && linuxAvail > 0 ? Math.min(osTotal, Math.max(rawOsFree, linuxAvail)) : rawOsFree;
     const osUsedPct = osTotal > 0 ? round1((osTotal - osFree) / osTotal * 100) : 0;
     const storageBytes = getDirBytesSafe(this.storageRootDir);
     let storageFreeMb = null;
     let storageTotalMb = null;
     try {
-      const statFs = import_node_fs22.default.statfsSync?.(this.storageRootDir);
+      const statFs = import_node_fs23.default.statfsSync?.(this.storageRootDir);
       if (statFs && statFs.bsize > 0) {
         storageFreeMb = Math.round(Number(statFs.bavail) * Number(statFs.bsize) / (1024 * 1024));
         storageTotalMb = Math.round(Number(statFs.blocks) * Number(statFs.bsize) / (1024 * 1024));
@@ -313770,13 +314763,13 @@ var RuntimeIntelligenceService = class {
       storageFreeMb = null;
       storageTotalMb = null;
     }
-    return {
+    const metrics = {
       cpuPercent: this.lastCpuPercent,
       cpuCores: cores,
       loadAvg1m: round1(import_node_os4.default.loadavg()[0] ?? 0),
       memoryRssMb: round1(mem.rss / (1024 * 1024)),
       heapUsedMb: round1(mem.heapUsed / (1024 * 1024)),
-      heapTotalMb: round1(mem.heapTotal / (1024 * 1024)),
+      heapTotalMb: effectiveHeapTotalMb,
       osTotalRamMb: Math.round(osTotal / (1024 * 1024)),
       osFreeRamMb: Math.round(osFree / (1024 * 1024)),
       osRamUsedPercent: osUsedPct,
@@ -313785,6 +314778,181 @@ var RuntimeIntelligenceService = class {
       storageTotalMb,
       eventLoopLagMs: this.lastEventLoopLagMs
     };
+    const overrides = this.resourceOverrideForTests?.();
+    if (overrides) {
+      return { ...metrics, ...overrides };
+    }
+    return metrics;
+  }
+  buildQueueSummary(resources) {
+    const perAccount = this.hooks.getQueuesSnapshot?.() ?? [];
+    const queuedTotal = perAccount.reduce((s2, a) => s2 + a.queued, 0);
+    const activeTotal = perAccount.reduce((s2, a) => s2 + a.active, 0);
+    const completedTotal = perAccount.reduce((s2, a) => s2 + a.completed, 0);
+    const failedTotal = perAccount.reduce((s2, a) => s2 + a.failed, 0);
+    const timedOutTotal = perAccount.reduce((s2, a) => s2 + a.timedOut, 0);
+    const nonTimeoutFailedTotal = perAccount.reduce(
+      (s2, a) => s2 + (a.nonTimeoutFailed ?? Math.max(0, a.failed - a.timedOut)),
+      0
+    );
+    const cancelledTotal = perAccount.reduce((s2, a) => s2 + a.cancelled, 0);
+    const retriedTotal = perAccount.reduce((s2, a) => s2 + a.retried, 0);
+    const droppedTotal = perAccount.reduce((s2, a) => s2 + a.dropped, 0);
+    const deduplicatedTotal = perAccount.reduce((s2, a) => s2 + a.deduplicated, 0);
+    const oldestPendingAgeMs = perAccount.reduce((m2, a) => Math.max(m2, a.oldestPendingAgeMs), 0);
+    const waitStartedTotal = perAccount.reduce((s2, a) => s2 + a.completed + a.active, 0);
+    const waitWeighted = perAccount.reduce((s2, a) => s2 + a.avgWaitMs * (a.completed + a.active), 0);
+    const execWeighted = perAccount.reduce((s2, a) => s2 + a.avgExecMs * a.completed, 0);
+    const avgWaitMs = waitStartedTotal > 0 ? Math.round(waitWeighted / waitStartedTotal) : 0;
+    const avgExecMs = completedTotal > 0 ? Math.round(execWeighted / completedTotal) : 0;
+    const p95ExecMs = perAccount.reduce((m2, a) => Math.max(m2, a.p95ExecMs), 0);
+    const settledTotal = completedTotal + failedTotal;
+    const successRatePercent = settledTotal > 0 ? round1(completedTotal / settledTotal * 100) : 100;
+    const failureRatePercent = settledTotal > 0 ? round1(failedTotal / settledTotal * 100) : 0;
+    const failureExcludingTimeoutRatePercent = settledTotal > 0 ? round1(nonTimeoutFailedTotal / settledTotal * 100) : 0;
+    const timeoutRatePercent = settledTotal > 0 ? round1(timedOutTotal / settledTotal * 100) : 0;
+    const retryRatePercent = settledTotal > 0 ? round1(retriedTotal / settledTotal * 100) : 0;
+    const activeSockets = perAccount.reduce((s2, a) => s2 + a.activeSockets, 0);
+    const attachedListeners = perAccount.reduce((s2, a) => s2 + a.attachedListeners, 0);
+    const backloggedQueues = [];
+    for (const acc of perAccount) {
+      const queues = [
+        acc.queues?.story,
+        acc.queues?.media,
+        acc.queues?.background,
+        acc.queues?.aiReply
+      ].filter((q) => Boolean(q));
+      for (const q of queues) {
+        if (q.backlogged) {
+          backloggedQueues.push({
+            botId: acc.botId,
+            queueName: q.name,
+            pending: q.pending,
+            oldestPendingAgeMs: q.oldestPendingAgeMs
+          });
+        }
+      }
+    }
+    const bottlenecks = [];
+    for (const bq of backloggedQueues) {
+      const severe = bq.oldestPendingAgeMs >= 2e4 || bq.pending >= 25;
+      bottlenecks.push({
+        id: `backlog-${bq.botId}-${bq.queueName}`,
+        severity: severe ? "CRITICAL" : "WARNING",
+        botId: bq.botId,
+        queueName: bq.queueName,
+        indicator: `Antrean ${bq.queueName} (${bq.botId}) menumpuk: ${bq.pending} queued, usia tertua ${Math.round(bq.oldestPendingAgeMs / 1e3)}s`,
+        recommendationId: `Kurangi beban berat pada ${bq.queueName} atau biarkan backpressure menurunkan concurrency sementara.`,
+        recommendationEn: `Reduce heavy load on ${bq.queueName} queue or allow gradual backpressure throttling.`
+      });
+    }
+    if (timeoutRatePercent >= 15 && timedOutTotal >= 2) {
+      bottlenecks.push({
+        id: "high-timeout-rate",
+        severity: timeoutRatePercent >= 35 ? "CRITICAL" : "WARNING",
+        indicator: `Tingkat timeout antrean tinggi (${timeoutRatePercent}%, total ${timedOutTotal})`,
+        recommendationId: "Periksa dependensi eksternal (FFmpeg/Gemini/jaringan) agar worker tidak melebihi batas timeout.",
+        recommendationEn: "Inspect external dependencies (FFmpeg/Gemini/network) causing jobs to hit timeout."
+      });
+    }
+    if (retryRatePercent >= 25 && retriedTotal >= 3) {
+      bottlenecks.push({
+        id: "high-retry-rate",
+        severity: "WARNING",
+        indicator: `Tingkat retry meningkat (${retryRatePercent}%, total ${retriedTotal})`,
+        recommendationId: "Validasi kestabilan jaringan atau error berulang pada handler.",
+        recommendationEn: "Check network stability or repeated transient handler errors."
+      });
+    }
+    if (resources.eventLoopLagMs > 180) {
+      bottlenecks.push({
+        id: "event-loop-lag-bottleneck",
+        severity: resources.eventLoopLagMs > 300 ? "CRITICAL" : "WARNING",
+        indicator: `Event-loop lag tinggi (${resources.eventLoopLagMs} ms)`,
+        recommendationId: "Backpressure otomatis membatasi worker berat untuk menjaga responsivitas perintah teks.",
+        recommendationEn: "Backpressure throttles heavy workers to preserve light command responsiveness."
+      });
+    }
+    return {
+      queuedTotal,
+      activeTotal,
+      completedTotal,
+      failedTotal,
+      nonTimeoutFailedTotal,
+      timedOutTotal,
+      cancelledTotal,
+      retriedTotal,
+      droppedTotal,
+      deduplicatedTotal,
+      oldestPendingAgeMs,
+      avgWaitMs,
+      avgExecMs,
+      p95ExecMs,
+      successRatePercent,
+      failureRatePercent,
+      failureExcludingTimeoutRatePercent,
+      timeoutRatePercent,
+      retryRatePercent,
+      activeSockets,
+      attachedListeners,
+      backloggedQueues,
+      bottlenecks,
+      perAccount
+    };
+  }
+  evaluateBackpressurePolicy(resources, queueSummary, nowMs) {
+    const osFreeRatio = resources.osTotalRamMb > 0 ? resources.osFreeRamMb / resources.osTotalRamMb : 1;
+    const heapRatio = resources.heapTotalMb > 0 ? resources.heapUsedMb / resources.heapTotalMb : 0;
+    const criticalTriggers = [];
+    const highTriggers = [];
+    const elevatedTriggers = [];
+    if (osFreeRatio < 0.08) criticalTriggers.push(`osFreeRatio=${round1(osFreeRatio * 100)}%`);
+    else if (osFreeRatio < 0.14) highTriggers.push(`osFreeRatio=${round1(osFreeRatio * 100)}%`);
+    else if (osFreeRatio < 0.22) elevatedTriggers.push(`osFreeRatio=${round1(osFreeRatio * 100)}%`);
+    if (heapRatio > 0.9) criticalTriggers.push(`heap=${round1(heapRatio * 100)}%`);
+    else if (heapRatio > 0.8) highTriggers.push(`heap=${round1(heapRatio * 100)}%`);
+    else if (heapRatio > 0.7) elevatedTriggers.push(`heap=${round1(heapRatio * 100)}%`);
+    if (resources.eventLoopLagMs > 300) criticalTriggers.push(`eventLoopLag=${resources.eventLoopLagMs}ms`);
+    else if (resources.eventLoopLagMs > 180) highTriggers.push(`eventLoopLag=${resources.eventLoopLagMs}ms`);
+    else if (resources.eventLoopLagMs > 90) elevatedTriggers.push(`eventLoopLag=${resources.eventLoopLagMs}ms`);
+    if (resources.cpuPercent > 90) criticalTriggers.push(`cpu=${resources.cpuPercent}%`);
+    else if (resources.cpuPercent > 80) highTriggers.push(`cpu=${resources.cpuPercent}%`);
+    else if (resources.cpuPercent > 65) elevatedTriggers.push(`cpu=${resources.cpuPercent}%`);
+    if (queueSummary.backloggedQueues.length > 0) {
+      elevatedTriggers.push(`backlogs=${queueSummary.backloggedQueues.length}`);
+    }
+    let level = "NORMAL";
+    let concurrencyCaps = { story: 3, media: 3, background: 4, aiReply: 4 };
+    let pauseNonEssential = false;
+    let triggers = [];
+    if (criticalTriggers.length > 0) {
+      level = "CRITICAL";
+      concurrencyCaps = { story: 1, media: 1, background: 1, aiReply: 1 };
+      pauseNonEssential = true;
+      triggers = [...criticalTriggers, ...highTriggers, ...elevatedTriggers];
+    } else if (highTriggers.length > 0) {
+      level = "HIGH";
+      concurrencyCaps = { story: 1, media: 1, background: 1, aiReply: 2 };
+      pauseNonEssential = true;
+      triggers = [...highTriggers, ...elevatedTriggers];
+    } else if (elevatedTriggers.length > 0) {
+      level = "ELEVATED";
+      concurrencyCaps = { story: 2, media: 1, background: 2, aiReply: 2 };
+      pauseNonEssential = false;
+      triggers = elevatedTriggers;
+    }
+    return {
+      level,
+      active: level !== "NORMAL",
+      reason: triggers.length > 0 ? triggers.join(" \xB7 ") : "Resource nominal",
+      evaluatedAtMs: nowMs,
+      concurrencyCaps,
+      pauseNonEssential,
+      triggers
+    };
+  }
+  evaluateBackpressure(nowMs = Date.now()) {
+    return this.getSnapshot(nowMs).backpressure;
   }
   computeNextRetryDelayMs(attemptZeroBased) {
     const exp = Math.min(this.maxBackoffMs, this.baseBackoffMs * Math.pow(2, Math.max(0, attemptZeroBased)));
@@ -313799,7 +314967,7 @@ var RuntimeIntelligenceService = class {
   }
   recordIncident(input) {
     const now = input.nowMs ?? Date.now();
-    const cleanMsg = sanitizeDiagnosticMessage2(input.message, 280);
+    const cleanMsg = sanitizeDiagnosticMessage(input.message, 280);
     const cause = input.cause ?? classifyIncidentCause(cleanMsg, input.subsystem);
     const botId = input.botId?.trim() || void 0;
     this.pruneWindow(now);
@@ -313835,7 +315003,7 @@ var RuntimeIntelligenceService = class {
     }
     this.state.lastFailureCause = cause;
     const record = {
-      id: `inc_${import_node_crypto15.default.randomBytes(5).toString("hex")}`,
+      id: `inc_${import_node_crypto16.default.randomBytes(5).toString("hex")}`,
       timestampMs: now,
       ...botId ? { botId } : {},
       subsystem: input.subsystem,
@@ -313889,12 +315057,12 @@ var RuntimeIntelligenceService = class {
       }
     }
     const record = {
-      id: `ovr_${import_node_crypto15.default.randomBytes(5).toString("hex")}`,
+      id: `ovr_${import_node_crypto16.default.randomBytes(5).toString("hex")}`,
       timestampMs: Date.now(),
       ...cleanBotId ? { botId: cleanBotId } : {},
       subsystem: cleanBotId ? "WHATSAPP" : "RUNTIME",
       cause: this.state.lastFailureCause ?? "UNKNOWN",
-      message: sanitizeDiagnosticMessage2(note, 180),
+      message: sanitizeDiagnosticMessage(note, 180),
       actionTaken: "SYNC_STATE",
       outcome: "SUCCESS",
       durationMs: 0,
@@ -313917,6 +315085,27 @@ var RuntimeIntelligenceService = class {
       message: record.message
     });
     return this.getSnapshot();
+  }
+  recordAccountHealthy(botId) {
+    const cleanBotId = String(botId || "").trim();
+    if (!cleanBotId) return;
+    const acc = this.state.accountStates[cleanBotId];
+    if (!acc) return;
+    const changed = acc.locked || acc.lockReason !== null || acc.backoffAttempt !== 0 || acc.cooldownUntilMs !== null || acc.failureTimestamps.length > 0 || acc.lastError !== null;
+    if (!changed) return;
+    acc.locked = false;
+    acc.lockReason = null;
+    acc.backoffAttempt = 0;
+    acc.cooldownUntilMs = null;
+    acc.failureTimestamps = [];
+    acc.lastError = null;
+    this.saveState();
+  }
+  removeAccountState(botId) {
+    const cleanBotId = String(botId || "").trim();
+    if (!cleanBotId || !this.state.accountStates[cleanBotId]) return;
+    delete this.state.accountStates[cleanBotId];
+    this.saveState();
   }
   async executeRecovery(options) {
     const now = options?.nowMs ?? Date.now();
@@ -313944,7 +315133,7 @@ var RuntimeIntelligenceService = class {
     const activeCooldownUntil = accState ? accState.cooldownUntilMs : this.state.cooldownUntilMs;
     if (activeLocked && !options?.forceOverride) {
       const incident2 = {
-        id: `rec_${import_node_crypto15.default.randomBytes(5).toString("hex")}`,
+        id: `rec_${import_node_crypto16.default.randomBytes(5).toString("hex")}`,
         timestampMs: now,
         ...targetBotId ? { botId: targetBotId } : {},
         subsystem: targetBotId ? "WHATSAPP" : "RUNTIME",
@@ -313982,7 +315171,7 @@ var RuntimeIntelligenceService = class {
       const waitSec = Math.max(1, Math.ceil((activeCooldownUntil - now) / 1e3));
       const detail2 = `Cooldown recovery aktif (${waitSec}d tersisa) untuk mencegah restart beruntun.`;
       const incident2 = {
-        id: `rec_${import_node_crypto15.default.randomBytes(5).toString("hex")}`,
+        id: `rec_${import_node_crypto16.default.randomBytes(5).toString("hex")}`,
         timestampMs: now,
         ...targetBotId ? { botId: targetBotId } : {},
         subsystem: targetBotId ? "WHATSAPP" : "RUNTIME",
@@ -314052,7 +315241,7 @@ var RuntimeIntelligenceService = class {
       }
     } catch (err2) {
       outcome = "FAILED";
-      detail = sanitizeDiagnosticMessage2(err2, 220);
+      detail = sanitizeDiagnosticMessage(err2, 220);
       if (accState) {
         accState.failureTimestamps.push(now);
         accState.backoffAttempt += 1;
@@ -314096,7 +315285,7 @@ var RuntimeIntelligenceService = class {
     this.state.lastRecoveryAction = resolvedAction;
     this.state.lastRecoveryAtMs = now;
     const incident = {
-      id: `rec_${import_node_crypto15.default.randomBytes(5).toString("hex")}`,
+      id: `rec_${import_node_crypto16.default.randomBytes(5).toString("hex")}`,
       timestampMs: now,
       ...targetBotId ? { botId: targetBotId } : {},
       subsystem,
@@ -314164,6 +315353,9 @@ var RuntimeIntelligenceService = class {
     this.pruneWindow(nowMs);
     const resources = this.collectResourceMetrics();
     const apiLatency = this.getApiLatencySummary();
+    const queueSummary = this.buildQueueSummary(resources);
+    const backpressure = this.evaluateBackpressurePolicy(resources, queueSummary, nowMs);
+    this.hooks.applyBackpressurePolicy?.(backpressure);
     const life = this.hooks.getLifecycleStatus?.() ?? {
       instanceId: "core-runtime",
       lifecycleState: "READY",
@@ -314300,6 +315492,35 @@ var RuntimeIntelligenceService = class {
         suggestedRecovery: "RECOVER_PLUGINS"
       });
     }
+    if (queueSummary.backloggedQueues.length > 0) {
+      const pts = Math.min(14, queueSummary.backloggedQueues.length * 5);
+      deductions.push({
+        code: "QUEUE_BACKLOG",
+        component: "QUEUE",
+        points: pts,
+        reasonId: `${queueSummary.backloggedQueues.length} antrean worker mengalami backlog (usia tertua ${Math.round(queueSummary.oldestPendingAgeMs / 1e3)}s).`,
+        reasonEn: `${queueSummary.backloggedQueues.length} worker queue(s) backlogged (oldest pending ${Math.round(queueSummary.oldestPendingAgeMs / 1e3)}s).`
+      });
+    }
+    if (queueSummary.timeoutRatePercent >= 15 && queueSummary.timedOutTotal >= 2) {
+      deductions.push({
+        code: "QUEUE_TIMEOUT_SPIKE",
+        component: "QUEUE",
+        points: 10,
+        reasonId: `Lonjakan timeout pekerjaan antrean (${queueSummary.timeoutRatePercent}%).`,
+        reasonEn: `Elevated queue job timeout rate (${queueSummary.timeoutRatePercent}%).`
+      });
+    }
+    for (const b of queueSummary.bottlenecks.slice(0, 2)) {
+      recommendations.push({
+        id: `rec-queue-${b.id}`,
+        severity: b.severity,
+        titleId: b.indicator,
+        titleEn: b.indicator,
+        detailId: b.recommendationId,
+        detailEn: b.recommendationEn
+      });
+    }
     const osFreeRatio = resources.osTotalRamMb > 0 ? resources.osFreeRamMb / resources.osTotalRamMb : 1;
     if (osFreeRatio < 0.08) {
       deductions.push({
@@ -314373,8 +315594,8 @@ var RuntimeIntelligenceService = class {
         severity: "INFO",
         titleId: "Seluruh Komponen Runtime Sehat",
         titleEn: "All Runtime Subsystems Healthy",
-        detailId: "Memori, latensi API, WhatsApp transport, dan OpenPluginHost beroperasi normal tanpa anomali.",
-        detailEn: "Memory, API latency, WhatsApp transport, and OpenPluginHost are operating normally."
+        detailId: "Memori, antrean, latensi API, WhatsApp transport, dan OpenPluginHost beroperasi normal tanpa anomali.",
+        detailEn: "Memory, queues, API latency, WhatsApp transport, and OpenPluginHost are operating normally."
       });
     }
     const crashLoopStatus = {
@@ -314422,6 +315643,22 @@ var RuntimeIntelligenceService = class {
         lastError: acc.info.lastError || iso.lastError
       };
     }
+    const diagnosis = this.evaluateRuntimeDiagnosis({
+      nowMs,
+      healthScore,
+      lifecycleState: life.lifecycleState,
+      resources,
+      apiLatency,
+      queueSummary,
+      backpressure,
+      waTotalAccounts: accounts.length,
+      waReconnectingAccounts,
+      waOfflineAccounts,
+      waErrorAccounts,
+      pluginsErrored,
+      thermalState,
+      deductions
+    });
     return {
       capturedAtMs: nowMs,
       uptimeMs: Math.max(0, nowMs - this.bootTimeMs),
@@ -314430,6 +315667,7 @@ var RuntimeIntelligenceService = class {
       bootReason: this.bootReason,
       healthScore,
       healthGrade,
+      diagnosis,
       deductions,
       recommendations,
       resources,
@@ -314448,18 +315686,89 @@ var RuntimeIntelligenceService = class {
       },
       crashLoopProtection: crashLoopStatus,
       accountIsolation,
-      incidents: this.state.incidents.slice(0, 25)
+      incidents: this.state.incidents.slice(0, 25),
+      queueSummary,
+      backpressure
+    };
+  }
+  evaluateRuntimeDiagnosis(input) {
+    const reasons = [];
+    const osFreeRatio = input.resources.osTotalRamMb > 0 ? input.resources.osFreeRamMb / input.resources.osTotalRamMb : 1;
+    const heapRatio = input.resources.heapTotalMb > 0 ? input.resources.heapUsedMb / input.resources.heapTotalMb : 0;
+    const isCritical = input.lifecycleState === "ERROR" || this.state.locked || input.backpressure.level === "CRITICAL" || input.waTotalAccounts > 0 && input.waErrorAccounts >= input.waTotalAccounts && input.waReconnectingAccounts === 0 || osFreeRatio < 0.08 && input.resources.eventLoopLagMs > 250 || input.healthScore < 50;
+    const recentRecoveryWindow = this.state.lastRecoveryAtMs !== null && input.nowMs - this.state.lastRecoveryAtMs <= 3e4 && this.currentDiagnosisStatus !== null && this.currentDiagnosisStatus !== "HEALTHY";
+    const isRecovering = !isCritical && (input.lifecycleState === "RECOVERING" || input.lifecycleState === "RESTARTING" || input.waReconnectingAccounts > 0 || recentRecoveryWindow && input.waErrorAccounts === 0);
+    const isHighLoad = !isCritical && !isRecovering && (input.backpressure.level === "HIGH" || input.backpressure.level === "ELEVATED" || input.queueSummary.backloggedQueues.length > 0 || input.resources.eventLoopLagMs > 120 || input.resources.cpuPercent > 75 || heapRatio > 0.78 || input.queueSummary.queuedTotal + input.queueSummary.activeTotal >= 12);
+    const nonTimeoutFailCount = input.queueSummary.nonTimeoutFailedTotal ?? Math.max(0, input.queueSummary.failedTotal - input.queueSummary.timedOutTotal);
+    const nonTimeoutFailRate = input.queueSummary.failureExcludingTimeoutRatePercent ?? 0;
+    const isDegraded = !isCritical && !isRecovering && !isHighLoad && (input.waErrorAccounts > 0 || input.waOfflineAccounts > 0 || input.pluginsErrored > 0 || input.queueSummary.timeoutRatePercent >= 15 && input.queueSummary.timedOutTotal >= 2 || nonTimeoutFailRate >= 20 && nonTimeoutFailCount >= 2 || input.apiLatency.p95Ms > 1500 || input.thermalState === "HIGH" || input.thermalState === "CRITICAL" || input.healthScore < 85);
+    let nextStatus = "HEALTHY";
+    if (isCritical) nextStatus = "CRITICAL";
+    else if (isRecovering) nextStatus = "RECOVERING";
+    else if (isHighLoad) nextStatus = "HIGH_LOAD";
+    else if (isDegraded) nextStatus = "DEGRADED";
+    for (const d of input.deductions) {
+      reasons.push(d.reasonId);
+    }
+    if (isRecovering && reasons.length === 0) {
+      reasons.push(
+        `Pemulihan runtime aktif (${input.waReconnectingAccounts} akun reconnecting, lifecycle=${input.lifecycleState}).`
+      );
+    }
+    if (isHighLoad && input.backpressure.active && !reasons.some((r2) => r2.includes("Backpressure"))) {
+      reasons.push(`Backpressure ${input.backpressure.level}: ${input.backpressure.reason}`);
+    }
+    if (reasons.length === 0) {
+      reasons.push(
+        `Memori (${input.resources.osRamUsedPercent}% RAM), event loop (${input.resources.eventLoopLagMs}ms), antrean (${input.queueSummary.queuedTotal} queued), dan koneksi WhatsApp beroperasi normal.`
+      );
+    }
+    if (this.currentDiagnosisStatus !== nextStatus) {
+      if (this.currentDiagnosisStatus !== null) {
+        this.previousDiagnosisStatus = this.currentDiagnosisStatus;
+        this.diagnosisChangedAtMs = input.nowMs;
+        this.hooks.telemetryBus?.emit({
+          source: "WATCHDOG",
+          category: "RUNTIME",
+          eventType: `DIAGNOSIS_${nextStatus}`,
+          severity: nextStatus === "CRITICAL" ? "ERROR" : nextStatus === "HEALTHY" ? "INFO" : "WARN",
+          outcome: nextStatus === "HEALTHY" ? "SUCCESS" : "INFO",
+          message: `Status kesehatan runtime berubah ${this.previousDiagnosisStatus} -> ${nextStatus}: ${reasons[0]}`,
+          metadata: {
+            previousStatus: this.previousDiagnosisStatus,
+            nextStatus,
+            healthScore: input.healthScore,
+            reasons: reasons.slice(0, 4)
+          }
+        });
+      }
+      this.currentDiagnosisStatus = nextStatus;
+    }
+    const summary = nextStatus === "HEALTHY" ? "Seluruh subsistem inti berjalan optimal" : reasons[0] || `Runtime berada dalam status ${nextStatus}`;
+    return {
+      status: nextStatus,
+      previousStatus: this.previousDiagnosisStatus,
+      changedAtMs: this.diagnosisChangedAtMs,
+      reasons: reasons.slice(0, 8),
+      summary,
+      activeAlertsCount: nextStatus === "HEALTHY" ? 0 : reasons.length
     };
   }
   buildSanitizedDiagnosticReport() {
     const snapshot = this.getSnapshot();
+    const qs = snapshot.queueSummary;
+    const bp = snapshot.backpressure;
+    const diag = snapshot.diagnosis;
     const notes = [
-      `Health Score: ${snapshot.healthScore}/100 (${snapshot.healthGrade})`,
+      `Health Score: ${snapshot.healthScore}/100 (${snapshot.healthGrade}) \xB7 Diagnosis: ${diag?.status ?? "HEALTHY"}`,
+      ...diag?.reasons?.length ? [`Diagnosis Reasons: ${diag.reasons.slice(0, 3).join(" | ")}`] : [],
       `Runtime: ${snapshot.lifecycleState} \xB7 uptime ${Math.floor(snapshot.uptimeMs / 1e3)}s \xB7 boot=${snapshot.bootReason}`,
-      `CPU ${snapshot.resources.cpuPercent}% (${snapshot.resources.cpuCores} cores) \xB7 RSS ${snapshot.resources.memoryRssMb} MB \xB7 Free RAM ${snapshot.resources.osFreeRamMb}/${snapshot.resources.osTotalRamMb} MB`,
+      `CPU ${snapshot.resources.cpuPercent}% (${snapshot.resources.cpuCores} cores) \xB7 RSS ${snapshot.resources.memoryRssMb} MB \xB7 Free RAM ${snapshot.resources.osFreeRamMb}/${snapshot.resources.osTotalRamMb} MB \xB7 EventLoopLag ${snapshot.resources.eventLoopLagMs}ms`,
       `WhatsApp accounts: ${snapshot.subsystems.waConnectedAccounts}/${snapshot.subsystems.waTotalAccounts} connected, ${snapshot.subsystems.waErrorAccounts} error`,
       `Plugins: ${snapshot.subsystems.pluginsEnabled}/${snapshot.subsystems.pluginsTotal} enabled, ${snapshot.subsystems.pluginsErrored} error`,
-      `Crash-Loop Protection: ${snapshot.crashLoopProtection.locked ? "LOCKED" : "ARMED"} (${snapshot.crashLoopProtection.attemptsInWindow}/${snapshot.crashLoopProtection.maxAttemptsInWindow} failures in window)`
+      `Crash-Loop Protection: ${snapshot.crashLoopProtection.locked ? "LOCKED" : "ARMED"} (${snapshot.crashLoopProtection.attemptsInWindow}/${snapshot.crashLoopProtection.maxAttemptsInWindow} failures in window)`,
+      qs ? `Queues: queued=${qs.queuedTotal}, active=${qs.activeTotal}, completed=${qs.completedTotal}, failed=${qs.failedTotal}, nonTimeoutFailed=${qs.nonTimeoutFailedTotal ?? 0}, timedOut=${qs.timedOutTotal}, retried=${qs.retriedTotal}, p95Exec=${qs.p95ExecMs}ms, sockets=${qs.activeSockets}, listeners=${qs.attachedListeners}` : "Queues: unavailable",
+      bp ? `Backpressure: ${bp.level} (active=${bp.active}, pauseNonEssential=${bp.pauseNonEssential}, caps=story:${bp.concurrencyCaps.story}/media:${bp.concurrencyCaps.media}/bg:${bp.concurrencyCaps.background}/ai:${bp.concurrencyCaps.aiReply})` : "Backpressure: NORMAL"
     ];
     return {
       generatedAtIso: new Date(snapshot.capturedAtMs).toISOString(),
@@ -314473,15 +315782,15 @@ var RuntimeIntelligenceService = class {
 };
 
 // server/telemetryEventBus.ts
-var import_node_fs23 = __toESM(require("node:fs"), 1);
-var import_node_path20 = __toESM(require("node:path"), 1);
+var import_node_fs24 = __toESM(require("node:fs"), 1);
+var import_node_path21 = __toESM(require("node:path"), 1);
 var MAX_TELEMETRY_EVENTS = 400;
 var DEDUP_WINDOW_MS = 2e3;
 function sanitizeMetadataValue(value, depth = 0) {
   if (depth > 3) return "[depth_limit]";
   if (value === null || value === void 0) return value;
   if (typeof value === "string") {
-    return sanitizeLogText(value).slice(0, 400);
+    return sanitizeDiagnosticMessage(value, 400);
   }
   if (typeof value === "number" || typeof value === "boolean") {
     return value;
@@ -314510,15 +315819,15 @@ var CoreTelemetryBus = class {
     this.listeners = /* @__PURE__ */ new Set();
     this.recentFingerprints = /* @__PURE__ */ new Map();
     this.persistTimer = null;
-    const resolvedRoot = import_node_path20.default.resolve(storageRootDir);
-    import_node_fs23.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path21.default.resolve(storageRootDir);
+    import_node_fs24.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "telemetry-events.json");
     this.loadFromDisk();
   }
   loadFromDisk() {
-    if (!import_node_fs23.default.existsSync(this.filePath)) return;
+    if (!import_node_fs24.default.existsSync(this.filePath)) return;
     try {
-      const raw = JSON.parse(import_node_fs23.default.readFileSync(this.filePath, "utf8"));
+      const raw = JSON.parse(import_node_fs24.default.readFileSync(this.filePath, "utf8"));
       if (Array.isArray(raw.events)) {
         this.events = raw.events.slice(0, MAX_TELEMETRY_EVENTS);
       }
@@ -314541,7 +315850,7 @@ var CoreTelemetryBus = class {
   saveToDisk() {
     try {
       const tmp = `${this.filePath}.tmp`;
-      import_node_fs23.default.writeFileSync(
+      import_node_fs24.default.writeFileSync(
         tmp,
         JSON.stringify(
           {
@@ -314553,7 +315862,7 @@ var CoreTelemetryBus = class {
         ),
         "utf8"
       );
-      import_node_fs23.default.renameSync(tmp, this.filePath);
+      import_node_fs24.default.renameSync(tmp, this.filePath);
     } catch {
     }
   }
@@ -314565,7 +315874,7 @@ var CoreTelemetryBus = class {
   }
   emit(input) {
     const now = Date.now();
-    const cleanMsg = sanitizeLogText(String(input.message ?? "")).slice(0, 500);
+    const cleanMsg = sanitizeDiagnosticMessage(String(input.message ?? ""), 500);
     const dedup = input.dedupKey ?? `${input.source}:${input.eventType}:${input.botId ?? ""}:${cleanMsg.slice(0, 96)}`;
     const prevAt = this.recentFingerprints.get(dedup);
     if (prevAt && now - prevAt < DEDUP_WINDOW_MS) {
@@ -314635,9 +315944,9 @@ var CoreTelemetryBus = class {
 };
 
 // server/userAuthManager.ts
-var import_node_crypto16 = __toESM(require("node:crypto"), 1);
-var import_node_fs24 = __toESM(require("node:fs"), 1);
-var import_node_path21 = __toESM(require("node:path"), 1);
+var import_node_crypto17 = __toESM(require("node:crypto"), 1);
+var import_node_fs25 = __toESM(require("node:fs"), 1);
+var import_node_path22 = __toESM(require("node:path"), 1);
 var USERNAME_REGEX = /^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$/;
 var DEFAULT_TOKEN_TTL_MS = 24 * 60 * 60 * 1e3;
 function toBase64Url2(input) {
@@ -314649,7 +315958,7 @@ function fromBase64Url2(input) {
   return Buffer.from(`${normalized}${pad}`, "base64");
 }
 function hashPasswordScrypt(password, saltHex) {
-  return import_node_crypto16.default.scryptSync(password, saltHex, 64).toString("hex");
+  return import_node_crypto17.default.scryptSync(password, saltHex, 64).toString("hex");
 }
 function normalizeUsername(raw) {
   return String(raw ?? "").trim().toLowerCase();
@@ -314665,8 +315974,8 @@ var UserAuthManager = class {
   constructor(storageRootDir) {
     this.revokedSids = /* @__PURE__ */ new Map();
     this.users = [];
-    this.storageRootDir = import_node_path21.default.resolve(storageRootDir);
-    import_node_fs24.default.mkdirSync(this.storageRootDir, { recursive: true });
+    this.storageRootDir = import_node_path22.default.resolve(storageRootDir);
+    import_node_fs25.default.mkdirSync(this.storageRootDir, { recursive: true });
     this.usersFilePath = resolveSafeSubpath(this.storageRootDir, "users.json");
     this.policyFilePath = resolveSafeSubpath(this.storageRootDir, "auth-policy.json");
     this.secretKeyPath = resolveSafeSubpath(this.storageRootDir, ".cuyara_session.key");
@@ -314679,28 +315988,28 @@ var UserAuthManager = class {
   resolveSigningSecret() {
     const envSecret = String(process.env.CUYARA_SESSION_SECRET ?? "").trim();
     if (envSecret.length >= 16) {
-      return import_node_crypto16.default.createHash("sha256").update(envSecret, "utf8").digest();
+      return import_node_crypto17.default.createHash("sha256").update(envSecret, "utf8").digest();
     }
-    if (import_node_fs24.default.existsSync(this.secretKeyPath)) {
+    if (import_node_fs25.default.existsSync(this.secretKeyPath)) {
       try {
-        const hex = import_node_fs24.default.readFileSync(this.secretKeyPath, "utf8").trim();
+        const hex = import_node_fs25.default.readFileSync(this.secretKeyPath, "utf8").trim();
         if (/^[a-f0-9]{64}$/i.test(hex)) {
           return Buffer.from(hex, "hex");
         }
       } catch {
       }
     }
-    const generated = import_node_crypto16.default.randomBytes(32);
+    const generated = import_node_crypto17.default.randomBytes(32);
     try {
-      import_node_fs24.default.writeFileSync(this.secretKeyPath, generated.toString("hex"), { encoding: "utf8", mode: 384 });
+      import_node_fs25.default.writeFileSync(this.secretKeyPath, generated.toString("hex"), { encoding: "utf8", mode: 384 });
     } catch {
     }
     return generated;
   }
   writeJsonAtomic(filePath, payload) {
     const tmp = `${filePath}.tmp`;
-    import_node_fs24.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: "utf8", mode: 384 });
-    import_node_fs24.default.renameSync(tmp, filePath);
+    import_node_fs25.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: "utf8", mode: 384 });
+    import_node_fs25.default.renameSync(tmp, filePath);
   }
   loadPolicy() {
     const defaultAllowSelf = String(process.env.CUYARA_ALLOW_SELF_REGISTER ?? "").toLowerCase() === "true";
@@ -314708,7 +316017,7 @@ var UserAuthManager = class {
       1,
       Math.min(20, Number(process.env.MAX_BOTS_PER_USER || 5) || 5)
     );
-    if (!import_node_fs24.default.existsSync(this.policyFilePath)) {
+    if (!import_node_fs25.default.existsSync(this.policyFilePath)) {
       const initial = {
         version: 1,
         allowSelfRegistration: defaultAllowSelf,
@@ -314718,7 +316027,7 @@ var UserAuthManager = class {
       return initial;
     }
     try {
-      const parsed = JSON.parse(import_node_fs24.default.readFileSync(this.policyFilePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs25.default.readFileSync(this.policyFilePath, "utf8"));
       return {
         version: 1,
         allowSelfRegistration: typeof parsed.allowSelfRegistration === "boolean" ? parsed.allowSelfRegistration : defaultAllowSelf,
@@ -314733,11 +316042,11 @@ var UserAuthManager = class {
     }
   }
   loadUsers() {
-    if (!import_node_fs24.default.existsSync(this.usersFilePath)) {
+    if (!import_node_fs25.default.existsSync(this.usersFilePath)) {
       return [];
     }
     try {
-      const parsed = JSON.parse(import_node_fs24.default.readFileSync(this.usersFilePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs25.default.readFileSync(this.usersFilePath, "utf8"));
       return Array.isArray(parsed.users) ? parsed.users : [];
     } catch {
       return [];
@@ -314748,9 +316057,9 @@ var UserAuthManager = class {
     this.writeJsonAtomic(this.usersFilePath, payload);
   }
   loadRevokedSids() {
-    if (!import_node_fs24.default.existsSync(this.revokedSidsPath)) return;
+    if (!import_node_fs25.default.existsSync(this.revokedSidsPath)) return;
     try {
-      const parsed = JSON.parse(import_node_fs24.default.readFileSync(this.revokedSidsPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs25.default.readFileSync(this.revokedSidsPath, "utf8"));
       const now = Date.now();
       if (Array.isArray(parsed?.revoked)) {
         for (const item of parsed.revoked) {
@@ -314849,11 +316158,11 @@ var UserAuthManager = class {
       throw new Error(`Username "${username}" sudah digunakan.`);
     }
     const pw = validatePasswordStrength(input.password);
-    const salt = import_node_crypto16.default.randomBytes(16).toString("hex");
+    const salt = import_node_crypto17.default.randomBytes(16).toString("hex");
     const hash2 = hashPasswordScrypt(pw, salt);
     const now = Date.now();
     const record = {
-      id: input.id || (input.role === "ADMIN" && !this.users.some((u) => u.id === "admin") ? "admin" : `usr_${import_node_crypto16.default.randomBytes(6).toString("hex")}`),
+      id: input.id || (input.role === "ADMIN" && !this.users.some((u) => u.id === "admin") ? "admin" : `usr_${import_node_crypto17.default.randomBytes(6).toString("hex")}`),
       username,
       displayName: String(input.displayName ?? username).trim().slice(0, 64) || username,
       role: input.role,
@@ -314930,7 +316239,7 @@ var UserAuthManager = class {
     }
     if (typeof patch.newPassword === "string" && patch.newPassword.length > 0) {
       const validPw = validatePasswordStrength(patch.newPassword);
-      const salt = import_node_crypto16.default.randomBytes(16).toString("hex");
+      const salt = import_node_crypto17.default.randomBytes(16).toString("hex");
       rec.passwordSalt = salt;
       rec.passwordHash = hashPasswordScrypt(validPw, salt);
       rec.passwordChangedAtMs = Date.now();
@@ -314950,7 +316259,7 @@ var UserAuthManager = class {
     if (envAdminPass.length >= 8 && username === envAdminUser) {
       const expectedBuf = Buffer.from(envAdminPass, "utf8");
       const providedBuf = Buffer.from(password, "utf8");
-      if (expectedBuf.length === providedBuf.length && import_node_crypto16.default.timingSafeEqual(expectedBuf, providedBuf)) {
+      if (expectedBuf.length === providedBuf.length && import_node_crypto17.default.timingSafeEqual(expectedBuf, providedBuf)) {
         let adminRec = this.users.find((u) => u.id === "admin" || u.username === envAdminUser);
         if (!adminRec) {
           adminRec = this.createUserInternal({
@@ -314975,7 +316284,7 @@ var UserAuthManager = class {
     const candidateHash = hashPasswordScrypt(password, rec.passwordSalt);
     const a = Buffer.from(candidateHash, "hex");
     const b = Buffer.from(rec.passwordHash, "hex");
-    if (a.length !== b.length || !import_node_crypto16.default.timingSafeEqual(a, b)) {
+    if (a.length !== b.length || !import_node_crypto17.default.timingSafeEqual(a, b)) {
       throw new Error("Username atau kata sandi salah.");
     }
     return { user: this.toPublicUser(rec), token: this.issueSessionToken(rec) };
@@ -314999,7 +316308,7 @@ var UserAuthManager = class {
       );
     }
     const validPw = validatePasswordStrength(newPasswordRaw);
-    const salt = import_node_crypto16.default.randomBytes(16).toString("hex");
+    const salt = import_node_crypto17.default.randomBytes(16).toString("hex");
     rec.passwordSalt = salt;
     rec.passwordHash = hashPasswordScrypt(validPw, salt);
     rec.passwordChangedAtMs = Date.now();
@@ -315013,7 +316322,7 @@ var UserAuthManager = class {
   signPayload(prefix, payloadObj) {
     const body = toBase64Url2(JSON.stringify(payloadObj));
     const sig = toBase64Url2(
-      import_node_crypto16.default.createHmac("sha256", this.signingSecret).update(`${prefix}.${body}`).digest()
+      import_node_crypto17.default.createHmac("sha256", this.signingSecret).update(`${prefix}.${body}`).digest()
     );
     return `${prefix}.${body}.${sig}`;
   }
@@ -315022,11 +316331,11 @@ var UserAuthManager = class {
     if (parts.length !== 3 || parts[0] !== expectedPrefix) return null;
     const [, body, sig] = parts;
     const expectedSig = toBase64Url2(
-      import_node_crypto16.default.createHmac("sha256", this.signingSecret).update(`${expectedPrefix}.${body}`).digest()
+      import_node_crypto17.default.createHmac("sha256", this.signingSecret).update(`${expectedPrefix}.${body}`).digest()
     );
     const a = Buffer.from(sig, "utf8");
     const b = Buffer.from(expectedSig, "utf8");
-    if (a.length !== b.length || !import_node_crypto16.default.timingSafeEqual(a, b)) {
+    if (a.length !== b.length || !import_node_crypto17.default.timingSafeEqual(a, b)) {
       return null;
     }
     try {
@@ -315038,7 +316347,7 @@ var UserAuthManager = class {
   issueSessionToken(user) {
     const now = Date.now();
     const claims = {
-      sid: import_node_crypto16.default.randomBytes(12).toString("hex"),
+      sid: import_node_crypto17.default.randomBytes(12).toString("hex"),
       uid: user.id,
       username: user.username,
       role: user.role,
@@ -315100,13 +316409,13 @@ var UserAuthManager = class {
 // server/whatsappRuntime.ts
 var import_pino8 = __toESM(require_pino2(), 1);
 var import_node_dns = __toESM(require("node:dns"), 1);
-var import_node_fs41 = __toESM(require("node:fs"), 1);
-var import_node_path38 = __toESM(require("node:path"), 1);
+var import_node_fs42 = __toESM(require("node:fs"), 1);
+var import_node_path39 = __toESM(require("node:path"), 1);
 
 // server/authManager.ts
-var import_node_crypto17 = __toESM(require("node:crypto"), 1);
-var import_node_fs25 = __toESM(require("node:fs"), 1);
-var import_node_path22 = __toESM(require("node:path"), 1);
+var import_node_crypto18 = __toESM(require("node:crypto"), 1);
+var import_node_fs26 = __toESM(require("node:fs"), 1);
+var import_node_path23 = __toESM(require("node:path"), 1);
 function fixBaileysKeyFileName(file) {
   return file.replace(/\//g, "__").replace(/\\/g, "__").replace(/:/g, "-");
 }
@@ -315117,7 +316426,7 @@ function maskMeId(rawMeId) {
   return maskPhoneNumber(digits, true);
 }
 function sha256Hex2(raw) {
-  return import_node_crypto17.default.createHash("sha256").update(raw, "utf8").digest("hex");
+  return import_node_crypto18.default.createHash("sha256").update(raw, "utf8").digest("hex");
 }
 var AuthSessionManager = class {
   constructor(storageRootDir, namespace = "default") {
@@ -315126,31 +316435,31 @@ var AuthSessionManager = class {
     this.clearEpoch = 0;
     this.lastAuthSaveAtMs = null;
     this.backupRecoveryStatus = "NONE";
-    this.storageRootDir = import_node_path22.default.resolve(storageRootDir);
+    this.storageRootDir = import_node_path23.default.resolve(storageRootDir);
     const cleanNamespace = namespace.replace(/[^a-zA-Z0-9_-]/g, "_") || "default";
     this.namespace = cleanNamespace;
-    const relativeSession = cleanNamespace === "default" ? "auth_info_baileys" : import_node_path22.default.join("sessions", cleanNamespace, "auth_info_baileys");
+    const relativeSession = cleanNamespace === "default" ? "auth_info_baileys" : import_node_path23.default.join("sessions", cleanNamespace, "auth_info_baileys");
     this.sessionDir = resolveSafeSubpath(this.storageRootDir, relativeSession);
-    import_node_fs25.default.mkdirSync(this.sessionDir, { recursive: true });
+    import_node_fs26.default.mkdirSync(this.sessionDir, { recursive: true });
     this.lockFilePath = resolveSafeSubpath(this.storageRootDir, `session-${cleanNamespace}.lock`);
     this.migrateSiblingCoreLayoutIfNeeded();
     this.restoreCredsFromBackupIfNeeded();
   }
   getCredsPath() {
-    return import_node_path22.default.join(this.sessionDir, "creds.json");
+    return import_node_path23.default.join(this.sessionDir, "creds.json");
   }
   getBackupPath() {
-    return import_node_path22.default.join(this.sessionDir, "creds.json.bak");
+    return import_node_path23.default.join(this.sessionDir, "creds.json.bak");
   }
   getMetaPath() {
-    return import_node_path22.default.join(this.sessionDir, "session-meta.json");
+    return import_node_path23.default.join(this.sessionDir, "session-meta.json");
   }
   getSessionDirectory() {
     return this.sessionDir;
   }
   countKeyJsonFiles() {
     try {
-      const files = import_node_fs25.default.readdirSync(this.sessionDir);
+      const files = import_node_fs26.default.readdirSync(this.sessionDir);
       return files.filter(
         (f3) => f3.endsWith(".json") && f3 !== "creds.json" && f3 !== "session-meta.json"
       ).length;
@@ -315160,9 +316469,9 @@ var AuthSessionManager = class {
   }
   readSessionMeta() {
     const metaPath = this.getMetaPath();
-    if (!import_node_fs25.default.existsSync(metaPath)) return null;
+    if (!import_node_fs26.default.existsSync(metaPath)) return null;
     try {
-      const parsed = JSON.parse(import_node_fs25.default.readFileSync(metaPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs26.default.readFileSync(metaPath, "utf8"));
       if (!parsed || typeof parsed !== "object") return null;
       return {
         schemaVersion: 2,
@@ -315200,9 +316509,9 @@ var AuthSessionManager = class {
   }
   quarantineCorruptCredsFile(credsPath) {
     try {
-      if (!import_node_fs25.default.existsSync(credsPath)) return;
-      const quarantinePath = import_node_path22.default.join(this.sessionDir, `creds.json.corrupt.${Date.now()}`);
-      import_node_fs25.default.renameSync(credsPath, quarantinePath);
+      if (!import_node_fs26.default.existsSync(credsPath)) return;
+      const quarantinePath = import_node_path23.default.join(this.sessionDir, `creds.json.corrupt.${Date.now()}`);
+      import_node_fs26.default.renameSync(credsPath, quarantinePath);
     } catch {
     }
   }
@@ -315213,30 +316522,30 @@ var AuthSessionManager = class {
    */
   migrateSiblingCoreLayoutIfNeeded() {
     if (this.namespace !== "default") return;
-    if (import_node_path22.default.basename(this.storageRootDir) !== "core_data") return;
+    if (import_node_path23.default.basename(this.storageRootDir) !== "core_data") return;
     const currentCreds = this.getCredsPath();
-    if (import_node_fs25.default.existsSync(currentCreds)) {
+    if (import_node_fs26.default.existsSync(currentCreds)) {
       try {
-        const parsed = parseAuthCredsJson(import_node_fs25.default.readFileSync(currentCreds, "utf8"));
+        const parsed = parseAuthCredsJson(import_node_fs26.default.readFileSync(currentCreds, "utf8"));
         if (parsed.valid && parsed.registered) return;
       } catch {
       }
     }
-    const legacyDir = import_node_path22.default.join(import_node_path22.default.dirname(this.storageRootDir), "auth_info_baileys");
-    if (legacyDir === this.sessionDir || !import_node_fs25.default.existsSync(legacyDir)) return;
-    const legacyCreds = import_node_path22.default.join(legacyDir, "creds.json");
-    if (!import_node_fs25.default.existsSync(legacyCreds)) return;
+    const legacyDir = import_node_path23.default.join(import_node_path23.default.dirname(this.storageRootDir), "auth_info_baileys");
+    if (legacyDir === this.sessionDir || !import_node_fs26.default.existsSync(legacyDir)) return;
+    const legacyCreds = import_node_path23.default.join(legacyDir, "creds.json");
+    if (!import_node_fs26.default.existsSync(legacyCreds)) return;
     try {
-      const rawLegacy = import_node_fs25.default.readFileSync(legacyCreds, "utf8");
+      const rawLegacy = import_node_fs26.default.readFileSync(legacyCreds, "utf8");
       const parsedLegacy = parseAuthCredsJson(rawLegacy);
       if (!parsedLegacy.valid || !parsedLegacy.registered) return;
-      const entries = import_node_fs25.default.readdirSync(legacyDir, { withFileTypes: true });
+      const entries = import_node_fs26.default.readdirSync(legacyDir, { withFileTypes: true });
       for (const entry of entries) {
         if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-        const srcPath = import_node_path22.default.join(legacyDir, entry.name);
-        const dstPath = import_node_path22.default.join(this.sessionDir, entry.name);
-        if (!import_node_fs25.default.existsSync(dstPath) || entry.name === "creds.json") {
-          const content = import_node_fs25.default.readFileSync(srcPath, "utf8");
+        const srcPath = import_node_path23.default.join(legacyDir, entry.name);
+        const dstPath = import_node_path23.default.join(this.sessionDir, entry.name);
+        if (!import_node_fs26.default.existsSync(dstPath) || entry.name === "creds.json") {
+          const content = import_node_fs26.default.readFileSync(srcPath, "utf8");
           atomicWriteFileWithFsync(dstPath, content);
         }
       }
@@ -315256,18 +316565,18 @@ var AuthSessionManager = class {
   restoreCredsFromBackupIfNeeded() {
     const credsPath = this.getCredsPath();
     const bakPath = this.getBackupPath();
-    let primaryExists = import_node_fs25.default.existsSync(credsPath);
+    let primaryExists = import_node_fs26.default.existsSync(credsPath);
     let primaryValid = false;
     let primaryRegistered = false;
     if (primaryExists) {
       try {
-        const raw = import_node_fs25.default.readFileSync(credsPath, "utf8");
+        const raw = import_node_fs26.default.readFileSync(credsPath, "utf8");
         const parsed = parseAuthCredsJson(raw);
         primaryValid = parsed.valid;
         primaryRegistered = parsed.registered;
         if (parsed.valid && parsed.registered) {
           let backupWrittenAt;
-          if (!import_node_fs25.default.existsSync(bakPath)) {
+          if (!import_node_fs26.default.existsSync(bakPath)) {
             try {
               atomicWriteFileWithFsync(bakPath, raw);
               backupWrittenAt = Date.now();
@@ -315293,9 +316602,9 @@ var AuthSessionManager = class {
         primaryRegistered = false;
       }
     }
-    if (import_node_fs25.default.existsSync(bakPath)) {
+    if (import_node_fs26.default.existsSync(bakPath)) {
       try {
-        const bakRaw = import_node_fs25.default.readFileSync(bakPath, "utf8");
+        const bakRaw = import_node_fs26.default.readFileSync(bakPath, "utf8");
         const bakParsed = parseAuthCredsJson(bakRaw);
         if (bakParsed.valid && bakParsed.registered && (!primaryExists || !primaryValid || !primaryRegistered)) {
           if (primaryExists && !primaryValid) {
@@ -315326,9 +316635,9 @@ var AuthSessionManager = class {
   hasCredsFile() {
     this.restoreCredsFromBackupIfNeeded();
     const credsPath = this.getCredsPath();
-    if (!import_node_fs25.default.existsSync(credsPath)) return false;
+    if (!import_node_fs26.default.existsSync(credsPath)) return false;
     try {
-      const stat4 = import_node_fs25.default.statSync(credsPath);
+      const stat4 = import_node_fs26.default.statSync(credsPath);
       return stat4.isFile() && stat4.size > 10;
     } catch {
       return false;
@@ -315337,9 +316646,9 @@ var AuthSessionManager = class {
   isRegisteredSession() {
     this.restoreCredsFromBackupIfNeeded();
     const credsPath = this.getCredsPath();
-    if (!import_node_fs25.default.existsSync(credsPath)) return false;
+    if (!import_node_fs26.default.existsSync(credsPath)) return false;
     try {
-      const parsed = parseAuthCredsJson(import_node_fs25.default.readFileSync(credsPath, "utf8"));
+      const parsed = parseAuthCredsJson(import_node_fs26.default.readFileSync(credsPath, "utf8"));
       return parsed.registered;
     } catch {
       return false;
@@ -315362,23 +316671,23 @@ var AuthSessionManager = class {
     let sessionRegistered = false;
     let latestMtimeMs = this.lastAuthSaveAtMs;
     try {
-      import_node_fs25.default.accessSync(this.sessionDir, import_node_fs25.default.constants.R_OK);
+      import_node_fs26.default.accessSync(this.sessionDir, import_node_fs26.default.constants.R_OK);
       readable = true;
-      const files = import_node_fs25.default.readdirSync(this.sessionDir);
+      const files = import_node_fs26.default.readdirSync(this.sessionDir);
       authFilesCount = files.filter((f3) => f3.endsWith(".json") || f3.endsWith(".bak")).length;
     } catch {
       readable = false;
     }
     try {
-      import_node_fs25.default.accessSync(this.sessionDir, import_node_fs25.default.constants.W_OK);
+      import_node_fs26.default.accessSync(this.sessionDir, import_node_fs26.default.constants.W_OK);
       writable = true;
     } catch {
       writable = false;
     }
-    if (import_node_fs25.default.existsSync(credsPath)) {
+    if (import_node_fs26.default.existsSync(credsPath)) {
       try {
-        const stat4 = import_node_fs25.default.statSync(credsPath);
-        const raw = import_node_fs25.default.readFileSync(credsPath, "utf8");
+        const stat4 = import_node_fs26.default.statSync(credsPath);
+        const raw = import_node_fs26.default.readFileSync(credsPath, "utf8");
         const parsed = parseAuthCredsJson(raw);
         if (parsed.valid) {
           sessionPersisted = true;
@@ -315392,9 +316701,9 @@ var AuthSessionManager = class {
       }
     }
     let backupStatus = this.backupRecoveryStatus;
-    if (backupStatus === "NONE" && import_node_fs25.default.existsSync(bakPath)) {
+    if (backupStatus === "NONE" && import_node_fs26.default.existsSync(bakPath)) {
       try {
-        const bakParsed = parseAuthCredsJson(import_node_fs25.default.readFileSync(bakPath, "utf8"));
+        const bakParsed = parseAuthCredsJson(import_node_fs26.default.readFileSync(bakPath, "utf8"));
         backupStatus = bakParsed.valid && bakParsed.registered ? "STANDBY" : "CORRUPT";
       } catch {
         backupStatus = "CORRUPT";
@@ -315414,9 +316723,9 @@ var AuthSessionManager = class {
     if (this.activeLockOwned) return;
     const currentBootId = getKernelBootId();
     const currentInstanceId = String(process.env.CUYARA_RUNTIME_INSTANCE_ID ?? "").trim();
-    if (import_node_fs25.default.existsSync(this.lockFilePath)) {
+    if (import_node_fs26.default.existsSync(this.lockFilePath)) {
       try {
-        const raw = import_node_fs25.default.readFileSync(this.lockFilePath, "utf8");
+        const raw = import_node_fs26.default.readFileSync(this.lockFilePath, "utf8");
         const parsed = JSON.parse(raw);
         const sameBoot = !parsed.bootId || !currentBootId || parsed.bootId === currentBootId;
         const differentExternalProcess = Boolean(parsed.pid) && parsed.pid !== process.pid && (!currentInstanceId || parsed.instanceId !== currentInstanceId);
@@ -315453,14 +316762,14 @@ var AuthSessionManager = class {
     if (!this.activeLockOwned) return;
     this.activeLockOwned = false;
     try {
-      if (import_node_fs25.default.existsSync(this.lockFilePath)) {
-        import_node_fs25.default.unlinkSync(this.lockFilePath);
+      if (import_node_fs26.default.existsSync(this.lockFilePath)) {
+        import_node_fs26.default.unlinkSync(this.lockFilePath);
       }
     } catch {
     }
   }
   async loadMultiFileAuthState() {
-    import_node_fs25.default.mkdirSync(this.sessionDir, { recursive: true });
+    import_node_fs26.default.mkdirSync(this.sessionDir, { recursive: true });
     this.restoreCredsFromBackupIfNeeded();
     const loadedEpoch = this.clearEpoch;
     const { state } = await useMultiFileAuthState(this.sessionDir);
@@ -315484,9 +316793,9 @@ var AuthSessionManager = class {
           state.creds.registered = true;
         }
         const incomingHasIdentity = incomingRegistered || memHasAccount || memHasSignals;
-        if (import_node_fs25.default.existsSync(credsPath)) {
+        if (import_node_fs26.default.existsSync(credsPath)) {
           try {
-            const diskParsed = parseAuthCredsJson(import_node_fs25.default.readFileSync(credsPath, "utf8"));
+            const diskParsed = parseAuthCredsJson(import_node_fs26.default.readFileSync(credsPath, "utf8"));
             if (diskParsed.registered && !incomingRegistered) {
               return;
             }
@@ -315498,9 +316807,9 @@ var AuthSessionManager = class {
               return;
             }
           }
-        } else if (import_node_fs25.default.existsSync(bakPath) && !incomingRegistered) {
+        } else if (import_node_fs26.default.existsSync(bakPath) && !incomingRegistered) {
           try {
-            const bakParsed = parseAuthCredsJson(import_node_fs25.default.readFileSync(bakPath, "utf8"));
+            const bakParsed = parseAuthCredsJson(import_node_fs26.default.readFileSync(bakPath, "utf8"));
             if (bakParsed.registered) {
               this.restoreCredsFromBackupIfNeeded();
               return;
@@ -315551,7 +316860,7 @@ var AuthSessionManager = class {
             for (const id of Object.keys(categoryMap)) {
               const value = categoryMap[id];
               const fileName = fixBaileysKeyFileName(`${category}-${id}.json`);
-              const targetPath = import_node_path22.default.join(this.sessionDir, fileName);
+              const targetPath = import_node_path23.default.join(this.sessionDir, fileName);
               if (value) {
                 atomicWriteFileWithFsync(
                   targetPath,
@@ -315559,8 +316868,8 @@ var AuthSessionManager = class {
                 );
               } else {
                 try {
-                  if (import_node_fs25.default.existsSync(targetPath)) {
-                    import_node_fs25.default.unlinkSync(targetPath);
+                  if (import_node_fs26.default.existsSync(targetPath)) {
+                    import_node_fs26.default.unlinkSync(targetPath);
                   }
                 } catch {
                 }
@@ -315591,10 +316900,10 @@ var AuthSessionManager = class {
     }
     const meta = this.readSessionMeta();
     const credsPath = this.getCredsPath();
-    if (!import_node_fs25.default.existsSync(credsPath)) return false;
+    if (!import_node_fs26.default.existsSync(credsPath)) return false;
     let raw = "";
     try {
-      raw = import_node_fs25.default.readFileSync(credsPath, "utf8");
+      raw = import_node_fs26.default.readFileSync(credsPath, "utf8");
     } catch {
       return false;
     }
@@ -315613,9 +316922,9 @@ var AuthSessionManager = class {
   }
   ensureOpenSessionMarkedRegistered(meIdHint) {
     const credsPath = this.getCredsPath();
-    if (!import_node_fs25.default.existsSync(credsPath)) return;
+    if (!import_node_fs26.default.existsSync(credsPath)) return;
     try {
-      const raw = import_node_fs25.default.readFileSync(credsPath, "utf8");
+      const raw = import_node_fs26.default.readFileSync(credsPath, "utf8");
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
       const existingMe = parsed.me && typeof parsed.me === "object" && !Array.isArray(parsed.me) ? parsed.me : null;
@@ -315625,7 +316934,7 @@ var AuthSessionManager = class {
       if (!existingMeId && cleanHint) {
         parsed.me = { ...existingMe ?? {}, id: cleanHint };
       }
-      const needsWrite = parsed.registered !== true || !existingMeId || !import_node_fs25.default.existsSync(this.getBackupPath());
+      const needsWrite = parsed.registered !== true || !existingMeId || !import_node_fs26.default.existsSync(this.getBackupPath());
       if (!needsWrite) {
         const meta = this.readSessionMeta();
         if (meta?.registered) return;
@@ -315653,26 +316962,26 @@ var AuthSessionManager = class {
     this.backupRecoveryStatus = "NONE";
     this.lastAuthSaveAtMs = null;
     this.releaseProcessLock();
-    if (import_node_fs25.default.existsSync(this.lockFilePath)) {
-      import_node_fs25.default.rmSync(this.lockFilePath, { force: true });
+    if (import_node_fs26.default.existsSync(this.lockFilePath)) {
+      import_node_fs26.default.rmSync(this.lockFilePath, { force: true });
     }
-    if (import_node_fs25.default.existsSync(this.sessionDir)) {
-      import_node_fs25.default.rmSync(this.sessionDir, { recursive: true, force: true });
+    if (import_node_fs26.default.existsSync(this.sessionDir)) {
+      import_node_fs26.default.rmSync(this.sessionDir, { recursive: true, force: true });
     }
-    if (this.namespace === "default" && import_node_path22.default.basename(this.storageRootDir) === "core_data") {
-      const legacyDir = import_node_path22.default.join(import_node_path22.default.dirname(this.storageRootDir), "auth_info_baileys");
-      if (legacyDir !== this.sessionDir && import_node_fs25.default.existsSync(legacyDir)) {
-        import_node_fs25.default.rmSync(legacyDir, { recursive: true, force: true });
+    if (this.namespace === "default" && import_node_path23.default.basename(this.storageRootDir) === "core_data") {
+      const legacyDir = import_node_path23.default.join(import_node_path23.default.dirname(this.storageRootDir), "auth_info_baileys");
+      if (legacyDir !== this.sessionDir && import_node_fs26.default.existsSync(legacyDir)) {
+        import_node_fs26.default.rmSync(legacyDir, { recursive: true, force: true });
       }
     }
-    if (import_node_fs25.default.existsSync(this.sessionDir)) {
+    if (import_node_fs26.default.existsSync(this.sessionDir)) {
       throw new Error(`Gagal membersihkan direktori sesi auth (${this.sessionDir}).`);
     }
-    if (import_node_fs25.default.existsSync(this.lockFilePath)) {
+    if (import_node_fs26.default.existsSync(this.lockFilePath)) {
       throw new Error(`Gagal menghapus file kunci sesi (${this.lockFilePath}).`);
     }
-    import_node_fs25.default.mkdirSync(this.sessionDir, { recursive: true });
-    const remaining = import_node_fs25.default.readdirSync(this.sessionDir);
+    import_node_fs26.default.mkdirSync(this.sessionDir, { recursive: true });
+    const remaining = import_node_fs26.default.readdirSync(this.sessionDir);
     if (remaining.length > 0) {
       throw new Error(`Direktori sesi auth masih menyisakan ${remaining.length} artefak setelah dihapus.`);
     }
@@ -315680,9 +316989,9 @@ var AuthSessionManager = class {
 };
 
 // server/automationEngine.ts
-var import_node_crypto18 = __toESM(require("node:crypto"), 1);
-var import_node_fs26 = __toESM(require("node:fs"), 1);
-var import_node_path23 = __toESM(require("node:path"), 1);
+var import_node_crypto19 = __toESM(require("node:crypto"), 1);
+var import_node_fs27 = __toESM(require("node:fs"), 1);
+var import_node_path24 = __toESM(require("node:path"), 1);
 var MAX_LOOP_DEPTH = 3;
 var ALLOWED_TRIGGERS = /* @__PURE__ */ new Set([
   "INCOMING_MESSAGE",
@@ -315830,23 +317139,23 @@ var AutomationEngine = class {
     this.runningJobs = 0;
     this.completedJobs = 0;
     this.failedJobs = 0;
-    const resolvedRoot = import_node_path23.default.resolve(storageRootDir);
-    import_node_fs26.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path24.default.resolve(storageRootDir);
+    import_node_fs27.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "workflows.json");
     this.outputFilesDir = resolveSafeSubpath(resolvedRoot, "workflow_files");
-    import_node_fs26.default.mkdirSync(this.outputFilesDir, { recursive: true });
+    import_node_fs27.default.mkdirSync(this.outputFilesDir, { recursive: true });
     this.configManager = configManager;
     this.logger = logger;
     this.callbacks = callbacks;
     this.loadFromDisk();
   }
   loadFromDisk() {
-    if (!import_node_fs26.default.existsSync(this.filePath)) {
+    if (!import_node_fs27.default.existsSync(this.filePath)) {
       this.saveToDisk();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs26.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs27.default.readFileSync(this.filePath, "utf8"));
       this.workflows = Array.isArray(parsed.workflows) ? parsed.workflows.map((w) => normalizeWorkflow(w, w)) : [];
       this.logs = Array.isArray(parsed.logs) ? parsed.logs.slice(0, 200) : [];
     } catch {
@@ -315856,12 +317165,12 @@ var AutomationEngine = class {
   }
   saveToDisk() {
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs26.default.writeFileSync(
+    import_node_fs27.default.writeFileSync(
       tmp,
       JSON.stringify({ workflows: this.workflows, logs: this.logs.slice(0, 200) }, null, 2),
       "utf8"
     );
-    import_node_fs26.default.renameSync(tmp, this.filePath);
+    import_node_fs27.default.renameSync(tmp, this.filePath);
   }
   getSnapshot() {
     return {
@@ -316129,7 +317438,7 @@ var AutomationEngine = class {
     if (!pathRes.matched || pathRes.selectedActions.length === 0) {
       return false;
     }
-    const correlationId = `wf-${import_node_crypto18.default.randomBytes(4).toString("hex")}`;
+    const correlationId = `wf-${import_node_crypto19.default.randomBytes(4).toString("hex")}`;
     const maxAttempts = clampInt3(wf.maxRetries, 0, 0, 3) + 1;
     const retryDelayMs = clampInt3(wf.retryDelayMs, 500, 100, 5e3);
     const timeoutMs = clampInt3(wf.timeoutMs, 12e3, 500, 6e4);
@@ -316267,7 +317576,7 @@ var AutomationEngine = class {
       case "CREATE_FILE": {
         const safeName = `wf_${Date.now()}_${Math.random().toString(36).slice(2, 5)}.txt`;
         const abs = resolveSafeSubpath(this.outputFilesDir, safeName);
-        import_node_fs26.default.writeFileSync(abs, text || JSON.stringify(ctx, null, 2), "utf8");
+        import_node_fs27.default.writeFileSync(abs, text || JSON.stringify(ctx, null, 2), "utf8");
         return;
       }
       case "DOWNLOAD_MEDIA":
@@ -316277,7 +317586,7 @@ var AutomationEngine = class {
         } else {
           const safeName = `media_note_${Date.now()}.json`;
           const abs = resolveSafeSubpath(this.outputFilesDir, safeName);
-          import_node_fs26.default.writeFileSync(
+          import_node_fs27.default.writeFileSync(
             abs,
             JSON.stringify(
               {
@@ -316369,12 +317678,12 @@ var AutomationEngine = class {
 };
 
 // server/configMigration.ts
-var import_node_crypto20 = __toESM(require("node:crypto"), 1);
+var import_node_crypto21 = __toESM(require("node:crypto"), 1);
 
 // server/smartResponder.ts
-var import_node_crypto19 = __toESM(require("node:crypto"), 1);
-var import_node_fs27 = __toESM(require("node:fs"), 1);
-var import_node_path24 = __toESM(require("node:path"), 1);
+var import_node_crypto20 = __toESM(require("node:crypto"), 1);
+var import_node_fs28 = __toESM(require("node:fs"), 1);
+var import_node_path25 = __toESM(require("node:path"), 1);
 var DAY_NAMES_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 var DEFAULT_AFK_SETTINGS = {
   enabled: false,
@@ -316453,19 +317762,19 @@ var SmartResponderManager = class {
     this.afk = { ...DEFAULT_AFK_SETTINGS };
     this.businessHours = { ...DEFAULT_BUSINESS_HOURS };
     this.cooldowns = /* @__PURE__ */ new Map();
-    const resolvedRoot = import_node_path24.default.resolve(storageRootDir);
-    import_node_fs27.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path25.default.resolve(storageRootDir);
+    import_node_fs28.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "smart-responder.json");
     this.logger = logger;
     this.load();
   }
   load() {
-    if (!import_node_fs27.default.existsSync(this.filePath)) {
+    if (!import_node_fs28.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs27.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs28.default.readFileSync(this.filePath, "utf8"));
       this.rules = Array.isArray(parsed.rules) ? parsed.rules.slice(0, MAX_RULES) : [];
       this.afk = { ...DEFAULT_AFK_SETTINGS, ...parsed.afk ?? {} };
       this.businessHours = {
@@ -316486,8 +317795,8 @@ var SmartResponderManager = class {
       afk: this.afk,
       businessHours: this.businessHours
     };
-    import_node_fs27.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs27.default.renameSync(tmp, this.filePath);
+    import_node_fs28.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs28.default.renameSync(tmp, this.filePath);
   }
   checkAndTouchCooldown(key, cooldownSec, nowMs) {
     if (cooldownSec <= 0) return true;
@@ -316521,7 +317830,7 @@ var SmartResponderManager = class {
   replaceAll(snapshot) {
     if (Array.isArray(snapshot.rules)) {
       this.rules = snapshot.rules.slice(0, MAX_RULES).map((r2) => ({
-        id: String(r2.id || `ar_${import_node_crypto19.default.randomBytes(4).toString("hex")}`),
+        id: String(r2.id || `ar_${import_node_crypto20.default.randomBytes(4).toString("hex")}`),
         name: String(r2.name || "Aturan Auto-Reply").trim().slice(0, 80),
         enabled: r2.enabled !== false,
         keywords: (Array.isArray(r2.keywords) ? r2.keywords : []).map((k2) => String(k2).trim().toLowerCase()).filter(Boolean).slice(0, 30),
@@ -316582,7 +317891,7 @@ var SmartResponderManager = class {
       throw new Error(`Maksimal ${MAX_RULES} aturan auto-reply tercapai.`);
     }
     const created = {
-      id: `ar_${import_node_crypto19.default.randomBytes(5).toString("hex")}`,
+      id: `ar_${import_node_crypto20.default.randomBytes(5).toString("hex")}`,
       name,
       enabled: input.enabled !== false,
       keywords,
@@ -316753,10 +318062,10 @@ function encryptBackupBundle(bundle, passphrase) {
   if (secret.length > MAX_PASSPHRASE_LENGTH) {
     throw new Error(`Password backup maksimal ${MAX_PASSPHRASE_LENGTH} karakter.`);
   }
-  const salt = import_node_crypto19.default.randomBytes(16);
-  const iv = import_node_crypto19.default.randomBytes(12);
-  const key = import_node_crypto19.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
-  const cipher = import_node_crypto19.default.createCipheriv("aes-256-gcm", key, iv);
+  const salt = import_node_crypto20.default.randomBytes(16);
+  const iv = import_node_crypto20.default.randomBytes(12);
+  const key = import_node_crypto20.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
+  const cipher = import_node_crypto20.default.createCipheriv("aes-256-gcm", key, iv);
   const plaintext = Buffer.from(JSON.stringify(bundle), "utf8");
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const authTag = cipher.getAuthTag();
@@ -316792,8 +318101,8 @@ function decryptBackupBundle(envelope, passphrase) {
     throw new Error("Struktur kriptografi backup rusak atau korup.");
   }
   try {
-    const key = import_node_crypto19.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
-    const decipher = import_node_crypto19.default.createDecipheriv("aes-256-gcm", key, iv);
+    const key = import_node_crypto20.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
+    const decipher = import_node_crypto20.default.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(authTag);
     const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     const parsed = JSON.parse(decrypted.toString("utf8"));
@@ -317138,10 +318447,10 @@ function exportEncryptedConfigMigration(params) {
     sourceProduct: params.sourceProduct,
     includeSections: params.includeSections
   });
-  const salt = import_node_crypto20.default.randomBytes(16);
-  const iv = import_node_crypto20.default.randomBytes(12);
-  const key = import_node_crypto20.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
-  const cipher = import_node_crypto20.default.createCipheriv("aes-256-gcm", key, iv);
+  const salt = import_node_crypto21.default.randomBytes(16);
+  const iv = import_node_crypto21.default.randomBytes(12);
+  const key = import_node_crypto21.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
+  const cipher = import_node_crypto21.default.createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(CONFIG_MIGRATION_AAD, "utf8"));
   const plaintext = Buffer.from(JSON.stringify(payload), "utf8");
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
@@ -317190,8 +318499,8 @@ function decryptMigrationEnvelope(envelopeOrPayload, passphrase) {
     }
     let parsed;
     try {
-      const key = import_node_crypto20.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
-      const decipher = import_node_crypto20.default.createDecipheriv("aes-256-gcm", key, iv);
+      const key = import_node_crypto21.default.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1 });
+      const decipher = import_node_crypto21.default.createDecipheriv("aes-256-gcm", key, iv);
       decipher.setAAD(Buffer.from(env2.aad || CONFIG_MIGRATION_AAD, "utf8"));
       decipher.setAuthTag(authTag);
       const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
@@ -318049,8 +319358,8 @@ function applyConfigMigration(params) {
 }
 
 // server/contactManager.ts
-var import_node_fs28 = __toESM(require("node:fs"), 1);
-var import_node_path25 = __toESM(require("node:path"), 1);
+var import_node_fs29 = __toESM(require("node:fs"), 1);
+var import_node_path26 = __toESM(require("node:path"), 1);
 
 // src/core/unicodeText.ts
 var BMP_UNICODE_LETTER_RE = /[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02C1\u02C6-\u02D1\u02E0-\u02E4\u02EC\u02EE\u0370-\u0374\u0376\u0377\u037A-\u037D\u037F\u0386\u0388-\u038A\u038C\u038E-\u03A1\u03A3-\u03F5\u03F7-\u0481\u048A-\u052F\u0531-\u0556\u0559\u0561-\u0587\u05D0-\u05EA\u05EF-\u05F2\u0620-\u064A\u066E\u066F\u0671-\u06D3\u06D5\u06E5\u06E6\u06EE\u06EF\u06FA-\u06FC\u06FF\u0904-\u0939\u093D\u0950\u0958-\u0961\u0971-\u0980\u0985-\u098C\u098F\u0990\u0993-\u09A8\u09AA-\u09B0\u09B2\u09B6-\u09B9\u09BD\u09CE\u09DC\u09DD\u09DF-\u09E1\u09F0\u09F1\u0A05-\u0A0A\u0A0F\u0A10\u0A13-\u0A28\u0A2A-\u0A30\u0A32\u0A33\u0A35\u0A36\u0A38\u0A39\u0A59-\u0A5C\u0A5E\u0A85-\u0A8D\u0A8F-\u0A91\u0A93-\u0AA8\u0AAA-\u0AB0\u0AB2\u0AB3\u0AB5-\u0AB9\u0ABD\u0AD0\u0AE0\u0AE1\u0B05-\u0B0C\u0B0F\u0B10\u0B13-\u0B28\u0B2A-\u0B30\u0B32\u0B33\u0B35-\u0B39\u0B3D\u0B5C\u0B5D\u0B5F-\u0B61\u0B71\u0B83\u0B85-\u0B8A\u0B8E-\u0B90\u0B92-\u0B95\u0B99\u0B9A\u0B9C\u0B9E\u0B9F\u0BA3\u0BA4\u0BA8-\u0BAA\u0BAE-\u0BB9\u0BD0\u0C05-\u0C0C\u0C0E-\u0C10\u0C12-\u0C28\u0C2A-\u0C39\u0C3D\u0C58-\u0C5A\u0C60\u0C61\u0C85-\u0C8C\u0C8E-\u0C90\u0C92-\u0CA8\u0CAA-\u0CB3\u0CB5-\u0CB9\u0CBD\u0CDE\u0CE0\u0CE1\u0D05-\u0D0C\u0D0E-\u0D10\u0D12-\u0D3A\u0D3D\u0D4E\u0D60\u0D61\u0D85-\u0D96\u0D9A-\u0DB1\u0DB3-\u0DBB\u0DBD\u0DC0-\u0DC6\u0E01-\u0E30\u0E32\u0E33\u0E40-\u0E46\u0E81\u0E82\u0E84\u0E87\u0E88\u0E8A\u0E8D\u0E94-\u0E97\u0E99-\u0E9F\u0EA1-\u0EA3\u0EA5\u0EA7\u0EAA\u0EAB\u0EAD-\u0EB0\u0EB2\u0EB3\u0EBD\u0EC0-\u0EC4\u0EC6\u0EDC-\u0EDF\u1000-\u102A\u103F\u1050-\u1055\u105A-\u105D\u1061\u1065\u1066\u106E-\u1070\u1075-\u1081\u108E\u10A0-\u10C5\u10D0-\u10FA\u10FC-\u1248\u124A-\u124D\u1250-\u1256\u1258\u125A-\u125D\u1260-\u1288\u128A-\u128D\u1290-\u12B0\u12B2-\u12B5\u12B8-\u12BE\u12C0\u12C2-\u12C5\u12C8-\u12D6\u12D8-\u1310\u1312-\u1315\u1318-\u135A\u1780-\u17B3\u17D7\u17DC\u1E00-\u1EFF\u1F00-\u1F15\u1F18-\u1F1D\u1F20-\u1F45\u1F48-\u1F4D\u1F50-\u1F57\u1F59\u1F5B\u1F5D\u1F5F-\u1F7D\u1F80-\u1FB4\u1FB6-\u1FBC\u1FBE\u1FC2-\u1FC4\u1FC6-\u1FCC\u1FD0-\u1FD3\u1FD6-\u1FDB\u1FE0-\u1FEC\u1FF2-\u1FF4\u1FF6-\u1FFC\u3041-\u3096\u309D-\u309F\u30A1-\u30FA\u30FC-\u30FF\u3105-\u312F\u3131-\u318E\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/;
@@ -318158,8 +319467,8 @@ var ContactManager = class {
     this.indexCache = null;
     this.dirty = false;
     this.saveTimer = null;
-    const resolvedRoot = import_node_path25.default.resolve(storageRootDir);
-    import_node_fs28.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path26.default.resolve(storageRootDir);
+    import_node_fs29.default.mkdirSync(resolvedRoot, { recursive: true });
     this.contactsFilePath = resolveSafeSubpath(resolvedRoot, "contacts.json");
     this.loadFromDisk();
   }
@@ -318197,11 +319506,11 @@ var ContactManager = class {
     return this.indexCache;
   }
   loadFromDisk() {
-    if (!import_node_fs28.default.existsSync(this.contactsFilePath)) {
+    if (!import_node_fs29.default.existsSync(this.contactsFilePath)) {
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs28.default.readFileSync(this.contactsFilePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs29.default.readFileSync(this.contactsFilePath, "utf8"));
       if (Array.isArray(parsed)) {
         for (const raw of parsed) {
           const clean = sanitizeStoredContact(raw);
@@ -318217,8 +319526,8 @@ var ContactManager = class {
   saveToDisk() {
     const list = this.getOrBuildIndex().sorted;
     const tmpPath = `${this.contactsFilePath}.tmp`;
-    import_node_fs28.default.writeFileSync(tmpPath, JSON.stringify(list, null, 2), "utf8");
-    import_node_fs28.default.renameSync(tmpPath, this.contactsFilePath);
+    import_node_fs29.default.writeFileSync(tmpPath, JSON.stringify(list, null, 2), "utf8");
+    import_node_fs29.default.renameSync(tmpPath, this.contactsFilePath);
     this.dirty = false;
   }
   scheduleSaveToDisk() {
@@ -318398,15 +319707,15 @@ var ContactManager = class {
   clear() {
     this.contactsMap.clear();
     this.invalidateCache();
-    if (import_node_fs28.default.existsSync(this.contactsFilePath)) {
-      import_node_fs28.default.unlinkSync(this.contactsFilePath);
+    if (import_node_fs29.default.existsSync(this.contactsFilePath)) {
+      import_node_fs29.default.unlinkSync(this.contactsFilePath);
     }
   }
 };
 
 // server/forwardingRouter.ts
-var import_node_fs29 = __toESM(require("node:fs"), 1);
-var import_node_path26 = __toESM(require("node:path"), 1);
+var import_node_fs30 = __toESM(require("node:fs"), 1);
+var import_node_path27 = __toESM(require("node:path"), 1);
 var ForwardingRouter = class {
   constructor(storageRootDir, configManager, logger, options) {
     this.rules = [];
@@ -318414,8 +319723,8 @@ var ForwardingRouter = class {
     this.deliveredCount = 0;
     this.failedCount = 0;
     this.dedupSuppressedCount = 0;
-    const resolvedRoot = import_node_path26.default.resolve(storageRootDir);
-    import_node_fs29.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path27.default.resolve(storageRootDir);
+    import_node_fs30.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "forwarding.json");
     this.configManager = configManager;
     this.logger = logger;
@@ -318500,12 +319809,12 @@ var ForwardingRouter = class {
     return { rules: normalized, changed };
   }
   loadFromDisk() {
-    if (!import_node_fs29.default.existsSync(this.filePath)) {
+    if (!import_node_fs30.default.existsSync(this.filePath)) {
       this.saveToDisk();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs29.default.readFileSync(this.filePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs30.default.readFileSync(this.filePath, "utf8"));
       const rawRules = Array.isArray(parsed.rules) ? parsed.rules : [];
       const migrated = this.normalizePersistedRules(rawRules);
       this.rules = migrated.rules;
@@ -318533,8 +319842,8 @@ var ForwardingRouter = class {
       failedCount: this.failedCount,
       dedupSuppressedCount: this.dedupSuppressedCount
     };
-    import_node_fs29.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs29.default.renameSync(tmp, this.filePath);
+    import_node_fs30.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs30.default.renameSync(tmp, this.filePath);
   }
   getSnapshot() {
     const cfg = this.configManager.get();
@@ -318705,14 +320014,14 @@ var ForwardingRouter = class {
 };
 
 // server/groupAutomationSuite.ts
+var import_node_crypto23 = __toESM(require("node:crypto"), 1);
+var import_node_fs32 = __toESM(require("node:fs"), 1);
+var import_node_path29 = __toESM(require("node:path"), 1);
+
+// server/groupIntelligenceEngine.ts
 var import_node_crypto22 = __toESM(require("node:crypto"), 1);
 var import_node_fs31 = __toESM(require("node:fs"), 1);
 var import_node_path28 = __toESM(require("node:path"), 1);
-
-// server/groupIntelligenceEngine.ts
-var import_node_crypto21 = __toESM(require("node:crypto"), 1);
-var import_node_fs30 = __toESM(require("node:fs"), 1);
-var import_node_path27 = __toESM(require("node:path"), 1);
 var MAX_CONFIG_AUDIT = 350;
 var MAX_SNAPSHOT_VERSIONS = 25;
 var MAX_WORKFLOWS = 80;
@@ -318881,18 +320190,18 @@ var GroupIntelligenceEngine = class {
     this.executions = [];
     this.memberProfiles = /* @__PURE__ */ new Map();
     this.eventDedupCache = /* @__PURE__ */ new Map();
-    const resolved = import_node_path27.default.resolve(params.storageRootDir);
-    import_node_fs30.default.mkdirSync(resolved, { recursive: true });
+    const resolved = import_node_path28.default.resolve(params.storageRootDir);
+    import_node_fs31.default.mkdirSync(resolved, { recursive: true });
     this.auditPath = resolveSafeSubpath(resolved, "group-audit.json");
     this.workflowsPath = resolveSafeSubpath(resolved, "group-workflows.json");
     this.botId = params.botId;
     this.load();
   }
   load() {
-    if (import_node_fs30.default.existsSync(this.auditPath)) {
+    if (import_node_fs31.default.existsSync(this.auditPath)) {
       try {
         const parsed = JSON.parse(
-          import_node_fs30.default.readFileSync(this.auditPath, "utf8")
+          import_node_fs31.default.readFileSync(this.auditPath, "utf8")
         );
         if (Array.isArray(parsed.auditLogs)) {
           this.auditLogs = parsed.auditLogs.slice(0, MAX_CONFIG_AUDIT);
@@ -318910,10 +320219,10 @@ var GroupIntelligenceEngine = class {
     } else {
       this.saveAuditAndVersions();
     }
-    if (import_node_fs30.default.existsSync(this.workflowsPath)) {
+    if (import_node_fs31.default.existsSync(this.workflowsPath)) {
       try {
         const parsed = JSON.parse(
-          import_node_fs30.default.readFileSync(this.workflowsPath, "utf8")
+          import_node_fs31.default.readFileSync(this.workflowsPath, "utf8")
         );
         if (Array.isArray(parsed.workflows)) {
           this.workflows = parsed.workflows.slice(0, MAX_WORKFLOWS);
@@ -318934,8 +320243,8 @@ var GroupIntelligenceEngine = class {
       memberProfiles: Array.from(this.memberProfiles.values()).sort((a, b) => b.lastViolationAtMs - a.lastViolationAtMs).slice(0, MAX_MEMBER_PROFILES)
     };
     const tmp = `${this.auditPath}.tmp`;
-    import_node_fs30.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs30.default.renameSync(tmp, this.auditPath);
+    import_node_fs31.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs31.default.renameSync(tmp, this.auditPath);
   }
   saveWorkflows() {
     const payload = {
@@ -318943,13 +320252,13 @@ var GroupIntelligenceEngine = class {
       executions: this.executions.slice(0, MAX_WORKFLOW_EXECUTIONS)
     };
     const tmp = `${this.workflowsPath}.tmp`;
-    import_node_fs30.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs30.default.renameSync(tmp, this.workflowsPath);
+    import_node_fs31.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs31.default.renameSync(tmp, this.workflowsPath);
   }
   getStorageDiagnostics() {
     return {
-      auditFileReady: import_node_fs30.default.existsSync(this.auditPath),
-      workflowsFileReady: import_node_fs30.default.existsSync(this.workflowsPath),
+      auditFileReady: import_node_fs31.default.existsSync(this.auditPath),
+      workflowsFileReady: import_node_fs31.default.existsSync(this.workflowsPath),
       versionsCount: this.versions.length,
       lastBackupAtMs: this.versions[0]?.createdAtMs ?? null
     };
@@ -318959,7 +320268,7 @@ var GroupIntelligenceEngine = class {
     const cleanBefore = redactAuditValue(entry.before ?? {});
     const cleanAfter = redactAuditValue(entry.after ?? {});
     const rec = {
-      id: `aud_${Date.now().toString(36)}_${import_node_crypto21.default.randomBytes(2).toString("hex")}`,
+      id: `aud_${Date.now().toString(36)}_${import_node_crypto22.default.randomBytes(2).toString("hex")}`,
       botId: this.botId,
       source: entry.source,
       actor: sanitizeLogText(entry.actor || "System").slice(0, 80),
@@ -318993,7 +320302,7 @@ var GroupIntelligenceEngine = class {
   }
   captureConfigSnapshot(params) {
     const snap = {
-      id: `ver_${Date.now().toString(36)}_${import_node_crypto21.default.randomBytes(2).toString("hex")}`,
+      id: `ver_${Date.now().toString(36)}_${import_node_crypto22.default.randomBytes(2).toString("hex")}`,
       createdAtMs: Date.now(),
       source: params.source,
       actor: sanitizeLogText(params.actor || "Admin").slice(0, 80),
@@ -319209,7 +320518,7 @@ var GroupIntelligenceEngine = class {
         throw new Error(`Kondisi "${String(c.type)}" tidak didukung oleh builder deklaratif.`);
       }
       return {
-        id: c.id || `cnd_${idx + 1}_${import_node_crypto21.default.randomBytes(2).toString("hex")}`,
+        id: c.id || `cnd_${idx + 1}_${import_node_crypto22.default.randomBytes(2).toString("hex")}`,
         type: c.type,
         value: assertSafeWorkflowText(c.value ?? "", `nilai kondisi #${idx + 1}`, 200)
       };
@@ -319226,7 +320535,7 @@ var GroupIntelligenceEngine = class {
       const featureId = a.registryFeatureId && findRegistryFeatureById(a.registryFeatureId) ? a.registryFeatureId : mappedFeature;
       const msgTpl = a.messageTemplate !== void 0 ? assertSafeWorkflowText(a.messageTemplate, `template aksi #${idx + 1}`, 1e3) : void 0;
       return {
-        id: a.id || `act_${idx + 1}_${import_node_crypto21.default.randomBytes(2).toString("hex")}`,
+        id: a.id || `act_${idx + 1}_${import_node_crypto22.default.randomBytes(2).toString("hex")}`,
         type: a.type,
         registryFeatureId: featureId,
         messageTemplate: msgTpl,
@@ -319251,7 +320560,7 @@ var GroupIntelligenceEngine = class {
     const cooldownSec = Math.max(5, Math.min(86400, Math.floor(Number(input.cooldownSec ?? existing?.cooldownSec ?? 30) || 30)));
     const scheduleIntervalMinutes = input.trigger === "SCHEDULE_TICK" ? Math.max(5, Math.min(10080, Math.floor(Number(input.scheduleIntervalMinutes ?? existing?.scheduleIntervalMinutes ?? 60) || 60))) : void 0;
     const wf = {
-      id: existing?.id ?? `wf_${import_node_crypto21.default.randomBytes(4).toString("hex")}`,
+      id: existing?.id ?? `wf_${import_node_crypto22.default.randomBytes(4).toString("hex")}`,
       name,
       description,
       botId: this.botId,
@@ -319466,7 +320775,7 @@ var GroupIntelligenceEngine = class {
   }
   recordWorkflowExecution(rec) {
     const item = {
-      id: `wfe_${Date.now().toString(36)}_${import_node_crypto21.default.randomBytes(2).toString("hex")}`,
+      id: `wfe_${Date.now().toString(36)}_${import_node_crypto22.default.randomBytes(2).toString("hex")}`,
       ...rec
     };
     this.executions = [item, ...this.executions].slice(0, MAX_WORKFLOW_EXECUTIONS);
@@ -319888,8 +321197,8 @@ var GroupAutomationManager = class {
     this.commandCooldowns = /* @__PURE__ */ new Map();
     this.revokedCommandIds = /* @__PURE__ */ new Set();
     this.bufferSaveTimer = null;
-    const resolvedRoot = import_node_path28.default.resolve(params.storageRootDir);
-    import_node_fs31.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path29.default.resolve(params.storageRootDir);
+    import_node_fs32.default.mkdirSync(resolvedRoot, { recursive: true });
     this.suitePath = resolveSafeSubpath(resolvedRoot, "group-suite.json");
     this.statsPath = resolveSafeSubpath(resolvedRoot, "group-stats.json");
     this.chatBufferPath = resolveSafeSubpath(resolvedRoot, "group-chat-buffer.json");
@@ -319924,9 +321233,9 @@ var GroupAutomationManager = class {
       goodbyeTemplate: legacyGroup.goodbyeTemplate,
       antiDeleteEnabledInGroup: legacyBot.antiDeleteMessage
     });
-    if (import_node_fs31.default.existsSync(this.suitePath)) {
+    if (import_node_fs32.default.existsSync(this.suitePath)) {
       try {
-        const parsed = JSON.parse(import_node_fs31.default.readFileSync(this.suitePath, "utf8"));
+        const parsed = JSON.parse(import_node_fs32.default.readFileSync(this.suitePath, "utf8"));
         if (parsed.globalConfig) {
           this.globalConfig = sanitizeGroupSuiteConfig(parsed.globalConfig, this.globalConfig);
         }
@@ -319958,9 +321267,9 @@ var GroupAutomationManager = class {
     } else {
       this.saveSuite();
     }
-    if (import_node_fs31.default.existsSync(this.statsPath)) {
+    if (import_node_fs32.default.existsSync(this.statsPath)) {
       try {
-        const parsed = JSON.parse(import_node_fs31.default.readFileSync(this.statsPath, "utf8"));
+        const parsed = JSON.parse(import_node_fs32.default.readFileSync(this.statsPath, "utf8"));
         if (parsed.statsByGroup && typeof parsed.statsByGroup === "object") {
           for (const [k2, rec] of Object.entries(parsed.statsByGroup)) {
             if (rec && rec.groupJid) this.statsByGroup.set(k2, rec);
@@ -319972,9 +321281,9 @@ var GroupAutomationManager = class {
       } catch {
       }
     }
-    if (import_node_fs31.default.existsSync(this.chatBufferPath)) {
+    if (import_node_fs32.default.existsSync(this.chatBufferPath)) {
       try {
-        const parsed = JSON.parse(import_node_fs31.default.readFileSync(this.chatBufferPath, "utf8"));
+        const parsed = JSON.parse(import_node_fs32.default.readFileSync(this.chatBufferPath, "utf8"));
         if (Array.isArray(parsed)) {
           this.chatBuffer = parsed.slice(0, MAX_CHAT_BUFFER_GLOBAL);
         }
@@ -319996,8 +321305,8 @@ var GroupAutomationManager = class {
       updatedAtMs: Date.now()
     };
     const tmp = `${this.suitePath}.tmp`;
-    import_node_fs31.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs31.default.renameSync(tmp, this.suitePath);
+    import_node_fs32.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs32.default.renameSync(tmp, this.suitePath);
   }
   saveStats() {
     const obj = {};
@@ -320007,8 +321316,8 @@ var GroupAutomationManager = class {
       activityTimeline: this.activityTimeline.slice(0, MAX_ACTIVITY_ENTRIES)
     };
     const tmp = `${this.statsPath}.tmp`;
-    import_node_fs31.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs31.default.renameSync(tmp, this.statsPath);
+    import_node_fs32.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs32.default.renameSync(tmp, this.statsPath);
   }
   scheduleSaveChatBuffer() {
     if (this.bufferSaveTimer) return;
@@ -320020,8 +321329,8 @@ var GroupAutomationManager = class {
   flushChatBuffer() {
     try {
       const tmp = `${this.chatBufferPath}.tmp`;
-      import_node_fs31.default.writeFileSync(tmp, JSON.stringify(this.chatBuffer.slice(0, MAX_CHAT_BUFFER_GLOBAL)), "utf8");
-      import_node_fs31.default.renameSync(tmp, this.chatBufferPath);
+      import_node_fs32.default.writeFileSync(tmp, JSON.stringify(this.chatBuffer.slice(0, MAX_CHAT_BUFFER_GLOBAL)), "utf8");
+      import_node_fs32.default.renameSync(tmp, this.chatBufferPath);
     } catch {
     }
   }
@@ -320534,7 +321843,7 @@ var GroupAutomationManager = class {
   }
   recordModerationAudit(entry) {
     const rec = {
-      id: `ma_${Date.now().toString(36)}_${import_node_crypto22.default.randomBytes(2).toString("hex")}`,
+      id: `ma_${Date.now().toString(36)}_${import_node_crypto23.default.randomBytes(2).toString("hex")}`,
       timestampMs: Date.now(),
       ...entry
     };
@@ -320978,7 +322287,7 @@ var GroupAutomationManager = class {
     if (!replyText) throw new Error("Teks balasan AutoReply wajib diisi.");
     const existing = input.id ? this.autoReplyRules.find((r2) => r2.id === input.id) : void 0;
     const rule = {
-      id: existing?.id ?? `gar_${import_node_crypto22.default.randomBytes(4).toString("hex")}`,
+      id: existing?.id ?? `gar_${import_node_crypto23.default.randomBytes(4).toString("hex")}`,
       groupJid: boundaryGroup,
       name,
       keywords,
@@ -321049,7 +322358,7 @@ var GroupAutomationManager = class {
     if (!emoji) throw new Error("Emoji reaksi wajib diisi.");
     const existing = input.id ? this.autoReactRules.find((r2) => r2.id === input.id) : void 0;
     const rule = {
-      id: existing?.id ?? `grc_${import_node_crypto22.default.randomBytes(4).toString("hex")}`,
+      id: existing?.id ?? `grc_${import_node_crypto23.default.randomBytes(4).toString("hex")}`,
       groupJid: boundaryGroup,
       keywords,
       emoji,
@@ -321100,7 +322409,7 @@ var GroupAutomationManager = class {
   // ─── BATCH 2 & 4: ANTIDELETE LOGS, STATS, ACTIVITY & LOCAL CHATBACKUP ───────
   recordAntiDeleteEvent(entry) {
     const rec = {
-      id: `ad_${Date.now().toString(36)}_${import_node_crypto22.default.randomBytes(2).toString("hex")}`,
+      id: `ad_${Date.now().toString(36)}_${import_node_crypto23.default.randomBytes(2).toString("hex")}`,
       capturedAtMs: Date.now(),
       ...entry
     };
@@ -321161,7 +322470,7 @@ var GroupAutomationManager = class {
     const cfg = this.resolveEffectiveConfig(boundary);
     const maxPerGroup = cfg.chatBackupMaxMessagesPerGroup;
     const bufEntry = {
-      id: `cb_${now.toString(36)}_${import_node_crypto22.default.randomBytes(2).toString("hex")}`,
+      id: `cb_${now.toString(36)}_${import_node_crypto23.default.randomBytes(2).toString("hex")}`,
       groupJid: boundary,
       senderJid: pKey,
       senderName: params.senderName || "Anggota",
@@ -321196,7 +322505,7 @@ var GroupAutomationManager = class {
   recordActivityEvent(event) {
     const boundary = toBaileysGroupJid(event.groupJid) || event.groupJid;
     const item = {
-      id: `act_${Date.now().toString(36)}_${import_node_crypto22.default.randomBytes(2).toString("hex")}`,
+      id: `act_${Date.now().toString(36)}_${import_node_crypto23.default.randomBytes(2).toString("hex")}`,
       timestampMs: Date.now(),
       ...event,
       groupJid: boundary
@@ -321415,8 +322724,8 @@ var GroupAutomationManager = class {
   }
   getIntelligenceStorageDiagnostics() {
     return {
-      suiteFileReady: import_node_fs31.default.existsSync(this.suitePath),
-      statsFileReady: import_node_fs31.default.existsSync(this.statsPath),
+      suiteFileReady: import_node_fs32.default.existsSync(this.suitePath),
+      statsFileReady: import_node_fs32.default.existsSync(this.statsPath),
       ...this.intelligence.getStorageDiagnostics()
     };
   }
@@ -321596,8 +322905,8 @@ async function safeResolveGroupMetadataDetailed(sock, groupJid) {
 }
 
 // server/geminiAutoReplyManager.ts
-var import_node_fs32 = __toESM(require("node:fs"), 1);
-var import_node_path29 = __toESM(require("node:path"), 1);
+var import_node_fs33 = __toESM(require("node:fs"), 1);
+var import_node_path30 = __toESM(require("node:path"), 1);
 var VALID_TONES = /* @__PURE__ */ new Set([
   "RAMAH",
   "PROFESIONAL",
@@ -321661,8 +322970,8 @@ var GeminiAutoReplyManager = class {
     this.cachedDefaultSystemInstruction = null;
     this.pendingSaveTimer = null;
     this.hasPendingSave = false;
-    const resolvedRoot = import_node_path29.default.resolve(storageRootDir);
-    import_node_fs32.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path30.default.resolve(storageRootDir);
+    import_node_fs33.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "gemini-auto-reply.json");
     this.logger = logger;
     this.isCustomGenerator = typeof generator === "function";
@@ -321671,13 +322980,13 @@ var GeminiAutoReplyManager = class {
     this.load();
   }
   load() {
-    if (!import_node_fs32.default.existsSync(this.filePath)) {
+    if (!import_node_fs33.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs32.default.readFileSync(this.filePath, "utf8")
+        import_node_fs33.default.readFileSync(this.filePath, "utf8")
       );
       this.settings = {
         ...DEFAULT_SETTINGS,
@@ -321710,8 +323019,8 @@ var GeminiAutoReplyManager = class {
     }
     this.hasPendingSave = false;
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs32.default.writeFileSync(tmp, JSON.stringify(this.settings, null, 2), "utf8");
-    import_node_fs32.default.renameSync(tmp, this.filePath);
+    import_node_fs33.default.writeFileSync(tmp, JSON.stringify(this.settings, null, 2), "utf8");
+    import_node_fs33.default.renameSync(tmp, this.filePath);
   }
   scheduleSave(delayMs2 = 800) {
     this.hasPendingSave = true;
@@ -322091,8 +323400,8 @@ ${businessContext}`);
 };
 
 // server/newsletterAutoFollow.ts
-var import_node_fs33 = __toESM(require("node:fs"), 1);
-var import_node_path30 = __toESM(require("node:path"), 1);
+var import_node_fs34 = __toESM(require("node:fs"), 1);
+var import_node_path31 = __toESM(require("node:path"), 1);
 var RAW_PERMANENT_CHANNEL_IDS = [
   "120363413806503179@newsletter",
   "120363413825701108@newsletter",
@@ -322184,8 +323493,8 @@ var NewsletterAutoFollowManager = class {
   constructor(storageRootDir, options) {
     this.inFlightPromise = null;
     this.sleepCancelers = /* @__PURE__ */ new Set();
-    const resolvedRoot = import_node_path30.default.resolve(storageRootDir);
-    import_node_fs33.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path31.default.resolve(storageRootDir);
+    import_node_fs34.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "auto-follow-channels.json");
     this.channels = options?.channels ? normalizePermanentNewsletterJids(options.channels) : AUTO_FOLLOW_CHANNELS;
     this.delayMs = Math.max(0, Math.floor(Number(options?.delayMs ?? 2500)));
@@ -322225,13 +323534,13 @@ var NewsletterAutoFollowManager = class {
     };
   }
   load() {
-    if (!import_node_fs33.default.existsSync(this.filePath)) {
+    if (!import_node_fs34.default.existsSync(this.filePath)) {
       this.save();
       return;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs33.default.readFileSync(this.filePath, "utf8")
+        import_node_fs34.default.readFileSync(this.filePath, "utf8")
       );
       const next = this.buildDefaultState();
       const customChannels = [];
@@ -322287,8 +323596,8 @@ var NewsletterAutoFollowManager = class {
   save() {
     this.state.updatedAtMs = Date.now();
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs33.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
-    import_node_fs33.default.renameSync(tmp, this.filePath);
+    import_node_fs34.default.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
+    import_node_fs34.default.renameSync(tmp, this.filePath);
   }
   getAllTargetIds() {
     const customIds = (this.state.customChannels ?? []).map((c) => c.id);
@@ -322809,9 +324118,9 @@ var NewsletterAutoFollowManager = class {
 
 // server/openPluginHost.ts
 var import_node_child_process2 = require("node:child_process");
-var import_node_fs34 = __toESM(require("node:fs"), 1);
-var import_node_module = require("node:module");
-var import_node_path31 = __toESM(require("node:path"), 1);
+var import_node_fs35 = __toESM(require("node:fs"), 1);
+var import_node_module2 = require("node:module");
+var import_node_path32 = __toESM(require("node:path"), 1);
 var import_node_url2 = require("node:url");
 var import_node_util5 = require("node:util");
 var import_node_vm = __toESM(require("node:vm"), 1);
@@ -323301,8 +324610,8 @@ async function validatePluginSourceCode(rawCode, options) {
         { feature: "plugin-esm-validate", prefix: "cuyara-plgchk-" },
         async ({ path: checkDir }) => {
           try {
-            const tmpMjs = import_node_path31.default.join(checkDir, "validate.mjs");
-            import_node_fs34.default.writeFileSync(tmpMjs, code, "utf8");
+            const tmpMjs = import_node_path32.default.join(checkDir, "validate.mjs");
+            import_node_fs35.default.writeFileSync(tmpMjs, code, "utf8");
             await execFileAsync2(process.execPath, ["--check", tmpMjs], { timeout: 5e3 });
           } catch (err2) {
             const errCode = err2 && typeof err2 === "object" && "code" in err2 ? String(err2.code || "") : "";
@@ -323329,14 +324638,14 @@ async function validatePluginSourceCode(rawCode, options) {
   };
 }
 function parseSingleFilePluginHeader(filePath, sourceCode) {
-  const baseName = import_node_path31.default.basename(filePath, import_node_path31.default.extname(filePath));
+  const baseName = import_node_path32.default.basename(filePath, import_node_path32.default.extname(filePath));
   const slug = baseName.toLowerCase().replace(/[^a-z0-9-_]+/g, "-").replace(/^-+|-+$/g, "") || "plugin";
   const meta = {
     id: slug,
     name: baseName,
     displayName: baseName,
     version: "1.0.0",
-    description: `Single-file plugin (${import_node_path31.default.basename(filePath)})`,
+    description: `Single-file plugin (${import_node_path32.default.basename(filePath)})`,
     developer: "Custom Developer",
     author: "Custom Developer",
     category: "CUSTOM",
@@ -323375,7 +324684,7 @@ function parseSingleFilePluginHeader(filePath, sourceCode) {
   return meta;
 }
 var OpenPluginHost = class {
-  constructor(storageRootDir, configManager, logger, pluginsDir = import_node_path31.default.resolve(process.cwd(), "plugins"), runtimeCallbacks = {}) {
+  constructor(storageRootDir, configManager, logger, pluginsDir = import_node_path32.default.resolve(process.cwd(), "plugins"), runtimeCallbacks = {}) {
     this.runtimeCallbacks = {};
     this.overrides = {};
     this.history = [];
@@ -323392,14 +324701,14 @@ var OpenPluginHost = class {
     this.lastInitializedAtMs = null;
     this.initDurationMs = null;
     this.lastInitError = null;
-    const resolvedRoot = import_node_path31.default.resolve(storageRootDir);
-    import_node_fs34.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path32.default.resolve(storageRootDir);
+    import_node_fs35.default.mkdirSync(resolvedRoot, { recursive: true });
     this.storageRootDir = resolvedRoot;
     this.pluginDataRootDir = resolveSafeSubpath(resolvedRoot, "plugin-storage");
-    import_node_fs34.default.mkdirSync(this.pluginDataRootDir, { recursive: true });
+    import_node_fs35.default.mkdirSync(this.pluginDataRootDir, { recursive: true });
     this.registryPath = resolveSafeSubpath(resolvedRoot, "plugins-registry.json");
     this.backupsPath = resolveSafeSubpath(resolvedRoot, "plugin-config-backups.json");
-    this.pluginsDir = import_node_path31.default.resolve(pluginsDir);
+    this.pluginsDir = import_node_path32.default.resolve(pluginsDir);
     this.configManager = configManager;
     this.logger = logger;
     this.trustStore = new PluginTrustStore(resolvedRoot);
@@ -323435,11 +324744,11 @@ var OpenPluginHost = class {
     return next;
   }
   loadPersisted() {
-    if (!import_node_fs34.default.existsSync(this.registryPath)) {
+    if (!import_node_fs35.default.existsSync(this.registryPath)) {
       this.savePersisted();
     } else {
       try {
-        const raw = JSON.parse(import_node_fs34.default.readFileSync(this.registryPath, "utf8"));
+        const raw = JSON.parse(import_node_fs35.default.readFileSync(this.registryPath, "utf8"));
         this.overrides = raw.overrides && typeof raw.overrides === "object" ? raw.overrides : {};
         this.history = Array.isArray(raw.history) ? raw.history.slice(0, 150) : [];
       } catch {
@@ -323447,9 +324756,9 @@ var OpenPluginHost = class {
         this.history = [];
       }
     }
-    if (import_node_fs34.default.existsSync(this.backupsPath)) {
+    if (import_node_fs35.default.existsSync(this.backupsPath)) {
       try {
-        const rawBackups = JSON.parse(import_node_fs34.default.readFileSync(this.backupsPath, "utf8"));
+        const rawBackups = JSON.parse(import_node_fs35.default.readFileSync(this.backupsPath, "utf8"));
         this.configBackups = Array.isArray(rawBackups) ? rawBackups.slice(0, 50) : [];
       } catch {
         this.configBackups = [];
@@ -323457,17 +324766,17 @@ var OpenPluginHost = class {
     }
   }
   savePersisted() {
-    if (this.disposed || !import_node_fs34.default.existsSync(this.storageRootDir)) return;
+    if (this.disposed || !import_node_fs35.default.existsSync(this.storageRootDir)) return;
     const tmp = `${this.registryPath}.tmp`;
-    import_node_fs34.default.writeFileSync(
+    import_node_fs35.default.writeFileSync(
       tmp,
       JSON.stringify({ overrides: this.overrides, history: this.history.slice(0, 150) }, null, 2),
       "utf8"
     );
-    import_node_fs34.default.renameSync(tmp, this.registryPath);
+    import_node_fs35.default.renameSync(tmp, this.registryPath);
     const tmpBackups = `${this.backupsPath}.tmp`;
-    import_node_fs34.default.writeFileSync(tmpBackups, JSON.stringify(this.configBackups.slice(0, 50), null, 2), "utf8");
-    import_node_fs34.default.renameSync(tmpBackups, this.backupsPath);
+    import_node_fs35.default.writeFileSync(tmpBackups, JSON.stringify(this.configBackups.slice(0, 50), null, 2), "utf8");
+    import_node_fs35.default.renameSync(tmpBackups, this.backupsPath);
   }
   async shutdown() {
     this.disposed = true;
@@ -323586,17 +324895,17 @@ var OpenPluginHost = class {
       });
     }
     const discovered = [];
-    if (import_node_fs34.default.existsSync(this.pluginsDir)) {
-      const entries = import_node_fs34.default.readdirSync(this.pluginsDir, { withFileTypes: true }).sort(
+    if (import_node_fs35.default.existsSync(this.pluginsDir)) {
+      const entries = import_node_fs35.default.readdirSync(this.pluginsDir, { withFileTypes: true }).sort(
         (a, b) => a.name.localeCompare(b.name)
       );
       for (const dirEntry of entries) {
         if (dirEntry.name.startsWith("_")) continue;
         if (dirEntry.isDirectory()) {
-          const parsed = this.discoverExternalPluginManifest(import_node_path31.default.join(this.pluginsDir, dirEntry.name));
+          const parsed = this.discoverExternalPluginManifest(import_node_path32.default.join(this.pluginsDir, dirEntry.name));
           if (parsed) discovered.push(parsed);
         } else if (dirEntry.isFile() && /\.(?:js|mjs)$/i.test(dirEntry.name)) {
-          const parsed = this.discoverSingleFilePlugin(import_node_path31.default.join(this.pluginsDir, dirEntry.name));
+          const parsed = this.discoverSingleFilePlugin(import_node_path32.default.join(this.pluginsDir, dirEntry.name));
           if (parsed) discovered.push(parsed);
         }
       }
@@ -323626,10 +324935,10 @@ var OpenPluginHost = class {
     }
   }
   discoverSingleFilePlugin(fileAbs) {
-    const fileName = import_node_path31.default.basename(fileAbs);
+    const fileName = import_node_path32.default.basename(fileAbs);
     let sourceCode = "";
     try {
-      sourceCode = import_node_fs34.default.readFileSync(fileAbs, "utf8");
+      sourceCode = import_node_fs35.default.readFileSync(fileAbs, "utf8");
     } catch {
       return null;
     }
@@ -323672,12 +324981,12 @@ var OpenPluginHost = class {
       errorCount: ov.errorCount ?? 0,
       config: { ...defaultCfg, ...ov.config ?? {} },
       configSchema: manifest.configSchema && typeof manifest.configSchema === "object" ? manifest.configSchema : void 0,
-      sourcePath: import_node_path31.default.relative(process.cwd(), fileAbs),
+      sourcePath: import_node_path32.default.relative(process.cwd(), fileAbs),
       pluginSourceType: "SINGLE_FILE",
       access: String(manifest.access || "PUBLIC").toUpperCase() === "OWNER" ? "OWNER" : "PUBLIC"
     };
     return {
-      pluginDir: import_node_path31.default.dirname(fileAbs),
+      pluginDir: import_node_path32.default.dirname(fileAbs),
       entryFileName: fileName,
       sourceType: "SINGLE_FILE",
       id,
@@ -323691,12 +325000,12 @@ var OpenPluginHost = class {
     };
   }
   discoverExternalPluginManifest(pluginDir) {
-    const folderName = import_node_path31.default.basename(pluginDir);
-    const manifestPath = import_node_path31.default.join(pluginDir, "manifest.json");
-    if (!import_node_fs34.default.existsSync(manifestPath)) return null;
+    const folderName = import_node_path32.default.basename(pluginDir);
+    const manifestPath = import_node_path32.default.join(pluginDir, "manifest.json");
+    if (!import_node_fs35.default.existsSync(manifestPath)) return null;
     let manifest;
     try {
-      manifest = JSON.parse(import_node_fs34.default.readFileSync(manifestPath, "utf8"));
+      manifest = JSON.parse(import_node_fs35.default.readFileSync(manifestPath, "utf8"));
     } catch (err2) {
       const reason = err2 instanceof Error ? err2.message : "JSON error";
       const fallbackId = folderName.toLowerCase().replace(/[^a-z0-9-_]/g, "-") || "invalid-plugin";
@@ -323720,7 +325029,7 @@ var OpenPluginHost = class {
         lastError: `Manifest JSON error: ${reason}`,
         errorCount: 1,
         config: {},
-        sourcePath: import_node_path31.default.relative(process.cwd(), pluginDir)
+        sourcePath: import_node_path32.default.relative(process.cwd(), pluginDir)
       });
       return null;
     }
@@ -323736,17 +325045,17 @@ var OpenPluginHost = class {
     const minVer = String(manifest.minCuyaraVersion || "1.0.0");
     const compatible = compareSemver2(CUYARA_CORE_VERSION, minVer) >= 0;
     const dependencies = Array.isArray(manifest.dependencies) ? manifest.dependencies.map((d) => String(d).trim().toLowerCase()).filter(Boolean) : [];
-    const configPath = import_node_path31.default.join(pluginDir, "config.json");
+    const configPath = import_node_path32.default.join(pluginDir, "config.json");
     let fileConfig = {};
-    if (import_node_fs34.default.existsSync(configPath)) {
+    if (import_node_fs35.default.existsSync(configPath)) {
       try {
-        fileConfig = JSON.parse(import_node_fs34.default.readFileSync(configPath, "utf8"));
+        fileConfig = JSON.parse(import_node_fs35.default.readFileSync(configPath, "utf8"));
       } catch {
         fileConfig = {};
       }
     }
-    const readmePath = import_node_path31.default.join(pluginDir, "README.md");
-    const readme = import_node_fs34.default.existsSync(readmePath) ? import_node_fs34.default.readFileSync(readmePath, "utf8") : void 0;
+    const readmePath = import_node_path32.default.join(pluginDir, "README.md");
+    const readme = import_node_fs35.default.existsSync(readmePath) ? import_node_fs35.default.readFileSync(readmePath, "utf8") : void 0;
     const ov = this.overrides[id] ?? {};
     const enabled = ov.enabled !== void 0 ? ov.enabled : true;
     const rec = {
@@ -323772,7 +325081,7 @@ var OpenPluginHost = class {
       errorCount: ov.errorCount ?? 0,
       config: { ...fileConfig, ...ov.config ?? {} },
       configSchema: manifest.configSchema && typeof manifest.configSchema === "object" ? manifest.configSchema : void 0,
-      sourcePath: import_node_path31.default.relative(process.cwd(), pluginDir),
+      sourcePath: import_node_path32.default.relative(process.cwd(), pluginDir),
       readme,
       pluginSourceType: "DIRECTORY",
       access: String(manifest.access || "PUBLIC").toUpperCase() === "OWNER" ? "OWNER" : "PUBLIC"
@@ -323961,25 +325270,25 @@ var OpenPluginHost = class {
       storage: Object.freeze({
         getDataDir: () => {
           assertStoragePermission();
-          import_node_fs34.default.mkdirSync(pluginStorageDir, { recursive: true });
+          import_node_fs35.default.mkdirSync(pluginStorageDir, { recursive: true });
           return pluginStorageDir;
         },
         readJson: (fileName, fallback) => {
           assertStoragePermission();
-          import_node_fs34.default.mkdirSync(pluginStorageDir, { recursive: true });
+          import_node_fs35.default.mkdirSync(pluginStorageDir, { recursive: true });
           const target = resolveSafeSubpath(pluginStorageDir, fileName);
-          if (!import_node_fs34.default.existsSync(target)) return fallback;
+          if (!import_node_fs35.default.existsSync(target)) return fallback;
           try {
-            return JSON.parse(import_node_fs34.default.readFileSync(target, "utf8"));
+            return JSON.parse(import_node_fs35.default.readFileSync(target, "utf8"));
           } catch {
             return fallback;
           }
         },
         writeJson: (fileName, data) => {
           assertStoragePermission();
-          import_node_fs34.default.mkdirSync(pluginStorageDir, { recursive: true });
+          import_node_fs35.default.mkdirSync(pluginStorageDir, { recursive: true });
           const target = resolveSafeSubpath(pluginStorageDir, fileName);
-          import_node_fs34.default.writeFileSync(target, JSON.stringify(data, null, 2), "utf8");
+          import_node_fs35.default.writeFileSync(target, JSON.stringify(data, null, 2), "utf8");
         }
       }),
       getBotStatus: () => {
@@ -324038,7 +325347,7 @@ var OpenPluginHost = class {
       this.isolatePluginLoadFailure(rec, msg);
       return;
     }
-    if (!import_node_fs34.default.existsSync(entryAbs)) {
+    if (!import_node_fs35.default.existsSync(entryAbs)) {
       this.isolatePluginLoadFailure(rec, `Entrypoint "${entryName}" tidak ditemukan.`);
       return;
     }
@@ -324095,14 +325404,14 @@ var OpenPluginHost = class {
       this.isolatePluginLoadFailure(rec, reason, "INCOMPATIBLE");
       return;
     }
-    const sourceCode = import_node_fs34.default.readFileSync(entryAbs, "utf8");
+    const sourceCode = import_node_fs35.default.readFileSync(entryAbs, "utf8");
     const validation = await validatePluginSourceCode(sourceCode, { allowLegacyCjs: true });
     if (item.sourceType === "DIRECTORY") {
       const entryRel = entryName.replace(/\\/g, "/").replace(/^\.\//, "");
       const helperFiles = listPluginHelperCodeFiles(pluginDir, /* @__PURE__ */ new Set([entryRel]));
       for (const rel of helperFiles) {
         const libAbs = resolveSafeSubpath(pluginDir, rel);
-        const libSrc = import_node_fs34.default.readFileSync(libAbs, "utf8");
+        const libSrc = import_node_fs35.default.readFileSync(libAbs, "utf8");
         for (const rule of DISALLOWED_PLUGIN_PATTERNS) {
           if (rule.pattern.test(libSrc)) {
             validation.errors.push(`${rel}: ${rule.reason}`);
@@ -324181,8 +325490,8 @@ var OpenPluginHost = class {
     }
   }
   async executeLegacyCjsPlugin(entryAbs, sourceCode, rec, sandboxApi) {
-    const pluginRoot = import_node_path31.default.dirname(entryAbs);
-    const localRequire = (0, import_node_module.createRequire)(entryAbs);
+    const pluginRoot = import_node_path32.default.dirname(entryAbs);
+    const localRequire = (0, import_node_module2.createRequire)(entryAbs);
     const safeRequire = (specifier) => {
       const cleanSpec = String(specifier || "").trim();
       if (!cleanSpec.startsWith("./") || cleanSpec.includes("..")) {
@@ -324191,15 +325500,15 @@ var OpenPluginHost = class {
         );
       }
       const targetAbs = resolveSafeSubpath(pluginRoot, cleanSpec);
-      if (!import_node_fs34.default.existsSync(targetAbs) || !import_node_fs34.default.statSync(targetAbs).isFile()) {
+      if (!import_node_fs35.default.existsSync(targetAbs) || !import_node_fs35.default.statSync(targetAbs).isFile()) {
         throw new Error(`Sub-modul lokal "${specifier}" tidak ditemukan di folder plugin.`);
       }
-      const ext = import_node_path31.default.extname(targetAbs).toLowerCase();
+      const ext = import_node_path32.default.extname(targetAbs).toLowerCase();
       if (ext !== ".js" && ext !== ".cjs" && ext !== ".json") {
         throw new Error(`Ekstensi sub-modul "${specifier}" tidak diizinkan.`);
       }
       if (ext !== ".json") {
-        const subSrc = import_node_fs34.default.readFileSync(targetAbs, "utf8");
+        const subSrc = import_node_fs35.default.readFileSync(targetAbs, "utf8");
         for (const rule of DISALLOWED_PLUGIN_PATTERNS) {
           if (rule.pattern.test(subSrc)) {
             throw new Error(`${cleanSpec}: ${rule.reason}`);
@@ -324214,7 +325523,7 @@ var OpenPluginHost = class {
       exports: cjsModule.exports,
       require: safeRequire,
       __filename: entryAbs,
-      __dirname: import_node_path31.default.dirname(entryAbs),
+      __dirname: import_node_path32.default.dirname(entryAbs),
       console: {
         log: (...args) => sandboxApi.log("INFO", args.map(String).join(" ")),
         warn: (...args) => sandboxApi.log("WARN", args.map(String).join(" ")),
@@ -324428,8 +325737,8 @@ var OpenPluginHost = class {
       };
       if (!rec.isBuiltIn && rec.sourcePath && rec.pluginSourceType !== "SINGLE_FILE") {
         try {
-          const cfgFile = resolveSafeSubpath(this.pluginsDir, import_node_path31.default.join(rec.id, "config.json"));
-          import_node_fs34.default.writeFileSync(cfgFile, JSON.stringify(rec.config, null, 2), "utf8");
+          const cfgFile = resolveSafeSubpath(this.pluginsDir, import_node_path32.default.join(rec.id, "config.json"));
+          import_node_fs35.default.writeFileSync(cfgFile, JSON.stringify(rec.config, null, 2), "utf8");
         } catch {
         }
       }
@@ -324467,10 +325776,10 @@ var OpenPluginHost = class {
         throw new Error("Plugin bawaan sudah tepercaya.");
       }
       let foundDigest = null;
-      const folderDir = import_node_path31.default.join(this.pluginsDir, cleanId);
-      if (import_node_fs34.default.existsSync(import_node_path31.default.join(folderDir, "manifest.json"))) {
+      const folderDir = import_node_path32.default.join(this.pluginsDir, cleanId);
+      if (import_node_fs35.default.existsSync(import_node_path32.default.join(folderDir, "manifest.json"))) {
         const manifest = JSON.parse(
-          import_node_fs34.default.readFileSync(import_node_path31.default.join(folderDir, "manifest.json"), "utf8")
+          import_node_fs35.default.readFileSync(import_node_path32.default.join(folderDir, "manifest.json"), "utf8")
         );
         const entryName = String(manifest.entry || "index.js");
         foundDigest = computePluginPackageDigest({
@@ -324480,8 +325789,8 @@ var OpenPluginHost = class {
         });
       } else {
         for (const ext of [".js", ".mjs"]) {
-          const singleAbs = import_node_path31.default.join(this.pluginsDir, `${cleanId}${ext}`);
-          if (import_node_fs34.default.existsSync(singleAbs) && import_node_fs34.default.statSync(singleAbs).isFile()) {
+          const singleAbs = import_node_path32.default.join(this.pluginsDir, `${cleanId}${ext}`);
+          if (import_node_fs35.default.existsSync(singleAbs) && import_node_fs35.default.statSync(singleAbs).isFile()) {
             foundDigest = computePluginPackageDigest({
               sourceType: "SINGLE_FILE",
               pluginDir: this.pluginsDir,
@@ -324490,11 +325799,11 @@ var OpenPluginHost = class {
             break;
           }
         }
-        if (!foundDigest && import_node_fs34.default.existsSync(this.pluginsDir)) {
-          const entries = import_node_fs34.default.readdirSync(this.pluginsDir, { withFileTypes: true });
+        if (!foundDigest && import_node_fs35.default.existsSync(this.pluginsDir)) {
+          const entries = import_node_fs35.default.readdirSync(this.pluginsDir, { withFileTypes: true });
           for (const d of entries) {
             if (!d.isFile() || !/\.(?:js|mjs)$/i.test(d.name)) continue;
-            const parsed = this.discoverSingleFilePlugin(import_node_path31.default.join(this.pluginsDir, d.name));
+            const parsed = this.discoverSingleFilePlugin(import_node_path32.default.join(this.pluginsDir, d.name));
             if (parsed && parsed.id === cleanId) {
               foundDigest = computePluginPackageDigest({
                 sourceType: "SINGLE_FILE",
@@ -324666,8 +325975,8 @@ var OpenPluginHost = class {
       };
       if (!rec.isBuiltIn && rec.sourcePath && rec.pluginSourceType !== "SINGLE_FILE") {
         try {
-          const cfgFile = resolveSafeSubpath(this.pluginsDir, import_node_path31.default.join(pluginId, "config.json"));
-          import_node_fs34.default.writeFileSync(cfgFile, JSON.stringify(rec.config, null, 2), "utf8");
+          const cfgFile = resolveSafeSubpath(this.pluginsDir, import_node_path32.default.join(pluginId, "config.json"));
+          import_node_fs35.default.writeFileSync(cfgFile, JSON.stringify(rec.config, null, 2), "utf8");
         } catch {
         }
       }
@@ -324712,8 +326021,8 @@ var OpenPluginHost = class {
     if (!rec) throw new Error(`Plugin "${pluginId}" tidak ditemukan.`);
     if (rec.isBuiltIn) throw new Error("Plugin bawaan tidak memiliki file sumber editable di plugins/.");
     if (rec.pluginSourceType === "SINGLE_FILE" && rec.sourcePath) {
-      const absSingle = import_node_path31.default.resolve(process.cwd(), rec.sourcePath);
-      const code2 = import_node_fs34.default.existsSync(absSingle) ? import_node_fs34.default.readFileSync(absSingle, "utf8") : "";
+      const absSingle = import_node_path32.default.resolve(process.cwd(), rec.sourcePath);
+      const code2 = import_node_fs35.default.existsSync(absSingle) ? import_node_fs35.default.readFileSync(absSingle, "utf8") : "";
       return {
         id: rec.id,
         name: rec.name,
@@ -324728,8 +326037,8 @@ var OpenPluginHost = class {
     const pluginDir = resolveSafeSubpath(this.pluginsDir, pluginId);
     const entryPath = resolveSafeSubpath(pluginDir, "index.js");
     const configPath = resolveSafeSubpath(pluginDir, "config.json");
-    const code = import_node_fs34.default.existsSync(entryPath) ? import_node_fs34.default.readFileSync(entryPath, "utf8") : "";
-    const configJson = import_node_fs34.default.existsSync(configPath) ? import_node_fs34.default.readFileSync(configPath, "utf8") : JSON.stringify(rec.config ?? {}, null, 2);
+    const code = import_node_fs35.default.existsSync(entryPath) ? import_node_fs35.default.readFileSync(entryPath, "utf8") : "";
+    const configJson = import_node_fs35.default.existsSync(configPath) ? import_node_fs35.default.readFileSync(configPath, "utf8") : JSON.stringify(rec.config ?? {}, null, 2);
     return {
       id: rec.id,
       name: rec.name,
@@ -324787,16 +326096,16 @@ var OpenPluginHost = class {
     }
     const isUpdate = this.records.has(id);
     const pluginDir = resolveSafeSubpath(this.pluginsDir, id);
-    import_node_fs34.default.mkdirSync(pluginDir, { recursive: true });
-    import_node_fs34.default.writeFileSync(import_node_path31.default.join(pluginDir, "manifest.json"), manifestJson, "utf8");
-    import_node_fs34.default.writeFileSync(
-      import_node_path31.default.join(pluginDir, "config.json"),
+    import_node_fs35.default.mkdirSync(pluginDir, { recursive: true });
+    import_node_fs35.default.writeFileSync(import_node_path32.default.join(pluginDir, "manifest.json"), manifestJson, "utf8");
+    import_node_fs35.default.writeFileSync(
+      import_node_path32.default.join(pluginDir, "config.json"),
       JSON.stringify(input.config ?? {}, null, 2),
       "utf8"
     );
-    import_node_fs34.default.writeFileSync(import_node_path31.default.join(pluginDir, "index.js"), input.code, "utf8");
-    import_node_fs34.default.writeFileSync(
-      import_node_path31.default.join(pluginDir, "README.md"),
+    import_node_fs35.default.writeFileSync(import_node_path32.default.join(pluginDir, "index.js"), input.code, "utf8");
+    import_node_fs35.default.writeFileSync(
+      import_node_path32.default.join(pluginDir, "README.md"),
       `# ${String(manifest.name)}
 
 ${String(manifest.description)}
@@ -324850,14 +326159,14 @@ ${String(manifest.description)}
       if (rec.isBuiltIn) throw new Error("Plugin bawaan tidak dapat dihapus permanen, cukup nonaktifkan.");
       await this.disposePluginResources(pluginId);
       if (rec.pluginSourceType === "SINGLE_FILE" && rec.sourcePath) {
-        const absSingle = import_node_path31.default.resolve(process.cwd(), rec.sourcePath);
-        if (absSingle.startsWith(`${this.pluginsDir}${import_node_path31.default.sep}`) && import_node_fs34.default.existsSync(absSingle)) {
-          import_node_fs34.default.unlinkSync(absSingle);
+        const absSingle = import_node_path32.default.resolve(process.cwd(), rec.sourcePath);
+        if (absSingle.startsWith(`${this.pluginsDir}${import_node_path32.default.sep}`) && import_node_fs35.default.existsSync(absSingle)) {
+          import_node_fs35.default.unlinkSync(absSingle);
         }
       } else {
         const pluginDir = resolveSafeSubpath(this.pluginsDir, pluginId);
-        if (import_node_fs34.default.existsSync(pluginDir)) {
-          import_node_fs34.default.rmSync(pluginDir, { recursive: true, force: true });
+        if (import_node_fs35.default.existsSync(pluginDir)) {
+          import_node_fs35.default.rmSync(pluginDir, { recursive: true, force: true });
         }
       }
       delete this.overrides[pluginId];
@@ -324890,6 +326199,17 @@ ${String(manifest.description)}
         ok: false,
         output: `Akses ditolak: perintah plugin "${rec.name}" (#${cmdName}) hanya untuk pemilik bot.`
       };
+    }
+    const activeTrace = getActiveJobTraceContext();
+    if (activeTrace) {
+      activeTrace.stage = `PLUGIN_COMMAND:${entry.pluginId}`;
+      activeTrace.traceStore?.appendEvent(activeTrace.traceId, {
+        eventType: "PROCESSING",
+        stage: `PLUGIN_COMMAND:${entry.pluginId}`,
+        attempt: activeTrace.attempt,
+        attemptId: activeTrace.attemptId,
+        message: `Menjalankan command plugin #${cmdName} (${entry.pluginId})`
+      });
     }
     const timeoutMs = this.getExecutionTimeoutMs(rec);
     const startedAtMs = Date.now();
@@ -324927,6 +326247,15 @@ ${String(manifest.description)}
       );
       this.savePersisted();
       this.logger.push("ERROR", "PLUGIN", `Plugin "${entry.pluginId}" error (#${cmdName}): ${errMsg}`);
+      if (activeTrace?.traceStore) {
+        activeTrace.traceStore.failTrace(activeTrace.traceId, err2, {
+          stage: `PLUGIN_COMMAND:${entry.pluginId}`,
+          subsystem: "PLUGIN",
+          failureSource: `plugin:${entry.pluginId}`,
+          attempt: activeTrace.attempt,
+          attemptId: activeTrace.attemptId
+        });
+      }
       this.emitPluginTelemetry(
         "ERROR",
         isTimeout ? "PLUGIN_COMMAND_TIMEOUT" : "PLUGIN_COMMAND_ERROR",
@@ -324945,6 +326274,7 @@ ${String(manifest.description)}
   async dispatchHook(eventName, payload) {
     const clean = String(eventName || "").trim().toLowerCase();
     const listeners = this.externalHooks.get(clean) ?? [];
+    const activeTrace = getActiveJobTraceContext();
     for (const item of listeners) {
       const rec = this.records.get(item.pluginId);
       if (!rec || !rec.enabled || rec.status !== "ACTIVE") continue;
@@ -324969,6 +326299,18 @@ ${String(manifest.description)}
           this.pushHistory(item.pluginId, "TIMEOUT", `Timeout hook "${eventName}" (${durationMs}ms): ${errMsg}`);
         }
         this.logger.push("ERROR", "PLUGIN", `Hook "${eventName}" di plugin "${item.pluginId}" error: ${errMsg}`);
+        if (activeTrace?.traceStore) {
+          activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+            eventType: "PROCESSING",
+            stage: `PLUGIN_HOOK:${item.pluginId}`,
+            attempt: activeTrace.attempt,
+            attemptId: activeTrace.attemptId,
+            durationMs,
+            errorCategory: isTimeout ? "TIMEOUT" : "PLUGIN_ERROR",
+            failureSource: `plugin:${item.pluginId}`,
+            message: `Hook "${eventName}" di plugin "${item.pluginId}" error: ${errMsg}`
+          });
+        }
         this.emitPluginTelemetry(
           "WARN",
           isTimeout ? "PLUGIN_HOOK_TIMEOUT" : "PLUGIN_HOOK_ERROR",
@@ -324983,22 +326325,22 @@ ${String(manifest.description)}
   getPluginReadme(pluginId) {
     const rec = this.records.get(pluginId);
     if (rec?.readme) return rec.readme;
-    const guidePath = import_node_path31.default.resolve(process.cwd(), "docs/PLUGIN_DEVELOPER_GUIDE.md");
-    if (import_node_fs34.default.existsSync(guidePath)) return import_node_fs34.default.readFileSync(guidePath, "utf8");
+    const guidePath = import_node_path32.default.resolve(process.cwd(), "docs/PLUGIN_DEVELOPER_GUIDE.md");
+    if (import_node_fs35.default.existsSync(guidePath)) return import_node_fs35.default.readFileSync(guidePath, "utf8");
     return "# CUYARA Plugin Docs";
   }
 };
 
 // server/personalVaultManager.ts
-var import_node_crypto23 = __toESM(require("node:crypto"), 1);
-var import_node_fs35 = __toESM(require("node:fs"), 1);
-var import_node_path32 = __toESM(require("node:path"), 1);
+var import_node_crypto24 = __toESM(require("node:crypto"), 1);
+var import_node_fs36 = __toESM(require("node:fs"), 1);
+var import_node_path33 = __toESM(require("node:path"), 1);
 var import_pino3 = __toESM(require_pino2(), 1);
 var MAX_VAULT_ITEMS = 2e3;
 var DEFAULT_QUOTA_BYTES = 512 * 1024 * 1024;
 var MAX_SINGLE_MEDIA_BYTES = 64 * 1024 * 1024;
 function makeId4(prefix) {
-  return `${prefix}_${import_node_crypto23.default.randomBytes(5).toString("hex")}`;
+  return `${prefix}_${import_node_crypto24.default.randomBytes(5).toString("hex")}`;
 }
 function sanitizeFileSegment(raw, fallback = "file") {
   const clean = raw.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
@@ -325139,24 +326481,24 @@ var PersonalVaultManager = class {
       items: [],
       updatedAtMs: Date.now()
     };
-    const resolvedRoot = import_node_path32.default.resolve(storageRootDir);
-    import_node_fs35.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path33.default.resolve(storageRootDir);
+    import_node_fs36.default.mkdirSync(resolvedRoot, { recursive: true });
     this.indexPath = resolveSafeSubpath(resolvedRoot, "personal_vault_index.json");
     this.mediaDir = resolveSafeSubpath(resolvedRoot, "vault-media");
-    import_node_fs35.default.mkdirSync(this.mediaDir, { recursive: true });
+    import_node_fs36.default.mkdirSync(this.mediaDir, { recursive: true });
     this.botId = botId;
     this.logger = logger;
     this.quotaBytes = quotaBytes;
     this.loadFromDisk();
   }
   loadFromDisk() {
-    if (!import_node_fs35.default.existsSync(this.indexPath)) {
+    if (!import_node_fs36.default.existsSync(this.indexPath)) {
       this.saveToDisk();
       return;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs35.default.readFileSync(this.indexPath, "utf8")
+        import_node_fs36.default.readFileSync(this.indexPath, "utf8")
       );
       this.state = {
         items: Array.isArray(parsed.items) ? parsed.items.slice(0, MAX_VAULT_ITEMS) : [],
@@ -325172,8 +326514,8 @@ var PersonalVaultManager = class {
       items: this.state.items.slice(0, MAX_VAULT_ITEMS),
       updatedAtMs: this.state.updatedAtMs
     };
-    import_node_fs35.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs35.default.renameSync(tmp, this.indexPath);
+    import_node_fs36.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs36.default.renameSync(tmp, this.indexPath);
   }
   buildStats() {
     const byType = {
@@ -325267,12 +326609,12 @@ var PersonalVaultManager = class {
     if (buffer.length > MAX_SINGLE_MEDIA_BYTES) {
       throw new Error("Ukuran media melebihi batas maksimum 64 MB per item Vault.");
     }
-    const sha2562 = import_node_crypto23.default.createHash("sha256").update(buffer).digest("hex");
+    const sha2562 = import_node_crypto24.default.createHash("sha256").update(buffer).digest("hex");
     const safeOrig = sanitizeFileSegment(originalFileName || "", "");
-    const ext = safeOrig && import_node_path32.default.extname(safeOrig) ? import_node_path32.default.extname(safeOrig).slice(0, 12) : extensionFromMime(mimeType, itemType);
+    const ext = safeOrig && import_node_path33.default.extname(safeOrig) ? import_node_path33.default.extname(safeOrig).slice(0, 12) : extensionFromMime(mimeType, itemType);
     const storedName = safeOrig ? `${itemId}_${safeOrig}` : `${itemId}${ext}`;
     const targetPath = resolveSafeSubpath(this.mediaDir, storedName);
-    import_node_fs35.default.writeFileSync(targetPath, buffer);
+    import_node_fs36.default.writeFileSync(targetPath, buffer);
     return {
       fileName: originalFileName?.trim() || storedName,
       relativePath: storedName,
@@ -325386,15 +326728,17 @@ var PersonalVaultManager = class {
         message: targetMessageContent
       };
       try {
-        prepareMediaDownloadTempEnvironment("vault-media-download");
-        const buf = params.downloadMediaFn ? await params.downloadMediaFn(syntheticMsg, sock) : await downloadMediaMessage(
-          syntheticMsg,
-          "buffer",
-          {},
-          sock && typeof sock.updateMediaMessage === "function" ? {
-            logger: this.baileysSilentLogger,
-            reuploadRequest: (m2) => sock.updateMediaMessage(m2)
-          } : void 0
+        const buf = await withScopedBaileysTempWorkspace(
+          { feature: "vault-media-download", botId: this.botId },
+          async () => params.downloadMediaFn ? await params.downloadMediaFn(syntheticMsg, sock) : await downloadMediaMessage(
+            syntheticMsg,
+            "buffer",
+            {},
+            sock && typeof sock.updateMediaMessage === "function" ? {
+              logger: this.baileysSilentLogger,
+              reuploadRequest: (m2) => sock.updateMediaMessage(m2)
+            } : void 0
+          )
         );
         if (Buffer.isBuffer(buf) && buf.length > 0) {
           media = this.persistMediaBuffer(
@@ -325483,7 +326827,7 @@ var PersonalVaultManager = class {
     const item = this.state.items.find((i3) => i3.id === id);
     if (!item || !item.media?.relativePath) return null;
     const filePath = resolveSafeSubpath(this.mediaDir, item.media.relativePath);
-    if (!import_node_fs35.default.existsSync(filePath)) return null;
+    if (!import_node_fs36.default.existsSync(filePath)) return null;
     return { filePath, item };
   }
   deleteItem(id) {
@@ -325493,7 +326837,7 @@ var PersonalVaultManager = class {
     if (removed?.media?.relativePath) {
       try {
         const mediaPath = resolveSafeSubpath(this.mediaDir, removed.media.relativePath);
-        if (import_node_fs35.default.existsSync(mediaPath)) import_node_fs35.default.unlinkSync(mediaPath);
+        if (import_node_fs36.default.existsSync(mediaPath)) import_node_fs36.default.unlinkSync(mediaPath);
       } catch {
       }
     }
@@ -325507,7 +326851,7 @@ var PersonalVaultManager = class {
       if (item.media?.relativePath) {
         try {
           const mediaPath = resolveSafeSubpath(this.mediaDir, item.media.relativePath);
-          if (import_node_fs35.default.existsSync(mediaPath)) import_node_fs35.default.unlinkSync(mediaPath);
+          if (import_node_fs36.default.existsSync(mediaPath)) import_node_fs36.default.unlinkSync(mediaPath);
         } catch {
         }
       }
@@ -325529,8 +326873,8 @@ var PersonalVaultManager = class {
 };
 
 // server/privateChatForwarder.ts
-var import_node_fs36 = __toESM(require("node:fs"), 1);
-var import_node_path33 = __toESM(require("node:path"), 1);
+var import_node_fs37 = __toESM(require("node:fs"), 1);
+var import_node_path34 = __toESM(require("node:path"), 1);
 var import_pino4 = __toESM(require_pino2(), 1);
 var DEFAULT_MEDIA_FILTER = {
   text: true,
@@ -325543,6 +326887,22 @@ var DEFAULT_MEDIA_FILTER = {
 };
 var MAX_LOG_ENTRIES = 200;
 var MAX_DEDUP_IDS = 1200;
+function formatForwardErrorDetails(err2) {
+  const rec = err2 && typeof err2 === "object" ? err2 : {};
+  const rawCode = rec.code ?? rec.output?.statusCode ?? rec.statusCode ?? rec.errno ?? (err2 instanceof Error && err2.name && err2.name !== "Error" ? err2.name : void 0) ?? "UNKNOWN_ERROR";
+  const code = sanitizeLogText(String(rawCode).trim() || "UNKNOWN_ERROR");
+  const rawCause = err2 instanceof Error ? err2.message : String(err2 ?? "Gagal mengirim ke tujuan");
+  const cause = sanitizeLogText(rawCause || "Gagal mengirim ke tujuan");
+  return { code, cause };
+}
+function isTransientForwardDeliveryError(err2) {
+  const { code, cause } = formatForwardErrorDetails(err2);
+  const combined = `${code} ${cause}`.toLowerCase();
+  if (combined.includes("401") || combined.includes("403") || combined.includes("404") || combined.includes("410") || combined.includes("400") || combined.includes("not registered") || combined.includes("tidak terdaftar") || combined.includes("invalid jid") || combined.includes("forbidden") || combined.includes("blocked") || combined.includes("gone") || combined.includes("unauthorized")) {
+    return false;
+  }
+  return true;
+}
 var UNAVAILABLE_NUMBER_LABEL = "Tidak tersedia";
 function sanitizeDisplayCandidate2(raw) {
   const trimmed = (raw ?? "").trim();
@@ -325776,6 +327136,7 @@ function formatPrivateForwardCaption(params) {
 var PrivateChatForwarder = class {
   constructor(storageRootDir, configManager, logger, callbacks) {
     this.baileysSilentLogger = (0, import_pino4.default)({ level: "silent" });
+    this.inFlightForwardKeys = /* @__PURE__ */ new Set();
     this.state = {
       enabled: false,
       destinations: [],
@@ -325785,12 +327146,14 @@ var PrivateChatForwarder = class {
       recentDedupIds: [],
       updatedAtMs: Date.now()
     };
-    const resolvedRoot = import_node_path33.default.resolve(storageRootDir);
-    import_node_fs36.default.mkdirSync(resolvedRoot, { recursive: true });
+    const resolvedRoot = import_node_path34.default.resolve(storageRootDir);
+    import_node_fs37.default.mkdirSync(resolvedRoot, { recursive: true });
     this.filePath = resolveSafeSubpath(resolvedRoot, "private_forwarder.json");
     this.configManager = configManager;
     this.logger = logger;
     this.callbacks = callbacks;
+    this.maxDeliveryAttempts = Math.max(1, Math.min(5, callbacks.maxDeliveryAttempts ?? 3));
+    this.deliveryRetryDelayMs = Math.max(0, Math.min(5e3, callbacks.deliveryRetryDelayMs ?? 150));
     this.dedupRegistry = new ScopedForwardDedupRegistry(callbacks.botId, MAX_DEDUP_IDS);
     this.loadFromDisk();
   }
@@ -325846,13 +327209,13 @@ var PrivateChatForwarder = class {
     return Array.from(out);
   }
   loadFromDisk() {
-    if (!import_node_fs36.default.existsSync(this.filePath)) {
+    if (!import_node_fs37.default.existsSync(this.filePath)) {
       this.saveToDisk();
       return;
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs36.default.readFileSync(this.filePath, "utf8")
+        import_node_fs37.default.readFileSync(this.filePath, "utf8")
       );
       const recentDedup = Array.isArray(parsed.recentDedupIds) ? parsed.recentDedupIds.filter((s2) => typeof s2 === "string").slice(-MAX_DEDUP_IDS) : [];
       this.dedupRegistry = new ScopedForwardDedupRegistry(
@@ -325889,11 +327252,14 @@ var PrivateChatForwarder = class {
       logs: this.state.logs.slice(0, MAX_LOG_ENTRIES),
       recentDedupIds: this.dedupRegistry.exportRecent(MAX_DEDUP_IDS)
     };
-    import_node_fs36.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
-    import_node_fs36.default.renameSync(tmp, this.filePath);
+    import_node_fs37.default.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    import_node_fs37.default.renameSync(tmp, this.filePath);
   }
   isEnabled() {
     return this.state.enabled;
+  }
+  hasActiveDestinations() {
+    return this.state.destinations.some((d) => d.enabled);
   }
   setBotLabel(botLabel) {
     this.callbacks.botLabel = botLabel;
@@ -326075,9 +327441,9 @@ var PrivateChatForwarder = class {
       timestampMs: testedAtMs
     });
     this.logger.push(
-      "SUCCESS",
+      "INFO",
       "AUTOMATION",
-      `Uji koneksi tujuan "${dest.label}" berhasil (${targetJid}).`
+      `Uji koneksi / simulasi tujuan "${dest.label}" berhasil (target=${targetJid}).`
     );
     return { ok: true, targetJid, sentId, testedAtMs };
   }
@@ -326119,30 +327485,41 @@ var PrivateChatForwarder = class {
   async downloadMediaBuffer(sock, msg) {
     const maxAttempts = 2;
     const reuploadFn = typeof sock?.updateMediaMessage === "function" ? (m2) => sock.updateMediaMessage(m2) : void 0;
+    const dlMsgId = msg.key.id || "-";
+    this.logger.push(
+      "INFO",
+      "AUTOMATION",
+      `Unduhan media chat pribadi dimulai (msgId=${dlMsgId}).`
+    );
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        prepareMediaDownloadTempEnvironment("private-forward-download");
-        const buf = this.callbacks.downloadMediaFn ? await this.callbacks.downloadMediaFn(msg, sock) : await downloadMediaMessage(
-          msg,
-          "buffer",
-          {},
-          reuploadFn ? {
-            logger: this.baileysSilentLogger,
-            reuploadRequest: reuploadFn
-          } : void 0
+        const buf = await withScopedBaileysTempWorkspace(
+          { feature: "private-forward-download", botId: this.callbacks.botId },
+          async () => this.callbacks.downloadMediaFn ? await this.callbacks.downloadMediaFn(msg, sock) : await downloadMediaMessage(
+            msg,
+            "buffer",
+            {},
+            reuploadFn ? {
+              logger: this.baileysSilentLogger,
+              reuploadRequest: reuploadFn
+            } : void 0
+          )
         );
         if (Buffer.isBuffer(buf) && buf.length > 0) {
+          this.logger.push(
+            "INFO",
+            "AUTOMATION",
+            `Unduhan media chat pribadi selesai (msgId=${dlMsgId}, bytes=${buf.length}).`
+          );
           return buf;
         }
       } catch (err2) {
-        const reason = err2 instanceof Error ? err2.message : "Download media gagal";
-        const lower2 = reason.toLowerCase();
-        const permanent = lower2.includes("401") || lower2.includes("403") || lower2.includes("404") || lower2.includes("410") || lower2.includes("gone");
-        if (attempt >= maxAttempts || permanent) {
+        const { code, cause } = formatForwardErrorDetails(err2);
+        if (attempt >= maxAttempts || !isTransientForwardDeliveryError(err2)) {
           this.logger.push(
             "WARN",
             "AUTOMATION",
-            `Gagal unduh media chat pribadi (msgId=${msg.key.id || "-"}): ${sanitizeLogText(reason)}`
+            `Gagal unduh media chat pribadi (msgId=${dlMsgId}, errorCode=${code}): ${cause}`
           );
           return null;
         }
@@ -326152,7 +327529,10 @@ var PrivateChatForwarder = class {
     return null;
   }
   async sendWithRemember(sock, targetJid, payload) {
-    const sent = await sock.sendMessage(targetJid, payload);
+    const sent = isBaileysMediaPayload(payload) ? await withScopedBaileysTempWorkspace(
+      { feature: "private-forward-upload", botId: this.callbacks.botId },
+      async () => await sock.sendMessage(targetJid, payload)
+    ) : await sock.sendMessage(targetJid, payload);
     const sentId = sent?.key?.id ?? null;
     this.callbacks.rememberSentId(sentId);
     this.callbacks.patchStats((prev) => ({
@@ -326164,10 +327544,6 @@ var PrivateChatForwarder = class {
   async processIncomingPrivateMessage(sock, msg, receivedAtMs = Date.now()) {
     if (!this.state.enabled) {
       return { forwardedCount: 0, skippedReason: "DISABLED" };
-    }
-    const activeDestinations = this.state.destinations.filter((d) => d.enabled);
-    if (activeDestinations.length === 0) {
-      return { forwardedCount: 0, skippedReason: "NO_ACTIVE_DESTINATIONS" };
     }
     const remoteJid = msg.key.remoteJid || "";
     if (!remoteJid || isGroupTransportJid(remoteJid) || isNonPersonJid(remoteJid)) {
@@ -326186,18 +327562,44 @@ var PrivateChatForwarder = class {
     if (ownBotJids.some((ownJid) => areSameForwardTargetJid(remoteJid, ownJid))) {
       return { forwardedCount: 0, skippedReason: "SELF_CHAT_JID" };
     }
+    const activeDestinations = this.state.destinations.filter((d) => d.enabled);
+    if (activeDestinations.length === 0) {
+      this.logger.push(
+        "INFO",
+        "AUTOMATION",
+        `Penerusan chat pribadi dilewati: tidak ada tujuan aktif (msgId=${msg.key.id || "-"}).`
+      );
+      return { forwardedCount: 0, skippedReason: "NO_ACTIVE_DESTINATIONS" };
+    }
     const summary = extractMessageSummary(msg.message);
     if (summary.contentType === "protocolMessage" || summary.contentType === "senderKeyDistributionMessage" || summary.contentType === "reactionMessage") {
       return { forwardedCount: 0, skippedReason: "SYSTEM_CONTENT_TYPE" };
     }
     const messageKind = mapSummaryKind(summary);
     if (!this.isMediaKindAllowed(messageKind)) {
+      this.logger.push(
+        "INFO",
+        "AUTOMATION",
+        `Penerusan chat pribadi dilewati: filter tipe ${messageKind} nonaktif (msgId=${msg.key.id || "-"}).`
+      );
       return { forwardedCount: 0, skippedReason: `FILTERED_${messageKind}` };
     }
     const participants = await resolveForwardParticipants(sock, msg, this.configManager.get().sensorNomor);
     const senderDigits = participants.senderDigits;
     const resolvedPnJids = participants.senderPnJids;
-    if (senderDigits && this.state.excludedDigits.includes(senderDigits)) {
+    const allSenderDigits = Array.from(
+      /* @__PURE__ */ new Set([
+        ...senderDigits ? [senderDigits] : [],
+        ...extractCandidateDigits(msg.key, msg.participant),
+        ...resolvedPnJids.map((j2) => extractJidDigits2(j2)).filter(Boolean)
+      ])
+    );
+    if (allSenderDigits.some((d) => this.state.excludedDigits.includes(d))) {
+      this.logger.push(
+        "INFO",
+        "AUTOMATION",
+        `Penerusan chat pribadi dilewati: pengirim termasuk daftar pengecualian (msgId=${msg.key.id || "-"}).`
+      );
       return { forwardedCount: 0, skippedReason: "EXCLUDED_CONTACT" };
     }
     const cfg = this.configManager.get();
@@ -326243,6 +327645,11 @@ var PrivateChatForwarder = class {
       forwardModeLabel: "Auto Private Forward"
     });
     const msgId = msg.key.id || `no_id_${originalTsMs}_${remoteJid}`;
+    this.logger.push(
+      "INFO",
+      "AUTOMATION",
+      `Forwarding chat pribadi dimulai (msgId=${msgId}, tipe=${messageKind}, tujuanAktif=${activeDestinations.length}).`
+    );
     let mediaBuffer = null;
     if (summary.mediaKind) {
       mediaBuffer = await this.downloadMediaBuffer(sock, msg);
@@ -326251,7 +327658,7 @@ var PrivateChatForwarder = class {
     const logSenderLabel = senderNameForLog.replace(/\d{6,}/g, "[redacted]");
     for (const dest of activeDestinations) {
       const dedupKey = `${msgId}::${dest.id}`;
-      if (this.hasDedupKey(dedupKey)) {
+      if (this.hasDedupKey(dedupKey) || this.inFlightForwardKeys.has(dedupKey)) {
         continue;
       }
       const targetJid = this.resolveDestinationJid(sock, dest);
@@ -326265,9 +327672,14 @@ var PrivateChatForwarder = class {
           destinationLabel: dest.label,
           targetJid: dest.targetJid || "-",
           status: "FAILED",
-          detail: "Target JID tidak dapat di-resolve.",
+          detail: "[INVALID_TARGET] Target JID tidak dapat di-resolve.",
           timestampMs: Date.now()
         });
+        this.logger.push(
+          "ERROR",
+          "AUTOMATION",
+          `Penerusan chat pribadi gagal ke "${dest.label}" (msgId=${msgId}, errorCode=INVALID_TARGET): Target JID tidak dapat di-resolve.`
+        );
         continue;
       }
       const isSameAsSender = isForwardLoopTarget({
@@ -326291,98 +327703,140 @@ var PrivateChatForwarder = class {
         });
         continue;
       }
-      this.markDedupKey(dedupKey);
+      this.inFlightForwardKeys.add(dedupKey);
+      let captionSentForTwoPart = false;
       try {
-        if (summary.mediaKind && mediaBuffer && mediaBuffer.length > 0) {
-          if (summary.mediaKind === "IMAGE") {
-            await this.sendWithRemember(sock, targetJid, {
-              image: mediaBuffer,
-              caption,
-              mimetype: summary.mimeType || "image/jpeg"
-            });
-          } else if (summary.mediaKind === "VIDEO") {
-            await this.sendWithRemember(sock, targetJid, {
-              video: mediaBuffer,
-              caption,
-              mimetype: summary.mimeType || "video/mp4",
-              gifPlayback: Boolean(summary.gifPlayback)
-            });
-          } else if (summary.mediaKind === "DOCUMENT") {
-            await this.sendWithRemember(sock, targetJid, {
-              document: mediaBuffer,
-              fileName: summary.fileName || "dokumen",
-              mimetype: summary.mimeType || "application/octet-stream",
-              caption
-            });
-          } else if (summary.mediaKind === "AUDIO") {
-            await this.sendWithRemember(sock, targetJid, { text: caption });
-            await this.sendWithRemember(sock, targetJid, {
-              audio: mediaBuffer,
-              mimetype: summary.mimeType || "audio/ogg; codecs=opus",
-              ptt: Boolean(summary.ptt)
-            });
-          } else if (summary.mediaKind === "STICKER") {
-            await this.sendWithRemember(sock, targetJid, { text: caption });
-            await this.sendWithRemember(sock, targetJid, { sticker: mediaBuffer });
-          }
-          forwardedCount += 1;
-          this.appendLog({
-            msgId,
-            senderLabel: logSenderLabel,
-            senderNumber: senderNumberDisplay,
-            messageKind,
-            destinationId: dest.id,
-            destinationLabel: dest.label,
-            targetJid,
-            status: "DELIVERED",
-            detail: `Diteruskan dengan media (${messageKind}).`,
-            timestampMs: Date.now()
-          });
-        } else if (summary.mediaKind) {
-          const fallbackText = `${caption}
+        for (let attempt = 1; attempt <= this.maxDeliveryAttempts; attempt += 1) {
+          try {
+            if (summary.mediaKind && mediaBuffer && mediaBuffer.length > 0) {
+              if (summary.mediaKind === "IMAGE") {
+                await this.sendWithRemember(sock, targetJid, {
+                  image: mediaBuffer,
+                  caption,
+                  mimetype: summary.mimeType || "image/jpeg"
+                });
+              } else if (summary.mediaKind === "VIDEO") {
+                await this.sendWithRemember(sock, targetJid, {
+                  video: mediaBuffer,
+                  caption,
+                  mimetype: summary.mimeType || "video/mp4",
+                  gifPlayback: Boolean(summary.gifPlayback)
+                });
+              } else if (summary.mediaKind === "DOCUMENT") {
+                await this.sendWithRemember(sock, targetJid, {
+                  document: mediaBuffer,
+                  fileName: summary.fileName || "dokumen",
+                  mimetype: summary.mimeType || "application/octet-stream",
+                  caption
+                });
+              } else if (summary.mediaKind === "AUDIO") {
+                if (!captionSentForTwoPart) {
+                  await this.sendWithRemember(sock, targetJid, { text: caption });
+                  captionSentForTwoPart = true;
+                }
+                await this.sendWithRemember(sock, targetJid, {
+                  audio: mediaBuffer,
+                  mimetype: summary.mimeType || "audio/ogg; codecs=opus",
+                  ptt: Boolean(summary.ptt)
+                });
+              } else if (summary.mediaKind === "STICKER") {
+                if (!captionSentForTwoPart) {
+                  await this.sendWithRemember(sock, targetJid, { text: caption });
+                  captionSentForTwoPart = true;
+                }
+                await this.sendWithRemember(sock, targetJid, { sticker: mediaBuffer });
+              }
+              this.markDedupKey(dedupKey);
+              forwardedCount += 1;
+              this.appendLog({
+                msgId,
+                senderLabel: logSenderLabel,
+                senderNumber: senderNumberDisplay,
+                messageKind,
+                destinationId: dest.id,
+                destinationLabel: dest.label,
+                targetJid,
+                status: "DELIVERED",
+                detail: attempt > 1 ? `Diteruskan dengan media (${messageKind}) pada percobaan #${attempt}.` : `Diteruskan dengan media (${messageKind}).`,
+                timestampMs: Date.now()
+              });
+              break;
+            } else if (summary.mediaKind) {
+              const fallbackText = `${caption}
 
 [Media ${messageKind} gagal diunduh \u2014 diteruskan sebagai teks]`;
-          await this.sendWithRemember(sock, targetJid, { text: fallbackText });
-          forwardedCount += 1;
-          this.appendLog({
-            msgId,
-            senderLabel: logSenderLabel,
-            senderNumber: senderNumberDisplay,
-            messageKind,
-            destinationId: dest.id,
-            destinationLabel: dest.label,
-            targetJid,
-            status: "FALLBACK_TEXT",
-            detail: "Buffer media tidak tersedia; fallback teks berhasil dikirim.",
-            timestampMs: Date.now()
-          });
-        } else {
-          await this.sendWithRemember(sock, targetJid, { text: caption });
-          forwardedCount += 1;
-          this.appendLog({
-            msgId,
-            senderLabel: logSenderLabel,
-            senderNumber: senderNumberDisplay,
-            messageKind,
-            destinationId: dest.id,
-            destinationLabel: dest.label,
-            targetJid,
-            status: "DELIVERED",
-            detail: "Pesan teks berhasil diteruskan.",
-            timestampMs: Date.now()
-          });
-        }
-      } catch (err2) {
-        const reason = sanitizeLogText(
-          err2 instanceof Error ? err2.message : "Gagal mengirim ke tujuan"
-        );
-        if (summary.mediaKind && mediaBuffer) {
-          try {
-            const fallbackText = `${caption}
+              await this.sendWithRemember(sock, targetJid, { text: fallbackText });
+              this.markDedupKey(dedupKey);
+              forwardedCount += 1;
+              this.appendLog({
+                msgId,
+                senderLabel: logSenderLabel,
+                senderNumber: senderNumberDisplay,
+                messageKind,
+                destinationId: dest.id,
+                destinationLabel: dest.label,
+                targetJid,
+                status: "FALLBACK_TEXT",
+                detail: "Buffer media tidak tersedia; fallback teks berhasil dikirim.",
+                timestampMs: Date.now()
+              });
+              break;
+            } else {
+              await this.sendWithRemember(sock, targetJid, { text: caption });
+              this.markDedupKey(dedupKey);
+              forwardedCount += 1;
+              this.appendLog({
+                msgId,
+                senderLabel: logSenderLabel,
+                senderNumber: senderNumberDisplay,
+                messageKind,
+                destinationId: dest.id,
+                destinationLabel: dest.label,
+                targetJid,
+                status: "DELIVERED",
+                detail: attempt > 1 ? `Pesan teks berhasil diteruskan pada percobaan #${attempt}.` : "Pesan teks berhasil diteruskan.",
+                timestampMs: Date.now()
+              });
+              break;
+            }
+          } catch (err2) {
+            const { code, cause } = formatForwardErrorDetails(err2);
+            const transient = isTransientForwardDeliveryError(err2);
+            if (attempt < this.maxDeliveryAttempts && transient) {
+              this.logger.push(
+                "WARN",
+                "AUTOMATION",
+                `Penerusan chat pribadi percobaan #${attempt} ke "${dest.label}" gagal sementara (msgId=${msgId}, errorCode=${code}): ${cause} \u2014 mencoba ulang...`
+              );
+              if (this.deliveryRetryDelayMs > 0) {
+                await new Promise((r2) => setTimeout(r2, this.deliveryRetryDelayMs * attempt));
+              }
+              continue;
+            }
+            if (summary.mediaKind && mediaBuffer) {
+              try {
+                const fallbackText = `${caption}
 
-[Media gagal dikirim (${reason}) \u2014 diteruskan sebagai teks]`;
-            await this.sendWithRemember(sock, targetJid, { text: fallbackText });
-            forwardedCount += 1;
+[Media gagal dikirim (${cause}) \u2014 diteruskan sebagai teks]`;
+                await this.sendWithRemember(sock, targetJid, { text: fallbackText });
+                this.markDedupKey(dedupKey);
+                forwardedCount += 1;
+                this.appendLog({
+                  msgId,
+                  senderLabel: logSenderLabel,
+                  senderNumber: senderNumberDisplay,
+                  messageKind,
+                  destinationId: dest.id,
+                  destinationLabel: dest.label,
+                  targetJid,
+                  status: "FALLBACK_TEXT",
+                  detail: `Kirim media gagal (${cause}); fallback teks terkirim.`,
+                  timestampMs: Date.now()
+                });
+                break;
+              } catch {
+              }
+            }
             this.appendLog({
               msgId,
               senderLabel: logSenderLabel,
@@ -326391,38 +327845,27 @@ var PrivateChatForwarder = class {
               destinationId: dest.id,
               destinationLabel: dest.label,
               targetJid,
-              status: "FALLBACK_TEXT",
-              detail: `Kirim media gagal (${reason}); fallback teks terkirim.`,
+              status: "FAILED",
+              detail: `[${code}] ${cause}`,
               timestampMs: Date.now()
             });
-            continue;
-          } catch {
+            this.logger.push(
+              "ERROR",
+              "AUTOMATION",
+              `Penerusan chat pribadi ke "${dest.label}" gagal (msgId=${msgId}, errorCode=${code}): ${cause}`
+            );
+            break;
           }
         }
-        this.appendLog({
-          msgId,
-          senderLabel: logSenderLabel,
-          senderNumber: senderNumberDisplay,
-          messageKind,
-          destinationId: dest.id,
-          destinationLabel: dest.label,
-          targetJid,
-          status: "FAILED",
-          detail: reason,
-          timestampMs: Date.now()
-        });
-        this.logger.push(
-          "WARN",
-          "AUTOMATION",
-          `Penerusan chat pribadi ke "${dest.label}" gagal: ${reason}`
-        );
+      } finally {
+        this.inFlightForwardKeys.delete(dedupKey);
       }
     }
     if (forwardedCount > 0) {
       this.logger.push(
         "SUCCESS",
         "AUTOMATION",
-        `Chat pribadi (${messageKind}) dari ${logSenderLabel} diteruskan ke ${forwardedCount} tujuan.`
+        `Chat pribadi (${messageKind}) dari ${logSenderLabel} berhasil diteruskan ke ${forwardedCount} tujuan (msgId=${msgId}).`
       );
     }
     return { forwardedCount };
@@ -326597,8 +328040,8 @@ var PrivateChatForwarder = class {
 };
 
 // server/qrPdfPlugin.ts
-var import_node_fs38 = __toESM(require("node:fs"), 1);
-var import_node_path35 = __toESM(require("node:path"), 1);
+var import_node_fs39 = __toESM(require("node:fs"), 1);
+var import_node_path36 = __toESM(require("node:path"), 1);
 
 // node_modules/read-excel-file/modules/xml/saxen/parser.js
 function _typeof(o) {
@@ -328486,8 +329929,8 @@ var InvalidInputError = /* @__PURE__ */ (function(_Error) {
 
 // node_modules/read-excel-file/modules/export/filterZipArchiveEntry.js
 function filterZipArchiveEntry(_ref) {
-  var path43 = _ref.path;
-  return path43.endsWith(".xml") || path43.endsWith(".xml.rels");
+  var path44 = _ref.path;
+  return path44.endsWith(".xml") || path44.endsWith(".xml.rels");
 }
 
 // node_modules/read-excel-file/modules/xlsx/file/createFileTypeDetector.js
@@ -328746,11 +330189,11 @@ function parseFilePaths(content, parseXml2) {
         break;
     }
   }
-  function getFilePathFromRelationTarget(path43) {
-    if (path43[0] === "/") {
-      return path43.slice("/".length);
+  function getFilePathFromRelationTarget(path44) {
+    if (path44[0] === "/") {
+      return path44.slice("/".length);
     }
-    return "xl/" + path43;
+    return "xl/" + path44;
   }
 }
 
@@ -330414,8 +331857,8 @@ var import_pdf_lib2 = __toESM(require_cjs(), 1);
 var import_pino5 = __toESM(require_pino2(), 1);
 
 // server/docxPdfRenderer.ts
-var import_node_fs37 = __toESM(require("node:fs"), 1);
-var import_node_path34 = __toESM(require("node:path"), 1);
+var import_node_fs38 = __toESM(require("node:fs"), 1);
+var import_node_path35 = __toESM(require("node:path"), 1);
 var import_jszip = __toESM(require_lib10(), 1);
 var import_xmldom = __toESM(require_lib11(), 1);
 var import_fontkit = __toESM(require_fontkit_umd(), 1);
@@ -330640,8 +332083,8 @@ function readCachedFontBytes(candidatePaths) {
     let cached = fontFileBytesCache.get(p);
     if (cached === void 0) {
       try {
-        if (import_node_fs37.default.existsSync(p) && import_node_fs37.default.statSync(p).isFile()) {
-          cached = new Uint8Array(import_node_fs37.default.readFileSync(p));
+        if (import_node_fs38.default.existsSync(p) && import_node_fs38.default.statSync(p).isFile()) {
+          cached = new Uint8Array(import_node_fs38.default.readFileSync(p));
         } else {
           cached = null;
         }
@@ -330651,7 +332094,7 @@ function readCachedFontBytes(candidatePaths) {
       fontFileBytesCache.set(p, cached);
     }
     if (cached && cached.byteLength > 1024) {
-      return { name: import_node_path34.default.basename(p), bytes: cached };
+      return { name: import_node_path35.default.basename(p), bytes: cached };
     }
   }
   return null;
@@ -330659,11 +332102,11 @@ function readCachedFontBytes(candidatePaths) {
 function getFontSearchDirs() {
   const dirs = /* @__PURE__ */ new Set();
   const cwd = process.cwd();
-  dirs.add(import_node_path34.default.join(cwd, "server", "assets", "fonts"));
-  dirs.add(import_node_path34.default.join(cwd, "assets", "fonts"));
+  dirs.add(import_node_path35.default.join(cwd, "server", "assets", "fonts"));
+  dirs.add(import_node_path35.default.join(cwd, "assets", "fonts"));
   if (typeof __dirname === "string" && __dirname) {
-    dirs.add(import_node_path34.default.join(__dirname, "assets", "fonts"));
-    dirs.add(import_node_path34.default.join(__dirname, "server", "assets", "fonts"));
+    dirs.add(import_node_path35.default.join(__dirname, "assets", "fonts"));
+    dirs.add(import_node_path35.default.join(__dirname, "server", "assets", "fonts"));
   }
   dirs.add("/usr/share/fonts/truetype/dejavu");
   dirs.add("/usr/share/fonts/truetype/liberation");
@@ -330677,7 +332120,7 @@ function candidatesFor(fileNames) {
   const out = [];
   for (const dir of dirs) {
     for (const file of fileNames) {
-      out.push(import_node_path34.default.join(dir, file));
+      out.push(import_node_path35.default.join(dir, file));
     }
   }
   return out;
@@ -331731,7 +333174,7 @@ function parseRelationshipsXml(xmlText, baseFolder = "word") {
         map.set(id, target);
       } else {
         const cleanTarget = target.replace(/^\/+/, "");
-        const joined = cleanTarget.startsWith("word/") ? cleanTarget : import_node_path34.default.posix.normalize(import_node_path34.default.posix.join(baseFolder, cleanTarget));
+        const joined = cleanTarget.startsWith("word/") ? cleanTarget : import_node_path35.default.posix.normalize(import_node_path35.default.posix.join(baseFolder, cleanTarget));
         map.set(id, joined);
       }
     }
@@ -333459,14 +334902,14 @@ async function renderDocxToPdfBuffer(docxBuffer, options = {}) {
     if (!rId || headerFooterBlocksByRId.has(rId)) return;
     const targetPath = docRels.get(rId);
     if (!targetPath) return;
-    const relFilePath = import_node_path34.default.posix.join(
-      import_node_path34.default.posix.dirname(targetPath),
+    const relFilePath = import_node_path35.default.posix.join(
+      import_node_path35.default.posix.dirname(targetPath),
       "_rels",
-      `${import_node_path34.default.posix.basename(targetPath)}.rels`
+      `${import_node_path35.default.posix.basename(targetPath)}.rels`
     );
     relsBySource.set(
       targetPath,
-      parseRelationshipsXml(await readZipText(relFilePath), import_node_path34.default.posix.dirname(targetPath))
+      parseRelationshipsXml(await readZipText(relFilePath), import_node_path35.default.posix.dirname(targetPath))
     );
     const xml = await readZipText(targetPath);
     if (!xml) return;
@@ -333561,7 +335004,7 @@ async function renderDocxToPdfBuffer(docxBuffer, options = {}) {
           recordWarningOnce(
             parseCtx,
             `missing-img:${mediaPath}`,
-            `File media gambar tidak ditemukan di arsip .docx: ${import_node_path34.default.basename(mediaPath)}`
+            `File media gambar tidak ditemukan di arsip .docx: ${import_node_path35.default.basename(mediaPath)}`
           );
           return;
         }
@@ -333579,10 +335022,10 @@ async function renderDocxToPdfBuffer(docxBuffer, options = {}) {
             await withTempWorkspace(
               { feature: "docx-image-convert", prefix: "cuyara-docx-img-" },
               async ({ path: tmpDir }) => {
-                const ext = import_node_path34.default.extname(mediaPath) || ".img";
-                const inPath = import_node_path34.default.join(tmpDir, `in${ext}`);
-                const outPath = import_node_path34.default.join(tmpDir, "out.png");
-                import_node_fs37.default.writeFileSync(inPath, buf);
+                const ext = import_node_path35.default.extname(mediaPath) || ".img";
+                const inPath = import_node_path35.default.join(tmpDir, `in${ext}`);
+                const outPath = import_node_path35.default.join(tmpDir, "out.png");
+                import_node_fs38.default.writeFileSync(inPath, buf);
                 let ok = await convertImageViaHost({
                   inputPath: inPath,
                   outputPath: outPath,
@@ -333592,24 +335035,24 @@ async function renderDocxToPdfBuffer(docxBuffer, options = {}) {
                   await runMediaCommand("ffmpeg", ["-y", "-i", inPath, "-frames:v", "1", outPath], {
                     timeoutMs: 1e4
                   });
-                  ok = import_node_fs37.default.existsSync(outPath);
+                  ok = import_node_fs38.default.existsSync(outPath);
                 }
-                if (ok && import_node_fs37.default.existsSync(outPath)) {
-                  const converted = import_node_fs37.default.readFileSync(outPath);
+                if (ok && import_node_fs38.default.existsSync(outPath)) {
+                  const converted = import_node_fs38.default.readFileSync(outPath);
                   if (converted.length > 8) {
                     embeddedImages.set(mediaPath, await pdfDoc.embedPng(converted));
                   } else {
                     recordUnsupported(
                       parseCtx,
                       `image-format:${ext.toLowerCase()}`,
-                      `Format gambar tersemat tidak didukung di PDF: ${import_node_path34.default.basename(mediaPath)}`
+                      `Format gambar tersemat tidak didukung di PDF: ${import_node_path35.default.basename(mediaPath)}`
                     );
                   }
                 } else {
                   recordUnsupported(
                     parseCtx,
                     `image-format:${ext.toLowerCase()}`,
-                    `Format gambar tersemat tidak didukung di PDF: ${import_node_path34.default.basename(mediaPath)}`
+                    `Format gambar tersemat tidak didukung di PDF: ${import_node_path35.default.basename(mediaPath)}`
                   );
                 }
               }
@@ -333619,7 +335062,7 @@ async function renderDocxToPdfBuffer(docxBuffer, options = {}) {
           recordWarningOnce(
             parseCtx,
             `embed-err:${mediaPath}`,
-            `Gagal menyematkan gambar ${import_node_path34.default.basename(mediaPath)}: ${err2 instanceof Error ? err2.message : "error"}`
+            `Gagal menyematkan gambar ${import_node_path35.default.basename(mediaPath)}: ${err2 instanceof Error ? err2.message : "error"}`
           );
         }
       })()
@@ -333636,7 +335079,7 @@ async function renderDocxToPdfBuffer(docxBuffer, options = {}) {
               recordWarningOnce(
                 parseCtx,
                 `missing-rel:${it.relSource}:${it.rId}`,
-                `Relasi gambar (${it.rId}) tidak ditemukan pada ${import_node_path34.default.basename(it.relSource)}.`
+                `Relasi gambar (${it.rId}) tidak ditemukan pada ${import_node_path35.default.basename(it.relSource)}.`
               );
             } else if (/^https?:\/\//i.test(mediaPath)) {
               recordUnsupported(
@@ -334705,7 +336148,7 @@ function inspectZipSafety(buf, maxEntries = MAX_ZIP_ENTRIES, maxUncompressedByte
   return { entryCount: count, totalUncompressedBytes: totalUncompressed };
 }
 function detectOfficeDocumentFormat(fileName, mimeType, buf) {
-  const ext = import_node_path35.default.extname(fileName || "").toLowerCase();
+  const ext = import_node_path36.default.extname(fileName || "").toLowerCase();
   const mime = (mimeType || "").toLowerCase();
   if (ext === ".pdf" || mime === "application/pdf" || buf.length >= 5 && buf.subarray(0, 5).toString("ascii") === "%PDF-") {
     throw new Error("File tersebut sudah berformat PDF.");
@@ -334751,17 +336194,17 @@ function isPngBytes(buf) {
 function isJpegBytes(buf) {
   return buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255;
 }
-async function normalizeImageToPngOrJpg(buf, forcePng = false) {
+async function normalizeImageToPngOrJpg(buf, forcePng = false, botId) {
   if (!forcePng) {
     if (isPngBytes(buf)) return { buf, kind: "png" };
     if (isJpegBytes(buf)) return { buf, kind: "jpg" };
   }
   return await withTempWorkspace(
-    { feature: "pdf-image-normalize", prefix: "cuyara-pdf-img-" },
+    { feature: "pdf-image-normalize", prefix: "cuyara-pdf-img-", botId },
     async ({ path: workDir }) => {
-      const inPath = import_node_path35.default.join(workDir, "input.img");
-      const outPath = import_node_path35.default.join(workDir, "converted.png");
-      import_node_fs38.default.writeFileSync(inPath, buf);
+      const inPath = import_node_path36.default.join(workDir, "input.img");
+      const outPath = import_node_path36.default.join(workDir, "converted.png");
+      import_node_fs39.default.writeFileSync(inPath, buf);
       let converted = await convertImageViaHost({
         inputPath: inPath,
         outputPath: outPath,
@@ -334772,7 +336215,7 @@ async function normalizeImageToPngOrJpg(buf, forcePng = false) {
           await runMediaCommand("convert", [`${inPath}[0]`, "-colorspace", "sRGB", outPath], {
             timeoutMs: 15e3
           });
-          converted = import_node_fs38.default.existsSync(outPath) && import_node_fs38.default.statSync(outPath).size > 0;
+          converted = import_node_fs39.default.existsSync(outPath) && import_node_fs39.default.statSync(outPath).size > 0;
         } catch {
           converted = false;
         }
@@ -334782,15 +336225,15 @@ async function normalizeImageToPngOrJpg(buf, forcePng = false) {
           await runMediaCommand("ffmpeg", ["-y", "-i", inPath, "-frames:v", "1", outPath], {
             timeoutMs: 15e3
           });
-          converted = import_node_fs38.default.existsSync(outPath) && import_node_fs38.default.statSync(outPath).size > 0;
+          converted = import_node_fs39.default.existsSync(outPath) && import_node_fs39.default.statSync(outPath).size > 0;
         } catch {
           converted = false;
         }
       }
-      if (!converted || !import_node_fs38.default.existsSync(outPath) || import_node_fs38.default.statSync(outPath).size === 0) {
+      if (!converted || !import_node_fs39.default.existsSync(outPath) || import_node_fs39.default.statSync(outPath).size === 0) {
         throw new Error("Gambar rusak atau format gambar tidak dapat dikonversi ke PNG.");
       }
-      return { buf: import_node_fs38.default.readFileSync(outPath), kind: "png" };
+      return { buf: import_node_fs39.default.readFileSync(outPath), kind: "png" };
     }
   );
 }
@@ -334801,18 +336244,19 @@ var QrPdfPlugin = class {
     this.qrRecords = [];
     this.pdfRecords = [];
     this.qrMediaFiles = {};
-    const resolvedRoot = import_node_path35.default.resolve(storageRootDir);
+    const resolvedRoot = import_node_path36.default.resolve(storageRootDir);
     this.rootDir = resolvedRoot;
-    import_node_fs38.default.mkdirSync(resolvedRoot, { recursive: true });
+    import_node_fs39.default.mkdirSync(resolvedRoot, { recursive: true });
+    registerTempFallbackRoot(resolvedRoot);
     this.indexPath = resolveSafeSubpath(resolvedRoot, "qr_pdf_index.json");
     this.qrOutputDir = resolveSafeSubpath(resolvedRoot, "qr_output");
     this.qrMediaDir = resolveSafeSubpath(resolvedRoot, "qr_media");
     this.qrPreservedDir = resolveSafeSubpath(resolvedRoot, "qr_preserved_media");
     this.pdfOutputDir = resolveSafeSubpath(resolvedRoot, "pdf_output");
-    import_node_fs38.default.mkdirSync(this.qrOutputDir, { recursive: true });
-    import_node_fs38.default.mkdirSync(this.qrMediaDir, { recursive: true });
-    import_node_fs38.default.mkdirSync(this.qrPreservedDir, { recursive: true });
-    import_node_fs38.default.mkdirSync(this.pdfOutputDir, { recursive: true });
+    import_node_fs39.default.mkdirSync(this.qrOutputDir, { recursive: true });
+    import_node_fs39.default.mkdirSync(this.qrMediaDir, { recursive: true });
+    import_node_fs39.default.mkdirSync(this.qrPreservedDir, { recursive: true });
+    import_node_fs39.default.mkdirSync(this.pdfOutputDir, { recursive: true });
     this.logger = logger;
     this.callbacks = callbacks;
     this.maxQrRecords = Math.max(1, Math.min(500, Math.floor(Number(callbacks.maxQrRecords ?? 100))));
@@ -334845,12 +336289,12 @@ var QrPdfPlugin = class {
     return inspectMediaBuffer(rawBuf, fileName, mimeType);
   }
   loadIndex() {
-    if (!import_node_fs38.default.existsSync(this.indexPath)) {
+    if (!import_node_fs39.default.existsSync(this.indexPath)) {
       this.saveIndex();
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs38.default.readFileSync(this.indexPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs39.default.readFileSync(this.indexPath, "utf8"));
       this.qrRecords = Array.isArray(parsed.qrRecords) ? parsed.qrRecords.slice(0, this.maxQrRecords) : [];
       this.pdfRecords = Array.isArray(parsed.pdfRecords) ? parsed.pdfRecords.slice(0, this.maxPdfRecords) : [];
       this.qrMediaFiles = parsed.qrMediaFiles && typeof parsed.qrMediaFiles === "object" ? { ...parsed.qrMediaFiles } : {};
@@ -334858,7 +336302,7 @@ var QrPdfPlugin = class {
       try {
         const backupName = `qr_pdf_index.corrupt.${Date.now()}.json`;
         const backupPath = resolveSafeSubpath(this.rootDir, backupName);
-        import_node_fs38.default.renameSync(this.indexPath, backupPath);
+        import_node_fs39.default.renameSync(this.indexPath, backupPath);
         this.logger.push("WARN", "QR_PDF", `Indeks QR/PDF korup dipulihkan & dicadangkan ke ${backupName}.`);
       } catch {
       }
@@ -334871,21 +336315,21 @@ var QrPdfPlugin = class {
   safeUnlinkInDir(baseDir, fileName) {
     if (!fileName) return;
     try {
-      const abs = resolveSafeSubpath(baseDir, import_node_path35.default.basename(fileName));
-      if (import_node_fs38.default.existsSync(abs)) {
-        import_node_fs38.default.unlinkSync(abs);
+      const abs = resolveSafeSubpath(baseDir, import_node_path36.default.basename(fileName));
+      if (import_node_fs39.default.existsSync(abs)) {
+        import_node_fs39.default.unlinkSync(abs);
       }
     } catch {
     }
   }
   listFilesNewestFirst(dirPath) {
-    if (!import_node_fs38.default.existsSync(dirPath)) return [];
+    if (!import_node_fs39.default.existsSync(dirPath)) return [];
     try {
-      return import_node_fs38.default.readdirSync(dirPath, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => {
-        const abs = import_node_path35.default.join(dirPath, d.name);
+      return import_node_fs39.default.readdirSync(dirPath, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => {
+        const abs = import_node_path36.default.join(dirPath, d.name);
         let mtimeMs = 0;
         try {
-          mtimeMs = import_node_fs38.default.statSync(abs).mtimeMs;
+          mtimeMs = import_node_fs39.default.statSync(abs).mtimeMs;
         } catch {
           mtimeMs = 0;
         }
@@ -334947,7 +336391,7 @@ var QrPdfPlugin = class {
     const activeMediaRelPaths = /* @__PURE__ */ new Set();
     for (const item of keptMediaEntries) {
       nextQrMediaFiles[item.id] = item.meta;
-      if (item.meta.relPath) activeMediaRelPaths.add(import_node_path35.default.basename(item.meta.relPath));
+      if (item.meta.relPath) activeMediaRelPaths.add(import_node_path36.default.basename(item.meta.relPath));
     }
     for (const evicted of evictedMediaEntries) {
       if (evicted.meta?.relPath && !activeMediaRelPaths.has(evicted.meta.relPath)) {
@@ -334963,8 +336407,9 @@ var QrPdfPlugin = class {
   }
   saveIndex() {
     this.enforceDiskEviction();
-    const tmp = `${this.indexPath}.tmp`;
-    import_node_fs38.default.writeFileSync(
+    import_node_fs39.default.mkdirSync(import_node_path36.default.dirname(this.indexPath), { recursive: true });
+    const tmp = `${this.indexPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    import_node_fs39.default.writeFileSync(
       tmp,
       JSON.stringify(
         {
@@ -334977,7 +336422,7 @@ var QrPdfPlugin = class {
       ),
       "utf8"
     );
-    import_node_fs38.default.renameSync(tmp, this.indexPath);
+    import_node_fs39.default.renameSync(tmp, this.indexPath);
   }
   getSnapshot() {
     return {
@@ -335007,13 +336452,13 @@ var QrPdfPlugin = class {
     if (input.logoBase64) {
       try {
         buffer = await withTempWorkspace(
-          { feature: "qr-logo-composite", prefix: "cuyara-qr-logo-" },
+          { feature: "qr-logo-composite", prefix: "cuyara-qr-logo-", botId: this.callbacks.botId },
           async ({ path: workDir }) => {
-            const qrPath = import_node_path35.default.join(workDir, "qr.png");
-            const logoPath = import_node_path35.default.join(workDir, "logo.png");
-            const outPath = import_node_path35.default.join(workDir, format === "jpeg" ? "out.jpg" : "out.png");
-            import_node_fs38.default.writeFileSync(qrPath, buffer);
-            import_node_fs38.default.writeFileSync(logoPath, Buffer.from(input.logoBase64, "base64"));
+            const qrPath = import_node_path36.default.join(workDir, "qr.png");
+            const logoPath = import_node_path36.default.join(workDir, "logo.png");
+            const outPath = import_node_path36.default.join(workDir, format === "jpeg" ? "out.jpg" : "out.png");
+            import_node_fs39.default.writeFileSync(qrPath, buffer);
+            import_node_fs39.default.writeFileSync(logoPath, Buffer.from(input.logoBase64, "base64"));
             const logoSize = Math.max(48, Math.round(widthPx * 0.2));
             const compositedByHost = await compositeQrLogoViaHost({
               qrPath,
@@ -335040,7 +336485,7 @@ var QrPdfPlugin = class {
                 { timeoutMs: 15e3 }
               );
             }
-            return import_node_fs38.default.readFileSync(outPath);
+            return import_node_fs39.default.readFileSync(outPath);
           }
         );
       } catch (err2) {
@@ -335051,11 +336496,11 @@ var QrPdfPlugin = class {
     } else if (format === "jpeg") {
       try {
         buffer = await withTempWorkspace(
-          { feature: "qr-jpeg-convert", prefix: "cuyara-qr-jpg-" },
+          { feature: "qr-jpeg-convert", prefix: "cuyara-qr-jpg-", botId: this.callbacks.botId },
           async ({ path: workDir }) => {
-            const pngPath = import_node_path35.default.join(workDir, "qr.png");
-            const jpgPath = import_node_path35.default.join(workDir, "qr.jpg");
-            import_node_fs38.default.writeFileSync(pngPath, buffer);
+            const pngPath = import_node_path36.default.join(workDir, "qr.png");
+            const jpgPath = import_node_path36.default.join(workDir, "qr.jpg");
+            import_node_fs39.default.writeFileSync(pngPath, buffer);
             const convertedByHost = await convertImageViaHost({
               inputPath: pngPath,
               outputPath: jpgPath,
@@ -335067,7 +336512,7 @@ var QrPdfPlugin = class {
                 timeoutMs: 1e4
               });
             }
-            return import_node_fs38.default.readFileSync(jpgPath);
+            return import_node_fs39.default.readFileSync(jpgPath);
           }
         );
       } catch (err2) {
@@ -335080,7 +336525,7 @@ var QrPdfPlugin = class {
     const fileName = `${id}.${format === "jpeg" && isJpegBytes(buffer) ? "jpg" : "png"}`;
     const mimeType = fileName.endsWith(".jpg") ? "image/jpeg" : "image/png";
     const absPath = resolveSafeSubpath(this.qrOutputDir, fileName);
-    import_node_fs38.default.writeFileSync(absPath, buffer);
+    import_node_fs39.default.writeFileSync(absPath, buffer);
     const record = {
       id,
       kind: input.kind ?? "TEXT",
@@ -335118,11 +336563,11 @@ var QrPdfPlugin = class {
   preserveFailedMediaFile(rawBuf, fileName, canonicalExt) {
     try {
       const safeExt = canonicalExt.replace(/[^a-z0-9]/gi, "").slice(0, 10) || "bin";
-      const slug = sanitizeFileSlug(import_node_path35.default.basename(fileName || "media").replace(/\.[^.]+$/, ""), "media");
+      const slug = sanitizeFileSlug(import_node_path36.default.basename(fileName || "media").replace(/\.[^.]+$/, ""), "media");
       this.fileSeq += 1;
       const preservedName = `preserved_${Date.now().toString(36)}_${String(this.fileSeq).padStart(4, "0")}_${slug}.${safeExt}`;
       const preservedPath = resolveSafeSubpath(this.qrPreservedDir, preservedName);
-      import_node_fs38.default.writeFileSync(preservedPath, rawBuf);
+      import_node_fs39.default.writeFileSync(preservedPath, rawBuf);
       this.enforceDiskEviction();
       return preservedPath;
     } catch {
@@ -335173,7 +336618,7 @@ var QrPdfPlugin = class {
       this.logger.push(
         "ERROR",
         "QR_PDF",
-        `Upload QR Media gagal (${baseMsg}).${preservedPath ? ` Media asli diamankan di ${import_node_path35.default.basename(preservedPath)}.` : ""}`
+        `Upload QR Media gagal (${baseMsg}).${preservedPath ? ` Media asli diamankan di ${import_node_path36.default.basename(preservedPath)}.` : ""}`
       );
       if (err2 instanceof ImageHostingError) {
         throw new ImageHostingError(
@@ -335196,7 +336641,7 @@ var QrPdfPlugin = class {
     const mediaId = `qrm_${Date.now().toString(36)}_${String(this.fileSeq).padStart(4, "0")}_${Math.random().toString(36).slice(2, 6)}`;
     const relPath = `${mediaId}.${inspection.canonicalExt}`;
     const absPath = resolveSafeSubpath(this.qrMediaDir, relPath);
-    import_node_fs38.default.writeFileSync(absPath, rawBuf);
+    import_node_fs39.default.writeFileSync(absPath, rawBuf);
     const createdAtMs = Date.now() * 1e3 + this.fileSeq % 1e3;
     this.qrMediaFiles[mediaId] = {
       fileName: originalFileName,
@@ -335243,14 +336688,14 @@ var QrPdfPlugin = class {
     const record = this.qrRecords.find((r2) => r2.id === id);
     if (!record) return null;
     const absPath = resolveSafeSubpath(this.qrOutputDir, record.fileName);
-    if (!import_node_fs38.default.existsSync(absPath)) return null;
+    if (!import_node_fs39.default.existsSync(absPath)) return null;
     return { absPath, record };
   }
   getQrMediaFile(id) {
     const meta = this.qrMediaFiles[id];
     if (!meta) return null;
     const absPath = resolveSafeSubpath(this.qrMediaDir, meta.relPath);
-    if (!import_node_fs38.default.existsSync(absPath)) return null;
+    if (!import_node_fs39.default.existsSync(absPath)) return null;
     return { absPath, fileName: meta.fileName, mimeType: meta.mimeType };
   }
   async generatePdfFromImages(input) {
@@ -335282,11 +336727,11 @@ var QrPdfPlugin = class {
       }
       let embedded;
       try {
-        const normalized = await normalizeImageToPngOrJpg(rawBuf);
+        const normalized = await normalizeImageToPngOrJpg(rawBuf, false, this.callbacks.botId);
         embedded = normalized.kind === "jpg" ? await pdfDoc.embedJpg(normalized.buf) : await pdfDoc.embedPng(normalized.buf);
       } catch {
         try {
-          const reencoded = await normalizeImageToPngOrJpg(rawBuf, true);
+          const reencoded = await normalizeImageToPngOrJpg(rawBuf, true, this.callbacks.botId);
           embedded = await pdfDoc.embedPng(reencoded.buf);
         } catch {
           throw new Error(
@@ -335315,7 +336760,7 @@ var QrPdfPlugin = class {
     const id = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const fileName = `${slug}_${id}.pdf`;
     const absPath = resolveSafeSubpath(this.pdfOutputDir, fileName);
-    import_node_fs38.default.writeFileSync(absPath, outBuf);
+    import_node_fs39.default.writeFileSync(absPath, outBuf);
     const record = {
       id,
       title: rawTitle,
@@ -335357,7 +336802,7 @@ var QrPdfPlugin = class {
     }
     const pageSizeKey = input.pageSize === "LETTER" ? "LETTER" : "A4";
     const marginPt = Math.min(64, Math.max(18, Math.floor(Number(input.marginPt ?? 28))));
-    const baseNameTitle = import_node_path35.default.basename(input.fileName || "dokumen").replace(/\.[^.]+$/, "");
+    const baseNameTitle = import_node_path36.default.basename(input.fileName || "dokumen").replace(/\.[^.]+$/, "");
     const rawTitle = String(input.title || baseNameTitle || "CUYARA Document").trim();
     const slug = sanitizeFileSlug(rawTitle.replace(/\.pdf$/i, ""), "cuyara_doc");
     let finalPdfBuf = null;
@@ -335367,19 +336812,19 @@ var QrPdfPlugin = class {
     if ((format === "DOCX" || format === "XLSX" || format === "XLS" || format === "DOC") && checkBinaryAvailable("soffice")) {
       try {
         await withTempWorkspace(
-          { feature: "office-pdf-convert", prefix: "cuyara-office-pdf-" },
+          { feature: "office-pdf-convert", prefix: "cuyara-office-pdf-", botId: this.callbacks.botId },
           async ({ path: workDir }) => {
             const extLower = `.${format.toLowerCase()}`;
-            const inPath = import_node_path35.default.join(workDir, `input${extLower}`);
-            import_node_fs38.default.writeFileSync(inPath, rawBuf);
+            const inPath = import_node_path36.default.join(workDir, `input${extLower}`);
+            import_node_fs39.default.writeFileSync(inPath, rawBuf);
             await runMediaCommand(
               "soffice",
               ["--headless", "--convert-to", "pdf", "--outdir", workDir, inPath],
               { timeoutMs: 3e4 }
             );
-            const outPdfPath = import_node_path35.default.join(workDir, "input.pdf");
-            if (import_node_fs38.default.existsSync(outPdfPath) && import_node_fs38.default.statSync(outPdfPath).size > 0) {
-              finalPdfBuf = import_node_fs38.default.readFileSync(outPdfPath);
+            const outPdfPath = import_node_path36.default.join(workDir, "input.pdf");
+            if (import_node_fs39.default.existsSync(outPdfPath) && import_node_fs39.default.statSync(outPdfPath).size > 0) {
+              finalPdfBuf = import_node_fs39.default.readFileSync(outPdfPath);
               const loaded = await import_pdf_lib2.PDFDocument.load(finalPdfBuf);
               finalPageCount = Math.max(1, loaded.getPageCount());
             }
@@ -335717,7 +337162,7 @@ var QrPdfPlugin = class {
     const id = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const fileName = `${slug}_${id}.pdf`;
     const absPath = resolveSafeSubpath(this.pdfOutputDir, fileName);
-    import_node_fs38.default.writeFileSync(absPath, finalPdfBuf);
+    import_node_fs39.default.writeFileSync(absPath, finalPdfBuf);
     const record = {
       id,
       title: rawTitle,
@@ -335748,14 +337193,17 @@ var QrPdfPlugin = class {
     const record = this.pdfRecords.find((r2) => r2.id === id);
     if (!record) return null;
     const absPath = resolveSafeSubpath(this.pdfOutputDir, record.fileName);
-    if (!import_node_fs38.default.existsSync(absPath)) return null;
+    if (!import_node_fs39.default.existsSync(absPath)) return null;
     return { absPath, record };
   }
   async handleWhatsAppQrPdfCommand(sock, msg, commandName, argsText, publicBaseUrl) {
     const remoteJid = msg.key.remoteJid || "";
     if (!remoteJid) return false;
     const sendReply = async (content) => {
-      const sent = await sock.sendMessage(remoteJid, content, { quoted: msg });
+      const sent = isBaileysMediaPayload(content) ? await withScopedBaileysTempWorkspace(
+        { feature: "qrpdf-media-upload", botId: this.callbacks.botId },
+        async () => await sock.sendMessage(remoteJid, content, { quoted: msg })
+      ) : await sock.sendMessage(remoteJid, content, { quoted: msg });
       this.callbacks.rememberSentId(sent?.key?.id);
       this.callbacks.patchStats((prev) => ({
         ...prev,
@@ -335788,12 +337236,14 @@ var QrPdfPlugin = class {
           });
           return true;
         }
-        prepareMediaDownloadTempEnvironment("qrmedia-download");
-        const rawBuf = await downloadMediaMessage(
-          mediaTarget.targetMsg,
-          "buffer",
-          {},
-          { logger: this.baileysSilentLogger, reuploadRequest: sock.updateMediaMessage }
+        const rawBuf = await withScopedBaileysTempWorkspace(
+          { feature: "qrmedia-download", botId: this.callbacks.botId },
+          async () => await downloadMediaMessage(
+            mediaTarget.targetMsg,
+            "buffer",
+            {},
+            { logger: this.baileysSilentLogger, reuploadRequest: sock.updateMediaMessage }
+          )
         );
         if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
           throw new Error("Gagal mengunduh media untuk QR Media.");
@@ -335835,12 +337285,14 @@ var QrPdfPlugin = class {
           });
           return true;
         }
-        prepareMediaDownloadTempEnvironment("pdf-media-download");
-        const rawBuf = await downloadMediaMessage(
-          mediaTarget.targetMsg,
-          "buffer",
-          {},
-          { logger: this.baileysSilentLogger, reuploadRequest: sock.updateMediaMessage }
+        const rawBuf = await withScopedBaileysTempWorkspace(
+          { feature: "pdf-media-download", botId: this.callbacks.botId },
+          async () => await downloadMediaMessage(
+            mediaTarget.targetMsg,
+            "buffer",
+            {},
+            { logger: this.baileysSilentLogger, reuploadRequest: sock.updateMediaMessage }
+          )
         );
         if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
           throw new Error("Gagal mengunduh media/dokumen untuk konversi PDF.");
@@ -336187,23 +337639,61 @@ var RuntimeLatencyTracker = class {
     return out;
   }
 };
+function abortableSleep(waitMs, signal) {
+  if (waitMs <= 0 || signal?.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    };
+    const onAbort = () => finish();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    timer = setTimeout(finish, waitMs);
+  });
+}
 var BoundedTaskQueue = class {
   constructor(options) {
     this.nonEssentialPaused = false;
     this.activeCount = 0;
+    this.consecutivePriorityRuns = 0;
     this.priorityQueue = [];
     this.normalQueue = [];
+    this.inflightJobPromises = /* @__PURE__ */ new Map();
+    this.activeControllers = /* @__PURE__ */ new Set();
+    this.drainWaiters = /* @__PURE__ */ new Set();
     this.completed = 0;
     this.failed = 0;
     this.dropped = 0;
+    this.timedOut = 0;
+    this.cancelled = 0;
+    this.retried = 0;
+    this.deduplicated = 0;
     this.deferred = 0;
     this.totalQueueDelayMs = 0;
     this.queueDelayCount = 0;
     this.maxQueueDelayMs = 0;
+    this.totalExecMs = 0;
+    this.execCount = 0;
+    this.execSamples = [];
+    this.lastFailureReason = null;
+    this.lastFailureAtMs = null;
     this.name = options.name;
     this.concurrency = Math.max(1, Math.floor(options.concurrency));
     this.maxQueueSize = Math.max(4, Math.floor(options.maxQueueSize ?? 100));
     this.yieldBeforeStart = options.yieldBeforeStart !== false;
+    this.defaultTimeoutMs = typeof options.defaultTimeoutMs === "number" && Number.isFinite(options.defaultTimeoutMs) && options.defaultTimeoutMs > 0 ? Math.floor(options.defaultTimeoutMs) : 0;
+    this.maxConsecutivePriority = typeof options.maxConsecutivePriority === "number" && Number.isFinite(options.maxConsecutivePriority) && options.maxConsecutivePriority >= 1 ? Math.floor(options.maxConsecutivePriority) : 4;
+    this.backlogThreshold = typeof options.backlogThreshold === "number" && options.backlogThreshold >= 1 ? Math.floor(options.backlogThreshold) : Math.max(4, this.concurrency * 3);
   }
   setConcurrency(nextConcurrency) {
     const safe = Math.max(1, Math.floor(Number(nextConcurrency) || 1));
@@ -336223,38 +337713,160 @@ var BoundedTaskQueue = class {
   getDeferredCount() {
     return this.deferred;
   }
+  notifyDrainIfIdle() {
+    if (this.activeCount === 0 && this.priorityQueue.length === 0 && this.normalQueue.length === 0) {
+      if (this.drainWaiters.size > 0) {
+        const waiters = Array.from(this.drainWaiters);
+        this.drainWaiters.clear();
+        for (const resolve of waiters) {
+          resolve();
+        }
+      }
+    }
+  }
+  dequeueNext() {
+    const hasPrio = this.priorityQueue.length > 0;
+    const hasNorm = this.normalQueue.length > 0;
+    if (hasPrio && hasNorm) {
+      if (this.consecutivePriorityRuns >= this.maxConsecutivePriority) {
+        this.consecutivePriorityRuns = 0;
+        return this.normalQueue.shift();
+      }
+      this.consecutivePriorityRuns += 1;
+      return this.priorityQueue.shift();
+    }
+    if (hasPrio) {
+      this.consecutivePriorityRuns += 1;
+      return this.priorityQueue.shift();
+    }
+    if (hasNorm) {
+      this.consecutivePriorityRuns = 0;
+      return this.normalQueue.shift();
+    }
+    return void 0;
+  }
   pump() {
     while (this.activeCount < this.concurrency) {
-      const next = this.priorityQueue.shift() ?? this.normalQueue.shift();
+      const next = this.dequeueNext();
       if (!next) break;
       next.run();
+    }
+    this.notifyDrainIfIdle();
+  }
+  recordExecSample(execMs) {
+    const safe = Math.max(0, Number.isFinite(execMs) ? execMs : 0);
+    this.totalExecMs += safe;
+    this.execCount += 1;
+    this.execSamples.push(safe);
+    if (this.execSamples.length > 64) {
+      this.execSamples.shift();
     }
   }
   enqueue(task, options) {
     const isPriority = Boolean(options?.priority);
+    const traceStore = options?.traceStore;
+    const traceBotId = options?.botId?.trim() || "default";
+    const traceBotLabel = options?.botLabel?.trim() || traceBotId;
+    const traceJobType = options?.jobType?.trim() || this.name.toUpperCase();
+    const traceStage = options?.stage?.trim() || "EXECUTION";
+    const cleanJobKey = options?.jobKey ? String(options.jobKey).trim() : "";
+    if (options?.signal?.aborted) {
+      this.cancelled += 1;
+      if (traceStore && options.traceId) {
+        traceStore.cancelTrace(options.traceId, `Tugas antrean ${this.name} dibatalkan sebelum masuk antrean.`, {
+          stage: "QUEUE_ENQUEUE",
+          subsystem: traceJobType,
+          failureSource: options?.failureSource || this.name
+        });
+      }
+      return Promise.resolve(null);
+    }
     if (this.nonEssentialPaused && options?.isNonEssential && !isPriority) {
       this.deferred += 1;
+      if (traceStore && options.traceId) {
+        traceStore.cancelTrace(options.traceId, `Tugas non-esensial ${this.name} ditunda oleh backpressure.`, {
+          stage: "BACKPRESSURE",
+          subsystem: traceJobType,
+          failureSource: "backpressure"
+        });
+      }
       return Promise.resolve(null);
+    }
+    if (cleanJobKey) {
+      const existingPromise = this.inflightJobPromises.get(cleanJobKey);
+      if (existingPromise) {
+        this.deduplicated += 1;
+        return existingPromise;
+      }
     }
     const totalPending = this.priorityQueue.length + this.normalQueue.length;
     if (totalPending >= this.maxQueueSize) {
       if (isPriority && this.normalQueue.length > 0) {
         const evicted = this.normalQueue.shift();
         this.dropped += 1;
+        if (evicted?.jobKey) {
+          this.inflightJobPromises.delete(evicted.jobKey);
+        }
         evicted?.onDrop();
       } else {
         this.dropped += 1;
+        const fullErr = new Error(
+          `Antrean ${this.name} sedang penuh (${this.maxQueueSize} tugas menunggu). Coba lagi sebentar.`
+        );
+        if (traceStore && options?.traceId) {
+          traceStore.failTrace(options.traceId, fullErr, {
+            stage: "QUEUE_ENQUEUE",
+            subsystem: traceJobType,
+            failureSource: this.name,
+            queueFull: true
+          });
+        }
         if (options?.dropWhenFull !== false) {
           return Promise.resolve(null);
         }
-        return Promise.reject(
-          new Error(`Antrean ${this.name} sedang penuh (${this.maxQueueSize} tugas menunggu). Coba lagi sebentar.`)
-        );
+        return Promise.reject(fullErr);
       }
     }
     const enqueuedAtMs = Date.now();
-    return new Promise((resolve, reject) => {
+    const traceId = options?.traceId?.trim() || (traceStore ? generateTraceId("trc") : void 0);
+    const jobId = options?.jobId?.trim() || (traceId ? generateJobId("job") : void 0);
+    if (traceStore && traceId) {
+      traceStore.createTrace({
+        traceId,
+        jobId,
+        jobKey: cleanJobKey || null,
+        botId: traceBotId,
+        botLabel: traceBotLabel,
+        jobType: traceJobType,
+        queueName: this.name,
+        stage: "QUEUED",
+        receivedAtMs: options?.receivedAtMs ?? enqueuedAtMs,
+        message: `${traceJobType} diterima (${this.name}).`
+      });
+      traceStore.appendEvent(traceId, {
+        eventType: "QUEUED",
+        stage: "QUEUED",
+        queueName: this.name,
+        message: `Masuk antrean ${this.name} (priority=${String(isPriority)}, pending=${totalPending}).`,
+        timestampMs: enqueuedAtMs
+      });
+    }
+    const effectiveTimeoutMs = typeof options?.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? Math.floor(options.timeoutMs) : this.defaultTimeoutMs;
+    const maxRetries = Math.min(3, Math.max(0, Math.floor(options?.maxRetries ?? 0)));
+    const retryDelayMs = Math.max(20, Math.floor(options?.retryDelayMs ?? 120));
+    const maxJitterMs = Math.min(250, Math.max(0, Math.floor(options?.maxJitterMs ?? 40)));
+    let cleaned = false;
+    const cleanupKey = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (cleanJobKey) {
+        this.inflightJobPromises.delete(cleanJobKey);
+      }
+    };
+    const taskPromise = new Promise((resolve, reject) => {
+      let removedFromQueue = false;
       const execute = () => {
+        removedFromQueue = true;
         const startedAtMs = Date.now();
         const queueDelayMs = Math.max(0, startedAtMs - enqueuedAtMs);
         this.totalQueueDelayMs += queueDelayMs;
@@ -336262,31 +337874,251 @@ var BoundedTaskQueue = class {
         if (queueDelayMs > this.maxQueueDelayMs) {
           this.maxQueueDelayMs = queueDelayMs;
         }
-        Promise.resolve().then(() => task({ enqueuedAtMs, startedAtMs, queueDelayMs })).then(
-          (val) => {
-            this.completed += 1;
-            resolve(val);
-          },
-          (err2) => {
-            this.failed += 1;
-            reject(err2);
+        const effectiveJobId = jobId || `${this.name}_job`;
+        let currentAttemptNum = 1;
+        let currentAttemptId = formatAttemptId(effectiveJobId, 1);
+        const traceCtx = traceId ? {
+          traceId,
+          jobId: effectiveJobId,
+          attemptId: currentAttemptId,
+          attempt: 1,
+          jobKey: cleanJobKey || null,
+          botId: traceBotId,
+          botLabel: traceBotLabel,
+          jobType: traceJobType,
+          stage: traceStage,
+          traceStore
+        } : null;
+        if (traceStore && traceId) {
+          traceStore.appendEvent(traceId, {
+            eventType: "STARTED",
+            stage: traceStage,
+            attempt: 1,
+            attemptId: currentAttemptId,
+            durationMs: queueDelayMs,
+            queueName: this.name,
+            message: `Mulai dieksekusi di ${this.name} (queueWait=${queueDelayMs}ms).`,
+            timestampMs: startedAtMs
+          });
+        }
+        const controller = new AbortController();
+        this.activeControllers.add(controller);
+        let settled = false;
+        let timeoutHandle = null;
+        const onExternalAbort = () => {
+          if (settled) return;
+          const reason = options?.signal?.reason instanceof Error ? options.signal.reason : new Error(`Tugas antrean ${this.name} dibatalkan (AbortSignal).`);
+          if (!controller.signal.aborted) {
+            controller.abort(reason);
           }
-        ).finally(() => {
-          this.activeCount -= 1;
+          finish("CANCEL", reason);
+        };
+        if (options?.signal) {
+          if (options.signal.aborted) {
+            onExternalAbort();
+            return;
+          }
+          options.signal.addEventListener("abort", onExternalAbort, { once: true });
+        }
+        const onControllerAbort = () => {
+          if (settled) return;
+          const abortReason = controller.signal.reason;
+          const isTimeout = abortReason instanceof Error && abortReason.name === "TimeoutError";
+          const err2 = abortReason instanceof Error ? abortReason : new Error(typeof abortReason === "string" && abortReason ? abortReason : `Tugas ${this.name} dibatalkan.`);
+          finish(isTimeout ? "TIMEOUT" : "CANCEL", err2);
+        };
+        controller.signal.addEventListener("abort", onControllerAbort, { once: true });
+        if (effectiveTimeoutMs > 0) {
+          timeoutHandle = setTimeout(() => {
+            if (settled) return;
+            const timeoutErr = new Error(
+              `Tugas antrean ${this.name} melewati batas waktu ${effectiveTimeoutMs}ms.`
+            );
+            timeoutErr.name = "TimeoutError";
+            if (!controller.signal.aborted) {
+              controller.abort(timeoutErr);
+            }
+            finish("TIMEOUT", timeoutErr);
+          }, effectiveTimeoutMs);
+        }
+        const finish = (outcome, payload) => {
+          if (settled) return;
+          settled = true;
+          if (timeoutHandle) {
+            clearTimeout(timeoutHandle);
+            timeoutHandle = null;
+          }
+          options?.signal?.removeEventListener("abort", onExternalAbort);
+          controller.signal.removeEventListener("abort", onControllerAbort);
+          this.activeControllers.delete(controller);
+          const finishedAtMs = Date.now();
+          this.recordExecSample(finishedAtMs - startedAtMs);
+          cleanupKey();
+          this.activeCount = Math.max(0, this.activeCount - 1);
+          if (outcome === "OK") {
+            this.completed += 1;
+            if (traceStore && traceId) {
+              traceStore.completeTrace(traceId, {
+                stage: traceCtx?.stage || traceStage,
+                attempt: currentAttemptNum,
+                attemptId: currentAttemptId,
+                finishedAtMs
+              });
+            }
+            this.pump();
+            resolve(payload);
+            return;
+          }
+          const msg = payload instanceof Error ? payload.message : String(payload ?? "Queue task error");
+          this.lastFailureReason = msg.slice(0, 180);
+          this.lastFailureAtMs = finishedAtMs;
+          if (outcome === "TIMEOUT") {
+            this.timedOut += 1;
+            this.failed += 1;
+          } else if (outcome === "CANCEL") {
+            this.cancelled += 1;
+          } else {
+            this.failed += 1;
+          }
+          if (traceStore && traceId) {
+            if (outcome === "CANCEL") {
+              traceStore.cancelTrace(traceId, msg, {
+                stage: traceCtx?.stage || traceStage,
+                subsystem: traceJobType,
+                failureSource: options?.failureSource || this.name,
+                attempt: currentAttemptNum,
+                attemptId: currentAttemptId,
+                finishedAtMs
+              });
+            } else {
+              traceStore.failTrace(traceId, payload, {
+                stage: traceCtx?.stage || traceStage,
+                subsystem: traceJobType,
+                failureSource: options?.failureSource || this.name,
+                attempt: currentAttemptNum,
+                attemptId: currentAttemptId,
+                finishedAtMs
+              });
+            }
+          }
           this.pump();
-        });
+          if (outcome === "CANCEL") {
+            reject(
+              payload instanceof Error ? payload : new Error(msg || `Tugas ${this.name} dibatalkan.`)
+            );
+          } else {
+            reject(payload instanceof Error ? payload : new Error(msg));
+          }
+        };
+        const runAttempt = async (attempt) => {
+          while (true) {
+            if (settled || controller.signal.aborted) return;
+            const attemptStartMs = Date.now();
+            currentAttemptNum = attempt + 1;
+            currentAttemptId = formatAttemptId(effectiveJobId, currentAttemptNum);
+            if (traceCtx) {
+              traceCtx.attempt = currentAttemptNum;
+              traceCtx.attemptId = currentAttemptId;
+            }
+            const meta = {
+              enqueuedAtMs,
+              startedAtMs,
+              queueDelayMs,
+              signal: controller.signal,
+              attempt,
+              ...traceId ? { traceId, jobId: effectiveJobId } : {},
+              attemptId: currentAttemptId
+            };
+            try {
+              const val = traceCtx ? await runWithJobTraceContext(traceCtx, () => task(meta)) : await task(meta);
+              finish("OK", val);
+              return;
+            } catch (err2) {
+              if (settled || controller.signal.aborted) return;
+              const canRetry = attempt < maxRetries && (options?.shouldRetry ? options.shouldRetry(err2) : true);
+              if (!canRetry) {
+                finish("FAIL", err2);
+                return;
+              }
+              this.retried += 1;
+              const baseWaitMs = Math.min(2e3, retryDelayMs * Math.pow(2, attempt));
+              const jitterMs = maxJitterMs > 0 ? Math.floor(Math.random() * maxJitterMs) : 0;
+              const waitMs = Math.min(2200, baseWaitMs + jitterMs);
+              if (traceStore && traceId) {
+                traceStore.recordRetryAttempt(traceId, {
+                  attempt: currentAttemptNum,
+                  attemptId: currentAttemptId,
+                  startedAtMs: attemptStartMs,
+                  failedAtMs: Date.now(),
+                  delayMs: waitMs,
+                  stage: traceCtx?.stage || traceStage,
+                  failureSource: options?.failureSource || this.name,
+                  error: err2
+                });
+              }
+              await abortableSleep(waitMs, controller.signal);
+              attempt += 1;
+            }
+          }
+        };
+        void runAttempt(0);
       };
       const startRunner = () => {
+        if (options?.signal?.aborted) {
+          cleanupKey();
+          this.cancelled += 1;
+          if (traceStore && traceId) {
+            traceStore.cancelTrace(traceId, `Tugas antrean ${this.name} dibatalkan (AbortSignal).`, {
+              stage: "QUEUE_WAIT",
+              subsystem: traceJobType,
+              failureSource: options?.failureSource || this.name
+            });
+          }
+          resolve(null);
+          return;
+        }
         this.activeCount += 1;
         if (this.yieldBeforeStart) {
-          setImmediate(execute);
+          setImmediate(() => {
+            if (removedFromQueue) return;
+            execute();
+          });
         } else {
           execute();
         }
       };
       const entry = {
+        enqueuedAtMs,
+        jobKey: cleanJobKey || void 0,
         run: startRunner,
-        onDrop: () => resolve(null)
+        onDrop: () => {
+          removedFromQueue = true;
+          cleanupKey();
+          if (traceStore && traceId) {
+            traceStore.cancelTrace(traceId, `Tugas antrean ${this.name} digeser oleh tugas prioritas karena penuh.`, {
+              stage: "QUEUE_WAIT",
+              subsystem: traceJobType,
+              failureSource: this.name
+            });
+          }
+          resolve(null);
+        },
+        onCancel: (reason) => {
+          if (removedFromQueue) return;
+          removedFromQueue = true;
+          this.cancelled += 1;
+          cleanupKey();
+          if (traceStore && traceId) {
+            traceStore.cancelTrace(traceId, reason || `Tugas ${this.name} dibatalkan.`, {
+              stage: "QUEUE_WAIT",
+              subsystem: traceJobType,
+              failureSource: options?.failureSource || this.name
+            });
+          }
+          const err2 = new Error(reason || `Tugas ${this.name} dibatalkan.`);
+          err2.name = "AbortError";
+          reject(err2);
+        }
       };
       if (this.activeCount < this.concurrency) {
         startRunner();
@@ -336296,25 +338128,115 @@ var BoundedTaskQueue = class {
         this.normalQueue.push(entry);
       }
     });
-  }
-  async drain(timeoutMs = 3e3) {
-    const deadline = Date.now() + timeoutMs;
-    while ((this.activeCount > 0 || this.priorityQueue.length > 0 || this.normalQueue.length > 0) && Date.now() < deadline) {
-      await new Promise((r2) => setTimeout(r2, 10));
+    if (cleanJobKey && !cleaned) {
+      this.inflightJobPromises.set(cleanJobKey, taskPromise);
     }
+    return taskPromise;
+  }
+  cancelPending(reason = "Pending queue cleared") {
+    let cleared = 0;
+    while (this.priorityQueue.length > 0) {
+      const item = this.priorityQueue.shift();
+      if (item) {
+        cleared += 1;
+        item.onCancel(reason);
+      }
+    }
+    while (this.normalQueue.length > 0) {
+      const item = this.normalQueue.shift();
+      if (item) {
+        cleared += 1;
+        item.onCancel(reason);
+      }
+    }
+    this.lastFailureReason = reason ? String(reason).slice(0, 180) : this.lastFailureReason;
+    this.notifyDrainIfIdle();
+    return cleared;
+  }
+  cancelAll(reason = "Queue cancelled") {
+    const cancelledPending = this.cancelPending(reason);
+    const err2 = new Error(reason);
+    err2.name = "AbortError";
+    let abortedActive = 0;
+    for (const ctrl of Array.from(this.activeControllers)) {
+      if (!ctrl.signal.aborted) {
+        abortedActive += 1;
+        ctrl.abort(err2);
+      }
+    }
+    this.notifyDrainIfIdle();
+    return { cancelledPending, abortedActive };
+  }
+  async drain(timeoutMs = 3e3, options) {
+    if (this.activeCount === 0 && this.priorityQueue.length === 0 && this.normalQueue.length === 0) {
+      return;
+    }
+    await new Promise((resolve) => {
+      let timer = null;
+      const done = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        this.drainWaiters.delete(done);
+        resolve();
+      };
+      this.drainWaiters.add(done);
+      timer = setTimeout(() => {
+        this.drainWaiters.delete(done);
+        if (options?.cancelRemainingOnTimeout) {
+          this.cancelAll(options.cancelReason || `Drain timeout after ${timeoutMs}ms`);
+        }
+        resolve();
+      }, Math.max(10, timeoutMs));
+      if (typeof timer.unref === "function") {
+        timer.unref();
+      }
+      this.notifyDrainIfIdle();
+    });
   }
   getStats() {
+    const now = Date.now();
+    const oldestPrio = this.priorityQueue[0]?.enqueuedAtMs;
+    const oldestNorm = this.normalQueue[0]?.enqueuedAtMs;
+    let oldestPendingAgeMs = 0;
+    if (oldestPrio !== void 0 && oldestNorm !== void 0) {
+      oldestPendingAgeMs = Math.max(0, now - Math.min(oldestPrio, oldestNorm));
+    } else if (oldestPrio !== void 0) {
+      oldestPendingAgeMs = Math.max(0, now - oldestPrio);
+    } else if (oldestNorm !== void 0) {
+      oldestPendingAgeMs = Math.max(0, now - oldestNorm);
+    }
+    let p95ExecMs = 0;
+    if (this.execSamples.length > 0) {
+      const sorted = [...this.execSamples].sort((a, b) => a - b);
+      p95ExecMs = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? 0;
+    }
+    const pending = this.priorityQueue.length + this.normalQueue.length;
+    const backlogged = pending >= this.backlogThreshold || oldestPendingAgeMs >= 5e3;
     return {
       name: this.name,
       concurrency: this.concurrency,
       active: this.activeCount,
-      pending: this.priorityQueue.length + this.normalQueue.length,
+      pending,
       priorityPending: this.priorityQueue.length,
+      normalPending: this.normalQueue.length,
       completed: this.completed,
       failed: this.failed,
+      nonTimeoutFailed: Math.max(0, this.failed - this.timedOut),
       dropped: this.dropped,
+      timedOut: this.timedOut,
+      cancelled: this.cancelled,
+      retried: this.retried,
+      deduplicated: this.deduplicated,
+      oldestPendingAgeMs,
       avgQueueDelayMs: this.queueDelayCount > 0 ? roundMs(this.totalQueueDelayMs / this.queueDelayCount) : 0,
-      maxQueueDelayMs: roundMs(this.maxQueueDelayMs)
+      maxQueueDelayMs: roundMs(this.maxQueueDelayMs),
+      avgExecMs: this.execCount > 0 ? roundMs(this.totalExecMs / this.execCount) : 0,
+      p95ExecMs: roundMs(p95ExecMs),
+      lastFailureReason: this.lastFailureReason,
+      lastFailureAtMs: this.lastFailureAtMs,
+      backlogged
     };
   }
 };
@@ -336364,8 +338286,8 @@ var PublicCommandRateLimiter = class {
 };
 
 // server/stickerPlugin.ts
-var import_node_fs39 = __toESM(require("node:fs"), 1);
-var import_node_path36 = __toESM(require("node:path"), 1);
+var import_node_fs40 = __toESM(require("node:fs"), 1);
+var import_node_path37 = __toESM(require("node:path"), 1);
 var import_pino6 = __toESM(require_pino2(), 1);
 var CUYARA_STICKER_EXIF_DEFAULTS = {
   packId: "com.cuyara.core",
@@ -336684,10 +338606,10 @@ function resolveStickerSourceMedia(msg, selfUserId, selfUserLid) {
 }
 var STICKER_SCALE_PAD_VF = "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000";
 function readAndValidateWebpOutput(outPath, contextLabel) {
-  if (!import_node_fs39.default.existsSync(outPath)) {
+  if (!import_node_fs40.default.existsSync(outPath)) {
     throw new Error(`Output stiker WebP (${contextLabel}) tidak ditemukan.`);
   }
-  const raw = import_node_fs39.default.readFileSync(outPath);
+  const raw = import_node_fs40.default.readFileSync(outPath);
   if (raw.length < 16 || !parseWebpChunks(raw)) {
     throw new Error(`Output stiker WebP (${contextLabel}) kosong atau bukan RIFF/WEBP yang valid.`);
   }
@@ -336776,9 +338698,9 @@ async function mediaToWebpSticker(inputBuffer, isVideo2) {
   return await withTempWorkspace(
     { feature: isVideo2 ? "sticker-video" : "sticker-image", prefix: "cuyara-stk-" },
     async ({ path: workDir }) => {
-      const inPath = import_node_path36.default.join(workDir, isVideo2 ? "input.mp4" : "input.bin");
-      const outPath = import_node_path36.default.join(workDir, "sticker.webp");
-      import_node_fs39.default.writeFileSync(inPath, inputBuffer);
+      const inPath = import_node_path37.default.join(workDir, isVideo2 ? "input.mp4" : "input.bin");
+      const outPath = import_node_path37.default.join(workDir, "sticker.webp");
+      import_node_fs40.default.writeFileSync(inPath, inputBuffer);
       if (!isVideo2) {
         return await encodeStaticWebpSticker(inPath, outPath, {
           quality: 80,
@@ -336837,9 +338759,9 @@ async function webpStickerToPng(stickerBuffer) {
   return await withTempWorkspace(
     { feature: "sticker-toimg", prefix: "cuyara-stk-" },
     async ({ path: workDir }) => {
-      const inPath = import_node_path36.default.join(workDir, "input.webp");
-      const outPath = import_node_path36.default.join(workDir, "output.png");
-      import_node_fs39.default.writeFileSync(inPath, stickerBuffer);
+      const inPath = import_node_path37.default.join(workDir, "input.webp");
+      const outPath = import_node_path37.default.join(workDir, "output.png");
+      import_node_fs40.default.writeFileSync(inPath, stickerBuffer);
       const decodedByHost = await convertImageViaHost({
         inputPath: inPath,
         outputPath: outPath,
@@ -336854,7 +338776,7 @@ async function webpStickerToPng(stickerBuffer) {
           });
         }
       }
-      return import_node_fs39.default.readFileSync(outPath);
+      return import_node_fs40.default.readFileSync(outPath);
     }
   );
 }
@@ -336866,9 +338788,9 @@ async function audioToOggOpus(inputBuffer) {
   return await withTempWorkspace(
     { feature: "sticker-audio-ogg", prefix: "cuyara-stk-" },
     async ({ path: workDir }) => {
-      const inPath = import_node_path36.default.join(workDir, "input.media");
-      const outPath = import_node_path36.default.join(workDir, "voice.ogg");
-      import_node_fs39.default.writeFileSync(inPath, inputBuffer);
+      const inPath = import_node_path37.default.join(workDir, "input.media");
+      const outPath = import_node_path37.default.join(workDir, "voice.ogg");
+      import_node_fs40.default.writeFileSync(inPath, inputBuffer);
       try {
         await runMediaCommand(
           "ffmpeg",
@@ -336878,10 +338800,10 @@ async function audioToOggOpus(inputBuffer) {
       } catch {
         throw new Error("Gagal mengekstrak audio (OGG/Opus): file kosong, rusak, atau format audio tidak didukung.");
       }
-      if (!import_node_fs39.default.existsSync(outPath)) {
+      if (!import_node_fs40.default.existsSync(outPath)) {
         throw new Error("Gagal membuat file voice note OGG/Opus.");
       }
-      const outBuf = import_node_fs39.default.readFileSync(outPath);
+      const outBuf = import_node_fs40.default.readFileSync(outPath);
       if (outBuf.length < 16) {
         throw new Error("Output voice note OGG/Opus kosong.");
       }
@@ -336897,9 +338819,9 @@ async function audioToMp3Buffer(inputBuffer) {
   return await withTempWorkspace(
     { feature: "sticker-audio-mp3", prefix: "cuyara-stk-" },
     async ({ path: workDir }) => {
-      const inPath = import_node_path36.default.join(workDir, "input.media");
-      const outPath = import_node_path36.default.join(workDir, "audio.mp3");
-      import_node_fs39.default.writeFileSync(inPath, inputBuffer);
+      const inPath = import_node_path37.default.join(workDir, "input.media");
+      const outPath = import_node_path37.default.join(workDir, "audio.mp3");
+      import_node_fs40.default.writeFileSync(inPath, inputBuffer);
       try {
         await runMediaCommand(
           "ffmpeg",
@@ -336909,10 +338831,10 @@ async function audioToMp3Buffer(inputBuffer) {
       } catch {
         throw new Error("Gagal mengekstrak audio (MP3): file kosong, rusak, atau format audio tidak didukung.");
       }
-      if (!import_node_fs39.default.existsSync(outPath)) {
+      if (!import_node_fs40.default.existsSync(outPath)) {
         throw new Error("Gagal membuat file audio MP3.");
       }
-      const outBuf = import_node_fs39.default.readFileSync(outPath);
+      const outBuf = import_node_fs40.default.readFileSync(outPath);
       if (outBuf.length < 16) {
         throw new Error("Output audio MP3 kosong.");
       }
@@ -336962,8 +338884,8 @@ async function generateBratSticker(rawText, variant = "white") {
   return await withTempWorkspace(
     { feature: "sticker-brat", prefix: "cuyara-stk-" },
     async ({ path: workDir }) => {
-      const pngPath = import_node_path36.default.join(workDir, "brat.png");
-      const webpPath = import_node_path36.default.join(workDir, "brat.webp");
+      const pngPath = import_node_path37.default.join(workDir, "brat.png");
+      const webpPath = import_node_path37.default.join(workDir, "brat.webp");
       await renderBratFramePng(text, pngPath, variant);
       return await encodeStaticWebpSticker(pngPath, webpPath, {
         quality: 82,
@@ -336985,14 +338907,14 @@ async function generateBratVideoSticker(rawText, variant = "white") {
       let frameIndex = 1;
       for (let i3 = 0; i3 < words.length; i3 += 1) {
         const partial = words.slice(0, i3 + 1).join(" ");
-        const framePath = import_node_path36.default.join(workDir, `frame_${String(frameIndex).padStart(3, "0")}.png`);
+        const framePath = import_node_path37.default.join(workDir, `frame_${String(frameIndex).padStart(3, "0")}.png`);
         await renderBratFramePng(partial, framePath, variant);
         frameIndex += 1;
       }
-      const lastFrame = import_node_path36.default.join(workDir, `frame_${String(frameIndex - 1).padStart(3, "0")}.png`);
-      const holdFrame = import_node_path36.default.join(workDir, `frame_${String(frameIndex).padStart(3, "0")}.png`);
-      import_node_fs39.default.copyFileSync(lastFrame, holdFrame);
-      const outPath = import_node_path36.default.join(workDir, "bratvideo.webp");
+      const lastFrame = import_node_path37.default.join(workDir, `frame_${String(frameIndex - 1).padStart(3, "0")}.png`);
+      const holdFrame = import_node_path37.default.join(workDir, `frame_${String(frameIndex).padStart(3, "0")}.png`);
+      import_node_fs40.default.copyFileSync(lastFrame, holdFrame);
+      const outPath = import_node_path37.default.join(workDir, "bratvideo.webp");
       try {
         await runMediaCommand(
           "ffmpeg",
@@ -337001,7 +338923,7 @@ async function generateBratVideoSticker(rawText, variant = "white") {
             "-framerate",
             "2.5",
             "-i",
-            import_node_path36.default.join(workDir, "frame_%03d.png"),
+            import_node_path37.default.join(workDir, "frame_%03d.png"),
             "-c:v",
             "libwebp_anim",
             "-lossless",
@@ -337026,7 +338948,7 @@ async function generateBratVideoSticker(rawText, variant = "white") {
             "-framerate",
             "2.5",
             "-i",
-            import_node_path36.default.join(workDir, "frame_%03d.png"),
+            import_node_path37.default.join(workDir, "frame_%03d.png"),
             "-c:v",
             "libwebp",
             "-q:v",
@@ -337049,8 +338971,8 @@ async function generateStickerAudioCard(rawTitle, durationSeconds) {
   return await withTempWorkspace(
     { feature: "sticker-audio-card", prefix: "cuyara-stk-" },
     async ({ path: workDir }) => {
-      const pngPath = import_node_path36.default.join(workDir, "audio_card.png");
-      const webpPath = import_node_path36.default.join(workDir, "audio_card.webp");
+      const pngPath = import_node_path37.default.join(workDir, "audio_card.png");
+      const webpPath = import_node_path37.default.join(workDir, "audio_card.webp");
       const renderedByHost = await renderAudioCardPngViaHost({
         title,
         badgeLabel: `CUYARA AUDIO \xB7 ${durationBadge}`,
@@ -337133,13 +339055,13 @@ async function generateStickerAudioCard(rawTitle, durationSeconds) {
               ],
               { timeoutMs: 15e3 }
             );
-            generatedViaConvert = import_node_fs39.default.existsSync(pngPath) && import_node_fs39.default.statSync(pngPath).size > 0;
+            generatedViaConvert = import_node_fs40.default.existsSync(pngPath) && import_node_fs40.default.statSync(pngPath).size > 0;
           } catch {
             generatedViaConvert = false;
           }
         }
         if (!generatedViaConvert) {
-          import_node_fs39.default.writeFileSync(pngPath, createAudioCardFallbackPngBuffer(512, true));
+          import_node_fs40.default.writeFileSync(pngPath, createAudioCardFallbackPngBuffer(512, true));
         }
       }
       return await encodeStaticWebpSticker(pngPath, webpPath, {
@@ -337162,7 +339084,8 @@ var StickerPlugin = class {
     this.baileysSilentLogger = (0, import_pino6.default)({ level: "silent" });
     this.logger = logger;
     this.callbacks = callbacks;
-    this.mediaEngine = mediaEngine ?? new MediaEngine(import_node_path36.default.resolve(process.cwd(), "data", "core"));
+    const fallbackRoot = process.env.BOT_STORAGE_DIR || import_node_path37.default.resolve(process.cwd(), "data", "core");
+    this.mediaEngine = mediaEngine ?? new MediaEngine(fallbackRoot, { botId: callbacks.botId });
   }
   getMediaEngine() {
     return this.mediaEngine;
@@ -337171,16 +339094,18 @@ var StickerPlugin = class {
     if (this.callbacks.downloadMediaFn) {
       return this.callbacks.downloadMediaFn(sock, targetMsg);
     }
-    prepareMediaDownloadTempEnvironment("sticker-media-download");
     const reuploadFn = typeof sock?.updateMediaMessage === "function" ? (m2) => sock.updateMediaMessage(m2) : void 0;
-    const buf = await downloadMediaMessage(
-      targetMsg,
-      "buffer",
-      {},
-      reuploadFn ? {
-        logger: this.baileysSilentLogger,
-        reuploadRequest: reuploadFn
-      } : void 0
+    const buf = await withScopedBaileysTempWorkspace(
+      { feature: "sticker-media-download", botId: this.callbacks.botId },
+      async () => await downloadMediaMessage(
+        targetMsg,
+        "buffer",
+        {},
+        reuploadFn ? {
+          logger: this.baileysSilentLogger,
+          reuploadRequest: reuploadFn
+        } : void 0
+      )
     );
     if (!Buffer.isBuffer(buf) || buf.length === 0) {
       throw new Error("Media kosong atau gagal didekripsi dari WhatsApp.");
@@ -337191,7 +339116,10 @@ var StickerPlugin = class {
     const remoteJid = msg.key.remoteJid || "";
     if (!remoteJid) return false;
     const sendReply = async (content) => {
-      const sent = await sock.sendMessage(remoteJid, content, { quoted: msg });
+      const sent = isBaileysMediaPayload(content) ? await withScopedBaileysTempWorkspace(
+        { feature: "sticker-media-upload", botId: this.callbacks.botId },
+        async () => await sock.sendMessage(remoteJid, content, { quoted: msg })
+      ) : await sock.sendMessage(remoteJid, content, { quoted: msg });
       this.callbacks.rememberSentId(sent?.key?.id);
       this.callbacks.patchStats((prev) => ({
         ...prev,
@@ -337308,8 +339236,8 @@ var StickerPlugin = class {
           const probe = await withTempWorkspace(
             { feature: "sticker-audio-inspect", prefix: "cuyara-stk-" },
             async ({ path: probeDir }) => {
-              const tempPath = import_node_path36.default.join(probeDir, `inspect.${sig.ext}`);
-              import_node_fs39.default.writeFileSync(tempPath, rawBuf);
+              const tempPath = import_node_path37.default.join(probeDir, `inspect.${sig.ext}`);
+              import_node_fs40.default.writeFileSync(tempPath, rawBuf);
               return await probeMediaFile(tempPath).catch(() => null);
             }
           );
@@ -337441,10 +339369,10 @@ var StickerPlugin = class {
             result = await withTempWorkspace(
               { feature: "sticker-audio-url-backdrop", prefix: "cuyara-stk-" },
               async ({ path: workDir }) => {
-                const bgPngPath = import_node_path36.default.join(workDir, "backdrop.png");
+                const bgPngPath = import_node_path37.default.join(workDir, "backdrop.png");
                 await renderAudioVisualBackdropPng(bgPngPath, titleLabel);
                 return await this.mediaEngine.composeStickerAudioVideo({
-                  visualBuffer: import_node_fs39.default.readFileSync(bgPngPath),
+                  visualBuffer: import_node_fs40.default.readFileSync(bgPngPath),
                   visualMimeType: "image/png",
                   visualFileName: "backdrop.png",
                   audioUrl: urlFromArgs,
@@ -337464,14 +339392,14 @@ var StickerPlugin = class {
               result = await withTempWorkspace(
                 { feature: "sticker-audio-reply-backdrop", prefix: "cuyara-stk-" },
                 async ({ path: workDir }) => {
-                  const bgPngPath = import_node_path36.default.join(workDir, "backdrop.png");
+                  const bgPngPath = import_node_path37.default.join(workDir, "backdrop.png");
                   await renderAudioVisualBackdropPng(
                     bgPngPath,
                     titleLabel,
                     audioMeta?.seconds || (inspected.durationSec > 0 ? Math.round(inspected.durationSec) : void 0)
                   );
                   return await this.mediaEngine.composeStickerAudioVideo({
-                    visualBuffer: import_node_fs39.default.readFileSync(bgPngPath),
+                    visualBuffer: import_node_fs40.default.readFileSync(bgPngPath),
                     visualMimeType: "image/png",
                     visualFileName: "backdrop.png",
                     audioBuffer: rawMediaBuf,
@@ -337536,7 +339464,10 @@ var StickerPlugin = class {
           return true;
         }
         const sendStickerThenPtt = async (stickerBuf, pttBuf, emptyAudioNote) => {
-          const sentSticker = await sock.sendMessage(remoteJid, { sticker: stickerBuf }, { quoted: msg });
+          const sentSticker = await withScopedBaileysTempWorkspace(
+            { feature: "sticker-webp-upload", botId: this.callbacks.botId },
+            async () => await sock.sendMessage(remoteJid, { sticker: stickerBuf }, { quoted: msg })
+          );
           this.callbacks.rememberSentId(sentSticker?.key?.id);
           this.callbacks.patchStats((prev) => ({
             ...prev,
@@ -337544,14 +339475,17 @@ var StickerPlugin = class {
             messagesOut: (prev.messagesOut ?? 0) + 1
           }));
           if (pttBuf && pttBuf.length > 0) {
-            const sentPtt = await sock.sendMessage(
-              remoteJid,
-              {
-                audio: pttBuf,
-                mimetype: "audio/ogg; codecs=opus",
-                ptt: true
-              },
-              { quoted: sentSticker ?? msg }
+            const sentPtt = await withScopedBaileysTempWorkspace(
+              { feature: "sticker-ptt-upload", botId: this.callbacks.botId },
+              async () => await sock.sendMessage(
+                remoteJid,
+                {
+                  audio: pttBuf,
+                  mimetype: "audio/ogg; codecs=opus",
+                  ptt: true
+                },
+                { quoted: sentSticker ?? msg }
+              )
             );
             this.callbacks.rememberSentId(sentPtt?.key?.id);
             this.callbacks.patchStats((prev) => ({
@@ -337653,8 +339587,9 @@ var StickerPlugin = class {
 };
 
 // server/storyHandler.ts
-var import_node_fs40 = __toESM(require("node:fs"), 1);
-var import_node_path37 = __toESM(require("node:path"), 1);
+var import_node_crypto25 = __toESM(require("node:crypto"), 1);
+var import_node_fs41 = __toESM(require("node:fs"), 1);
+var import_node_path38 = __toESM(require("node:path"), 1);
 var import_pino7 = __toESM(require_pino2(), 1);
 var MAX_MEDIA_INDEX_ITEMS = 5e3;
 var MEDIA_KIND_ORDER = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT", "OTHER"];
@@ -337745,6 +339680,18 @@ function safeSenderLabel(pushName) {
   if (!raw) return "Kontak";
   return raw.replace(/\d{6,}/g, "[redacted]") || "Kontak";
 }
+var MAX_DEFERRED_STORIES = 100;
+function createStoryTraceId() {
+  return `st_${import_node_crypto25.default.randomBytes(4).toString("hex")}`;
+}
+function formatStoryErrorDetails(err2) {
+  const rec = err2 && typeof err2 === "object" ? err2 : {};
+  const rawCode = rec.code ?? rec.output?.statusCode ?? rec.statusCode ?? rec.errno ?? (err2 instanceof Error && err2.name && err2.name !== "Error" ? err2.name : void 0) ?? "UNKNOWN_ERROR";
+  const code = String(rawCode).trim() || "UNKNOWN_ERROR";
+  const rawCause = err2 instanceof Error ? err2.message : String(err2 ?? "Unknown error");
+  const cause = sanitizeLogText(rawCause || "Unknown error");
+  return { code, cause };
+}
 function isTransientMediaDownloadError(err2) {
   const msg = (err2 instanceof Error ? err2.message : String(err2 ?? "")).toLowerCase();
   if (!msg) return true;
@@ -337753,89 +339700,60 @@ function isTransientMediaDownloadError(err2) {
   }
   return true;
 }
+function isPermanentStorySendError(err2) {
+  const rec = err2 && typeof err2 === "object" ? err2 : {};
+  const code = Number(rec.output?.statusCode ?? rec.statusCode ?? NaN);
+  if (code === 400 || code === 401 || code === 403 || code === 404 || code === 410) {
+    return true;
+  }
+  const msg = (err2 instanceof Error ? err2.message : String(err2 ?? "")).toLowerCase();
+  if (!msg) return false;
+  return msg.includes("400") || msg.includes("401") || msg.includes("403") || msg.includes("404") || msg.includes("forbidden") || msg.includes("unauthorized") || msg.includes("not-acceptable") || msg.includes("not registered") || msg.includes("invalid jid") || msg.includes("blocked");
+}
 var StoryPriorityQueue = class {
-  constructor(concurrency = 2) {
-    this.activeCount = 0;
-    this.priorityQueue = [];
-    this.normalQueue = [];
-    this.completedCount = 0;
-    this.failedCount = 0;
-    this.totalQueueDelayMs = 0;
-    this.queueDelaySamples = 0;
-    this.maxQueueDelayMs = 0;
-    this.concurrency = Math.max(1, Math.floor(concurrency));
+  constructor(concurrency = 2, options) {
+    this.inner = new BoundedTaskQueue({
+      name: "story",
+      concurrency: Math.max(1, Math.floor(concurrency)),
+      maxQueueSize: options?.maxQueueSize ?? 120,
+      yieldBeforeStart: false,
+      defaultTimeoutMs: options?.defaultTimeoutMs ?? 6e4,
+      maxConsecutivePriority: options?.maxConsecutivePriority ?? 4,
+      backlogThreshold: options?.backlogThreshold ?? 8
+    });
   }
   setConcurrency(nextConcurrency) {
-    const safe = Math.max(1, Math.floor(Number(nextConcurrency) || 1));
-    if (safe === this.concurrency) return;
-    this.concurrency = safe;
-    this.pump();
+    this.inner.setConcurrency(nextConcurrency);
   }
   getConcurrency() {
-    return this.concurrency;
-  }
-  pump() {
-    while (this.activeCount < this.concurrency) {
-      const next = this.priorityQueue.shift() ?? this.normalQueue.shift();
-      if (!next) break;
-      setImmediate(next);
-    }
+    return this.inner.getConcurrency();
   }
   getPendingCount() {
+    const stats = this.inner.getStats();
     return {
-      priority: this.priorityQueue.length,
-      normal: this.normalQueue.length,
-      active: this.activeCount
+      priority: stats.priorityPending,
+      normal: stats.normalPending,
+      active: stats.active
     };
   }
   getStats() {
-    return {
-      name: "story",
-      concurrency: this.concurrency,
-      active: this.activeCount,
-      pending: this.priorityQueue.length + this.normalQueue.length,
-      priorityPending: this.priorityQueue.length,
-      completed: this.completedCount,
-      failed: this.failedCount,
-      dropped: 0,
-      avgQueueDelayMs: this.queueDelaySamples > 0 ? Math.round(this.totalQueueDelayMs / this.queueDelaySamples * 10) / 10 : 0,
-      maxQueueDelayMs: Math.round(this.maxQueueDelayMs * 10) / 10
-    };
+    return this.inner.getStats();
   }
-  enqueue(task, isPriority) {
-    const enqueuedAtMs = Date.now();
-    return new Promise((resolve, reject) => {
-      const startRunner = () => {
-        this.activeCount += 1;
-        const startedAtMs = Date.now();
-        const queueDelayMs = Math.max(0, startedAtMs - enqueuedAtMs);
-        this.totalQueueDelayMs += queueDelayMs;
-        this.queueDelaySamples += 1;
-        if (queueDelayMs > this.maxQueueDelayMs) {
-          this.maxQueueDelayMs = queueDelayMs;
-        }
-        task({ enqueuedAtMs, startedAtMs, queueDelayMs }).then(
-          (val) => {
-            this.completedCount += 1;
-            resolve(val);
-          },
-          (err2) => {
-            this.failedCount += 1;
-            reject(err2);
-          }
-        ).finally(() => {
-          this.activeCount -= 1;
-          this.pump();
-        });
-      };
-      if (this.activeCount < this.concurrency) {
-        startRunner();
-      } else if (isPriority) {
-        this.priorityQueue.push(startRunner);
-      } else {
-        this.normalQueue.push(startRunner);
-      }
-    });
+  cancelPending(reason = "Story pending queue cleared") {
+    return this.inner.cancelPending(reason);
+  }
+  cancelAll(reason = "Story queue cancelled") {
+    return this.inner.cancelAll(reason);
+  }
+  async drain(timeoutMs = 3e3, options) {
+    await this.inner.drain(timeoutMs, options);
+  }
+  enqueue(task, isPriority, options) {
+    return this.inner.enqueue(task, {
+      ...options,
+      priority: isPriority,
+      dropWhenFull: options?.dropWhenFull ?? false
+    }).then((val) => val);
   }
 };
 var StoryAndMediaHandler = class {
@@ -337847,13 +339765,21 @@ var StoryAndMediaHandler = class {
     this.seenStatusIds = /* @__PURE__ */ new Set();
     this.inFlightStatusIds = /* @__PURE__ */ new Set();
     this.seenCallIds = /* @__PURE__ */ new Set();
-    const resolvedRoot = import_node_path37.default.resolve(storageRootDir);
-    import_node_fs40.default.mkdirSync(resolvedRoot, { recursive: true });
+    this.deferredStories = /* @__PURE__ */ new Map();
+    this.deferredFlushTimer = null;
+    this.deferredFlushInFlight = false;
+    this.disposed = false;
+    const resolvedRoot = import_node_path38.default.resolve(storageRootDir);
+    import_node_fs41.default.mkdirSync(resolvedRoot, { recursive: true });
     this.mediaIndexPath = resolveSafeSubpath(resolvedRoot, "media_index.json");
     this.configManager = configManager;
     this.contactManager = contactManager;
     this.logger = logger;
     this.callbacks = callbacks;
+    this.deferredRetryDelayMs = Math.max(20, Math.floor(callbacks.deferredRetryDelayMs ?? 3e3));
+    this.maxDeferredRetries = Math.max(1, Math.floor(callbacks.maxDeferredRetries ?? 6));
+    this.forwardRetryDelayMs = Math.max(10, Math.floor(callbacks.forwardRetryDelayMs ?? 200));
+    this.maxForwardAttempts = Math.max(1, Math.min(5, Math.floor(callbacks.maxForwardAttempts ?? 3)));
     this.loadMediaIndex();
   }
   rebuildMediaLookup() {
@@ -337897,10 +339823,10 @@ var StoryAndMediaHandler = class {
     return this.mediaIndexCache;
   }
   loadMediaIndex() {
-    if (!import_node_fs40.default.existsSync(this.mediaIndexPath)) return;
+    if (!import_node_fs41.default.existsSync(this.mediaIndexPath)) return;
     try {
       const parsed = JSON.parse(
-        import_node_fs40.default.readFileSync(this.mediaIndexPath, "utf8")
+        import_node_fs41.default.readFileSync(this.mediaIndexPath, "utf8")
       );
       if (Array.isArray(parsed)) {
         const cleaned = [];
@@ -337911,7 +339837,9 @@ var StoryAndMediaHandler = class {
           if (item && !seen.has(item.id)) {
             seen.add(item.id);
             cleaned.push(item);
-            this.seenStatusIds.add(item.id);
+            if (item.forwardedToOwner) {
+              this.seenStatusIds.add(item.id);
+            }
           }
         }
         this.capturedMedia = cleaned;
@@ -337923,13 +339851,13 @@ var StoryAndMediaHandler = class {
     }
   }
   saveMediaIndex() {
-    const tmpPath = `${this.mediaIndexPath}.tmp`;
-    import_node_fs40.default.writeFileSync(
+    const tmpPath = `${this.mediaIndexPath}.${process.pid}.${Date.now()}.tmp`;
+    import_node_fs41.default.writeFileSync(
       tmpPath,
       JSON.stringify(this.capturedMedia.slice(0, MAX_MEDIA_INDEX_ITEMS), null, 2),
       "utf8"
     );
-    import_node_fs40.default.renameSync(tmpPath, this.mediaIndexPath);
+    import_node_fs41.default.renameSync(tmpPath, this.mediaIndexPath);
   }
   getCapturedMediaCount() {
     return this.capturedMedia.length;
@@ -337981,8 +339909,8 @@ var StoryAndMediaHandler = class {
     this.capturedMedia = [];
     this.rebuildMediaLookup();
     this.seenStatusIds.clear();
-    if (import_node_fs40.default.existsSync(this.mediaIndexPath)) {
-      import_node_fs40.default.unlinkSync(this.mediaIndexPath);
+    if (import_node_fs41.default.existsSync(this.mediaIndexPath)) {
+      import_node_fs41.default.unlinkSync(this.mediaIndexPath);
     }
   }
   isAllowedByFilter(candidateDigits) {
@@ -338065,39 +339993,49 @@ ${cleanCaption}` : header;
     const phoneLabel = pnDigits ? maskPhoneNumber(pnDigits, config.sensorNomor) : "";
     return { displayName, phoneLabel, pnDigits, allLidJids: identity.lidJids };
   }
-  async sendMediaToOwnerPrivateChat(sock, downloaded, senderDisplayName, phoneNumberLabel, uploadedAtMs) {
+  hasPendingOrHandledStory(msgId) {
+    if (!msgId) return false;
+    return this.seenStatusIds.has(msgId) || this.inFlightStatusIds.has(msgId) || this.deferredStories.has(msgId);
+  }
+  async sendMediaToOwnerPrivateChat(sock, downloaded, senderDisplayName, phoneNumberLabel, uploadedAtMs, options) {
     if (downloaded.item.forwardedToOwner) {
       return true;
     }
     const config = this.configManager.get();
-    const senderDigits = normalizePhoneDigits(
-      (downloaded.item.senderJid.split("@")[0] ?? "").split(":")[0] ?? ""
-    );
+    const traceId = options?.traceId || createStoryTraceId();
+    const senderDigits = options?.pnDigits || (isPhoneNumberJid(downloaded.item.senderJid) ? normalizePhoneDigits((downloaded.item.senderJid.split("@")[0] ?? "").split(":")[0] ?? "") : "");
     const pluginId = downloaded.item.source === "VIEW_ONCE" ? "view-once" : "story-downloader";
     const destJid = this.callbacks.resolveDestination ? this.callbacks.resolveDestination(sock, {
       pluginId,
-      contactDigits: senderDigits,
+      contactDigits: senderDigits || void 0,
       category: downloaded.item.source === "VIEW_ONCE" ? "MEDIA" : "STORY"
     }) : resolveForwardDestinationJid(sock, config);
     const kind = downloaded.item.kind;
-    const logCat = downloaded.item.source === "VIEW_ONCE" ? "VIEW_ONCE" : "STORY";
+    const isStory = downloaded.item.source === "STATUS_STORY";
+    const logCat = isStory ? "STORY" : "VIEW_ONCE";
     if (!destJid || destJid === "status@broadcast" || !destJid.includes("@")) {
       this.logger.push(
         "ERROR",
         logCat,
-        `Pengiriman media ${kind} gagal: tujuan penerusan tidak valid atau tidak tersedia (mode=${config.forwardTargetMode}, target=${destJid ?? "null"}).`
+        `${isStory ? "[STORY_FORWARD_FAILED] " : ""}Pengiriman media ${kind} gagal: tujuan penerusan tidak valid atau tidak tersedia (traceId=${traceId}, msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}, target=${destJid ?? "null"}).`
       );
       return false;
     }
-    if (downloaded.item.source === "STATUS_STORY" && this.isStoryDedupedAcrossBots(destJid, downloaded.item.id)) {
+    if (isStory && this.isStoryDedupedAcrossBots(destJid, downloaded.item.id)) {
       downloaded.item.forwardedToOwner = true;
+      this.saveMediaIndex();
+      this.logger.push(
+        "INFO",
+        logCat,
+        `[STORY_DEDUP_SKIPPED] Pengiriman media ${kind} dilewati karena sudah diteruskan bot lain (traceId=${traceId}, msgId=${downloaded.item.id}).`
+      );
       return true;
     }
     const destDomain = destJid.split("@")[1] ?? "unknown";
     this.logger.push(
       "INFO",
       logCat,
-      `Tujuan pengiriman media ${kind}: ${config.forwardTargetMode} (domain=@${destDomain}, buffer=${downloaded.item.sizeLabel}, mime=${downloaded.item.mimeType}).`
+      `${isStory ? "[STORY_FORWARD_STARTED] " : ""}Forwarding media ${kind} dimulai (traceId=${traceId}, msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}, domain=@${destDomain}, buffer=${downloaded.item.sizeLabel}, mime=${downloaded.item.mimeType}).`
     );
     const lang = config.language;
     const caption = this.buildForwardCaption(
@@ -338109,85 +340047,608 @@ ${cleanCaption}` : header;
       downloaded.item.source,
       uploadedAtMs
     );
-    try {
-      let sentId;
-      if (kind === "IMAGE") {
-        const sent = await sock.sendMessage(destJid, {
-          image: downloaded.buffer,
-          caption,
-          mimetype: downloaded.item.mimeType || "image/jpeg"
-        });
-        sentId = sent?.key?.id;
-        this.callbacks.rememberSentId(sentId);
-        this.callbacks.patchStats((prev) => ({
-          ...prev,
-          messagesOut: (prev.messagesOut ?? 0) + 1
-        }));
-      } else if (kind === "VIDEO") {
-        const sent = await sock.sendMessage(destJid, {
-          video: downloaded.buffer,
-          caption,
-          mimetype: downloaded.item.mimeType || "video/mp4",
-          gifPlayback: Boolean(downloaded.gifPlayback)
-        });
-        sentId = sent?.key?.id;
-        this.callbacks.rememberSentId(sentId);
-        this.callbacks.patchStats((prev) => ({
-          ...prev,
-          messagesOut: (prev.messagesOut ?? 0) + 1
-        }));
-      } else {
-        if (downloaded.item.source === "STATUS_STORY") {
-          const textSent = await sock.sendMessage(destJid, { text: caption });
-          this.callbacks.rememberSentId(textSent?.key?.id);
+    let audioCaptionSent = false;
+    for (let attempt = 1; attempt <= this.maxForwardAttempts; attempt += 1) {
+      if (this.disposed || this.callbacks.isSocketActive && !this.callbacks.isSocketActive(sock)) {
+        this.logger.push(
+          "WARN",
+          logCat,
+          `${isStory ? "[STORY_FORWARD_FAILED] " : ""}Pengiriman media ${kind} dihentikan karena runtime/socket tidak lagi aktif (traceId=${traceId}, msgId=${downloaded.item.id}, attempt=${attempt}).`
+        );
+        return false;
+      }
+      try {
+        let sentId;
+        const activeTrace = getActiveJobTraceContext();
+        if (activeTrace?.traceStore) {
+          activeTrace.stage = "STORY_FORWARD";
+          activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+            eventType: "PROCESSING",
+            stage: "STORY_FORWARD",
+            attempt: activeTrace.attempt,
+            attemptId: activeTrace.attemptId,
+            message: `Mengirim media ${kind} (${downloaded.item.sizeLabel}) ke tujuan aktif (attempt=${attempt})`
+          });
+        }
+        if (kind === "IMAGE") {
+          const sent = await withScopedBaileysTempWorkspace(
+            { feature: "story-media-upload", botId: this.callbacks.botId },
+            async () => await sock.sendMessage(destJid, {
+              image: downloaded.buffer,
+              caption,
+              mimetype: downloaded.item.mimeType || "image/jpeg"
+            })
+          );
+          sentId = sent?.key?.id;
+          this.callbacks.rememberSentId(sentId);
+          this.callbacks.patchStats((prev) => ({
+            ...prev,
+            messagesOut: (prev.messagesOut ?? 0) + 1
+          }));
+        } else if (kind === "VIDEO") {
+          const sent = await withScopedBaileysTempWorkspace(
+            { feature: "story-media-upload", botId: this.callbacks.botId },
+            async () => await sock.sendMessage(destJid, {
+              video: downloaded.buffer,
+              caption,
+              mimetype: downloaded.item.mimeType || "video/mp4",
+              gifPlayback: Boolean(downloaded.gifPlayback)
+            })
+          );
+          sentId = sent?.key?.id;
+          this.callbacks.rememberSentId(sentId);
+          this.callbacks.patchStats((prev) => ({
+            ...prev,
+            messagesOut: (prev.messagesOut ?? 0) + 1
+          }));
+        } else {
+          if (isStory && !audioCaptionSent) {
+            const textSent = await sock.sendMessage(destJid, { text: caption });
+            audioCaptionSent = true;
+            this.callbacks.rememberSentId(textSent?.key?.id);
+            this.callbacks.patchStats((prev) => ({
+              ...prev,
+              messagesOut: (prev.messagesOut ?? 0) + 1
+            }));
+          }
+          const sent = await withScopedBaileysTempWorkspace(
+            { feature: "story-media-upload", botId: this.callbacks.botId },
+            async () => await sock.sendMessage(destJid, {
+              audio: downloaded.buffer,
+              mimetype: downloaded.item.mimeType || "audio/ogg; codecs=opus",
+              ptt: Boolean(downloaded.ptt)
+            })
+          );
+          sentId = sent?.key?.id;
+          this.callbacks.rememberSentId(sentId);
           this.callbacks.patchStats((prev) => ({
             ...prev,
             messagesOut: (prev.messagesOut ?? 0) + 1
           }));
         }
-        const sent = await sock.sendMessage(destJid, {
-          audio: downloaded.buffer,
-          mimetype: downloaded.item.mimeType || "audio/ogg; codecs=opus",
-          ptt: Boolean(downloaded.ptt)
-        });
-        sentId = sent?.key?.id;
-        this.callbacks.rememberSentId(sentId);
-        this.callbacks.patchStats((prev) => ({
-          ...prev,
-          messagesOut: (prev.messagesOut ?? 0) + 1
-        }));
+        if (isStory) {
+          this.markStoryDedupedAcrossBots(destJid, downloaded.item.id);
+        }
+        downloaded.item.forwardedToOwner = true;
+        this.saveMediaIndex();
+        this.logger.push(
+          "INFO",
+          logCat,
+          `${isStory ? "[STORY_FORWARD_SUCCESS] " : ""}Pengiriman media ${kind} ke tujuan aktif berhasil (traceId=${traceId}, msgId=${downloaded.item.id}, outMsgId=${sentId ?? "ok"}, attempt=${attempt}).`
+        );
+        return true;
+      } catch (err2) {
+        const { code, cause } = formatStoryErrorDetails(err2);
+        const permanent = isPermanentStorySendError(err2);
+        if (!permanent && attempt < this.maxForwardAttempts && !this.disposed) {
+          const waitMs = this.forwardRetryDelayMs * attempt;
+          this.logger.push(
+            "WARN",
+            logCat,
+            `Pengiriman media ${kind} gagal sementara pada percobaan #${attempt}/${this.maxForwardAttempts} (traceId=${traceId}, msgId=${downloaded.item.id}, errorCode=${code}): ${cause} \u2014 mencoba ulang dalam ${waitMs}ms...`
+          );
+          await new Promise((r2) => setTimeout(r2, waitMs));
+          continue;
+        }
+        this.logger.push(
+          "ERROR",
+          logCat,
+          `${isStory ? "[STORY_FORWARD_FAILED] " : ""}Pengiriman media ${kind} ke tujuan aktif gagal (traceId=${traceId}, msgId=${downloaded.item.id}, errorCode=${code}, attempt=${attempt}): ${cause}`
+        );
+        return false;
       }
-      if (downloaded.item.source === "STATUS_STORY") {
-        this.markStoryDedupedAcrossBots(destJid, downloaded.item.id);
-      }
-      downloaded.item.forwardedToOwner = true;
-      this.saveMediaIndex();
+    }
+    return false;
+  }
+  getDeferredStoriesCount() {
+    return this.deferredStories.size;
+  }
+  cancelDeferredStories(reason = "Cancelled") {
+    if (this.deferredFlushTimer) {
+      clearTimeout(this.deferredFlushTimer);
+      this.deferredFlushTimer = null;
+    }
+    const count = this.deferredStories.size;
+    if (count > 0) {
+      this.deferredStories.clear();
       this.logger.push(
         "INFO",
-        logCat,
-        `Pengiriman media ${kind} ke tujuan aktif berhasil (outMsgId=${sentId ?? "ok"}).`
+        "STORY",
+        `Membersihkan ${count} antrean story tertunda (${sanitizeLogText(reason)}).`
       );
-      return true;
-    } catch (err2) {
-      const reason = err2 instanceof Error ? err2.message : "Unknown sendMessage error";
-      this.logger.push(
-        "ERROR",
-        logCat,
-        `Pengiriman media ${kind} ke tujuan aktif gagal: ${reason}`
-      );
-      return false;
     }
+    return count;
+  }
+  dispose(reason = "Disposed") {
+    this.disposed = true;
+    this.cancelDeferredStories(reason);
+  }
+  scheduleDeferredFlush() {
+    if (this.disposed || this.deferredStories.size === 0) return;
+    if (this.deferredFlushTimer) {
+      clearTimeout(this.deferredFlushTimer);
+      this.deferredFlushTimer = null;
+    }
+    const now = Date.now();
+    let earliestMs = now + this.deferredRetryDelayMs;
+    for (const entry of this.deferredStories.values()) {
+      if (entry.nextAttemptAtMs < earliestMs) {
+        earliestMs = entry.nextAttemptAtMs;
+      }
+    }
+    const waitMs = Math.max(15, earliestMs - now);
+    this.deferredFlushTimer = setTimeout(() => {
+      this.deferredFlushTimer = null;
+      void this.resumeDeferredStories("retry_timer");
+    }, waitMs);
+    this.deferredFlushTimer.unref?.();
+  }
+  isPrioritySenderDigits(candidateDigits) {
+    const config = this.configManager.get();
+    const normalizedPriorityDigits = new Set(
+      (config.priorityNumbers ?? []).map((n) => normalizePhoneDigits(n)).filter((d) => d.length >= 6)
+    );
+    return candidateDigits.some((d) => normalizedPriorityDigits.has(d));
+  }
+  async executeStoryMediaAndForward(params) {
+    const {
+      sock,
+      msg,
+      msgId,
+      traceId,
+      unwrapped,
+      contentType,
+      participantJid,
+      senderInfo,
+      resolvedFilterDigits,
+      senderLabel,
+      uploadedAtMs,
+      receivedAtMs,
+      isDeferredResume
+    } = params;
+    const config = this.configManager.get();
+    const actionParts = [];
+    let downloadMs = 0;
+    let forwardMs = 0;
+    if (!config.downloadMediaStatus) {
+      this.logger.push(
+        "INFO",
+        "STORY",
+        `[STORY_ELIGIBILITY_CHECK] Pengunduhan & forward story tidak memenuhi konfigurasi fitur (traceId=${traceId}, msgId=${msgId}, eligible=false, reason=downloadMediaStatus_disabled, downloadMediaStatus=OFF).`
+      );
+      return { deferred: false, markAsSeen: true, downloadMs, forwardMs, actionParts, mediaResult: null };
+    }
+    const isPrioritySenderStatus = this.isPrioritySenderDigits(resolvedFilterDigits);
+    if (this.callbacks.shouldDeferStoryMedia) {
+      const deferral = this.callbacks.shouldDeferStoryMedia({
+        isPriority: isPrioritySenderStatus,
+        senderDigits: senderInfo.pnDigits || resolvedFilterDigits[0] || ""
+      });
+      if (deferral.defer) {
+        if (!isDeferredResume) {
+          this.callbacks.onStoryMediaDeferred?.();
+          if (!this.disposed && !this.deferredStories.has(msgId)) {
+            if (this.deferredStories.size >= MAX_DEFERRED_STORIES) {
+              const oldestKey = this.deferredStories.keys().next().value;
+              if (oldestKey) {
+                this.deferredStories.delete(oldestKey);
+                this.logger.push(
+                  "WARN",
+                  "STORY",
+                  `[STORY_DEFERRED] Antrean story tertunda penuh (${MAX_DEFERRED_STORIES}); entri tertua (msgId=${oldestKey}) dibersihkan.`
+                );
+              }
+            }
+            const now = Date.now();
+            const reasonLabel = deferral.reason || "proteksi termal/backpressure";
+            this.deferredStories.set(msgId, {
+              msgId,
+              traceId,
+              sock,
+              msg,
+              unwrapped,
+              contentType,
+              participantJid,
+              senderInfo,
+              resolvedFilterDigits,
+              senderLabel,
+              uploadedAtMs,
+              receivedAtMs,
+              attempts: 0,
+              maxAttempts: this.maxDeferredRetries,
+              deferredAtMs: now,
+              nextAttemptAtMs: now + this.deferredRetryDelayMs,
+              lastReason: reasonLabel
+            });
+            this.scheduleDeferredFlush();
+            this.logger.push(
+              "WARN",
+              "STORY",
+              `[STORY_DEFERRED] Unduhan media story non-prioritas ditunda sementara (traceId=${traceId}, msgId=${msgId}, priority=false, reason=${reasonLabel}, retryIn=${this.deferredRetryDelayMs}ms, attempt=0/${this.maxDeferredRetries}).`
+            );
+          }
+        }
+        return {
+          deferred: true,
+          deferReason: deferral.reason || "proteksi termal/backpressure",
+          markAsSeen: false,
+          downloadMs,
+          forwardMs,
+          actionParts,
+          mediaResult: null
+        };
+      }
+    }
+    if (contentType === "conversation" || contentType === "extendedTextMessage") {
+      const textBody = contentType === "conversation" ? unwrapped.conversation ?? "" : unwrapped.extendedTextMessage?.text ?? "";
+      if (textBody.trim().length > 0) {
+        const destJid = this.callbacks.resolveDestination ? this.callbacks.resolveDestination(sock, {
+          pluginId: "story-downloader",
+          contactDigits: senderInfo.pnDigits || void 0,
+          category: "STORY"
+        }) : resolveForwardDestinationJid(sock, config);
+        if (!destJid || destJid === "status@broadcast" || !destJid.includes("@")) {
+          this.logger.push(
+            "ERROR",
+            "STORY",
+            `[STORY_FORWARD_FAILED] Pengiriman story teks gagal (traceId=${traceId}, msgId=${msgId}): tujuan penerusan tidak valid atau tidak tersedia (mode=${config.forwardTargetMode}, target=${destJid ?? "null"}).`
+          );
+          return { deferred: false, markAsSeen: false, downloadMs, forwardMs, actionParts, mediaResult: null };
+        }
+        if (this.isStoryDedupedAcrossBots(destJid, msgId)) {
+          this.logger.push(
+            "INFO",
+            "STORY",
+            `[STORY_DEDUP_SKIPPED] Pengiriman story teks (traceId=${traceId}, msgId=${msgId}) dilewati karena sudah diteruskan bot lain.`
+          );
+          return { deferred: false, markAsSeen: true, downloadMs, forwardMs, actionParts, mediaResult: null };
+        }
+        const textCaption = this.buildStoryForwardCaption({
+          displayName: senderInfo.displayName,
+          phoneNumberLabel: senderInfo.phoneLabel,
+          storyType: "TEKS",
+          uploadedAtMs,
+          bodyText: textBody
+        });
+        this.logger.push(
+          "INFO",
+          "STORY",
+          `[STORY_FORWARD_STARTED] Forwarding story teks dimulai (traceId=${traceId}, msgId=${msgId}, mode=${config.forwardTargetMode}).`
+        );
+        const fwdStart2 = Date.now();
+        let textSentOk = false;
+        for (let attempt = 1; attempt <= this.maxForwardAttempts; attempt += 1) {
+          if (this.disposed || this.callbacks.isSocketActive && !this.callbacks.isSocketActive(sock)) {
+            break;
+          }
+          try {
+            const sent = await sock.sendMessage(destJid, { text: textCaption });
+            forwardMs = Date.now() - fwdStart2;
+            this.callbacks.rememberSentId(sent?.key?.id);
+            this.markStoryDedupedAcrossBots(destJid, msgId);
+            this.callbacks.patchStats((prev) => ({
+              ...prev,
+              messagesOut: (prev.messagesOut ?? 0) + 1
+            }));
+            this.logger.push(
+              "INFO",
+              "STORY",
+              `[STORY_FORWARD_SUCCESS] Pengiriman story teks ke tujuan aktif berhasil (traceId=${traceId}, msgId=${msgId}, outMsgId=${sent?.key?.id ?? "ok"}, forwardMs=${forwardMs}, attempt=${attempt}).`
+            );
+            actionParts.push("Teks Story");
+            textSentOk = true;
+            break;
+          } catch (err2) {
+            forwardMs = Date.now() - fwdStart2;
+            const { code, cause } = formatStoryErrorDetails(err2);
+            const permanent = isPermanentStorySendError(err2);
+            if (!permanent && attempt < this.maxForwardAttempts && !this.disposed) {
+              await new Promise((r2) => setTimeout(r2, this.forwardRetryDelayMs * attempt));
+              continue;
+            }
+            this.logger.push(
+              "ERROR",
+              "STORY",
+              `[STORY_FORWARD_FAILED] Pengiriman story teks gagal (traceId=${traceId}, msgId=${msgId}, errorCode=${code}, attempt=${attempt}): ${cause}`
+            );
+            break;
+          }
+        }
+        return {
+          deferred: false,
+          markAsSeen: textSentOk,
+          downloadMs,
+          forwardMs,
+          actionParts,
+          mediaResult: null
+        };
+      }
+      this.logger.push(
+        "INFO",
+        "STORY",
+        `[STORY_ELIGIBILITY_CHECK] Story teks (traceId=${traceId}, msgId=${msgId}) kosong \u2014 dilewati.`
+      );
+      return { deferred: false, markAsSeen: true, downloadMs, forwardMs, actionParts, mediaResult: null };
+    }
+    const dlStart = Date.now();
+    const dlResult = await this.tryDownloadMedia(
+      sock,
+      msg,
+      unwrapped,
+      contentType,
+      senderInfo.pnDigits ? `${senderInfo.pnDigits}@s.whatsapp.net` : participantJid,
+      senderLabel,
+      "STATUS_STORY",
+      traceId
+    );
+    downloadMs = Date.now() - dlStart;
+    if (!dlResult.outcome) {
+      return {
+        deferred: false,
+        markAsSeen: !dlResult.transientFailure,
+        downloadMs,
+        forwardMs,
+        actionParts,
+        mediaResult: null
+      };
+    }
+    const downloaded = dlResult.outcome;
+    this.callbacks.patchStats((prev) => ({
+      ...prev,
+      mediaDownloaded: prev.mediaDownloaded + 1
+    }));
+    const fwdStart = Date.now();
+    const sentOk = await this.sendMediaToOwnerPrivateChat(
+      sock,
+      downloaded,
+      senderInfo.displayName,
+      senderInfo.phoneLabel,
+      uploadedAtMs,
+      { traceId, pnDigits: senderInfo.pnDigits || void 0 }
+    );
+    forwardMs = Date.now() - fwdStart;
+    actionParts.push(`Media (${downloaded.item.fileName}, forwarded=${String(sentOk)})`);
+    return {
+      deferred: false,
+      markAsSeen: sentOk,
+      downloadMs,
+      forwardMs,
+      actionParts,
+      mediaResult: {
+        kind: downloaded.item.kind,
+        caption: downloaded.item.caption,
+        fileName: downloaded.item.fileName,
+        buffer: downloaded.buffer,
+        mimeType: downloaded.item.mimeType,
+        gifPlayback: downloaded.gifPlayback,
+        ptt: downloaded.ptt
+      }
+    };
+  }
+  async resumeDeferredStories(trigger = "manual", options) {
+    if (this.disposed || this.deferredFlushInFlight || this.deferredStories.size === 0) {
+      return 0;
+    }
+    this.deferredFlushInFlight = true;
+    let resumedCount = 0;
+    const scheduledTasks = [];
+    try {
+      const now = Date.now();
+      const snapshot = Array.from(this.deferredStories.values());
+      for (const entry of snapshot) {
+        if (this.disposed) break;
+        if (!options?.ignoreBackoff && entry.nextAttemptAtMs > now) {
+          continue;
+        }
+        if (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(entry.sock)) {
+          this.deferredStories.delete(entry.msgId);
+          this.logger.push(
+            "WARN",
+            "STORY",
+            `[STORY_DEFERRED] Story tertunda dibatalkan karena koneksi WhatsApp tidak lagi aktif (traceId=${entry.traceId}, msgId=${entry.msgId}).`
+          );
+          continue;
+        }
+        const config = this.configManager.get();
+        if (!config.downloadMediaStatus) {
+          this.deferredStories.delete(entry.msgId);
+          this.seenStatusIds.add(entry.msgId);
+          this.logger.push(
+            "INFO",
+            "STORY",
+            `[STORY_ELIGIBILITY_CHECK] Story tertunda dibatalkan karena downloadMediaStatus=OFF (traceId=${entry.traceId}, msgId=${entry.msgId}).`
+          );
+          continue;
+        }
+        const filterCheck = this.isAllowedByFilter(entry.resolvedFilterDigits);
+        if (!filterCheck.allowed) {
+          this.deferredStories.delete(entry.msgId);
+          this.seenStatusIds.add(entry.msgId);
+          this.logger.push(
+            "INFO",
+            "STORY",
+            `[STORY_ELIGIBILITY_CHECK] Story tertunda dilewati karena perubahan filter (${filterCheck.reason}, traceId=${entry.traceId}, msgId=${entry.msgId}).`
+          );
+          continue;
+        }
+        const isPriority = this.isPrioritySenderDigits(entry.resolvedFilterDigits);
+        if (this.callbacks.shouldDeferStoryMedia) {
+          const deferral = this.callbacks.shouldDeferStoryMedia({
+            isPriority,
+            senderDigits: entry.senderInfo.pnDigits || entry.resolvedFilterDigits[0] || ""
+          });
+          if (deferral.defer) {
+            entry.attempts += 1;
+            entry.lastReason = deferral.reason || "proteksi termal/backpressure";
+            if (entry.attempts >= entry.maxAttempts) {
+              this.deferredStories.delete(entry.msgId);
+              this.logger.push(
+                "ERROR",
+                "STORY",
+                `[STORY_DOWNLOAD_FAILED] Story tertunda melebihi batas retry (${entry.attempts}/${entry.maxAttempts}, traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}) \u2014 dibersihkan.`
+              );
+            } else {
+              const backoffMs = Math.min(
+                3e4,
+                this.deferredRetryDelayMs * Math.pow(2, entry.attempts - 1)
+              );
+              entry.nextAttemptAtMs = Date.now() + backoffMs;
+              this.logger.push(
+                "WARN",
+                "STORY",
+                `[STORY_DEFERRED] Story tertunda masih menunggu kondisi pulih (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+              );
+            }
+            continue;
+          }
+        }
+        this.deferredStories.delete(entry.msgId);
+        if (this.seenStatusIds.has(entry.msgId) || this.inFlightStatusIds.has(entry.msgId)) {
+          this.logger.push(
+            "INFO",
+            "STORY",
+            `[STORY_DEDUP_SKIPPED] Resume story tertunda dilewati dedup (traceId=${entry.traceId}, msgId=${entry.msgId}).`
+          );
+          continue;
+        }
+        const deferredDurationMs = Math.max(0, Date.now() - entry.deferredAtMs);
+        this.logger.push(
+          "INFO",
+          "STORY",
+          `[STORY_RESUMED] Story tertunda dilanjutkan kembali (traceId=${entry.traceId}, msgId=${entry.msgId}, trigger=${trigger}, deferredMs=${deferredDurationMs}, attempt=${entry.attempts + 1}).`
+        );
+        resumedCount += 1;
+        const runResumed = async (signal) => {
+          if (this.disposed || signal?.aborted) return;
+          if (this.seenStatusIds.has(entry.msgId) || this.inFlightStatusIds.has(entry.msgId)) {
+            return;
+          }
+          if (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(entry.sock)) {
+            this.logger.push(
+              "WARN",
+              "STORY",
+              `[STORY_DEFERRED] Resume story tertunda dibatalkan karena socket tidak lagi aktif (traceId=${entry.traceId}, msgId=${entry.msgId}).`
+            );
+            return;
+          }
+          this.inFlightStatusIds.add(entry.msgId);
+          try {
+            const outcome = await this.executeStoryMediaAndForward({
+              sock: entry.sock,
+              msg: entry.msg,
+              msgId: entry.msgId,
+              traceId: entry.traceId,
+              unwrapped: entry.unwrapped,
+              contentType: entry.contentType,
+              participantJid: entry.participantJid,
+              senderInfo: entry.senderInfo,
+              resolvedFilterDigits: entry.resolvedFilterDigits,
+              senderLabel: entry.senderLabel,
+              uploadedAtMs: entry.uploadedAtMs,
+              receivedAtMs: entry.receivedAtMs,
+              isDeferredResume: true
+            });
+            if (outcome.deferred) {
+              entry.attempts += 1;
+              entry.lastReason = outcome.deferReason || "proteksi termal/backpressure";
+              if (entry.attempts < entry.maxAttempts && !this.disposed) {
+                const backoffMs = Math.min(
+                  3e4,
+                  this.deferredRetryDelayMs * Math.pow(2, entry.attempts - 1)
+                );
+                entry.nextAttemptAtMs = Date.now() + backoffMs;
+                this.deferredStories.set(entry.msgId, entry);
+                this.scheduleDeferredFlush();
+                this.logger.push(
+                  "WARN",
+                  "STORY",
+                  `[STORY_DEFERRED] Story tertunda kembali ditunda saat eksekusi (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+                );
+              } else {
+                this.logger.push(
+                  "ERROR",
+                  "STORY",
+                  `[STORY_DOWNLOAD_FAILED] Story tertunda gagal dilanjutkan setelah batas retry (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}).`
+                );
+              }
+              return;
+            }
+            const totalLatencyMs = Math.max(0, Date.now() - entry.receivedAtMs);
+            if (outcome.actionParts.length > 0) {
+              this.logger.push(
+                "INFO",
+                "STORY",
+                `Ringkasan status tertunda selesai (${entry.senderLabel}, traceId=${entry.traceId}): ${outcome.actionParts.join(" \xB7 ")} [dl=${outcome.downloadMs}ms, fwd=${outcome.forwardMs}ms, total=${totalLatencyMs}ms].`
+              );
+            }
+            if (outcome.markAsSeen) {
+              this.seenStatusIds.add(entry.msgId);
+            }
+          } finally {
+            this.inFlightStatusIds.delete(entry.msgId);
+          }
+        };
+        const p = this.callbacks.enqueueDeferredResume ? this.callbacks.enqueueDeferredResume(entry.msgId, (signal) => runResumed(signal)) : runResumed();
+        scheduledTasks.push(
+          p.catch((err2) => {
+            const { code, cause } = formatStoryErrorDetails(err2);
+            this.logger.push(
+              "ERROR",
+              "STORY",
+              `[STORY_DOWNLOAD_FAILED] Eksekusi ulang story tertunda gagal (traceId=${entry.traceId}, msgId=${entry.msgId}, errorCode=${code}): ${cause}`
+            );
+          })
+        );
+      }
+      if (scheduledTasks.length > 0) {
+        await Promise.allSettled(scheduledTasks);
+      }
+    } finally {
+      this.deferredFlushInFlight = false;
+      if (!this.disposed && this.deferredStories.size > 0) {
+        this.scheduleDeferredFlush();
+      }
+    }
+    return resumedCount;
   }
   async handleStatusMessage(sock, msg, options) {
     const receivedAtMs = options?.receivedAtMs ?? Date.now();
     const startedAtMs = Date.now();
     const queueDelayMs = options?.queueDelayMs ?? Math.max(0, startedAtMs - receivedAtMs);
+    const traceId = options?.traceId || createStoryTraceId();
+    if (!options?.traceId) {
+      this.logger.push(
+        "INFO",
+        "STORY",
+        `[STORY_RECEIVED] Event story diterima (traceId=${traceId}, msgId=${msg.key?.id ?? "unknown"}, source=direct_handler).`
+      );
+    }
     if (!msg.message) {
       const stubType = msg.messageStubType;
       this.logger.push(
         "WARN",
         "STORY",
-        `Event status@broadcast diterima tanpa payload msg.message (msgId=${msg.key?.id ?? "unknown"}, stub=${String(stubType ?? "none")}).`
+        `[STORY_ELIGIBILITY_CHECK] Event status@broadcast diterima tanpa payload msg.message (traceId=${traceId}, msgId=${msg.key?.id ?? "unknown"}, stub=${String(stubType ?? "none")}, eligible=false, reason=missing_payload).`
       );
       return;
     }
@@ -338195,12 +340656,18 @@ ${cleanCaption}` : header;
       this.logger.push(
         "INFO",
         "STORY",
-        `Status sendiri di status@broadcast dilewati (msgId=${msg.key?.id ?? "unknown"}, fromMe=true).`
+        `[STORY_ELIGIBILITY_CHECK] Status sendiri di status@broadcast dilewati (traceId=${traceId}, msgId=${msg.key?.id ?? "unknown"}, fromMe=true, eligible=false, reason=from_me).`
       );
       return;
     }
     const msgId = msg.key.id || `status_${Date.now()}`;
-    if (this.seenStatusIds.has(msgId) || this.inFlightStatusIds.has(msgId)) {
+    if (this.seenStatusIds.has(msgId) || this.inFlightStatusIds.has(msgId) || this.deferredStories.has(msgId)) {
+      const dedupReason = this.seenStatusIds.has(msgId) ? "already_seen" : this.inFlightStatusIds.has(msgId) ? "in_flight" : "already_deferred";
+      this.logger.push(
+        "INFO",
+        "STORY",
+        `[STORY_DEDUP_SKIPPED] Status dilewati dedup (traceId=${traceId}, msgId=${msgId}, reason=${dedupReason}).`
+      );
       return;
     }
     const deepContainer = unwrapMessageContainers(msg.message) ?? msg.message;
@@ -338209,7 +340676,7 @@ ${cleanCaption}` : header;
       this.logger.push(
         "WARN",
         "STORY",
-        `Status tidak dapat di-unwrap (msgId=${msgId}, tipeAwal=${getContentType(msg.message) ?? "unknown"}).`
+        `[STORY_ELIGIBILITY_CHECK] Status tidak dapat di-unwrap (traceId=${traceId}, msgId=${msgId}, tipeAwal=${getContentType(msg.message) ?? "unknown"}, eligible=false, reason=unwrap_failed).`
       );
       return;
     }
@@ -338218,7 +340685,7 @@ ${cleanCaption}` : header;
       this.logger.push(
         "INFO",
         "STORY",
-        `Frame kontrol status@broadcast dilewati (msgId=${msgId}, tipe=${contentType ?? "unknown"}).`
+        `[STORY_ELIGIBILITY_CHECK] Frame kontrol status@broadcast dilewati (traceId=${traceId}, msgId=${msgId}, tipe=${contentType ?? "unknown"}, eligible=false, reason=control_frame).`
       );
       return;
     }
@@ -338240,30 +340707,36 @@ ${cleanCaption}` : header;
       this.logger.push(
         "WARN",
         "STORY",
-        `Status (msgId=${msgId}, tipe=${contentType}) tidak memiliki participant JID yang valid \u2014 dilewati.`
+        `[STORY_ELIGIBILITY_CHECK] Status (traceId=${traceId}, msgId=${msgId}, tipe=${contentType}) tidak memiliki participant JID yang valid \u2014 dilewati (eligible=false, reason=missing_participant).`
       );
       return;
     }
     this.inFlightStatusIds.add(msgId);
     try {
+      const isPrioritySenderStatus = this.isPrioritySenderDigits(resolvedFilterDigits);
+      const hasLid = isLidJid(msg.key.participant) || isLidJid(extraParticipant);
+      const lidResolved = hasLid ? resolvedFilterDigits.length > 0 ? "ya" : "tidak" : "na";
       this.logger.push(
         "INFO",
         "STORY",
-        `Status terdeteksi (msgId=${msgId}, tipe=${contentType}, pengirim=${senderLabel}, autoDownload=${String(config.downloadMediaStatus)}, lid=${isLidJid(msg.key.participant) ? "ya" : "tidak"}, queueDelayMs=${queueDelayMs}).`
+        `Status terdeteksi (traceId=${traceId}, msgId=${msgId}, tipe=${contentType}, pengirim=${senderLabel}, priority=${String(isPrioritySenderStatus)}, autoDownload=${String(config.downloadMediaStatus)}, lid=${hasLid ? "ya" : "tidak"}, lidResolved=${lidResolved}, queueDelayMs=${queueDelayMs}).`
       );
       const filterCheck = this.isAllowedByFilter(resolvedFilterDigits);
       if (!filterCheck.allowed) {
         this.logger.push(
           "INFO",
           "STORY",
-          `Status dari ${senderLabel} dilewati karena filter (${filterCheck.reason}).`
+          `[STORY_ELIGIBILITY_CHECK] Status dari ${senderLabel} dilewati karena filter (${filterCheck.reason} \u2014 tidak memenuhi konfigurasi, traceId=${traceId}, msgId=${msgId}, eligible=false, priority=${String(isPrioritySenderStatus)}).`
         );
         this.seenStatusIds.add(msgId);
         return;
       }
+      this.logger.push(
+        "INFO",
+        "STORY",
+        `[STORY_ELIGIBILITY_CHECK] Story memenuhi konfigurasi downloader (traceId=${traceId}, msgId=${msgId}, eligible=true, priority=${String(isPrioritySenderStatus)}, downloadMediaStatus=${String(config.downloadMediaStatus)}, reason=${isPrioritySenderStatus ? "eligible_priority" : "eligible_non_priority"}).`
+      );
       const actionParts = [];
-      let downloadMs = 0;
-      let forwardMs = 0;
       const runReadAndLike = async () => {
         const subTasks = [];
         if (config.autoReadStatus) {
@@ -338318,146 +340791,43 @@ ${cleanCaption}` : header;
           await Promise.allSettled(subTasks);
         }
       };
-      const runMediaAndForward = async () => {
-        if (!config.downloadMediaStatus) {
-          this.logger.push(
-            "INFO",
-            "STORY",
-            `Pengunduhan & forward story (msgId=${msgId}) tidak dijalankan karena downloadMediaStatus=OFF.`
-          );
-          return null;
-        }
-        const normalizedPriorityDigits = new Set(
-          (config.priorityNumbers ?? []).map((n) => normalizePhoneDigits(n)).filter((d) => d.length >= 6)
-        );
-        const isPrioritySenderStatus = resolvedFilterDigits.some((d) => normalizedPriorityDigits.has(d));
-        if (this.callbacks.shouldDeferStoryMedia) {
-          const deferral = this.callbacks.shouldDeferStoryMedia({
-            isPriority: isPrioritySenderStatus,
-            senderDigits: senderInfo.pnDigits || resolvedFilterDigits[0] || ""
-          });
-          if (deferral.defer) {
-            this.callbacks.onStoryMediaDeferred?.();
-            this.logger.push(
-              "WARN",
-              "STORY",
-              `Unduhan media story non-prioritas ditunda sementara (${deferral.reason || "proteksi termal"}).`
-            );
-            return null;
-          }
-        }
-        if (contentType === "conversation" || contentType === "extendedTextMessage") {
-          const textBody = contentType === "conversation" ? unwrapped.conversation ?? "" : unwrapped.extendedTextMessage?.text ?? "";
-          if (textBody.trim().length > 0) {
-            const destJid = this.callbacks.resolveDestination ? this.callbacks.resolveDestination(sock, {
-              pluginId: "story-downloader",
-              contactDigits: senderInfo.pnDigits || resolvedFilterDigits[0] || "",
-              category: "STORY"
-            }) : resolveForwardDestinationJid(sock, config);
-            if (!destJid || destJid === "status@broadcast" || !destJid.includes("@")) {
-              this.logger.push(
-                "ERROR",
-                "STORY",
-                `Pengiriman story teks gagal: tujuan penerusan tidak valid atau tidak tersedia (mode=${config.forwardTargetMode}, target=${destJid ?? "null"}).`
-              );
-            } else if (this.isStoryDedupedAcrossBots(destJid, msgId)) {
-              this.logger.push(
-                "INFO",
-                "STORY",
-                `Pengiriman story teks (msgId=${msgId}) dilewati karena sudah diteruskan bot lain.`
-              );
-            } else {
-              const textCaption = this.buildStoryForwardCaption({
-                displayName: senderInfo.displayName,
-                phoneNumberLabel: senderInfo.phoneLabel,
-                storyType: "TEKS",
-                uploadedAtMs,
-                bodyText: textBody
-              });
-              const fwdStart2 = Date.now();
-              try {
-                const sent = await sock.sendMessage(destJid, { text: textCaption });
-                forwardMs = Date.now() - fwdStart2;
-                this.callbacks.rememberSentId(sent?.key?.id);
-                this.markStoryDedupedAcrossBots(destJid, msgId);
-                this.callbacks.patchStats((prev) => ({
-                  ...prev,
-                  messagesOut: (prev.messagesOut ?? 0) + 1
-                }));
-                this.logger.push(
-                  "INFO",
-                  "STORY",
-                  `Pengiriman story teks ke tujuan aktif berhasil (msgId=${msgId}, outMsgId=${sent?.key?.id ?? "ok"}, forwardMs=${forwardMs}).`
-                );
-                actionParts.push("Teks Story");
-              } catch (err2) {
-                forwardMs = Date.now() - fwdStart2;
-                const reason = err2 instanceof Error ? err2.message : "Unknown sendMessage error";
-                this.logger.push("ERROR", "STORY", `Pengiriman story teks gagal: ${reason}`);
-              }
-            }
-          } else {
-            this.logger.push("INFO", "STORY", `Story teks (msgId=${msgId}) kosong \u2014 dilewati.`);
-          }
-          return null;
-        }
-        const dlStart = Date.now();
-        const downloaded = await this.tryDownloadMedia(
+      const [, mediaOutcome] = await Promise.all([
+        runReadAndLike(),
+        this.executeStoryMediaAndForward({
           sock,
           msg,
+          msgId,
+          traceId,
           unwrapped,
           contentType,
-          senderInfo.pnDigits ? `${senderInfo.pnDigits}@s.whatsapp.net` : participantJid,
+          participantJid,
+          senderInfo,
+          resolvedFilterDigits,
           senderLabel,
-          "STATUS_STORY"
-        );
-        downloadMs = Date.now() - dlStart;
-        if (!downloaded) return null;
-        this.callbacks.patchStats((prev) => ({
-          ...prev,
-          mediaDownloaded: prev.mediaDownloaded + 1
-        }));
-        const fwdStart = Date.now();
-        const sentOk = await this.sendMediaToOwnerPrivateChat(
-          sock,
-          downloaded,
-          senderInfo.displayName,
-          senderInfo.phoneLabel,
-          uploadedAtMs
-        );
-        forwardMs = Date.now() - fwdStart;
-        actionParts.push(`Media (${downloaded.item.fileName}, forwarded=${String(sentOk)})`);
-        return {
-          kind: downloaded.item.kind,
-          caption: downloaded.item.caption,
-          fileName: downloaded.item.fileName,
-          buffer: downloaded.buffer,
-          mimeType: downloaded.item.mimeType,
-          gifPlayback: downloaded.gifPlayback,
-          ptt: downloaded.ptt
-        };
-      };
-      const [, mediaResult] = await Promise.all([
-        runReadAndLike(),
-        runMediaAndForward()
+          uploadedAtMs,
+          receivedAtMs
+        })
       ]);
+      const combinedActionParts = [...actionParts, ...mediaOutcome.actionParts];
       if (this.callbacks.onPriorityStory) {
         try {
-          await this.callbacks.onPriorityStory(sock, msg, mediaResult);
+          await this.callbacks.onPriorityStory(sock, msg, mediaOutcome.mediaResult);
         } catch (err2) {
           const reason = err2 instanceof Error ? err2.message : "Unknown priority story error";
           this.logger.push("ERROR", "PRIORITY", `Forward story prioritas gagal: ${reason}`);
         }
       }
       const totalLatencyMs = Math.max(0, Date.now() - receivedAtMs);
-      if (actionParts.length > 0) {
+      if (combinedActionParts.length > 0) {
         this.logger.push(
           "INFO",
           "STORY",
-          `Ringkasan status (${senderLabel}): ${actionParts.join(" \xB7 ")} [queue=${queueDelayMs}ms, dl=${downloadMs}ms, fwd=${forwardMs}ms, total=${totalLatencyMs}ms, originalEventAtMs=${uploadedAtMs ?? "null"}].`
+          `Ringkasan status (${senderLabel}, traceId=${traceId}): ${combinedActionParts.join(" \xB7 ")} [queue=${queueDelayMs}ms, dl=${mediaOutcome.downloadMs}ms, fwd=${mediaOutcome.forwardMs}ms, total=${totalLatencyMs}ms, originalEventAtMs=${uploadedAtMs ?? "null"}].`
         );
       }
-      this.seenStatusIds.add(msgId);
+      if (!mediaOutcome.deferred && mediaOutcome.markAsSeen) {
+        this.seenStatusIds.add(msgId);
+      }
     } finally {
       this.inFlightStatusIds.delete(msgId);
     }
@@ -338485,7 +340855,7 @@ ${cleanCaption}` : header;
     if (!unwrapped || !contentType) {
       return true;
     }
-    const downloaded = await this.tryDownloadMedia(
+    const dlRes = await this.tryDownloadMedia(
       sock,
       msg,
       unwrapped,
@@ -338494,7 +340864,8 @@ ${cleanCaption}` : header;
       senderLabel,
       "VIEW_ONCE"
     );
-    if (downloaded) {
+    if (dlRes.outcome) {
+      const downloaded = dlRes.outcome;
       this.callbacks.patchStats((prev) => ({
         ...prev,
         viewOnceCaptured: prev.viewOnceCaptured + 1
@@ -338607,8 +340978,10 @@ ${cleanCaption}` : header;
       }
     }
   }
-  async tryDownloadMedia(sock, msg, unwrapped, contentType, senderJid, senderLabel, source) {
-    const logCat = source === "VIEW_ONCE" ? "VIEW_ONCE" : "STORY";
+  async tryDownloadMedia(sock, msg, unwrapped, contentType, senderJid, senderLabel, source, traceId) {
+    const isStory = source === "STATUS_STORY";
+    const logCat = isStory ? "STORY" : "VIEW_ONCE";
+    const effectiveTraceId = traceId || createStoryTraceId();
     let kind = null;
     let mimeType = "";
     let caption;
@@ -338631,9 +341004,9 @@ ${cleanCaption}` : header;
       this.logger.push(
         "INFO",
         logCat,
-        `Status/pesan tipe "${contentType}" bukan media foto/video/audio \u2014 dilewati tanpa error.`
+        `Status/pesan tipe "${contentType}" bukan media foto/video/audio (traceId=${effectiveTraceId}) \u2014 dilewati tanpa error.`
       );
-      return null;
+      return { outcome: null, transientFailure: false };
     }
     const msgId = (msg.key.id || `${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, "_");
     const existing = this.mediaByIdMap.get(msgId);
@@ -338642,55 +341015,76 @@ ${cleanCaption}` : header;
         this.configManager.getDownloadsBaseDir(),
         existing.localRelativePath
       );
-      if (import_node_fs40.default.existsSync(existingAbs)) {
-        const buf = import_node_fs40.default.readFileSync(existingAbs);
+      if (import_node_fs41.default.existsSync(existingAbs)) {
+        const buf = import_node_fs41.default.readFileSync(existingAbs);
         if (buf.length > 0) {
-          return { item: existing, buffer: buf, ptt, gifPlayback };
+          this.logger.push(
+            "INFO",
+            logCat,
+            `${isStory ? "[STORY_DOWNLOAD_SUCCESS] " : ""}Media ditemukan di penyimpanan lokal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, fromCache=true).`
+          );
+          return {
+            outcome: { item: existing, buffer: buf, ptt, gifPlayback },
+            transientFailure: false
+          };
         }
       }
     }
     this.logger.push(
       "INFO",
       logCat,
-      `Unduhan media dimulai (msgId=${msgId}, tipe=${kind}, mime=${mimeType}).`
+      `${isStory ? "[STORY_DOWNLOAD_STARTED] " : ""}Unduhan media dimulai (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, mime=${mimeType}).`
     );
-    const maxAttempts = 2;
+    const maxAttempts = 3;
     const reuploadFn = typeof sock?.updateMediaMessage === "function" ? (m2) => sock.updateMediaMessage(m2) : void 0;
+    const activeTrace = getActiveJobTraceContext();
+    if (activeTrace?.traceStore) {
+      activeTrace.stage = `${source}_DOWNLOAD`;
+      activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+        eventType: "PROCESSING",
+        stage: `${source}_DOWNLOAD`,
+        attempt: activeTrace.attempt,
+        attemptId: activeTrace.attemptId,
+        message: `Mengunduh media ${kind} (${mimeType})`
+      });
+    }
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        prepareMediaDownloadTempEnvironment("story-media-download");
-        const buffer = this.callbacks.downloadMediaFn ? await this.callbacks.downloadMediaFn(msg, sock) : await downloadMediaMessage(
-          msg,
-          "buffer",
-          {},
-          reuploadFn ? {
-            logger: this.baileysSilentLogger,
-            reuploadRequest: reuploadFn
-          } : void 0
+        const buffer = await withScopedBaileysTempWorkspace(
+          { feature: "story-media-download", botId: this.callbacks.botId },
+          async () => this.callbacks.downloadMediaFn ? await this.callbacks.downloadMediaFn(msg, sock) : await downloadMediaMessage(
+            msg,
+            "buffer",
+            {},
+            reuploadFn ? {
+              logger: this.baileysSilentLogger,
+              reuploadRequest: reuploadFn
+            } : void 0
+          )
         );
         if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
           if (attempt < maxAttempts) {
-            await new Promise((r2) => setTimeout(r2, 180));
+            await new Promise((r2) => setTimeout(r2, 180 * attempt));
             continue;
           }
           this.logger.push(
             "WARN",
             logCat,
-            `Unduhan media gagal (msgId=${msgId}, tipe=${kind}): buffer kosong setelah dekripsi.`
+            `${isStory ? "[STORY_DOWNLOAD_FAILED] " : ""}Unduhan media gagal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}): buffer kosong setelah dekripsi.`
           );
-          return null;
+          return { outcome: null, transientFailure: true };
         }
         const senderDigits = normalizePhoneDigits((senderJid.split("@")[0] ?? "unknown").split(":")[0] ?? "unknown") || "unknown";
-        const subFolder = source === "VIEW_ONCE" ? import_node_path37.default.join("viewonce", senderDigits) : import_node_path37.default.join("status", senderDigits);
+        const subFolder = source === "VIEW_ONCE" ? import_node_path38.default.join("viewonce", senderDigits) : import_node_path38.default.join("status", senderDigits);
         const targetDir = this.configManager.getConfiguredDownloadDir(subFolder);
         const ext = getExtensionFromMime(mimeType, kind);
         const fileName = `${source.toLowerCase()}_${msgId}.${ext}`;
         const absFilePath = resolveSafeSubpath(targetDir, fileName);
-        if (!import_node_fs40.default.existsSync(absFilePath)) {
-          import_node_fs40.default.writeFileSync(absFilePath, buffer);
+        if (!import_node_fs41.default.existsSync(absFilePath)) {
+          import_node_fs41.default.writeFileSync(absFilePath, buffer);
         }
         const sizeLabel = formatBytes4(buffer.length);
-        const relPath = import_node_path37.default.relative(this.configManager.getDownloadsBaseDir(), absFilePath);
+        const relPath = import_node_path38.default.relative(this.configManager.getDownloadsBaseDir(), absFilePath);
         const item = {
           id: msgId,
           senderJid,
@@ -338715,29 +341109,30 @@ ${cleanCaption}` : header;
         this.logger.push(
           "INFO",
           logCat,
-          `Unduhan media berhasil (msgId=${msgId}, tipe=${kind}, ukuran=${sizeLabel}, mime=${mimeType}, file=${fileName}${attempt > 1 ? `, retryAttempt=${attempt}` : ""}).`
+          `${isStory ? "[STORY_DOWNLOAD_SUCCESS] " : ""}Unduhan media berhasil (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, ukuran=${sizeLabel}, mime=${mimeType}, file=${fileName}${attempt > 1 ? `, retryAttempt=${attempt}` : ""}).`
         );
-        return { item, buffer, ptt, gifPlayback };
+        return { outcome: { item, buffer, ptt, gifPlayback }, transientFailure: false };
       } catch (err2) {
-        const reason = err2 instanceof Error ? err2.message : "Download failed";
-        if (attempt < maxAttempts && isTransientMediaDownloadError(err2)) {
+        const { code, cause } = formatStoryErrorDetails(err2);
+        const isTransient = isTransientMediaDownloadError(err2);
+        if (attempt < maxAttempts && isTransient) {
           this.logger.push(
             "WARN",
             logCat,
-            `Unduhan media percobaan #${attempt} gagal sementara (msgId=${msgId}, tipe=${kind}): ${reason} \u2014 mencoba ulang...`
+            `Unduhan media percobaan #${attempt} gagal sementara (attempt=${attempt}/${maxAttempts}, traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause} \u2014 mencoba ulang...`
           );
-          await new Promise((r2) => setTimeout(r2, 200));
+          await new Promise((r2) => setTimeout(r2, 180 * attempt));
           continue;
         }
         this.logger.push(
           "ERROR",
           logCat,
-          `Unduhan media gagal (msgId=${msgId}, tipe=${kind}): ${reason}`
+          `${isStory ? "[STORY_DOWNLOAD_FAILED] " : ""}Unduhan media gagal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause}`
         );
-        return null;
+        return { outcome: null, transientFailure: isTransient };
       }
     }
-    return null;
+    return { outcome: null, transientFailure: true };
   }
   async postStory(sock, payload) {
     const lang = this.configManager.get().language;
@@ -338779,39 +341174,44 @@ ${cleanCaption}` : header;
       this.callbacks.rememberSentId(sent?.key?.id);
     } else {
       const mediaBuf = Buffer.from(payload.mediaBase64, "base64");
-      if (payload.type === "IMAGE") {
-        const sent = await sock.sendMessage(
-          "status@broadcast",
-          {
-            image: mediaBuf,
-            caption: textPart || void 0,
-            mimetype: payload.mediaMimeType || "image/jpeg"
-          },
-          { statusJidList }
-        );
-        this.callbacks.rememberSentId(sent?.key?.id);
-      } else if (payload.type === "VIDEO") {
-        const sent = await sock.sendMessage(
-          "status@broadcast",
-          {
-            video: mediaBuf,
-            caption: textPart || void 0,
-            mimetype: payload.mediaMimeType || "video/mp4"
-          },
-          { statusJidList }
-        );
-        this.callbacks.rememberSentId(sent?.key?.id);
-      } else {
-        const sent = await sock.sendMessage(
-          "status@broadcast",
-          {
-            audio: mediaBuf,
-            mimetype: payload.mediaMimeType || "audio/mp4"
-          },
-          { statusJidList }
-        );
-        this.callbacks.rememberSentId(sent?.key?.id);
-      }
+      await withScopedBaileysTempWorkspace(
+        { feature: "post-story-media-upload", botId: this.callbacks.botId },
+        async () => {
+          if (payload.type === "IMAGE") {
+            const sent = await sock.sendMessage(
+              "status@broadcast",
+              {
+                image: mediaBuf,
+                caption: textPart || void 0,
+                mimetype: payload.mediaMimeType || "image/jpeg"
+              },
+              { statusJidList }
+            );
+            this.callbacks.rememberSentId(sent?.key?.id);
+          } else if (payload.type === "VIDEO") {
+            const sent = await sock.sendMessage(
+              "status@broadcast",
+              {
+                video: mediaBuf,
+                caption: textPart || void 0,
+                mimetype: payload.mediaMimeType || "video/mp4"
+              },
+              { statusJidList }
+            );
+            this.callbacks.rememberSentId(sent?.key?.id);
+          } else {
+            const sent = await sock.sendMessage(
+              "status@broadcast",
+              {
+                audio: mediaBuf,
+                mimetype: payload.mediaMimeType || "audio/mp4"
+              },
+              { statusJidList }
+            );
+            this.callbacks.rememberSentId(sent?.key?.id);
+          }
+        }
+      );
     }
     this.callbacks.patchStats((prev) => ({
       ...prev,
@@ -338847,6 +341247,7 @@ var PairingCodeInProgressError = class extends Error {
 };
 var PAIRING_HANDSHAKE_TIMEOUT_MS = 28e3;
 var PAIRING_CODE_REQUEST_TIMEOUT_MS = 25e3;
+var CONNECTING_HANDSHAKE_TIMEOUT_MS = 45e3;
 function formatDisconnectReasonLabel(statusCode) {
   if (typeof statusCode !== "number") return "unknown";
   const enumMap = DisconnectReason;
@@ -339066,7 +341467,7 @@ async function resolveMessageAccessContext(sock, msg) {
   return { isOwner: false, senderDigits, matchedOwnerReason: "NON_OWNER" };
 }
 var WhatsAppBotRuntime = class {
-  constructor(storageRootDir = process.env.BOT_STORAGE_DIR || import_node_path38.default.resolve(process.cwd(), "data", "core"), options) {
+  constructor(storageRootDir = process.env.BOT_STORAGE_DIR || import_node_path39.default.resolve(process.cwd(), "data", "core"), options) {
     this.groupAdminCache = /* @__PURE__ */ new Map();
     this.lanDashboardGetter = null;
     this.ownerSecurityGetter = null;
@@ -339078,20 +341479,31 @@ var WhatsAppBotRuntime = class {
       name: "media",
       concurrency: 2,
       maxQueueSize: 40,
-      yieldBeforeStart: true
+      yieldBeforeStart: true,
+      defaultTimeoutMs: 12e4,
+      maxConsecutivePriority: 4,
+      backlogThreshold: 8
     });
     this.backgroundTaskQueue = new BoundedTaskQueue({
       name: "background",
       concurrency: 3,
       maxQueueSize: 200,
-      yieldBeforeStart: true
+      yieldBeforeStart: true,
+      defaultTimeoutMs: 45e3,
+      maxConsecutivePriority: 4,
+      backlogThreshold: 20
     });
     this.aiReplyQueue = new BoundedTaskQueue({
       name: "ai-reply",
       concurrency: 3,
       maxQueueSize: 50,
-      yieldBeforeStart: false
+      yieldBeforeStart: false,
+      defaultTimeoutMs: 45e3,
+      maxConsecutivePriority: 4,
+      backlogThreshold: 10
     });
+    this.backpressurePolicy = null;
+    this.attachedListenersCount = 0;
     this.latencyTracker = new RuntimeLatencyTracker(120);
     this.publicCommandRateLimiter = new PublicCommandRateLimiter();
     this.deferredStoryDownloads = 0;
@@ -339100,6 +341512,8 @@ var WhatsAppBotRuntime = class {
       thermalState: "NORMAL",
       thermalThrottled: false,
       nonEssentialPaused: false,
+      backpressureLevel: "NORMAL",
+      backpressurePaused: false,
       schedulerIntervalMs: 15e3,
       effectiveConcurrency: {
         story: 2,
@@ -339141,6 +341555,8 @@ var WhatsAppBotRuntime = class {
     this.reconnectTimer = null;
     this.qrExpiryTimer = null;
     this.stableConnectionTimer = null;
+    this.connectingTimeoutTimer = null;
+    this.connectingStartedAtMs = null;
     this.reconnectAttempts = 0;
     this.maxReconnectAttempts = 12;
     this.reconnectRecoveryStatus = "IDLE";
@@ -339208,7 +341624,17 @@ var WhatsAppBotRuntime = class {
     this.sharedForwardedDedup = options?.sharedForwardedDedup;
     this.telemetryBus = options?.telemetryBus;
     this.getSanitizedDiagnosticReport = options?.getSanitizedDiagnosticReport;
-    this.storageRootDir = import_node_path38.default.resolve(storageRootDir);
+    this.storageRootDir = import_node_path39.default.resolve(storageRootDir);
+    if (options?.sharedIncidentTraceStore) {
+      this.incidentTraceStore = options.sharedIncidentTraceStore;
+      this.ownsIncidentTraceStore = false;
+    } else {
+      this.incidentTraceStore = new IncidentTraceStore(this.storageRootDir, {
+        telemetryBus: this.telemetryBus
+      });
+      this.ownsIncidentTraceStore = true;
+    }
+    registerTempFallbackRoot(this.storageRootDir);
     this.configManager = new ConfigManager(this.storageRootDir, options?.initialDefaults);
     const authNs = options?.authNamespace ?? (this.botId === "default" ? process.env.SESSION_NAMESPACE || "default" : "default");
     this.authManager = new AuthSessionManager(this.storageRootDir, authNs);
@@ -339283,6 +341709,10 @@ var WhatsAppBotRuntime = class {
       20,
       options?.pairingCodeRequestTimeoutMs ?? PAIRING_CODE_REQUEST_TIMEOUT_MS
     );
+    this.connectingTimeoutMs = Math.max(
+      50,
+      options?.connectingTimeoutMs ?? CONNECTING_HANDSHAKE_TIMEOUT_MS
+    );
     this.lifecyclePath = resolveSafeSubpath(this.storageRootDir, "runtime-lifecycle.json");
     const persistedLifecycle = this.loadPersistedLifecycle();
     this.stoppedByUser = persistedLifecycle.stoppedByUser;
@@ -339335,7 +341765,7 @@ var WhatsAppBotRuntime = class {
         `Inisialisasi direktori temp media menemui peringatan: ${tempErr instanceof Error ? tempErr.message : "unknown"}`
       );
     }
-    this.mediaEngine = new MediaEngine(this.storageRootDir);
+    this.mediaEngine = new MediaEngine(this.storageRootDir, { botId: this.botId });
     this.pluginStoreManager = options?.sharedPluginStore ?? new PluginStoreManager();
     this.storeManager = options?.sharedStoreManager ?? new StoreManager(this.storageRootDir, this.logger, { telemetryBus: this.telemetryBus });
     this.paymentManager = options?.sharedPaymentManager ?? new PaymentManager(
@@ -339383,6 +341813,7 @@ var WhatsAppBotRuntime = class {
     );
     void this.openPluginHost.initializeAll();
     this.qrPdfPlugin = new QrPdfPlugin(this.storageRootDir, this.logger, {
+      botId: this.botId,
       patchStats,
       rememberSentId,
       secretCrypto: this.secretCrypto
@@ -339439,6 +341870,7 @@ var WhatsAppBotRuntime = class {
       this.logger,
       {
         storageRootDir: this.storageRootDir,
+        botId: this.botId,
         botLabel: multiBotLabel,
         sharedForwardedDedup: this.sharedForwardedDedup,
         patchStats,
@@ -339464,12 +341896,14 @@ var WhatsAppBotRuntime = class {
     this.stickerPlugin = new StickerPlugin(
       this.logger,
       {
+        botId: this.botId,
         patchStats,
         rememberSentId
       },
       this.mediaEngine
     );
     this.pluginManager = new PluginManager(this.storageRootDir, this.logger, {
+      botId: this.botId,
       patchStats,
       rememberSentId,
       postStory: (payload) => this.postStory(payload)
@@ -339480,16 +341914,26 @@ var WhatsAppBotRuntime = class {
       this.contactManager,
       this.logger,
       {
+        botId: this.botId,
         botLabel: multiBotLabel,
         sharedForwardedDedup: this.sharedForwardedDedup,
         getStats: () => ({ ...this.stats }),
         patchStats,
         rememberSentId,
         shouldDeferStoryMedia: ({ isPriority }) => {
-          if (!isPriority && this.powerThermalSnapshot.nonEssentialPaused) {
+          const criticalBackpressure = this.powerThermalSnapshot.backpressureLevel === "CRITICAL";
+          const criticalThermal = this.powerThermalSnapshot.thermalState === "CRITICAL";
+          if (!isPriority && (criticalBackpressure || criticalThermal)) {
+            const reasons = [];
+            if (criticalThermal) {
+              reasons.push(`thermal=${this.powerThermalSnapshot.thermalState}`);
+            }
+            if (criticalBackpressure) {
+              reasons.push(`backpressure=${this.powerThermalSnapshot.backpressureLevel ?? "CRITICAL"}`);
+            }
             return {
               defer: true,
-              reason: `thermal=${this.powerThermalSnapshot.thermalState}`
+              reason: reasons.join(", ")
             };
           }
           return { defer: false };
@@ -339497,6 +341941,17 @@ var WhatsAppBotRuntime = class {
         onStoryMediaDeferred: () => {
           this.deferredStoryDownloads += 1;
         },
+        isSocketActive: (sock) => !this.runtimeShuttingDown && !this.stoppedByUser && this.activeSocket === sock && this.connectionState === "CONNECTED",
+        enqueueDeferredResume: (msgId, task) => this.storyQueue.enqueue(({ signal }) => task(signal), false, {
+          jobKey: `story-resume:${this.botId}:${msgId}`,
+          traceStore: this.incidentTraceStore,
+          botId: this.botId,
+          botLabel: this.botLabel,
+          jobType: "STORY_PROCESS",
+          stage: "STORY_RESUME",
+          failureSource: "storyHandler",
+          receivedAtMs: Date.now()
+        }).then(() => void 0),
         resolveDestination: (sock, ctx) => {
           const resolved = this.forwardingRouter.resolveDestination(sock, ctx);
           return resolved.jid;
@@ -339560,7 +342015,8 @@ var WhatsAppBotRuntime = class {
         patchStats((prev) => ({ ...prev, messagesOut: (prev.messagesOut ?? 0) + 1 }));
       }
     });
-    this.storeManager.getEngine().setAutomationHook((ev) => {
+    this.storeManager.getEngine().registerAutomationHook(this.botId, (ev) => {
+      if (this.runtimeShuttingDown || !this.botEnabled) return;
       void this.automationEngine.handleTrigger(this.activeSocket, {
         trigger: ev.trigger,
         senderName: `Business(${ev.storeId})`,
@@ -339568,8 +342024,10 @@ var WhatsAppBotRuntime = class {
         loopDepth: 0
       });
     });
-    this.storeManager.getEngine().setNotificationHook(async (params) => {
-      if (!this.activeSocket || this.connectionState !== "CONNECTED") return;
+    this.storeManager.getEngine().registerNotificationHook(this.botId, async (params) => {
+      if (this.runtimeShuttingDown || !this.botEnabled || !this.activeSocket || this.connectionState !== "CONNECTED") {
+        return;
+      }
       if (params.kind.startsWith("OWNER_")) {
         await this.notifyStoreTransaction(params.message);
       }
@@ -339640,7 +342098,16 @@ var WhatsAppBotRuntime = class {
     const thermalState = lastHealth?.thermalState ?? "NORMAL";
     const androidThermalStatus = lastHealth?.thermalStatus ?? "UNKNOWN";
     const baseProfile = resolveBatteryModeProfile(batteryMode);
-    const effective = applyThermalCapToProfile(baseProfile, thermalState);
+    const thermalEffective = applyThermalCapToProfile(baseProfile, thermalState);
+    const bp = this.backpressurePolicy;
+    const effective = {
+      story: bp ? Math.max(1, Math.min(thermalEffective.story, bp.concurrencyCaps.story)) : thermalEffective.story,
+      media: bp ? Math.max(1, Math.min(thermalEffective.media, bp.concurrencyCaps.media)) : thermalEffective.media,
+      background: bp ? Math.max(1, Math.min(thermalEffective.background, bp.concurrencyCaps.background)) : thermalEffective.background,
+      aiReply: bp ? Math.max(1, Math.min(thermalEffective.aiReply, bp.concurrencyCaps.aiReply)) : thermalEffective.aiReply,
+      schedulerIntervalMs: thermalEffective.schedulerIntervalMs,
+      nonEssentialPaused: thermalEffective.nonEssentialPaused || Boolean(bp?.pauseNonEssential)
+    };
     this.storyQueue.setConcurrency(effective.story);
     this.mediaCommandQueue.setConcurrency(effective.media);
     this.backgroundTaskQueue.setConcurrency(effective.background);
@@ -339649,18 +342116,27 @@ var WhatsAppBotRuntime = class {
     const prevThermal = this.powerThermalSnapshot.thermalState;
     const prevMode = this.powerThermalSnapshot.batteryMode;
     const prevInterval = this.powerThermalSnapshot.schedulerIntervalMs;
-    const changed = prevThermal !== thermalState || prevMode !== batteryMode || prevInterval !== effective.schedulerIntervalMs;
+    const prevBp = this.powerThermalSnapshot.backpressureLevel ?? "NORMAL";
+    const prevNonEssentialPaused = this.powerThermalSnapshot.nonEssentialPaused;
+    const prevShouldDeferStory = prevBp === "CRITICAL" || prevThermal === "CRITICAL";
+    const nextBp = bp?.level ?? "NORMAL";
+    const changed = prevThermal !== thermalState || prevMode !== batteryMode || prevInterval !== effective.schedulerIntervalMs || prevBp !== nextBp;
     const reasonParts = [`mode=${batteryMode}`];
     if (thermalState !== "NORMAL") {
       reasonParts.push(
         `thermal=${thermalState}${lastHealth ? ` (${lastHealth.temperatureC}\xB0C, android=${androidThermalStatus})` : ""}`
       );
     }
+    if (bp && bp.active) {
+      reasonParts.push(`backpressure=${bp.level}`);
+    }
     this.powerThermalSnapshot = {
       batteryMode,
       thermalState,
       thermalThrottled: thermalState !== "NORMAL",
       nonEssentialPaused: effective.nonEssentialPaused,
+      backpressureLevel: nextBp,
+      backpressurePaused: Boolean(bp?.pauseNonEssential),
       schedulerIntervalMs: effective.schedulerIntervalMs,
       effectiveConcurrency: {
         story: effective.story,
@@ -339690,10 +342166,82 @@ var WhatsAppBotRuntime = class {
         "SYSTEM",
         `Mode Baterai diperbarui: ${prevMode} -> ${batteryMode} (story=${effective.story}, media=${effective.media}, bg=${effective.background}, tick=${Math.round(effective.schedulerIntervalMs / 1e3)}s).`
       );
+    } else if (prevBp !== nextBp && sourceEvent !== "init") {
+      this.logger.push(
+        nextBp === "CRITICAL" || nextBp === "HIGH" ? "WARN" : "INFO",
+        "SYSTEM",
+        `Runtime Backpressure: ${prevBp} -> ${nextBp} (story=${effective.story}, media=${effective.media}, bg=${effective.background}, ai=${effective.aiReply}, pauseNonEssential=${String(effective.nonEssentialPaused)}).`
+      );
     }
     if (prevInterval !== effective.schedulerIntervalMs && !this.runtimeShuttingDown && this.schedulerTicker) {
       this.scheduleNextSchedulerTick();
     }
+    const nextShouldDeferStory = nextBp === "CRITICAL" || thermalState === "CRITICAL";
+    if (!nextShouldDeferStory && (prevShouldDeferStory || prevNonEssentialPaused || this.storyHandler.getDeferredStoriesCount() > 0) && !this.runtimeShuttingDown && !this.stoppedByUser) {
+      void this.storyHandler.resumeDeferredStories(`policy_recovered:${sourceEvent}`, {
+        ignoreBackoff: true
+      });
+    }
+  }
+  applyBackpressurePolicy(policy) {
+    this.backpressurePolicy = {
+      ...policy,
+      concurrencyCaps: { ...policy.concurrencyCaps },
+      triggers: [...policy.triggers]
+    };
+    this.recomputePowerThermalPolicy("backpressure");
+  }
+  cancelQueuedAndActiveWork(reason = "Cancelled by runtime") {
+    const s2 = this.storyQueue.cancelAll(reason);
+    const m2 = this.mediaCommandQueue.cancelAll(reason);
+    const b = this.backgroundTaskQueue.cancelAll(reason);
+    const a = this.aiReplyQueue.cancelAll(reason);
+    return {
+      cancelledPending: s2.cancelledPending + m2.cancelledPending + b.cancelledPending + a.cancelledPending,
+      abortedActive: s2.abortedActive + m2.abortedActive + b.abortedActive + a.abortedActive
+    };
+  }
+  getIncidentTraceStore() {
+    return this.incidentTraceStore;
+  }
+  getRuntimeQueueSnapshot() {
+    const story = this.storyQueue.getStats();
+    const media = this.mediaCommandQueue.getStats();
+    const background = this.backgroundTaskQueue.getStats();
+    const aiReply = this.aiReplyQueue.getStats();
+    const all = [story, media, background, aiReply];
+    const completed = all.reduce((sum, q) => sum + q.completed, 0);
+    const waitWeighted = all.reduce((sum, q) => sum + q.avgQueueDelayMs * (q.completed + q.active), 0);
+    const execWeighted = all.reduce((sum, q) => sum + q.avgExecMs * q.completed, 0);
+    const totalStarted = all.reduce((sum, q) => sum + q.completed + q.active, 0);
+    const backloggedQueues = all.filter((q) => q.backlogged).map((q) => q.name);
+    const latestFailure = all.filter((q) => Boolean(q.lastFailureReason)).sort((x3, y2) => (y2.lastFailureAtMs ?? 0) - (x3.lastFailureAtMs ?? 0))[0];
+    return {
+      botId: this.botId,
+      botLabel: this.botLabel,
+      enabled: this.botEnabled,
+      connectionState: this.connectionState,
+      queued: all.reduce((sum, q) => sum + q.pending, 0),
+      active: all.reduce((sum, q) => sum + q.active, 0),
+      completed,
+      failed: all.reduce((sum, q) => sum + q.failed, 0),
+      nonTimeoutFailed: all.reduce((sum, q) => sum + q.nonTimeoutFailed, 0),
+      timedOut: all.reduce((sum, q) => sum + q.timedOut, 0),
+      cancelled: all.reduce((sum, q) => sum + q.cancelled, 0),
+      retried: all.reduce((sum, q) => sum + q.retried, 0),
+      dropped: all.reduce((sum, q) => sum + q.dropped, 0),
+      deduplicated: all.reduce((sum, q) => sum + q.deduplicated, 0),
+      oldestPendingAgeMs: Math.max(0, ...all.map((q) => q.oldestPendingAgeMs)),
+      avgWaitMs: totalStarted > 0 ? Math.round(waitWeighted / totalStarted) : 0,
+      avgExecMs: completed > 0 ? Math.round(execWeighted / completed) : 0,
+      p95ExecMs: Math.max(0, ...all.map((q) => q.p95ExecMs)),
+      backlogged: backloggedQueues.length > 0,
+      backloggedQueues,
+      activeSockets: this.activeSocket ? 1 : 0,
+      attachedListeners: this.activeSocket ? this.attachedListenersCount : 0,
+      lastFailureReason: latestFailure?.lastFailureReason ?? null,
+      queues: { story, media, background, aiReply }
+    };
   }
   getPowerThermalSnapshot() {
     return {
@@ -339775,7 +342323,7 @@ var WhatsAppBotRuntime = class {
     return this.connectionNotifier;
   }
   loadDeviceContextState() {
-    if (!import_node_fs41.default.existsSync(this.deviceContextPath)) {
+    if (!import_node_fs42.default.existsSync(this.deviceContextPath)) {
       return {
         locationLabel: "Lokasi tidak tersedia",
         locationPermissionGranted: false,
@@ -339785,7 +342333,7 @@ var WhatsAppBotRuntime = class {
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs41.default.readFileSync(this.deviceContextPath, "utf8")
+        import_node_fs42.default.readFileSync(this.deviceContextPath, "utf8")
       );
       return {
         locationLabel: sanitizeLocationLabel(parsed.locationLabel),
@@ -339819,8 +342367,8 @@ var WhatsAppBotRuntime = class {
     };
     this.deviceContextState = next;
     const tmp = `${this.deviceContextPath}.tmp`;
-    import_node_fs41.default.writeFileSync(tmp, JSON.stringify(next, null, 2), "utf8");
-    import_node_fs41.default.renameSync(tmp, this.deviceContextPath);
+    import_node_fs42.default.writeFileSync(tmp, JSON.stringify(next, null, 2), "utf8");
+    import_node_fs42.default.renameSync(tmp, this.deviceContextPath);
     return { ...next };
   }
   getDeviceLocationLabel() {
@@ -339856,11 +342404,11 @@ var WhatsAppBotRuntime = class {
       bootRecoveryStatus: "IDLE",
       sessionEverConnected: hasRegistered
     };
-    if (!import_node_fs41.default.existsSync(this.lifecyclePath)) {
+    if (!import_node_fs42.default.existsSync(this.lifecyclePath)) {
       return emptyDefaults;
     }
     try {
-      const parsed = JSON.parse(import_node_fs41.default.readFileSync(this.lifecyclePath, "utf8"));
+      const parsed = JSON.parse(import_node_fs42.default.readFileSync(this.lifecyclePath, "utf8"));
       let stopped = typeof parsed.stoppedByUser === "boolean" ? parsed.stoppedByUser : defaultStopped;
       const desired = parsed.desiredState === "STARTED" || parsed.desiredState === "STOPPED" ? parsed.desiredState : stopped ? "STOPPED" : "STARTED";
       if (hasRegistered && desired === "STARTED" && stopped) {
@@ -340765,12 +343313,15 @@ ${draft.messageText}`;
     if (!targetJid || targetJid.startsWith("@")) {
       throw new Error("Target JID/nomor WhatsApp tidak valid.");
     }
-    const videoBuf = import_node_fs41.default.readFileSync(file.absPath);
-    const sent = await this.activeSocket.sendMessage(targetJid, {
-      video: videoBuf,
-      mimetype: "video/mp4",
-      caption: `${file.record.title} \xB7 ${file.record.durationSec}s`
-    });
+    const videoBuf = import_node_fs42.default.readFileSync(file.absPath);
+    const sent = await withScopedBaileysTempWorkspace(
+      { feature: "sticker-audio-upload", botId: this.botId },
+      async () => await this.activeSocket.sendMessage(targetJid, {
+        video: videoBuf,
+        mimetype: "video/mp4",
+        caption: `${file.record.title} \xB7 ${file.record.durationSec}s`
+      })
+    );
     this.commandHandler.rememberBotSentId(sent?.key?.id);
     this.stats = { ...this.stats, messagesOut: (this.stats.messagesOut ?? 0) + 1 };
     this.emitStatusUpdate();
@@ -340978,9 +343529,9 @@ ${draft.messageText}`;
     let sessionDirPresent = false;
     let sessionFilesCount = 0;
     try {
-      sessionDirPresent = import_node_fs41.default.existsSync(sessDir);
+      sessionDirPresent = import_node_fs42.default.existsSync(sessDir);
       if (sessionDirPresent) {
-        sessionFilesCount = import_node_fs41.default.readdirSync(sessDir).length;
+        sessionFilesCount = import_node_fs42.default.readdirSync(sessDir).length;
       }
     } catch {
       sessionDirPresent = false;
@@ -341048,7 +343599,7 @@ ${draft.messageText}`;
         }
       },
       storage: {
-        dataDirExists: import_node_fs41.default.existsSync(this.storageRootDir),
+        dataDirExists: import_node_fs42.default.existsSync(this.storageRootDir),
         sessionDirPresent,
         sessionFilesCount,
         suiteFileReady: storageDiag.suiteFileReady,
@@ -341355,6 +343906,10 @@ ${mentionLines.join(" ")}`;
           const phoneDigits = p.phoneNumber ? extractJidDigits2(p.phoneNumber) : "";
           if (phoneDigits) admins.add(phoneDigits);
         }
+      }
+      if (this.groupAdminCache.size >= 500 && !this.groupAdminCache.has(cacheKey)) {
+        const oldestKey = this.groupAdminCache.keys().next().value;
+        if (oldestKey) this.groupAdminCache.delete(oldestKey);
       }
       this.groupAdminCache.set(cacheKey, { admins, fetchedAtMs: now });
     }
@@ -342360,6 +344915,38 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       }
     }
   }
+  clearConnectingTimeout() {
+    if (this.connectingTimeoutTimer) {
+      clearTimeout(this.connectingTimeoutTimer);
+      this.connectingTimeoutTimer = null;
+    }
+    this.connectingStartedAtMs = null;
+  }
+  scheduleConnectingTimeout(epoch) {
+    this.clearConnectingTimeout();
+    if (this.runtimeShuttingDown || this.stoppedByUser || this.desiredState !== "STARTED" || this.pairingSocketPendingCode || this.pairingRequestInFlight !== null) {
+      return;
+    }
+    this.connectingStartedAtMs = Date.now();
+    this.connectingTimeoutTimer = setTimeout(() => {
+      this.connectingTimeoutTimer = null;
+      if (epoch !== this.socketEpoch || this.runtimeShuttingDown || this.stoppedByUser || this.desiredState !== "STARTED" || this.pairingSocketPendingCode || this.pairingRequestInFlight !== null) {
+        return;
+      }
+      if (this.connectionState !== "CONNECTING" && this.connectionState !== "RECONNECTING") {
+        return;
+      }
+      this.logger.push(
+        "WARN",
+        "CONNECTION",
+        `Handshake koneksi akun "${this.botLabel}" melebihi ${Math.round(this.connectingTimeoutMs / 1e3)}s tanpa respons. Mengulang koneksi terisolasi...`
+      );
+      void this.recoverAfterNetworkChange().catch(() => void 0);
+    }, this.connectingTimeoutMs);
+    if (typeof this.connectingTimeoutTimer.unref === "function") {
+      this.connectingTimeoutTimer.unref();
+    }
+  }
   clearTimers() {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -342373,6 +344960,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       clearTimeout(this.stableConnectionTimer);
       this.stableConnectionTimer = null;
     }
+    this.clearConnectingTimeout();
     this.currentRetryDelayMs = null;
     this.nextRetryAtMs = null;
   }
@@ -342436,10 +345024,27 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     } catch {
     }
   }
+  disposeSocketListeners(sock) {
+    this.attachedListenersCount = 0;
+    if (!sock?.ev) return;
+    try {
+      sock.ev.removeAllListeners("connection.update");
+      sock.ev.removeAllListeners("creds.update");
+      sock.ev.removeAllListeners("messages.upsert");
+      sock.ev.removeAllListeners("messages.update");
+      sock.ev.removeAllListeners("contacts.upsert");
+      sock.ev.removeAllListeners("contacts.update");
+      sock.ev.removeAllListeners("call");
+      sock.ev.removeAllListeners("group-participants.update");
+      sock.ev.removeAllListeners("presence.update");
+    } catch {
+    }
+  }
   async closeCurrentSocket(reasonText) {
     const prevEpoch = this.socketEpoch;
     this.socketEpoch += 1;
     this.messageListenerAttached = false;
+    this.attachedListenersCount = 0;
     this.operationalReadyAtMs = null;
     this.pairingCodeIssuedEpoch = null;
     this.pairingSocketPendingCode = false;
@@ -342455,15 +345060,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         prevEpoch
       );
       try {
-        sock.ev.removeAllListeners("connection.update");
-        sock.ev.removeAllListeners("creds.update");
-        sock.ev.removeAllListeners("messages.upsert");
-        sock.ev.removeAllListeners("messages.update");
-        sock.ev.removeAllListeners("contacts.upsert");
-        sock.ev.removeAllListeners("contacts.update");
-        sock.ev.removeAllListeners("call");
-        sock.ev.removeAllListeners("group-participants.update");
-        sock.ev.removeAllListeners("presence.update");
+        this.disposeSocketListeners(sock);
         sock.end(reasonText ? new Error(reasonText) : void 0);
       } catch {
       }
@@ -342838,6 +345435,8 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
   }
   async stopBot() {
     this.clearTimers();
+    this.storyHandler.cancelDeferredStories("Stopped by operator");
+    this.cancelQueuedAndActiveWork("Stopped by operator");
     this.stoppedByUser = true;
     this.desiredState = "STOPPED";
     this.runtimeState = "STOPPED";
@@ -343011,8 +345610,37 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     }
     return "HEALTHY";
   }
+  async verifyHealthyOrRecover() {
+    if (this.runtimeShuttingDown || !this.botEnabled || this.desiredState !== "STARTED" || this.stoppedByUser || this.pairingRequestInFlight !== null || this.pairingSocketPendingCode || !this.authManager.isRegisteredSession()) {
+      return "SKIPPED";
+    }
+    const wsObj = this.activeSocket?.ws;
+    if (this.connectionState === "CONNECTED") {
+      const wsDead = !this.activeSocket || wsObj?.isOpen === false || typeof wsObj?.readyState === "number" && wsObj.readyState !== 1;
+      if (!wsDead) {
+        return "HEALTHY";
+      }
+      this.logger.push(
+        "WARN",
+        "CONNECTION",
+        `Watchdog mendeteksi socket akun "${this.botLabel}" terputus diam-diam (half-open). Memulihkan akun ini tanpa mengganggu akun lain...`
+      );
+      return this.recoverAfterNetworkChange();
+    }
+    if (this.connectionState === "CONNECTING" || this.connectionState === "RECONNECTING") {
+      const timedOut = this.connectingStartedAtMs !== null && Date.now() - this.connectingStartedAtMs >= this.connectingTimeoutMs;
+      const wsClosed = wsObj?.isOpen === false || typeof wsObj?.readyState === "number" && wsObj.readyState !== 1;
+      const orphanedState = !this.activeSocket && !this.reconnectTimer && !this.openingInFlight;
+      if (timedOut || wsClosed || orphanedState) {
+        return this.recoverAfterNetworkChange();
+      }
+      return "SKIPPED";
+    }
+    return this.recoverAfterNetworkChange();
+  }
   async deleteSession() {
     this.clearTimers();
+    this.cancelQueuedAndActiveWork("Session deleted by operator");
     this.sessionEverConnected = false;
     this.sameProcessDisconnectObserved = false;
     this.pendingStartupRecoveryCause = null;
@@ -343069,18 +345697,36 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
   }
   async drainBackgroundQueues(timeoutMs = 3e3) {
     await Promise.all([
-      this.mediaCommandQueue.drain(timeoutMs),
-      this.backgroundTaskQueue.drain(timeoutMs),
-      this.aiReplyQueue.drain(timeoutMs)
+      this.storyQueue.drain(timeoutMs, {
+        cancelRemainingOnTimeout: true,
+        cancelReason: "Runtime shutdown drain timeout"
+      }),
+      this.mediaCommandQueue.drain(timeoutMs, {
+        cancelRemainingOnTimeout: true,
+        cancelReason: "Runtime shutdown drain timeout"
+      }),
+      this.backgroundTaskQueue.drain(timeoutMs, {
+        cancelRemainingOnTimeout: true,
+        cancelReason: "Runtime shutdown drain timeout"
+      }),
+      this.aiReplyQueue.drain(timeoutMs, {
+        cancelRemainingOnTimeout: true,
+        cancelReason: "Runtime shutdown drain timeout"
+      })
     ]);
   }
   async shutdown() {
     this.runtimeShuttingDown = true;
+    this.clearTimers();
+    this.storyHandler.dispose("Runtime shutting down");
     if (this.schedulerTicker) {
       clearTimeout(this.schedulerTicker);
       this.schedulerTicker = null;
     }
+    this.storeManager.getEngine().unregisterAutomationHook(this.botId);
+    this.storeManager.getEngine().unregisterNotificationHook(this.botId);
     await this.drainBackgroundQueues(1500);
+    this.cancelQueuedAndActiveWork("Runtime shutting down");
     await this.flushPendingCredsSave();
     await this.authManager.flushWrites();
     this.flushPendingPersistence();
@@ -343088,6 +345734,11 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     await this.flushPendingCredsSave();
     await this.authManager.flushWrites();
     await this.openPluginHost.shutdown();
+    if (this.ownsIncidentTraceStore) {
+      this.incidentTraceStore.dispose();
+    }
+    this.statusListeners.clear();
+    this.qrListeners.clear();
   }
   async openSocket(intent) {
     if (this.runtimeShuttingDown) {
@@ -343241,26 +345892,33 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       throw new Error("Socket startup superseded before initialization");
     }
     const privacyCfg = sanitizePrivacySettings(this.configManager.get().privacySettings);
-    const sock = this.socketFactory({
-      version: version2,
-      auth: {
-        creds: state.creds,
-        keys: makeCacheableSignalKeyStore(state.keys, this.silentBaileysLogger)
-      },
-      logger: this.silentBaileysLogger,
-      browser: Browsers.ubuntu("Chrome"),
-      syncFullHistory: false,
-      markOnlineOnConnect: privacyCfg.markOnlineOnConnect,
-      generateHighQualityLinkPreview: false,
-      connectTimeoutMs: 25e3,
-      keepAliveIntervalMs: 3e4,
-      qrTimeout: QR_EXPIRY_WINDOW_MS
-    });
+    const sock = wrapBaileysSocketMediaTemp(
+      this.socketFactory({
+        version: version2,
+        auth: {
+          creds: state.creds,
+          keys: makeCacheableSignalKeyStore(state.keys, this.silentBaileysLogger)
+        },
+        logger: this.silentBaileysLogger,
+        browser: Browsers.ubuntu("Chrome"),
+        syncFullHistory: false,
+        markOnlineOnConnect: privacyCfg.markOnlineOnConnect,
+        generateHighQualityLinkPreview: false,
+        connectTimeoutMs: 25e3,
+        keepAliveIntervalMs: 3e4,
+        qrTimeout: QR_EXPIRY_WINDOW_MS
+      }),
+      { botId: this.botId }
+    );
     this.activeSocket = sock;
     this.bindSocketEventHandlers(sock, epoch, intent, saveCreds);
+    if ((intent === "AUTO" || intent === "RECONNECT") && !isUnregisteredBeforeLoad) {
+      this.scheduleConnectingTimeout(epoch);
+    }
     return { sock, epoch };
   }
   bindSocketEventHandlers(sock, epoch, intent, saveCreds) {
+    wrapBaileysSocketMediaTemp(sock, { botId: this.botId });
     this.activeSocket = sock;
     this.credsOwnerEpoch = epoch;
     sock.ev.on("creds.update", () => {
@@ -343351,16 +346009,57 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
               msg.key,
               msg.participant
             );
-            statusMsgs.push({ msg, isPriority: prio.isPriority });
+            const traceId = createStoryTraceId();
+            this.logger.push(
+              "INFO",
+              "STORY",
+              `[STORY_RECEIVED] Event story diterima (traceId=${traceId}, msgId=${msg.key.id ?? "unknown"}, source=messages.upsert:${upsert.type}, priority=${String(prio.isPriority)}).`
+            );
+            statusMsgs.push({ msg, isPriority: prio.isPriority, traceId });
           } else {
             nonStatusMsgs.push(msg);
           }
         }
         statusMsgs.sort((a, b) => Number(b.isPriority) - Number(a.isPriority));
         for (const item of statusMsgs) {
+          const itemMsgId = item.msg.key?.id ?? "";
+          if (itemMsgId && this.storyHandler.hasPendingOrHandledStory(itemMsgId)) {
+            this.logger.push(
+              "INFO",
+              "STORY",
+              `[STORY_DEDUP_SKIPPED] Story dilewati sebelum masuk antrean (traceId=${item.traceId}, msgId=${itemMsgId}, reason=already_pending_or_handled).`
+            );
+            continue;
+          }
+          const storyJobKey = itemMsgId ? `story:${this.botId}:${itemMsgId}` : void 0;
+          const qPending = this.storyQueue.getPendingCount();
+          this.logger.push(
+            "INFO",
+            "STORY",
+            `[STORY_QUEUE_ADMITTED] Event story diterima & masuk antrean (traceId=${item.traceId}, msgId=${itemMsgId || "unknown"}, source=messages.upsert:${upsert.type}, priority=${String(item.isPriority)}, queuePending=${qPending.priority + qPending.normal}).`
+          );
           void this.storyQueue.enqueue(
-            ({ queueDelayMs }) => this.handleIncomingMessage(sock, item.msg, { receivedAtMs, queueDelayMs }),
-            item.isPriority
+            ({ queueDelayMs, signal }) => {
+              if (signal.aborted || epoch !== this.socketEpoch || this.stoppedByUser) {
+                return Promise.resolve();
+              }
+              return this.handleIncomingMessage(sock, item.msg, {
+                receivedAtMs,
+                queueDelayMs,
+                traceId: item.traceId
+              });
+            },
+            item.isPriority,
+            {
+              jobKey: storyJobKey,
+              traceStore: this.incidentTraceStore,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: "STORY_PROCESS",
+              stage: "STORY_HANDLER",
+              failureSource: "storyHandler",
+              receivedAtMs
+            }
           ).catch((err2) => {
             const reason = sanitizeLogText(
               err2 instanceof Error ? err2.message : "Unknown incoming story error"
@@ -343368,7 +346067,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
             this.logger.push(
               "ERROR",
               "STORY",
-              `Gagal memproses story masuk (${upsert.type}): ${reason}`
+              `Gagal memproses story masuk (${upsert.type}, traceId=${item.traceId}): ${reason}`
             );
           });
         }
@@ -343411,6 +346110,86 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         );
         this.logger.push("WARN", "ANTI_EDIT", `Handler messages.update terisolasi gagal: ${reason}`);
       });
+      try {
+        if (!Array.isArray(updates) || updates.length === 0) return;
+        const cfg = this.configManager.get();
+        const receivedAtMs = Date.now();
+        for (const item of updates) {
+          if (!item || !item.key || item.key.remoteJid !== "status@broadcast") continue;
+          const updatedMessage = item.update?.message;
+          if (!updatedMessage) continue;
+          if (inspectProtocolOrEdit(updatedMessage, item.key) !== null) continue;
+          const msgId = item.key.id ?? "";
+          if (this.commandHandler.isBotOwnMessageId(msgId)) continue;
+          const traceId = createStoryTraceId();
+          const participantHint = item.update?.participant || item.key.participantAlt || item.key.participant;
+          const prio = isPrioritySender(cfg, item.key, participantHint);
+          this.logger.push(
+            "INFO",
+            "STORY",
+            `[STORY_RECEIVED] Event story update diterima (traceId=${traceId}, msgId=${msgId || "unknown"}, source=messages.update, priority=${String(prio.isPriority)}).`
+          );
+          if (msgId && this.storyHandler.hasPendingOrHandledStory(msgId)) {
+            this.logger.push(
+              "INFO",
+              "STORY",
+              `[STORY_DEDUP_SKIPPED] Story update dilewati sebelum masuk antrean (traceId=${traceId}, msgId=${msgId}, reason=already_pending_or_handled).`
+            );
+            continue;
+          }
+          const reconstructedMsg = {
+            key: item.key,
+            message: updatedMessage,
+            messageTimestamp: item.update?.messageTimestamp,
+            pushName: item.update?.pushName,
+            participant: item.update?.participant
+          };
+          const storyJobKey = msgId ? `story:${this.botId}:${msgId}` : void 0;
+          const qPending = this.storyQueue.getPendingCount();
+          this.logger.push(
+            "INFO",
+            "STORY",
+            `[STORY_QUEUE_ADMITTED] Event story diterima & masuk antrean (traceId=${traceId}, msgId=${msgId || "unknown"}, source=messages.update, priority=${String(prio.isPriority)}, queuePending=${qPending.priority + qPending.normal}).`
+          );
+          void this.storyQueue.enqueue(
+            ({ queueDelayMs, signal }) => {
+              if (signal.aborted || epoch !== this.socketEpoch || this.stoppedByUser) {
+                return Promise.resolve();
+              }
+              return this.handleIncomingMessage(sock, reconstructedMsg, {
+                receivedAtMs,
+                queueDelayMs,
+                traceId
+              });
+            },
+            prio.isPriority,
+            {
+              jobKey: storyJobKey,
+              traceStore: this.incidentTraceStore,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: "STORY_PROCESS",
+              stage: "STORY_HANDLER",
+              failureSource: "storyHandler",
+              receivedAtMs
+            }
+          ).catch((err2) => {
+            const reason = sanitizeLogText(
+              err2 instanceof Error ? err2.message : "Unknown messages.update story error"
+            );
+            this.logger.push(
+              "ERROR",
+              "STORY",
+              `Gagal memproses story update (traceId=${traceId}): ${reason}`
+            );
+          });
+        }
+      } catch (err2) {
+        const reason = sanitizeLogText(
+          err2 instanceof Error ? err2.message : "messages.update story wrapper error"
+        );
+        this.logger.push("WARN", "STORY", `Error terisolasi di listener story messages.update: ${reason}`);
+      }
     });
     sock.ev.on("group-participants.update", (ev) => {
       if (epoch !== this.socketEpoch) return;
@@ -343454,6 +346233,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         this.logger.push("WARN", "CONTACTS", `Handler presence.update terisolasi gagal: ${reason}`);
       }
     });
+    this.attachedListenersCount = 9;
   }
   handleConnectionUpdate(sock, epoch, intent, update) {
     const { connection, lastDisconnect, qr, isNewLogin } = update;
@@ -343474,6 +346254,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       );
     }
     if (qr && intent !== "PAIRING_CODE") {
+      this.clearConnectingTimeout();
       const wasAvailable = Boolean(this.lastQrData);
       this.emitQrUpdate(qr);
       this.qrStatus = intent === "QR_REFRESH" || wasAvailable ? "refreshed" : "available";
@@ -343582,9 +346363,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         if (staleSock) {
           queueMicrotask(() => {
             try {
-              staleSock.ev.removeAllListeners("connection.update");
-              staleSock.ev.removeAllListeners("creds.update");
-              staleSock.ev.removeAllListeners("messages.upsert");
+              this.disposeSocketListeners(staleSock);
               staleSock.end(new Error("connectionReplaced (440)"));
             } catch {
             }
@@ -343615,18 +346394,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         const staleSock = this.activeSocket;
         this.activeSocket = null;
         if (staleSock) {
-          try {
-            staleSock.ev.removeAllListeners("connection.update");
-            staleSock.ev.removeAllListeners("creds.update");
-            staleSock.ev.removeAllListeners("messages.upsert");
-            staleSock.ev.removeAllListeners("messages.update");
-            staleSock.ev.removeAllListeners("contacts.upsert");
-            staleSock.ev.removeAllListeners("contacts.update");
-            staleSock.ev.removeAllListeners("call");
-            staleSock.ev.removeAllListeners("group-participants.update");
-            staleSock.ev.removeAllListeners("presence.update");
-          } catch {
-          }
+          this.disposeSocketListeners(staleSock);
         }
         this.authManager.releaseProcessLock();
         this.reconnectAttempts += 1;
@@ -343660,8 +346428,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         if (staleSock) {
           queueMicrotask(() => {
             try {
-              staleSock.ev.removeAllListeners("connection.update");
-              staleSock.ev.removeAllListeners("creds.update");
+              this.disposeSocketListeners(staleSock);
               staleSock.end(new Error(errorMessage));
             } catch {
             }
@@ -343861,7 +346628,7 @@ ${spikeAlert}`
         this.logger.push(
           "WARN",
           "STORY",
-          `Event status@broadcast diterima tanpa payload msg.message (msgId=${msg.key?.id ?? "unknown"}, stub=${String(stubType ?? "none")}) \u2014 kemungkinan ciphertext/senderKey belum siap.`
+          `[STORY_ELIGIBILITY_CHECK] Event status@broadcast diterima tanpa payload msg.message (traceId=${timingOptions?.traceId ?? "unknown"}, msgId=${msg.key?.id ?? "unknown"}, stub=${String(stubType ?? "none")}, eligible=false, reason=missing_payload) \u2014 kemungkinan ciphertext/senderKey belum siap.`
         );
       }
       return;
@@ -343888,12 +346655,14 @@ ${spikeAlert}`
         const summary2 = extractMessageSummary(msg.message);
         const participantHint = msg.participant;
         const senderName2 = msg.pushName || "Kontak";
-        void this.backgroundTaskQueue.enqueue(async () => {
+        void this.backgroundTaskQueue.enqueue(async (meta) => {
+          if (meta.signal.aborted || this.runtimeShuttingDown) return;
           const prioStatus = await this.messageMonitor.resolvePrioritySender(
             sock,
             msg.key,
             participantHint
           );
+          if (meta.signal.aborted) return;
           const senderDigits = prioStatus.matchedDigits || prioStatus.candidateDigits[0] || "";
           await this.automationEngine.handleTrigger(sock, {
             trigger: "STORY_DETECTED",
@@ -343909,6 +346678,7 @@ ${spikeAlert}`
             );
             this.logger.push("WARN", "AUTOMATION", `Trigger STORY_DETECTED gagal: ${reason}`);
           });
+          if (meta.signal.aborted) return;
           await this.openPluginHost.dispatchHook("story_detected", {
             remoteJid,
             senderName: senderName2,
@@ -343922,7 +346692,17 @@ ${spikeAlert}`
             );
             this.logger.push("WARN", "PLUGIN", `Hook story_detected gagal: ${reason}`);
           });
-        }, { isNonEssential: true }).catch(() => {
+        }, {
+          isNonEssential: true,
+          jobKey: msg.key?.id ? `bg-story:${this.botId}:${msg.key.id}` : void 0,
+          traceStore: this.incidentTraceStore,
+          botId: this.botId,
+          botLabel: this.botLabel,
+          jobType: "BACKGROUND_STORY_HOOK",
+          stage: "AUTOMATION_HOOK",
+          failureSource: "automationEngine",
+          receivedAtMs
+        }).catch(() => {
         });
       }
       return;
@@ -343960,26 +346740,27 @@ ${spikeAlert}`
         rawMsg.viewOnceMessage || rawMsg.viewOnceMessageV2 || rawMsg.viewOnceMessageV2Extension || rawMsg.imageMessage?.viewOnce || rawMsg.videoMessage?.viewOnce || rawMsg.audioMessage?.viewOnce
       );
       const hasPriorityTargets = (cfg.priorityNumbers?.length ?? 0) > 0;
+      const senderIsPrioritySync = hasPriorityTargets ? isPrioritySender(cfg, msg.key, msg.participant).isPriority : false;
       const shouldPrivateForward = !isGroup && this.privateChatForwarder.isEnabled();
-      if (hasGroupStoryMention || isViewOnce || hasPriorityTargets || shouldPrivateForward) {
+      if (hasGroupStoryMention || isViewOnce || hasPriorityTargets) {
         void this.backgroundTaskQueue.enqueue(
           async (meta) => {
+            if (meta.signal.aborted || this.runtimeShuttingDown) return false;
             const bgStartMs = Date.now();
             if (hasGroupStoryMention) {
               await this.storyHandler.handlePossibleGroupStoryTag(sock, msg);
             }
+            if (meta.signal.aborted) return false;
             if (isViewOnce) {
               await this.storyHandler.handlePossibleViewOnce(sock, msg);
             }
+            if (meta.signal.aborted) return false;
             if (hasPriorityTargets) {
               if (isGroup) {
                 await this.messageMonitor.handlePriorityGroupChat(sock, msg);
               } else {
                 await this.messageMonitor.handlePriorityPersonalChat(sock, msg);
               }
-            }
-            if (shouldPrivateForward) {
-              await this.privateChatForwarder.processIncomingPrivateMessage(sock, msg, receivedAtMs);
             }
             const bgDoneMs = Date.now();
             this.latencyTracker.record("BACKGROUND_MEDIA", {
@@ -343988,13 +346769,77 @@ ${spikeAlert}`
               execMs: Math.max(0, bgDoneMs - bgStartMs),
               atMs: bgDoneMs
             });
+            return true;
           },
-          { priority: isViewOnce }
+          {
+            priority: isViewOnce || senderIsPrioritySync,
+            isNonEssential: !hasPriorityTargets && !isViewOnce,
+            jobKey: msg.key?.id ? `bg-media:${this.botId}:${msg.key.id}` : void 0,
+            traceStore: this.incidentTraceStore,
+            botId: this.botId,
+            botLabel: this.botLabel,
+            jobType: "BACKGROUND_MEDIA",
+            stage: isViewOnce ? "VIEW_ONCE_EXTRACT" : "MESSAGE_FORWARDING",
+            failureSource: isViewOnce ? "storyHandler" : "messageMonitor",
+            receivedAtMs
+          }
         ).catch((err2) => {
           const reason = sanitizeLogText(
             err2 instanceof Error ? err2.message : "Background media task error"
           );
           this.logger.push("WARN", "SYSTEM", `Tugas background media gagal: ${reason}`);
+        });
+      }
+      if (shouldPrivateForward) {
+        const pfMsgId = msg.key?.id ?? "-";
+        this.logger.push(
+          "INFO",
+          "AUTOMATION",
+          `Event chat pribadi masuk antrean penerusan (msgId=${pfMsgId}, priority=${String(senderIsPrioritySync)}, tipe=${summary.mediaKind || summary.contentType || "MESSAGE"}).`
+        );
+        void this.backgroundTaskQueue.enqueue(
+          async (meta) => {
+            if (meta.signal.aborted || this.runtimeShuttingDown) return false;
+            const pfStartMs = Date.now();
+            await this.privateChatForwarder.processIncomingPrivateMessage(sock, msg, receivedAtMs);
+            const pfDoneMs = Date.now();
+            this.latencyTracker.record("BACKGROUND_MEDIA", {
+              totalMs: Math.max(0, pfDoneMs - receivedAtMs),
+              queueDelayMs: meta.queueDelayMs,
+              execMs: Math.max(0, pfDoneMs - pfStartMs),
+              atMs: pfDoneMs
+            });
+            return true;
+          },
+          {
+            priority: senderIsPrioritySync,
+            isNonEssential: false,
+            jobKey: msg.key?.id ? `pforward:${this.botId}:${msg.key.id}` : void 0,
+            traceStore: this.incidentTraceStore,
+            botId: this.botId,
+            botLabel: this.botLabel,
+            jobType: "BACKGROUND_MEDIA",
+            stage: "PRIVATE_FORWARD",
+            failureSource: "privateChatForwarder",
+            receivedAtMs
+          }
+        ).then((executed) => {
+          if (executed === null && !this.runtimeShuttingDown && !this.stoppedByUser) {
+            this.logger.push(
+              "WARN",
+              "AUTOMATION",
+              `Tugas penerusan chat pribadi tidak dijalankan (dibatalkan/antrean penuh, msgId=${pfMsgId}).`
+            );
+          }
+        }).catch((err2) => {
+          const reason = sanitizeLogText(
+            err2 instanceof Error ? err2.message : "Private chat forwarder task error"
+          );
+          this.logger.push(
+            "ERROR",
+            "AUTOMATION",
+            `Tugas penerusan chat pribadi gagal (msgId=${pfMsgId}): ${reason}`
+          );
         });
       }
     }
@@ -344293,6 +347138,7 @@ Total: *${latest.confirmations.length}* orang`
         const useTyping = !useRecording && this.groupAutomation.isFeatureEnabled("auto.typing", isGroup ? remoteJid : void 0);
         void this.mediaCommandQueue.enqueue(
           async (meta) => {
+            if (meta.signal.aborted || this.runtimeShuttingDown) return;
             const execStartMs = Date.now();
             await this.withPresenceGuard(
               sock,
@@ -344313,7 +347159,18 @@ Total: *${latest.confirmations.length}* orang`
               `Perintah media ${cmdPrefix}${cmdName} selesai [queue=${t2.queueDelayMs}ms, exec=${t2.execMs}ms, total=${t2.totalMs}ms].`
             );
           },
-          { priority: access.isOwner, dropWhenFull: true }
+          {
+            priority: access.isOwner,
+            dropWhenFull: true,
+            jobKey: msg.key?.id ? `media:${this.botId}:${msg.key.id}` : void 0,
+            traceStore: this.incidentTraceStore,
+            botId: this.botId,
+            botLabel: this.botLabel,
+            jobType: "COMMAND_MEDIA",
+            stage: `STICKER:${cmdName}`,
+            failureSource: "stickerPlugin",
+            receivedAtMs
+          }
         ).then((res) => {
           if (res === null) {
             this.logger.push(
@@ -344433,6 +347290,7 @@ Total: *${latest.confirmations.length}* orang`
         const cmdArgs = parsed.argsText;
         void this.mediaCommandQueue.enqueue(
           async (meta) => {
+            if (meta.signal.aborted || this.runtimeShuttingDown) return;
             const execStartMs = Date.now();
             await this.qrPdfPlugin.handleWhatsAppQrPdfCommand(
               sock,
@@ -344453,7 +347311,18 @@ Total: *${latest.confirmations.length}* orang`
               `Perintah ${cmdPrefix}${cmdName} selesai [queue=${t2.queueDelayMs}ms, exec=${t2.execMs}ms, total=${t2.totalMs}ms].`
             );
           },
-          { priority: access.isOwner, dropWhenFull: true }
+          {
+            priority: access.isOwner,
+            dropWhenFull: true,
+            jobKey: msg.key?.id ? `media:${this.botId}:${msg.key.id}` : void 0,
+            traceStore: this.incidentTraceStore,
+            botId: this.botId,
+            botLabel: this.botLabel,
+            jobType: "COMMAND_MEDIA",
+            stage: `QR_PDF:${cmdName}`,
+            failureSource: "qrPdfPlugin",
+            receivedAtMs
+          }
         ).catch((err2) => {
           const reason = sanitizeLogText(
             err2 instanceof Error ? err2.message : "QR/PDF worker error"
@@ -344525,6 +347394,7 @@ Total: *${latest.confirmations.length}* orang`
           );
           void this.aiReplyQueue.enqueue(
             async (meta) => {
+              if (meta.signal.aborted || this.runtimeShuttingDown) return;
               const execStartMs = Date.now();
               const quotedMsg2 = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage ?? msg.message?.imageMessage?.contextInfo?.quotedMessage ?? msg.message?.videoMessage?.contextInfo?.quotedMessage;
               const quotedText2 = quotedMsg2 ? extractMessageSummary(quotedMsg2).text : "";
@@ -344540,6 +347410,7 @@ Total: *${latest.confirmations.length}* orang`
                   quotedText: quotedText2
                 })
               );
+              if (meta.signal.aborted) return;
               const execDoneMs = Date.now();
               const apiAndProcMs = Math.max(0, execDoneMs - execStartMs);
               if (res2.output && remoteJid) {
@@ -344565,7 +347436,18 @@ Total: *${latest.confirmations.length}* orang`
                 );
               }
             },
-            { priority: access.isOwner, dropWhenFull: true }
+            {
+              priority: access.isOwner,
+              dropWhenFull: true,
+              jobKey: msg.key?.id ? `ai-cmd:${this.botId}:${msg.key.id}` : void 0,
+              traceStore: this.incidentTraceStore,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: "COMMAND_AI",
+              stage: `AI_COMMAND:${cmdName}`,
+              failureSource: "commandHandler",
+              receivedAtMs
+            }
           ).catch((err2) => {
             const reason = sanitizeLogText(
               err2 instanceof Error ? err2.message : "AI command error"
@@ -344580,18 +347462,81 @@ Total: *${latest.confirmations.length}* orang`
           "auto.typing",
           isGroup ? remoteJid : void 0
         );
-        const res = await this.withPresenceGuard(
-          sock,
-          remoteJid,
-          "composing",
-          useTypingCmd,
-          () => this.commandHandler.execute(trimmed, "WHATSAPP", access.isOwner, {
-            remoteJid,
-            targetGroupJid: isGroup ? remoteJid : void 0,
-            senderName,
-            quotedText
-          })
-        );
+        const cmdTraceId = generateTraceId("cmd");
+        const cmdJobId = generateJobId("cmd");
+        const isExtPluginCmd = this.openPluginHost.hasRegisteredCommand(parsed.name);
+        this.incidentTraceStore.createTrace({
+          traceId: cmdTraceId,
+          jobId: cmdJobId,
+          jobKey: msg.key?.id ? `cmd:${this.botId}:${msg.key.id}` : null,
+          botId: this.botId,
+          botLabel: this.botLabel,
+          jobType: isExtPluginCmd ? "PLUGIN_COMMAND" : "COMMAND_LIGHT",
+          stage: `COMMAND:${parsed.name}`,
+          receivedAtMs,
+          message: `Menjalankan perintah ${parsed.prefix}${parsed.name}`
+        });
+        this.incidentTraceStore.appendEvent(cmdTraceId, {
+          eventType: "STARTED",
+          stage: `COMMAND:${parsed.name}`,
+          attempt: 1,
+          attemptId: formatAttemptId(cmdJobId, 1),
+          durationMs: Math.max(0, Date.now() - receivedAtMs),
+          message: `Eksekusi perintah ${parsed.prefix}${parsed.name}`
+        });
+        let res;
+        try {
+          res = await runWithJobTraceContext(
+            {
+              traceId: cmdTraceId,
+              jobId: cmdJobId,
+              attempt: 1,
+              attemptId: formatAttemptId(cmdJobId, 1),
+              jobKey: msg.key?.id ? `cmd:${this.botId}:${msg.key.id}` : null,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: isExtPluginCmd ? "PLUGIN_COMMAND" : "COMMAND_LIGHT",
+              stage: `COMMAND:${parsed.name}`,
+              traceStore: this.incidentTraceStore
+            },
+            () => this.withPresenceGuard(
+              sock,
+              remoteJid,
+              "composing",
+              useTypingCmd,
+              () => this.commandHandler.execute(trimmed, "WHATSAPP", access.isOwner, {
+                remoteJid,
+                targetGroupJid: isGroup ? remoteJid : void 0,
+                senderName,
+                quotedText
+              })
+            )
+          );
+          if (!res.ok && isExtPluginCmd) {
+            this.incidentTraceStore.failTrace(cmdTraceId, new Error(res.output || "Plugin command error"), {
+              stage: `PLUGIN_COMMAND:${parsed.name}`,
+              subsystem: "PLUGIN",
+              failureSource: `plugin:${parsed.name}`,
+              attempt: 1,
+              attemptId: formatAttemptId(cmdJobId, 1)
+            });
+          } else {
+            this.incidentTraceStore.completeTrace(cmdTraceId, {
+              stage: `COMMAND:${parsed.name}`,
+              attempt: 1,
+              attemptId: formatAttemptId(cmdJobId, 1)
+            });
+          }
+        } catch (cmdErr) {
+          this.incidentTraceStore.failTrace(cmdTraceId, cmdErr, {
+            stage: `COMMAND:${parsed.name}`,
+            subsystem: isExtPluginCmd ? "PLUGIN" : "COMMAND_LIGHT",
+            failureSource: isExtPluginCmd ? `plugin:${parsed.name}` : "commandHandler",
+            attempt: 1,
+            attemptId: formatAttemptId(cmdJobId, 1)
+          });
+          throw cmdErr;
+        }
         if (res.output && remoteJid) {
           try {
             const sent = await sock.sendMessage(remoteJid, { text: res.output }, { quoted: msg });
@@ -344654,9 +347599,12 @@ Total: *${latest.confirmations.length}* orang`
             keywordAlertsTriggered: (this.stats.keywordAlertsTriggered ?? 0) + hits.length
           };
           const keywordsLabel = hits.map((h2) => h2.keyword).join(", ");
-          void this.backgroundTaskQueue.enqueue(async () => {
+          void this.backgroundTaskQueue.enqueue(async (meta) => {
+            if (meta.signal.aborted || this.runtimeShuttingDown) return;
             const prioMsg = await this.messageMonitor.resolvePrioritySender(sock, msg.key);
+            if (meta.signal.aborted) return;
             const senderIdentity = isLidJid(remoteJid) && prioMsg.resolvedPnJids.length === 0 ? await resolveKeyIdentity(sock, msg.key) : null;
+            if (meta.signal.aborted) return;
             const senderDigits = prioMsg.matchedDigits || prioMsg.candidateDigits[0] || senderIdentity?.digits[0] || fastDigits;
             const senderPnJids = Array.from(
               /* @__PURE__ */ new Set([
@@ -344679,6 +347627,7 @@ Total: *${latest.confirmations.length}* orang`
               `Pesan: ${trimmed.slice(0, 300)}`
             ].join("\n");
             for (const dest of destinations) {
+              if (meta.signal.aborted) break;
               try {
                 const sent = await sock.sendMessage(dest.jid, { text: alertText });
                 this.commandHandler.rememberBotSentId(sent?.key?.id);
@@ -344710,6 +347659,7 @@ Total: *${latest.confirmations.length}* orang`
                 `Keyword Alert (${keywordsLabel}) diteruskan.`
               );
             }
+            if (meta.signal.aborted) return;
             await this.automationEngine.handleTrigger(sock, {
               trigger: "KEYWORD_MATCH",
               senderDigits,
@@ -344719,6 +347669,15 @@ Total: *${latest.confirmations.length}* orang`
               messageType: summary.mediaKind || summary.contentType,
               isPriority: prioMsg.isPriority
             });
+          }, {
+            jobKey: msg.key?.id ? `bg-kw:${this.botId}:${msg.key.id}` : void 0,
+            traceStore: this.incidentTraceStore,
+            botId: this.botId,
+            botLabel: this.botLabel,
+            jobType: "BACKGROUND_KEYWORD_ALERT",
+            stage: "KEYWORD_ALERT",
+            failureSource: "keywordAlerts",
+            receivedAtMs
           }).catch((err2) => {
             const reason = sanitizeLogText(
               err2 instanceof Error ? err2.message : "Keyword alert error"
@@ -344830,6 +347789,7 @@ Total: *${latest.confirmations.length}* orang`
                 const recvToQueueMs = Math.max(0, enqueuedAtMs - receivedAtMs);
                 void this.aiReplyQueue.enqueue(
                   async (meta) => {
+                    if (meta.signal.aborted || this.runtimeShuttingDown) return;
                     const aiStartMs = Date.now();
                     try {
                       const aiRes = await this.geminiAutoReply.generateReply({
@@ -344840,6 +347800,7 @@ Total: *${latest.confirmations.length}* orang`
                         isGroup,
                         isPreview: false
                       });
+                      if (meta.signal.aborted) return;
                       const sendStartMs = Date.now();
                       const sent = await sock.sendMessage(
                         remoteJid,
@@ -344878,9 +347839,20 @@ Total: *${latest.confirmations.length}* orang`
                         "AI",
                         `Smart Auto-Reply Gemini gagal membalas ${senderName} (tidak ada balasan palsu dikirim): ${reason}`
                       );
+                      throw err2;
                     }
                   },
-                  { dropWhenFull: true }
+                  {
+                    dropWhenFull: true,
+                    jobKey: incomingMsgId ? `ai-reply:${this.botId}:${incomingMsgId}` : void 0,
+                    traceStore: this.incidentTraceStore,
+                    botId: this.botId,
+                    botLabel: this.botLabel,
+                    jobType: "AI_AUTO_REPLY",
+                    stage: "AI_GENERATION",
+                    failureSource: "geminiAutoReply",
+                    receivedAtMs
+                  }
                 ).catch(() => {
                 });
               }
@@ -344897,7 +347869,8 @@ Total: *${latest.confirmations.length}* orang`
     if (!msg.key.fromMe) {
       const msgType = summary.mediaKind || summary.contentType;
       const hasMedia = Boolean(summary.mediaKind);
-      void this.backgroundTaskQueue.enqueue(async () => {
+      void this.backgroundTaskQueue.enqueue(async (meta) => {
+        if (meta.signal.aborted || this.runtimeShuttingDown) return;
         try {
           const prioMsg = (cfg.priorityNumbers?.length ?? 0) > 0 ? await this.messageMonitor.resolvePrioritySender(sock, msg.key) : { isPriority: false, matchedDigits: "", candidateDigits: fastDigits ? [fastDigits] : [] };
           const senderDigits = prioMsg.matchedDigits || prioMsg.candidateDigits[0] || fastDigits;
@@ -344975,7 +347948,17 @@ Total: *${latest.confirmations.length}* orang`
           );
           this.logger.push("ERROR", "AUTOMATION", `Pipeline pesan masuk mengalami error terisolasi: ${reason}`);
         }
-      }, { isNonEssential: true }).catch(() => {
+      }, {
+        isNonEssential: true,
+        jobKey: msg.key?.id ? `bg-auto:${this.botId}:${msg.key.id}` : void 0,
+        traceStore: this.incidentTraceStore,
+        botId: this.botId,
+        botLabel: this.botLabel,
+        jobType: "BACKGROUND_AUTOMATION",
+        stage: "AUTOMATION_PIPELINE",
+        failureSource: "automationEngine",
+        receivedAtMs
+      }).catch(() => {
       });
     }
     const doneMs = Date.now();
@@ -345515,16 +348498,19 @@ Alasan: ${reason}`,
             format
           });
           const destJid = resolveOwnerPrivateChatJid(sock) || remoteJid;
-          const sentDoc = await sock.sendMessage(destJid, {
-            document: Buffer.from(
-              typeof out.content === "string" ? out.content : JSON.stringify(out.content, null, 2),
-              "utf8"
-            ),
-            fileName: out.fileName,
-            mimetype: out.mimeType,
-            caption: `\u{1F4BE} Local ChatBackup (${detailed.subject || remoteJid}) \xB7 ${out.messageCount} pesan terekam.
+          const sentDoc = await withScopedBaileysTempWorkspace(
+            { feature: "chatbackup-document-upload", botId: this.botId },
+            async () => await sock.sendMessage(destJid, {
+              document: Buffer.from(
+                typeof out.content === "string" ? out.content : JSON.stringify(out.content, null, 2),
+                "utf8"
+              ),
+              fileName: out.fileName,
+              mimetype: out.mimeType,
+              caption: `\u{1F4BE} Local ChatBackup (${detailed.subject || remoteJid}) \xB7 ${out.messageCount} pesan terekam.
 ${out.honestScopeNote}`
-          });
+            })
+          );
           this.commandHandler.rememberBotSentId(sentDoc?.key?.id);
           if (destJid !== remoteJid) {
             await sendReply(`\u2705 Backup lokal grup (*${out.messageCount}* pesan) dikirim ke chat pribadi Owner.`);
@@ -345566,7 +348552,7 @@ var BotAccessDeniedError = class extends Error {
   }
 };
 var MultiBotManager = class {
-  constructor(storageRootDir = process.env.BOT_STORAGE_DIR || import_node_path39.default.resolve(process.cwd(), "data", "core")) {
+  constructor(storageRootDir = process.env.BOT_STORAGE_DIR || import_node_path40.default.resolve(process.cwd(), "data", "core")) {
     this.sharedForwardedDedup = /* @__PURE__ */ new Set();
     this.lanDashboardController = null;
     this.tenantScopes = /* @__PURE__ */ new Map();
@@ -345582,12 +348568,16 @@ var MultiBotManager = class {
     this.botStatusListeners = /* @__PURE__ */ new Set();
     this.botQrListeners = /* @__PURE__ */ new Set();
     this.botLogListeners = /* @__PURE__ */ new Set();
-    this.storageRootDir = import_node_path39.default.resolve(storageRootDir);
-    import_node_fs42.default.mkdirSync(this.storageRootDir, { recursive: true });
+    this.storageRootDir = import_node_path40.default.resolve(storageRootDir);
+    import_node_fs43.default.mkdirSync(this.storageRootDir, { recursive: true });
+    registerTempFallbackRoot(this.storageRootDir);
     this.registryPath = resolveSafeSubpath(this.storageRootDir, "bots.json");
     this.globalConfigPath = resolveSafeSubpath(this.storageRootDir, "global-config.json");
     this.deviceContextPath = resolveSafeSubpath(this.storageRootDir, "device-context.json");
     this.telemetryBus = new CoreTelemetryBus(this.storageRootDir);
+    this.incidentTraceStore = new IncidentTraceStore(this.storageRootDir, {
+      telemetryBus: this.telemetryBus
+    });
     this.userAuthManager = new UserAuthManager(this.storageRootDir);
     this.localOwnerSecurity = new LocalOwnerSecurityManager(this.storageRootDir);
     this.sharedLogger = new StructuredBotLogger(200, { botId: "global", botLabel: "CUYARA Hub" });
@@ -345631,6 +348621,12 @@ var MultiBotManager = class {
         info: this.runtimes.get(rec.id)?.getInfo() ?? this.getDefaultRuntime().getInfo()
       })),
       getPluginsSnapshots: () => Array.from(this.runtimes.values()).map((rt) => rt.getPluginRegistry()),
+      getQueuesSnapshot: () => this.registryRecords.map((rec) => this.runtimes.get(rec.id)?.getRuntimeQueueSnapshot()).filter((item) => Boolean(item)),
+      applyBackpressurePolicy: (policy) => {
+        for (const rt of this.runtimes.values()) {
+          rt.applyBackpressurePolicy(policy);
+        }
+      },
       reconnectWhatsAppAccounts: () => this.reconnectEnabledBots(),
       reconnectAccount: async (botId) => {
         const rec = this.registryRecords.find((r2) => r2.id === botId);
@@ -345708,13 +348704,13 @@ var MultiBotManager = class {
     };
   }
   loadGlobalConfig() {
-    if (!import_node_fs42.default.existsSync(this.globalConfigPath)) {
+    if (!import_node_fs43.default.existsSync(this.globalConfigPath)) {
       const initial = this.cloneConfig(DEFAULT_SERVER_CONFIG);
       this.writeJsonAtomic(this.globalConfigPath, initial);
       return initial;
     }
     try {
-      const parsed = JSON.parse(import_node_fs42.default.readFileSync(this.globalConfigPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs43.default.readFileSync(this.globalConfigPath, "utf8"));
       return {
         ...this.cloneConfig(DEFAULT_SERVER_CONFIG),
         ...parsed,
@@ -345748,7 +348744,7 @@ var MultiBotManager = class {
     atomicWriteFileWithFsync(filePath, JSON.stringify(data, null, 2));
   }
   loadRegistry() {
-    if (!import_node_fs42.default.existsSync(this.registryPath)) {
+    if (!import_node_fs43.default.existsSync(this.registryPath)) {
       this.activeBotId = "default";
       this.registryRecords = [
         {
@@ -345764,7 +348760,7 @@ var MultiBotManager = class {
       return;
     }
     try {
-      const parsed = JSON.parse(import_node_fs42.default.readFileSync(this.registryPath, "utf8"));
+      const parsed = JSON.parse(import_node_fs43.default.readFileSync(this.registryPath, "utf8"));
       const list = Array.isArray(parsed.bots) ? parsed.bots : [];
       if (!list.some((b) => b.id === "default")) {
         list.unshift({
@@ -345812,7 +348808,7 @@ var MultiBotManager = class {
     if (existing) return existing;
     const usersRoot = resolveSafeSubpath(this.storageRootDir, "users");
     const tenantRoot = resolveSafeSubpath(usersRoot, cleanUid);
-    import_node_fs42.default.mkdirSync(tenantRoot, { recursive: true });
+    import_node_fs43.default.mkdirSync(tenantRoot, { recursive: true });
     const tenantLogger = new StructuredBotLogger(120, { botId: `tenant_${cleanUid}`, botLabel: cleanUid });
     const secretCrypto = new SecretCrypto(tenantRoot);
     const aiSettings = new AiSettingsManager(tenantRoot, secretCrypto, tenantLogger);
@@ -345851,12 +348847,12 @@ var MultiBotManager = class {
     if (cleanUid !== "admin") {
       const tenant = this.getTenantScope(cleanUid);
       const userBotsRoot = resolveSafeSubpath(tenant.rootDir, "bots");
-      import_node_fs42.default.mkdirSync(userBotsRoot, { recursive: true });
+      import_node_fs43.default.mkdirSync(userBotsRoot, { recursive: true });
       return resolveSafeSubpath(userBotsRoot, safeBotId);
     }
     if (safeBotId === "default") return this.storageRootDir;
     const botsRoot = resolveSafeSubpath(this.storageRootDir, "bots");
-    import_node_fs42.default.mkdirSync(botsRoot, { recursive: true });
+    import_node_fs43.default.mkdirSync(botsRoot, { recursive: true });
     return resolveSafeSubpath(botsRoot, safeBotId);
   }
   createRuntimeForRecord(rec) {
@@ -345881,6 +348877,7 @@ var MultiBotManager = class {
       sharedRootDir: tenant.rootDir,
       getDeviceLocationLabel: () => this.deviceContext.locationLabel,
       telemetryBus: this.telemetryBus,
+      sharedIncidentTraceStore: this.incidentTraceStore,
       getSanitizedDiagnosticReport: () => this.runtimeIntelligence.buildSanitizedDiagnosticReport()
     });
     runtime.setLocalSecurityProviders({
@@ -345900,6 +348897,8 @@ var MultiBotManager = class {
             message: info.lastError || `Koneksi akun "${rec.label}" mengalami error.`,
             countTowardCrashLoop: cause !== "NETWORK_LOSS"
           });
+        } else if (info.connectionState === "CONNECTED") {
+          this.runtimeIntelligence.recordAccountHealthy(rec.id);
         }
       }
       for (const cb of this.botStatusListeners) cb(info);
@@ -345918,8 +348917,11 @@ var MultiBotManager = class {
   getStorageRootDir() {
     return this.storageRootDir;
   }
+  getIncidentTraceStore() {
+    return this.incidentTraceStore;
+  }
   loadDeviceContext() {
-    if (!import_node_fs42.default.existsSync(this.deviceContextPath)) {
+    if (!import_node_fs43.default.existsSync(this.deviceContextPath)) {
       return {
         locationLabel: "Lokasi tidak tersedia",
         locationPermissionGranted: false,
@@ -345929,7 +348931,7 @@ var MultiBotManager = class {
     }
     try {
       const parsed = JSON.parse(
-        import_node_fs42.default.readFileSync(this.deviceContextPath, "utf8")
+        import_node_fs43.default.readFileSync(this.deviceContextPath, "utf8")
       );
       return {
         locationLabel: sanitizeLocationLabel(parsed.locationLabel),
@@ -346028,7 +349030,7 @@ var MultiBotManager = class {
     try {
       const usersRoot = resolveSafeSubpath(this.storageRootDir, "users");
       const tenantRoot = resolveSafeSubpath(usersRoot, cleanUid);
-      return import_node_fs42.default.existsSync(tenantRoot);
+      return import_node_fs43.default.existsSync(tenantRoot);
     } catch {
       return false;
     }
@@ -346135,7 +349137,7 @@ var MultiBotManager = class {
     };
     const tenant = this.getTenantScope(ownerUserId);
     const workspaceDir = this.getWorkspaceDirForBot(rec.id, ownerUserId);
-    import_node_fs42.default.mkdirSync(workspaceDir, { recursive: true });
+    import_node_fs43.default.mkdirSync(workspaceDir, { recursive: true });
     const runtime = new WhatsAppBotRuntime(workspaceDir, {
       botId: rec.id,
       botLabel: rec.label,
@@ -346151,7 +349153,9 @@ var MultiBotManager = class {
       sharedStudentWorkspace: tenant.studentWorkspace,
       sharedRootDir: tenant.rootDir,
       getDeviceLocationLabel: () => this.deviceContext.locationLabel,
-      telemetryBus: this.telemetryBus
+      telemetryBus: this.telemetryBus,
+      sharedIncidentTraceStore: this.incidentTraceStore,
+      getSanitizedDiagnosticReport: () => this.runtimeIntelligence.buildSanitizedDiagnosticReport()
     });
     runtime.setLocalSecurityProviders({
       getLanDashboard: () => this.lanDashboardController,
@@ -346170,6 +349174,8 @@ var MultiBotManager = class {
             message: info.lastError || `Koneksi akun "${rec.label}" mengalami error.`,
             countTowardCrashLoop: cause !== "NETWORK_LOSS"
           });
+        } else if (info.connectionState === "CONNECTED") {
+          this.runtimeIntelligence.recordAccountHealthy(rec.id);
         }
       }
       for (const cb of this.botStatusListeners) cb(info);
@@ -346267,6 +349273,7 @@ var MultiBotManager = class {
     }
     await runtime.deleteSession();
     this.lastBotStates.set(safeBotId, "LOGGED_OUT");
+    this.runtimeIntelligence.recordAccountHealthy(safeBotId);
     return runtime.getInfo();
   }
   async removeBot(botId) {
@@ -346282,6 +349289,7 @@ var MultiBotManager = class {
     const ownerUid = rec.ownerUserId || "admin";
     const runtime = this.runtimes.get(safeBotId);
     if (runtime) {
+      runtime.cancelQueuedAndActiveWork(`Bot "${safeBotId}" removed`);
       await runtime.deleteSession();
       await runtime.shutdown();
     }
@@ -346290,17 +349298,21 @@ var MultiBotManager = class {
     this.runtimeUnsubs.delete(safeBotId);
     this.runtimes.delete(safeBotId);
     this.lastBotStates.delete(safeBotId);
+    this.runtimeIntelligence.removeAccountState(safeBotId);
     this.registryRecords.splice(idx, 1);
     if (this.activeBotId === safeBotId) {
       this.activeBotId = "default";
     }
     this.saveRegistry();
     const workspaceDir = this.getWorkspaceDirForBot(safeBotId, ownerUid);
-    if (workspaceDir !== this.storageRootDir && import_node_fs42.default.existsSync(workspaceDir)) {
-      import_node_fs42.default.rmSync(workspaceDir, { recursive: true, force: true });
-    }
-    if (workspaceDir !== this.storageRootDir && import_node_fs42.default.existsSync(workspaceDir)) {
-      throw new Error(`Gagal menghapus seluruh direktori sesi bot "${safeBotId}".`);
+    if (workspaceDir !== this.storageRootDir) {
+      unregisterTempFallbackRoot(workspaceDir);
+      if (import_node_fs43.default.existsSync(workspaceDir)) {
+        import_node_fs43.default.rmSync(workspaceDir, { recursive: true, force: true });
+      }
+      if (import_node_fs43.default.existsSync(workspaceDir)) {
+        throw new Error(`Gagal menghapus seluruh direktori sesi bot "${safeBotId}".`);
+      }
     }
     const snap = this.getSnapshot();
     this.runtimes.get(this.activeBotId)?.logExternal("WARN", "SYSTEM", `Bot "${safeBotId}" dihapus permanen dari Multi-Bot.`);
@@ -346423,6 +349435,11 @@ var MultiBotManager = class {
         isolationScopeNote: `Sesi, aturan grup, & workflow terisolasi khusus bot "${rec.id}". Izin admin grup dievaluasi terpisah per grup.`,
         healthScore: accountScore,
         crashLoopLocked: Boolean(accIsolation?.locked),
+        diagnosisStatus: accIsolation?.locked ? "CRITICAL" : info.connectionState === "ERROR" || info.connectionState === "LOGGED_OUT" ? "DEGRADED" : info.connectionState === "RECONNECTING" || info.connectionState === "NETWORK_OFFLINE" ? "RECOVERING" : rt.getRuntimeQueueSnapshot().backlogged ? "HIGH_LOAD" : "HEALTHY",
+        lastConnectedAtMs: info.lastSuccessfulConnectionAtMs ?? info.connectedSinceMs ?? null,
+        lastDisconnectedAtMs: info.lastDisconnectedAtMs ?? null,
+        reconnectAttempts: info.reconnectAttempts ?? 0,
+        recoveryStatus: info.reconnectRecoveryStatus ?? void 0,
         connectionHistoryCount: connHistory.length,
         recentConnections: connHistory.slice(0, 6),
         effectivePolicy: {
@@ -346430,7 +349447,8 @@ var MultiBotManager = class {
           moderationSimulationMode: Boolean(effCfg.moderationSimulationMode),
           welcomeEnabled: Boolean(effCfg.welcomeEnabled),
           antiLinkEnabled: Boolean(effCfg.antiLinkEnabled)
-        }
+        },
+        queueStats: rt.getRuntimeQueueSnapshot()
       });
     }
     const defaultRec = records.find((r2) => r2.isDefault) ?? records[0];
@@ -346460,31 +349478,34 @@ var MultiBotManager = class {
     const healthyIds = [];
     const offlineWaitIds = [];
     const skippedIds = [];
-    for (const rec of this.registryRecords) {
-      const rt = this.runtimes.get(rec.id);
-      if (!rt || !rec.enabled) {
-        skippedIds.push(rec.id);
-        continue;
-      }
-      try {
-        const outcome = await rt.notifyNetworkState({
-          online,
-          transport,
-          reason: input.reason
-        });
-        if (outcome === "RECONNECTED") {
-          reconnectedIds.push(rec.id);
-        } else if (outcome === "HEALTHY") {
-          healthyIds.push(rec.id);
-        } else if (outcome === "OFFLINE_WAIT") {
-          offlineWaitIds.push(rec.id);
-        } else {
+    const records = [...this.registryRecords];
+    await Promise.allSettled(
+      records.map(async (rec) => {
+        const rt = this.runtimes.get(rec.id);
+        if (!rt || !rec.enabled) {
+          skippedIds.push(rec.id);
+          return;
+        }
+        try {
+          const outcome = await rt.notifyNetworkState({
+            online,
+            transport,
+            reason: input.reason
+          });
+          if (outcome === "RECONNECTED") {
+            reconnectedIds.push(rec.id);
+          } else if (outcome === "HEALTHY") {
+            healthyIds.push(rec.id);
+          } else if (outcome === "OFFLINE_WAIT") {
+            offlineWaitIds.push(rec.id);
+          } else {
+            skippedIds.push(rec.id);
+          }
+        } catch {
           skippedIds.push(rec.id);
         }
-      } catch {
-        skippedIds.push(rec.id);
-      }
-    }
+      })
+    );
     return {
       online,
       transport,
@@ -346498,49 +349519,55 @@ var MultiBotManager = class {
     const reconnectedIds = [];
     const healthyIds = [];
     const skippedIds = [];
-    for (const rec of this.registryRecords) {
-      const rt = this.runtimes.get(rec.id);
-      if (!rt || !rec.enabled) {
-        skippedIds.push(rec.id);
-        continue;
-      }
-      try {
-        const outcome = rt.getInfo().networkOnline === false ? await rt.notifyNetworkState({
-          online: true,
-          transport: "ONLINE",
-          reason: "network_recovered_trigger"
-        }) : await rt.recoverAfterNetworkChange();
-        if (outcome === "RECONNECTED") {
-          reconnectedIds.push(rec.id);
-        } else if (outcome === "HEALTHY") {
-          healthyIds.push(rec.id);
-        } else {
+    const records = [...this.registryRecords];
+    await Promise.allSettled(
+      records.map(async (rec) => {
+        const rt = this.runtimes.get(rec.id);
+        if (!rt || !rec.enabled) {
+          skippedIds.push(rec.id);
+          return;
+        }
+        try {
+          const outcome = rt.getInfo().networkOnline === false ? await rt.notifyNetworkState({
+            online: true,
+            transport: "ONLINE",
+            reason: "network_recovered_trigger"
+          }) : await rt.recoverAfterNetworkChange();
+          if (outcome === "RECONNECTED") {
+            reconnectedIds.push(rec.id);
+          } else if (outcome === "HEALTHY") {
+            healthyIds.push(rec.id);
+          } else {
+            skippedIds.push(rec.id);
+          }
+        } catch {
           skippedIds.push(rec.id);
         }
-      } catch {
-        skippedIds.push(rec.id);
-      }
-    }
+      })
+    );
     return { reconnectedIds, healthyIds, skippedIds };
   }
   async autoResumeEnabledBots() {
     const resumedIds = [];
-    for (const rec of this.registryRecords) {
-      const rt = this.runtimes.get(rec.id);
-      if (!rt || !rec.enabled || rt.getDesiredState() !== "STARTED" || !rt.hasSavedRegisteredSession() || rt.wasManuallyStopped()) {
-        continue;
-      }
-      const info = rt.getInfo();
-      const state = info.connectionState;
-      if (state === "CONNECTED" || state === "CONNECTING" || state === "NETWORK_OFFLINE" && info.networkOnline === false) {
-        continue;
-      }
-      try {
-        await rt.startBot();
-        resumedIds.push(rec.id);
-      } catch {
-      }
-    }
+    const records = [...this.registryRecords];
+    await Promise.allSettled(
+      records.map(async (rec) => {
+        const rt = this.runtimes.get(rec.id);
+        if (!rt || !rec.enabled || rt.getDesiredState() !== "STARTED" || !rt.hasSavedRegisteredSession() || rt.wasManuallyStopped()) {
+          return;
+        }
+        const info = rt.getInfo();
+        const state = info.connectionState;
+        if (state === "CONNECTED" || state === "CONNECTING" || state === "NETWORK_OFFLINE" && info.networkOnline === false) {
+          return;
+        }
+        try {
+          await rt.startBot();
+          resumedIds.push(rec.id);
+        } catch {
+        }
+      })
+    );
     return resumedIds;
   }
   subscribeSnapshots(listener) {
@@ -346580,26 +349607,33 @@ var MultiBotManager = class {
     try {
       const intelSnap = this.runtimeIntelligence.getSnapshot();
       const now = Date.now();
-      for (const rec of this.registryRecords) {
-        if (!rec.enabled) continue;
-        const rt = this.runtimes.get(rec.id);
-        if (!rt || rt.wasManuallyStopped() || !rt.hasSavedRegisteredSession()) continue;
-        if (rt.getDesiredState() !== "STARTED") continue;
-        const info = rt.getInfo();
-        const iso = intelSnap.accountIsolation?.[rec.id];
-        if (iso?.locked) continue;
-        if (iso?.cooldownUntilMs && now < iso.cooldownUntilMs) continue;
-        if (info.connectionState === "NETWORK_OFFLINE" || info.connectionState === "DISCONNECTED" || info.connectionState === "RECONNECTING" && !rt.getActiveSocket() && !info.nextRetryAtMs) {
-          await rt.recoverAfterNetworkChange().catch(() => void 0);
-          continue;
-        }
-        if (info.connectionState !== "ERROR") continue;
-        await this.runtimeIntelligence.executeRecovery({
-          action: "RECONNECT_WA",
-          botId: rec.id,
-          reason: "Watchdog self-healing per-akun"
-        });
-      }
+      const records = [...this.registryRecords];
+      await Promise.allSettled(
+        records.map(async (rec) => {
+          if (!rec.enabled) return;
+          const rt = this.runtimes.get(rec.id);
+          if (!rt || rt.wasManuallyStopped() || !rt.hasSavedRegisteredSession()) return;
+          if (rt.getDesiredState() !== "STARTED") return;
+          const info = rt.getInfo();
+          const iso = intelSnap.accountIsolation?.[rec.id];
+          if (iso?.locked) return;
+          if (iso?.cooldownUntilMs && now < iso.cooldownUntilMs) return;
+          if (info.connectionState === "CONNECTED" || info.connectionState === "CONNECTING") {
+            await rt.verifyHealthyOrRecover().catch(() => void 0);
+            return;
+          }
+          if (info.connectionState === "NETWORK_OFFLINE" || info.connectionState === "DISCONNECTED" || info.connectionState === "RECONNECTING" && !rt.getActiveSocket() && !info.nextRetryAtMs) {
+            await rt.recoverAfterNetworkChange().catch(() => void 0);
+            return;
+          }
+          if (info.connectionState !== "ERROR") return;
+          await this.runtimeIntelligence.executeRecovery({
+            action: "RECONNECT_WA",
+            botId: rec.id,
+            reason: "Watchdog self-healing per-akun"
+          });
+        })
+      );
     } catch {
     } finally {
       this.watchdogRunning = false;
@@ -346620,14 +349654,15 @@ var MultiBotManager = class {
     }
     this.runtimeUnsubs.clear();
     await Promise.all(Array.from(this.runtimes.values()).map((rt) => rt.shutdown()));
+    this.incidentTraceStore.dispose();
   }
 };
 
 // server/remoteControlManager.ts
-var import_node_crypto24 = __toESM(require("node:crypto"), 1);
-var import_node_fs43 = __toESM(require("node:fs"), 1);
+var import_node_crypto26 = __toESM(require("node:crypto"), 1);
+var import_node_fs44 = __toESM(require("node:fs"), 1);
 var import_node_net5 = __toESM(require("node:net"), 1);
-var import_node_path40 = __toESM(require("node:path"), 1);
+var import_node_path41 = __toESM(require("node:path"), 1);
 var import_qrcode3 = __toESM(require_lib6(), 1);
 var REMOTE_DEVICES_FILE = "remote-control-devices.enc";
 var DEFAULT_PAIRING_TTL_MIN2 = 5;
@@ -346640,18 +349675,18 @@ var MAX_DEVICES = 40;
 var MAX_PAIRINGS = 30;
 var MAX_AUDIT_LOGS = 120;
 function sha256Hex3(raw) {
-  return import_node_crypto24.default.createHash("sha256").update(raw, "utf8").digest("hex");
+  return import_node_crypto26.default.createHash("sha256").update(raw, "utf8").digest("hex");
 }
 function timingSafeHexEqual2(a, b) {
   if (!a || !b) return false;
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return import_node_crypto24.default.timingSafeEqual(bufA, bufB);
+  return import_node_crypto26.default.timingSafeEqual(bufA, bufB);
 }
 function generateHumanSafeChars2(length) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = import_node_crypto24.default.randomBytes(length);
+  const bytes = import_node_crypto26.default.randomBytes(length);
   let out = "";
   for (let i3 = 0; i3 < length; i3 += 1) {
     out += alphabet[bytes[i3] % alphabet.length];
@@ -346759,6 +349794,8 @@ var RemoteControlManager = class {
       relayUrl: "",
       remoteDashboardUrl: null,
       connectedSinceMs: null,
+      lastConnectedAtMs: null,
+      lastDisconnectedAtMs: null,
       lastAttemptAtMs: null,
       lastPingMs: null,
       latencyMs: null,
@@ -346769,15 +349806,15 @@ var RemoteControlManager = class {
       activeTunneledWsStreams: 0
     };
     this.changeListeners = /* @__PURE__ */ new Set();
-    this.storageRootDir = import_node_path40.default.resolve(storageRootDir);
-    import_node_fs43.default.mkdirSync(this.storageRootDir, { recursive: true });
+    this.storageRootDir = import_node_path41.default.resolve(storageRootDir);
+    import_node_fs44.default.mkdirSync(this.storageRootDir, { recursive: true });
     this.filePath = resolveSafeSubpath(this.storageRootDir, REMOTE_DEVICES_FILE);
     this.cryptoBox = new SecretCrypto(this.storageRootDir);
     this.state = this.loadState();
     this.syncTunnelConfigSnapshot();
   }
   buildDefaultState() {
-    const hostSuffix = import_node_crypto24.default.randomBytes(4).toString("hex");
+    const hostSuffix = import_node_crypto26.default.randomBytes(4).toString("hex");
     return {
       version: 1,
       config: {
@@ -346787,7 +349824,7 @@ var RemoteControlManager = class {
         publicOriginUrl: "",
         hostId: `cuyara-${hostSuffix}`,
         hostLabel: "CUYARA Core Host",
-        relaySecret: import_node_crypto24.default.randomBytes(24).toString("base64url"),
+        relaySecret: import_node_crypto26.default.randomBytes(24).toString("base64url"),
         autoReconnect: true,
         e2eVerification: true,
         updatedAtMs: null
@@ -346798,13 +349835,13 @@ var RemoteControlManager = class {
   }
   loadState() {
     const defaults = this.buildDefaultState();
-    if (!import_node_fs43.default.existsSync(this.filePath)) return defaults;
+    if (!import_node_fs44.default.existsSync(this.filePath)) return defaults;
     if (!this.cryptoBox.isAvailable()) {
       this.storageLoadFailed = true;
       return defaults;
     }
     try {
-      const rawEnc = import_node_fs43.default.readFileSync(this.filePath, "utf8").trim();
+      const rawEnc = import_node_fs44.default.readFileSync(this.filePath, "utf8").trim();
       if (!rawEnc) return defaults;
       const parsed = JSON.parse(this.cryptoBox.decrypt(rawEnc));
       this.storageLoadFailed = false;
@@ -346831,21 +349868,37 @@ var RemoteControlManager = class {
       return defaults;
     }
   }
+  pruneCollections(now = Date.now()) {
+    const activeDevices = this.state.devices.filter(
+      (d) => d.revokedAtMs === null && now < d.expiresAtMs
+    );
+    const inactiveDevices = this.state.devices.filter(
+      (d) => d.revokedAtMs !== null || now >= d.expiresAtMs
+    );
+    this.state.devices = [...activeDevices, ...inactiveDevices].slice(0, MAX_DEVICES);
+    for (const p of this.state.pairings) {
+      if (p.status === "PENDING" && now >= p.expiresAtMs) {
+        p.status = "EXPIRED";
+      }
+    }
+    const pendingPairings = this.state.pairings.filter((p) => p.status === "PENDING");
+    const settledPairings = this.state.pairings.filter((p) => p.status !== "PENDING");
+    this.state.pairings = [...pendingPairings, ...settledPairings].slice(0, MAX_PAIRINGS);
+  }
   saveState() {
     this.cryptoBox.assertAvailable();
-    if (this.storageLoadFailed && import_node_fs43.default.existsSync(this.filePath)) {
+    if (this.storageLoadFailed && import_node_fs44.default.existsSync(this.filePath)) {
       throw new SecretCryptoUnavailableError(
         "Berkas perangkat remote terenkripsi tidak dapat dibaca; penulisan ditolak agar data perangkat tidak tertimpa.",
         "DECRYPT_FAILED",
         this.cryptoBox.getStorageMode()
       );
     }
-    this.state.devices = this.state.devices.slice(0, MAX_DEVICES);
-    this.state.pairings = this.state.pairings.slice(0, MAX_PAIRINGS);
+    this.pruneCollections(Date.now());
     const encrypted = this.cryptoBox.encrypt(JSON.stringify(this.state));
     const tmp = `${this.filePath}.tmp`;
-    import_node_fs43.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
-    import_node_fs43.default.renameSync(tmp, this.filePath);
+    import_node_fs44.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
+    import_node_fs44.default.renameSync(tmp, this.filePath);
     this.notifyListeners();
   }
   notifyListeners() {
@@ -346958,7 +350011,7 @@ var RemoteControlManager = class {
     const nextHostLabel = input.hostLabel !== void 0 ? String(input.hostLabel).trim().slice(0, 60) || cur.hostLabel : cur.hostLabel;
     let nextSecret = cur.relaySecret;
     if (input.regenerateRelaySecret) {
-      nextSecret = import_node_crypto24.default.randomBytes(24).toString("base64url");
+      nextSecret = import_node_crypto26.default.randomBytes(24).toString("base64url");
     } else if (typeof input.relaySecret === "string" && input.relaySecret.trim()) {
       if (input.relaySecret.trim().length < 16) {
         throw new Error("Relay secret minimal 16 karakter.");
@@ -347071,7 +350124,7 @@ var RemoteControlManager = class {
       qrDataUrl = null;
     }
     const challenge = {
-      pairingId: `rpair_${import_node_crypto24.default.randomBytes(6).toString("hex")}`,
+      pairingId: `rpair_${import_node_crypto26.default.randomBytes(6).toString("hex")}`,
       pairingCode,
       qrDataUrl,
       claimUrl,
@@ -347107,9 +350160,11 @@ var RemoteControlManager = class {
       throw new Error("Kode pairing remote harus terdiri dari 8 karakter.");
     }
     let matched = null;
+    let expiredMutated = false;
     for (const p of this.state.pairings) {
       if (p.status === "PENDING" && now >= p.expiresAtMs) {
         p.status = "EXPIRED";
+        expiredMutated = true;
         continue;
       }
       const pClean = p.pairingCode.replace(/[^A-Z0-9]/g, "").toUpperCase();
@@ -347122,7 +350177,7 @@ var RemoteControlManager = class {
       const nextAttempts = (failState?.attempts ?? 0) + 1;
       const lockedUntilMs = nextAttempts >= 5 ? now + 5 * 6e4 : null;
       this.claimFailures.set(ipHint, { attempts: nextAttempts, lockedUntilMs });
-      let mutated = false;
+      let mutated = expiredMutated;
       for (const p of this.state.pairings) {
         if (p.status === "PENDING") {
           p.failedAttempts += 1;
@@ -347153,8 +350208,8 @@ var RemoteControlManager = class {
     const rawHours = Number(input.ttlHours ?? DEFAULT_DEVICE_TTL_HOURS);
     const ttlHours = Number.isFinite(rawHours) ? Math.max(MIN_DEVICE_TTL_HOURS, Math.min(MAX_DEVICE_TTL_HOURS, Math.floor(rawHours))) : DEFAULT_DEVICE_TTL_HOURS;
     const uaHints = parseUserAgentHints(input.userAgent);
-    const deviceId = `rdev_${import_node_crypto24.default.randomBytes(6).toString("hex")}`;
-    const rawToken = `cyr_${import_node_crypto24.default.randomBytes(28).toString("base64url")}`;
+    const deviceId = `rdev_${import_node_crypto26.default.randomBytes(6).toString("hex")}`;
+    const rawToken = `cyr_${import_node_crypto26.default.randomBytes(28).toString("base64url")}`;
     const deviceName = String(input.deviceName ?? "").trim().slice(0, 60) || matched.deviceLabel;
     const deviceRec = {
       deviceId,
@@ -347233,7 +350288,7 @@ var RemoteControlManager = class {
     if (!target || target.revokedAtMs !== null || now >= target.expiresAtMs) {
       throw new Error("Sesi perangkat remote sudah tidak aktif atau dicabut.");
     }
-    const nextToken = `cyr_${import_node_crypto24.default.randomBytes(28).toString("base64url")}`;
+    const nextToken = `cyr_${import_node_crypto26.default.randomBytes(28).toString("base64url")}`;
     target.tokenHash = sha256Hex3(nextToken);
     target.tokenPreview = `${nextToken.slice(0, 8)}\u2022\u2022\u2022\u2022${nextToken.slice(-4)}`;
     target.tokenVersion += 1;
@@ -347351,7 +350406,7 @@ var RemoteControlManager = class {
   }
   recordAudit(entry) {
     const next = {
-      id: `ra_${Date.now().toString(36)}_${import_node_crypto24.default.randomBytes(3).toString("hex")}`,
+      id: `ra_${Date.now().toString(36)}_${import_node_crypto26.default.randomBytes(3).toString("hex")}`,
       timestampMs: Date.now(),
       deviceId: sanitizeLogText(entry.deviceId).slice(0, 48),
       deviceName: sanitizeLogText(entry.deviceName).slice(0, 60),
@@ -347622,7 +350677,7 @@ function timingSafeStringEqual(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return import_node_crypto25.default.timingSafeEqual(bufA, bufB);
+  return import_node_crypto27.default.timingSafeEqual(bufA, bufB);
 }
 function isMediaTicketPath(pathName) {
   return /^\/bot\/media\/[^/]+\/file$/.test(pathName) || /^\/bot\/media\/[^/]+\/thumb$/.test(pathName) || /^\/bot\/qr\/[^/]+\/file$/.test(pathName) || /^\/bot\/qr-media\/[^/]+$/.test(pathName) || /^\/bot\/pdf\/[^/]+\/file$/.test(pathName) || /^\/bot\/backups\/[^/]+\/download$/.test(pathName) || /^\/bot\/store\/media\/[^/]+$/.test(pathName) || pathName === "/bot/payments/static-qris/file" || /^\/bot\/media\/sticker-audio\/[^/]+\/file$/.test(pathName) || /^\/bot\/vault\/items\/[^/]+\/file$/.test(pathName);
@@ -347649,12 +350704,12 @@ function parseOptionalInt(value) {
 }
 function pruneThumbCacheDir(cacheDir) {
   try {
-    const names = import_node_fs44.default.readdirSync(cacheDir);
+    const names = import_node_fs45.default.readdirSync(cacheDir);
     if (names.length <= MAX_THUMB_CACHE_FILES) return;
     const stats = names.map((name) => {
-      const filePath = import_node_path41.default.join(cacheDir, name);
+      const filePath = import_node_path42.default.join(cacheDir, name);
       try {
-        const st = import_node_fs44.default.statSync(filePath);
+        const st = import_node_fs45.default.statSync(filePath);
         return { filePath, mtimeMs: st.mtimeMs };
       } catch {
         return null;
@@ -347663,7 +350718,7 @@ function pruneThumbCacheDir(cacheDir) {
     const excess = stats.length - Math.floor(MAX_THUMB_CACHE_FILES * 0.8);
     for (let i3 = 0; i3 < excess; i3 += 1) {
       try {
-        import_node_fs44.default.unlinkSync(stats[i3].filePath);
+        import_node_fs45.default.unlinkSync(stats[i3].filePath);
       } catch {
       }
     }
@@ -347677,9 +350732,9 @@ async function getOrCreateFfmpegThumbnail(params) {
   const cacheDir = resolveSafeSubpath(downloadsBaseDir, ".thumb_cache");
   const fileName = `${cacheKey}.jpg`;
   const thumbPath = resolveSafeSubpath(cacheDir, fileName);
-  if (import_node_fs44.default.existsSync(thumbPath)) {
+  if (import_node_fs45.default.existsSync(thumbPath)) {
     try {
-      const st = import_node_fs44.default.statSync(thumbPath);
+      const st = import_node_fs45.default.statSync(thumbPath);
       if (st.size > 0) return thumbPath;
     } catch {
     }
@@ -347689,9 +350744,9 @@ async function getOrCreateFfmpegThumbnail(params) {
     return existingJob;
   }
   const job = (async () => {
+    const tmpPath = `${thumbPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp.jpg`;
     try {
-      import_node_fs44.default.mkdirSync(cacheDir, { recursive: true });
-      const tmpPath = `${thumbPath}.${process.pid}.${Date.now()}.tmp.jpg`;
+      import_node_fs45.default.mkdirSync(cacheDir, { recursive: true });
       const scaleFilter = `scale='min(${width},iw)':-2:force_original_aspect_ratio=decrease`;
       const args = kind === "VIDEO" ? [
         "-y",
@@ -347719,22 +350774,24 @@ async function getOrCreateFfmpegThumbnail(params) {
         tmpPath
       ];
       await runMediaCommand("ffmpeg", args, { timeoutMs: 8e3 });
-      if (import_node_fs44.default.existsSync(tmpPath)) {
-        const st = import_node_fs44.default.statSync(tmpPath);
+      if (import_node_fs45.default.existsSync(tmpPath)) {
+        const st = import_node_fs45.default.statSync(tmpPath);
         if (st.size > 0) {
-          import_node_fs44.default.renameSync(tmpPath, thumbPath);
+          import_node_fs45.default.renameSync(tmpPath, thumbPath);
           pruneThumbCacheDir(cacheDir);
           return thumbPath;
-        }
-        try {
-          import_node_fs44.default.unlinkSync(tmpPath);
-        } catch {
         }
       }
       return null;
     } catch {
       return null;
     } finally {
+      try {
+        if (import_node_fs45.default.existsSync(tmpPath)) {
+          import_node_fs45.default.unlinkSync(tmpPath);
+        }
+      } catch {
+      }
       inFlightThumbnails.delete(thumbPath);
     }
   })();
@@ -347745,7 +350802,7 @@ function createBotApiRouter(runtimeOrManager, options) {
   const router = import_express.default.Router();
   router.use((req, res, next) => {
     const rawId = typeof req.headers["x-cuyara-request-id"] === "string" ? req.headers["x-cuyara-request-id"].trim() : "";
-    const safeId = /^[A-Za-z0-9_-]{4,64}$/.test(rawId) ? rawId : `srv-${import_node_crypto25.default.randomBytes(4).toString("hex")}`;
+    const safeId = /^[A-Za-z0-9_-]{4,64}$/.test(rawId) ? rawId : `srv-${import_node_crypto27.default.randomBytes(4).toString("hex")}`;
     res.setHeader("x-cuyara-request-id", safeId);
     next();
   });
@@ -348238,6 +351295,115 @@ function createBotApiRouter(runtimeOrManager, options) {
     return manager.getTenantScope("admin");
   };
   const getDefaultRuntime = () => manager ? manager.getDefaultRuntime() : runtimeOrManager;
+  const resolveIncidentTraceStore = () => manager ? manager.getIncidentTraceStore() : runtimeOrManager.getIncidentTraceStore();
+  const resolveDiagnosticScope = (req) => {
+    const rawBotId = typeof req.query.botId === "string" ? req.query.botId.trim() : "";
+    const scopedBotId = assertLanBotScope(req, rawBotId);
+    if (scopedBotId && manager && req.authUser) {
+      manager.assertBotOwnership(scopedBotId, req.authUser.id);
+    }
+    const scopedTokenBotId = req.lanDashboardToken?.botId?.trim() || req.remoteDevice?.botId?.trim() || "";
+    const isNonAdminUser = Boolean(
+      userAuth?.isAuthEnforced() && req.authUser && req.authUser.role !== "ADMIN"
+    );
+    if (scopedTokenBotId) {
+      return {
+        restricted: true,
+        allowedBotIds: /* @__PURE__ */ new Set([scopedTokenBotId]),
+        scopedBotId: scopedBotId || scopedTokenBotId
+      };
+    }
+    if (isNonAdminUser && manager && req.authUser) {
+      const owned = new Set(manager.getSnapshotForUser(req.authUser.id).bots.map((b) => b.id));
+      return {
+        restricted: true,
+        allowedBotIds: owned,
+        scopedBotId
+      };
+    }
+    return {
+      restricted: false,
+      allowedBotIds: null,
+      scopedBotId
+    };
+  };
+  const scopeIntelligenceSnapshot = (snapshot, allowedBotIds) => {
+    if (!allowedBotIds) return snapshot;
+    const accountIsolation = {};
+    for (const [k2, v] of Object.entries(snapshot.accountIsolation)) {
+      if (allowedBotIds.has(k2)) {
+        accountIsolation[k2] = v;
+      }
+    }
+    const incidents = snapshot.incidents.filter(
+      (inc) => Boolean(inc.botId) && allowedBotIds.has(inc.botId)
+    );
+    let queueSummary = snapshot.queueSummary;
+    if (snapshot.queueSummary) {
+      const perAccount = snapshot.queueSummary.perAccount.filter(
+        (a) => allowedBotIds.has(a.botId)
+      );
+      const queuedTotal = perAccount.reduce((s2, a) => s2 + a.queued, 0);
+      const activeTotal = perAccount.reduce((s2, a) => s2 + a.active, 0);
+      const completedTotal = perAccount.reduce((s2, a) => s2 + a.completed, 0);
+      const failedTotal = perAccount.reduce((s2, a) => s2 + a.failed, 0);
+      const nonTimeoutFailedTotal = perAccount.reduce(
+        (s2, a) => s2 + (a.nonTimeoutFailed ?? Math.max(0, a.failed - a.timedOut)),
+        0
+      );
+      const timedOutTotal = perAccount.reduce((s2, a) => s2 + a.timedOut, 0);
+      const cancelledTotal = perAccount.reduce((s2, a) => s2 + a.cancelled, 0);
+      const retriedTotal = perAccount.reduce((s2, a) => s2 + a.retried, 0);
+      const droppedTotal = perAccount.reduce((s2, a) => s2 + a.dropped, 0);
+      const deduplicatedTotal = perAccount.reduce((s2, a) => s2 + a.deduplicated, 0);
+      const oldestPendingAgeMs = perAccount.reduce(
+        (m2, a) => Math.max(m2, a.oldestPendingAgeMs),
+        0
+      );
+      const avgWaitMs = perAccount.length > 0 ? Math.round(perAccount.reduce((s2, a) => s2 + a.avgWaitMs, 0) / perAccount.length) : 0;
+      const avgExecMs = perAccount.length > 0 ? Math.round(perAccount.reduce((s2, a) => s2 + a.avgExecMs, 0) / perAccount.length) : 0;
+      const p95ExecMs = perAccount.reduce((m2, a) => Math.max(m2, a.p95ExecMs), 0);
+      const settledTotal = completedTotal + failedTotal;
+      const round12 = (v) => Math.round(v * 10) / 10;
+      queueSummary = {
+        ...snapshot.queueSummary,
+        queuedTotal,
+        activeTotal,
+        completedTotal,
+        failedTotal,
+        nonTimeoutFailedTotal,
+        timedOutTotal,
+        cancelledTotal,
+        retriedTotal,
+        droppedTotal,
+        deduplicatedTotal,
+        oldestPendingAgeMs,
+        avgWaitMs,
+        avgExecMs,
+        p95ExecMs,
+        successRatePercent: settledTotal > 0 ? round12(completedTotal / settledTotal * 100) : 100,
+        failureRatePercent: settledTotal > 0 ? round12(failedTotal / settledTotal * 100) : 0,
+        failureExcludingTimeoutRatePercent: settledTotal > 0 ? round12(nonTimeoutFailedTotal / settledTotal * 100) : 0,
+        timeoutRatePercent: settledTotal > 0 ? round12(timedOutTotal / settledTotal * 100) : 0,
+        retryRatePercent: settledTotal + retriedTotal > 0 ? round12(retriedTotal / (settledTotal + retriedTotal) * 100) : 0,
+        activeSockets: perAccount.reduce((s2, a) => s2 + (a.activeSockets ?? 0), 0),
+        attachedListeners: perAccount.reduce((s2, a) => s2 + (a.attachedListeners ?? 0), 0),
+        backloggedQueues: snapshot.queueSummary.backloggedQueues.filter(
+          (b) => allowedBotIds.has(b.botId)
+        ),
+        bottlenecks: snapshot.queueSummary.bottlenecks.filter(
+          (b) => Boolean(b.botId) && allowedBotIds.has(b.botId)
+        ),
+        perAccount
+      };
+    }
+    return {
+      ...snapshot,
+      accountIsolation,
+      incidents,
+      queueSummary
+    };
+  };
   router.get("/health", (_req, res) => {
     const life = getLifecycleStatus();
     const now = Date.now();
@@ -348414,6 +351580,13 @@ function createBotApiRouter(runtimeOrManager, options) {
       res.status(400).json({ error: "Manajer keamanan Owner lokal tidak aktif." });
       return;
     }
+    if (req.isRemoteClient) {
+      res.status(403).json({
+        error: "Pengubahan PIN Owner hanya diizinkan langsung di HP host, bukan dari perangkat Remote internet.",
+        code: "HOST_ONLY_OWNER_PIN"
+      });
+      return;
+    }
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const result = ownerSecurity.changeOwnerPin({
@@ -348438,6 +351611,13 @@ function createBotApiRouter(runtimeOrManager, options) {
     (req, res) => {
       if (!ownerSecurity) {
         res.status(400).json({ error: "Manajer keamanan Owner lokal tidak aktif." });
+        return;
+      }
+      if (req.isRemoteClient) {
+        res.status(403).json({
+          error: "Regenerasi kode pemulihan PIN Owner hanya diizinkan langsung di HP host.",
+          code: "HOST_ONLY_OWNER_PIN"
+        });
         return;
       }
       if (!checkAuthRateLimit(req, res)) return;
@@ -348736,10 +351916,10 @@ function createBotApiRouter(runtimeOrManager, options) {
         e2eVerification: typeof body.e2eVerification === "boolean" ? body.e2eVerification : void 0,
         allowLocalRelay
       });
-      remoteTunnelClient?.syncWithConfig();
       if (!updatedConfig.enabled) {
         options?.onSessionInvalidated?.({ reason: "REMOTE_DISABLED" });
       }
+      remoteTunnelClient?.syncWithConfig();
       emitRemoteTelemetry(
         "REMOTE_RELAY_CONFIG_UPDATED",
         `Konfigurasi remote diperbarui (mode=${updatedConfig.mode}, aktif=${updatedConfig.enabled}).`,
@@ -348923,8 +352103,25 @@ function createBotApiRouter(runtimeOrManager, options) {
       res.status(404).json({ error: "Manajer Remote Control internet tidak aktif." });
       return;
     }
-    const requestedDeviceId = !req.remoteDevice && typeof req.body?.deviceId === "string" ? req.body.deviceId.trim() : "";
-    const targetDeviceId = req.remoteDevice?.deviceId || requestedDeviceId;
+    const requestedDeviceId = typeof req.body?.deviceId === "string" ? req.body.deviceId.trim() : "";
+    let targetDeviceId = "";
+    if (req.remoteDevice) {
+      targetDeviceId = requestedDeviceId || req.remoteDevice.deviceId;
+      if (targetDeviceId !== req.remoteDevice.deviceId) {
+        if (normalizeRemoteScope(req.remoteDevice.scope) !== "REMOTE_ADMIN") {
+          res.status(403).json({
+            error: "Merotasi token perangkat remote lain memerlukan scope REMOTE_ADMIN.",
+            code: "REMOTE_SCOPE_FORBIDDEN",
+            scope: req.remoteDevice.scope
+          });
+          return;
+        }
+        if (!requireAdmin(req, res)) return;
+      }
+    } else {
+      if (!requireAdmin(req, res)) return;
+      targetDeviceId = requestedDeviceId;
+    }
     if (!targetDeviceId) {
       res.status(400).json({ error: "ID perangkat remote diperlukan untuk rotasi token." });
       return;
@@ -349576,13 +352773,18 @@ function createBotApiRouter(runtimeOrManager, options) {
       const online = req.body?.online !== false;
       const transport = typeof req.body?.transport === "string" && req.body.transport.trim() ? req.body.transport.trim().toUpperCase() : online ? "ONLINE" : "NONE";
       const reason = typeof req.body?.reason === "string" && req.body.reason.trim() ? req.body.reason.trim().slice(0, 120) : online ? "network_online" : "network_offline";
+      remoteTunnelClient?.onNetworkStateChange({ online, transport, reason });
       if (manager) {
         const result = await manager.notifyAllBotsNetworkState({
           online,
           transport,
           reason
         });
-        res.json({ ok: true, ...result });
+        res.json({
+          ok: true,
+          ...result,
+          tunnelStatus: remoteControl?.getTunnelStatus() ?? null
+        });
         return;
       }
       const rt = getDefaultRuntime();
@@ -349594,7 +352796,8 @@ function createBotApiRouter(runtimeOrManager, options) {
         reconnectedIds: outcome === "RECONNECTED" ? [rt.getBotId()] : [],
         healthyIds: outcome === "HEALTHY" ? [rt.getBotId()] : [],
         offlineWaitIds: outcome === "OFFLINE_WAIT" ? [rt.getBotId()] : [],
-        skippedIds: outcome === "SKIPPED" ? [rt.getBotId()] : []
+        skippedIds: outcome === "SKIPPED" ? [rt.getBotId()] : [],
+        tunnelStatus: remoteControl?.getTunnelStatus() ?? null
       });
     } catch (err2) {
       sendRouteError(res, err2, 500, "Failed to apply device network state update.");
@@ -349800,13 +353003,13 @@ function createBotApiRouter(runtimeOrManager, options) {
       res.status(403).json({ error: "Invalid media path." });
       return;
     }
-    if (!import_node_fs44.default.existsSync(absPath)) {
+    if (!import_node_fs45.default.existsSync(absPath)) {
       res.status(404).json({ error: "Media file no longer exists on disk." });
       return;
     }
     let stat4;
     try {
-      stat4 = import_node_fs44.default.statSync(absPath);
+      stat4 = import_node_fs45.default.statSync(absPath);
     } catch {
       res.status(404).json({ error: "Unable to read media metadata." });
       return;
@@ -349814,7 +353017,7 @@ function createBotApiRouter(runtimeOrManager, options) {
     const rawWidth = parseOptionalInt(req.query.w);
     const width = rawWidth !== void 0 ? Math.min(640, Math.max(120, rawWidth)) : 320;
     const itemKind = String(item.kind || "").toUpperCase();
-    const cacheHash = import_node_crypto25.default.createHash("sha1").update(`${item.id}:${stat4.size}:${Math.floor(stat4.mtimeMs)}:${width}:${itemKind}`).digest("hex");
+    const cacheHash = import_node_crypto27.default.createHash("sha1").update(`${item.id}:${stat4.size}:${Math.floor(stat4.mtimeMs)}:${width}:${itemKind}`).digest("hex");
     const etag = `"thumb-${cacheHash}"`;
     if (req.headers["if-none-match"] === etag) {
       res.status(304).end();
@@ -349864,7 +353067,7 @@ function createBotApiRouter(runtimeOrManager, options) {
       res.status(403).json({ error: "Invalid media path." });
       return;
     }
-    if (!import_node_fs44.default.existsSync(absPath)) {
+    if (!import_node_fs45.default.existsSync(absPath)) {
       res.status(404).json({ error: "Media file no longer exists on disk." });
       return;
     }
@@ -349872,8 +353075,8 @@ function createBotApiRouter(runtimeOrManager, options) {
     const safeName = getSafeDownloadFilename(item.fileName, "media.bin");
     const asDownload = req.query.download === "1";
     try {
-      const stat4 = import_node_fs44.default.statSync(absPath);
-      const etag = `"media-${import_node_crypto25.default.createHash("sha1").update(`${item.id}:${stat4.size}:${Math.floor(stat4.mtimeMs)}:${asDownload ? "dl" : "in"}`).digest("hex")}"`;
+      const stat4 = import_node_fs45.default.statSync(absPath);
+      const etag = `"media-${import_node_crypto27.default.createHash("sha1").update(`${item.id}:${stat4.size}:${Math.floor(stat4.mtimeMs)}:${asDownload ? "dl" : "in"}`).digest("hex")}"`;
       res.setHeader("ETag", etag);
       if (!req.headers.range && req.headers["if-none-match"] === etag) {
         res.status(304).end();
@@ -350071,6 +353274,13 @@ function createBotApiRouter(runtimeOrManager, options) {
   });
   router.post("/bot/plugins/custom", async (req, res) => {
     if (!requireAdmin(req, res)) return;
+    if (req.isRemoteClient) {
+      res.status(403).json({
+        error: "Instalasi plugin kustom hanya diizinkan langsung di HP host Owner, bukan melalui akses Remote internet.",
+        code: "HOST_ONLY_PLUGIN_INSTALL"
+      });
+      return;
+    }
     try {
       const body = req.body;
       if (!body || typeof body !== "object" || !body.id || !body.name || !body.code) {
@@ -350097,6 +353307,13 @@ function createBotApiRouter(runtimeOrManager, options) {
   });
   router.delete("/bot/plugins/custom/:id", async (req, res) => {
     if (!requireAdmin(req, res)) return;
+    if (req.isRemoteClient) {
+      res.status(403).json({
+        error: "Penghapusan plugin kustom hanya diizinkan langsung di HP host Owner.",
+        code: "HOST_ONLY_PLUGIN_INSTALL"
+      });
+      return;
+    }
     try {
       const id = String(req.params.id ?? "").trim();
       res.json(await resolveRuntime(req).removeCustomPlugin(id));
@@ -351783,29 +355000,111 @@ function createBotApiRouter(runtimeOrManager, options) {
   router.get("/bot/monitor", (req, res) => {
     res.json(resolveRuntime(req).getSystemMonitorSnapshot());
   });
-  router.get("/system/intelligence", (_req, res) => {
+  router.get("/system/intelligence", (req, res) => {
     if (!runtimeIntelligence) {
       res.status(404).json({ error: "Runtime Intelligence hanya tersedia pada host Multi-Bot Core." });
       return;
     }
-    res.json(runtimeIntelligence.getSnapshot());
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const effectiveSet = scope.scopedBotId && !scope.allowedBotIds ? /* @__PURE__ */ new Set([scope.scopedBotId]) : scope.allowedBotIds;
+      res.json(scopeIntelligenceSnapshot(runtimeIntelligence.getSnapshot(), effectiveSet));
+    } catch (err2) {
+      sendRouteError(res, err2, 403, "Akses diagnostik runtime ditolak.");
+    }
   });
   router.get("/system/intelligence/report", (req, res) => {
     if (!runtimeIntelligence) {
       res.status(404).json({ error: "Runtime Intelligence hanya tersedia pada host Multi-Bot Core." });
       return;
     }
-    const report = runtimeIntelligence.buildSanitizedDiagnosticReport();
-    if (req.query.download === "1" || req.query.download === "true") {
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="cuyara-core-diagnostics-${Date.now()}.json"`
-      );
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.send(JSON.stringify(report, null, 2));
-      return;
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const report = runtimeIntelligence.buildSanitizedDiagnosticReport();
+      const effectiveSet = scope.scopedBotId && !scope.allowedBotIds ? /* @__PURE__ */ new Set([scope.scopedBotId]) : scope.allowedBotIds;
+      const scopedReport = effectiveSet ? {
+        ...report,
+        snapshot: scopeIntelligenceSnapshot(report.snapshot, effectiveSet)
+      } : report;
+      if (req.query.download === "1" || req.query.download === "true") {
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="cuyara-core-diagnostics-${Date.now()}.json"`
+        );
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.send(JSON.stringify(scopedReport, null, 2));
+        return;
+      }
+      res.json(scopedReport);
+    } catch (err2) {
+      sendRouteError(res, err2, 403, "Akses laporan diagnostik ditolak.");
     }
-    res.json(report);
+  });
+  router.get("/system/traces", (req, res) => {
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const traceStore = resolveIncidentTraceStore();
+      const statusRaw = typeof req.query.status === "string" ? req.query.status.trim().toUpperCase() : "";
+      const mappedStatus = statusRaw === "RUNNING" ? "ACTIVE" : statusRaw;
+      const allowedStatuses = /* @__PURE__ */ new Set(["ALL", "ACTIVE", "RETRYING", "COMPLETED", "FAILED", "CANCELLED"]);
+      const status = allowedStatuses.has(mappedStatus) ? mappedStatus : "ALL";
+      const errorCategoryRaw = typeof req.query.errorCategory === "string" ? req.query.errorCategory.trim().toUpperCase() : "ALL";
+      const jobType = typeof req.query.jobType === "string" ? req.query.jobType.trim() : "";
+      const failedOnly = req.query.failedOnly === "1" || req.query.failedOnly === "true";
+      const limitRaw = typeof req.query.limit === "string" ? Number(req.query.limit) : void 0;
+      const snapshot = traceStore.queryTraces({
+        botId: scope.scopedBotId || void 0,
+        allowedBotIds: scope.allowedBotIds ?? void 0,
+        status,
+        errorCategory: errorCategoryRaw || "ALL",
+        jobType: jobType || void 0,
+        failedOnly,
+        limit: Number.isFinite(limitRaw) ? limitRaw : void 0
+      });
+      res.json(snapshot);
+    } catch (err2) {
+      sendRouteError(res, err2, 403, "Akses job trace ditolak.");
+    }
+  });
+  router.get("/system/traces/:traceId", (req, res) => {
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const traceStore = resolveIncidentTraceStore();
+      const traceId = String(req.params.traceId ?? "").trim();
+      const trace = traceStore.getTraceById(traceId);
+      if (!trace) {
+        res.status(404).json({ error: "Job trace tidak ditemukan." });
+        return;
+      }
+      if (scope.allowedBotIds && !scope.allowedBotIds.has(trace.botId)) {
+        throw new BotAccessDeniedError(
+          `Token atau akun ini tidak memiliki akses ke trace milik bot "${trace.botId}".`
+        );
+      }
+      if (scope.scopedBotId && trace.botId !== scope.scopedBotId) {
+        throw new BotAccessDeniedError(
+          `Trace ini milik bot "${trace.botId}", bukan "${scope.scopedBotId}".`
+        );
+      }
+      res.json({ trace });
+    } catch (err2) {
+      sendRouteError(res, err2, 403, "Akses detail job trace ditolak.");
+    }
+  });
+  router.get("/system/incidents/overview", (req, res) => {
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const traceStore = resolveIncidentTraceStore();
+      const limitRaw = typeof req.query.limit === "string" ? Number(req.query.limit) : void 0;
+      const overview = traceStore.getIncidentOverview({
+        botId: scope.scopedBotId || void 0,
+        allowedBotIds: scope.allowedBotIds ?? void 0,
+        limit: Number.isFinite(limitRaw) ? limitRaw : void 0
+      });
+      res.json(overview);
+    } catch (err2) {
+      sendRouteError(res, err2, 403, "Akses ringkasan insiden ditolak.");
+    }
   });
   router.get("/system/telemetry", (req, res) => {
     const bus = manager ? manager.getTelemetryBus() : void 0;
@@ -351814,23 +355113,7 @@ function createBotApiRouter(runtimeOrManager, options) {
       return;
     }
     try {
-      const rawBotId = typeof req.query.botId === "string" ? req.query.botId.trim() : "";
-      const scopedBotId = assertLanBotScope(req, rawBotId);
-      if (scopedBotId && req.authUser) {
-        manager.assertBotOwnership(scopedBotId, req.authUser.id);
-      }
-      const scopedBotTokenId = req.lanDashboardToken?.botId || req.remoteDevice?.botId;
-      const restrictToOwnedBots = Boolean(scopedBotTokenId) || Boolean(req.authUser && req.authUser.role !== "ADMIN");
-      let allowedBotIds = null;
-      if (restrictToOwnedBots) {
-        if (scopedBotTokenId) {
-          allowedBotIds = /* @__PURE__ */ new Set([scopedBotTokenId]);
-        } else if (req.authUser) {
-          allowedBotIds = new Set(
-            manager.getSnapshotForUser(req.authUser.id).bots.map((b) => b.id)
-          );
-        }
-      }
+      const scope = resolveDiagnosticScope(req);
       const sourceRaw = typeof req.query.source === "string" ? req.query.source.trim().toUpperCase() : "";
       const severityRaw = typeof req.query.severity === "string" ? req.query.severity.trim().toUpperCase() : "";
       const correlationId = typeof req.query.correlationId === "string" ? req.query.correlationId.trim() : void 0;
@@ -351838,13 +355121,13 @@ function createBotApiRouter(runtimeOrManager, options) {
       const queryResult = bus.query({
         source: sourceRaw && sourceRaw !== "ALL" ? sourceRaw : void 0,
         severity: severityRaw && severityRaw !== "ALL" ? severityRaw : void 0,
-        botId: scopedBotId || void 0,
+        botId: scope.scopedBotId || void 0,
         correlationId: correlationId || void 0,
         limit: Number.isFinite(limitRaw) ? limitRaw : void 0
       });
-      if (allowedBotIds) {
+      if (scope.allowedBotIds) {
         const filteredEvents = queryResult.events.filter(
-          (evt) => Boolean(evt.botId) && allowedBotIds.has(evt.botId)
+          (evt) => Boolean(evt.botId) && scope.allowedBotIds.has(evt.botId)
         );
         res.json({
           ...queryResult,
@@ -351897,34 +355180,42 @@ function createBotApiRouter(runtimeOrManager, options) {
     const botId = typeof req.body?.botId === "string" ? req.body.botId.trim() || void 0 : void 0;
     res.json({ ok: true, snapshot: runtimeIntelligence.manualOverrideCrashLoop(note, botId) });
   });
-  router.get("/system/ops-summary", (_req, res) => {
-    const life = getLifecycleStatus();
-    const runtimesList = manager ? manager.listRuntimes() : [runtimeOrManager];
-    const waConnectedCount = runtimesList.filter((rt) => rt.getInfo().connectionState === "CONNECTED").length;
-    const intelSnap = runtimeIntelligence?.getSnapshot() ?? null;
-    const lanSnap = lanDashboard?.getStatus() ?? null;
-    const remoteSnap = remoteControl?.getStatusSnapshot() ?? null;
-    const memRssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
-    const summary = {
-      capturedAtMs: Date.now(),
-      lifecycleState: life.lifecycleState,
-      uptimeMs: Math.max(0, Date.now() - SERVER_BOOT_TIME_MS),
-      waConnectedCount,
-      waTotalCount: runtimesList.length,
-      remoteMode: remoteSnap?.config.mode ?? "DISABLED",
-      remoteTunnelState: remoteSnap?.tunnel.state ?? "DISABLED",
-      remoteOnlineDevices: remoteSnap?.onlineDeviceCount ?? 0,
-      remoteActiveDevices: remoteSnap?.activeDeviceCount ?? 0,
-      lanRunning: Boolean(lanSnap?.running),
-      lanActiveTokens: lanSnap?.activeTokenCount ?? 0,
-      memoryRssMb: intelSnap?.resources.memoryRssMb ?? memRssMb,
-      osRamUsedPercent: intelSnap?.resources.osRamUsedPercent ?? 0,
-      cpuPercent: intelSnap?.resources.cpuPercent ?? 0,
-      eventLoopLagMs: intelSnap?.resources.eventLoopLagMs ?? 0,
-      healthScore: intelSnap?.healthScore ?? (life.ready ? 100 : 50),
-      healthGrade: intelSnap?.healthGrade ?? (life.ready ? "OPTIMAL" : "DEGRADED")
-    };
-    res.json(summary);
+  router.get("/system/ops-summary", (req, res) => {
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const life = getLifecycleStatus();
+      const allRuntimes = manager ? manager.listRuntimes() : [runtimeOrManager];
+      const scopedSet = scope.scopedBotId && !scope.allowedBotIds ? /* @__PURE__ */ new Set([scope.scopedBotId]) : scope.allowedBotIds;
+      const runtimesList = scopedSet ? allRuntimes.filter((rt) => scopedSet.has(rt.getInfo().botId || "default")) : allRuntimes;
+      const waConnectedCount = runtimesList.filter((rt) => rt.getInfo().connectionState === "CONNECTED").length;
+      const intelSnap = runtimeIntelligence?.getSnapshot() ?? null;
+      const lanSnap = lanDashboard?.getStatus() ?? null;
+      const remoteSnap = remoteControl?.getStatusSnapshot() ?? null;
+      const memRssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+      const summary = {
+        capturedAtMs: Date.now(),
+        lifecycleState: life.lifecycleState,
+        uptimeMs: Math.max(0, Date.now() - SERVER_BOOT_TIME_MS),
+        waConnectedCount,
+        waTotalCount: runtimesList.length,
+        remoteMode: remoteSnap?.config.mode ?? "DISABLED",
+        remoteTunnelState: remoteSnap?.tunnel.state ?? "DISABLED",
+        remoteOnlineDevices: remoteSnap?.onlineDeviceCount ?? 0,
+        remoteActiveDevices: remoteSnap?.activeDeviceCount ?? 0,
+        lanRunning: Boolean(lanSnap?.running),
+        lanActiveTokens: lanSnap?.activeTokenCount ?? 0,
+        memoryRssMb: intelSnap?.resources.memoryRssMb ?? memRssMb,
+        osRamUsedPercent: intelSnap?.resources.osRamUsedPercent ?? 0,
+        cpuPercent: intelSnap?.resources.cpuPercent ?? 0,
+        eventLoopLagMs: intelSnap?.resources.eventLoopLagMs ?? 0,
+        healthScore: intelSnap?.healthScore ?? (life.ready ? 100 : 50),
+        healthGrade: intelSnap?.healthGrade ?? (life.ready ? "OPTIMAL" : "DEGRADED"),
+        ...intelSnap?.diagnosis ? { diagnosis: intelSnap.diagnosis } : {}
+      };
+      res.json(summary);
+    } catch (err2) {
+      sendRouteError(res, err2, 403, "Akses ringkasan operasi sistem ditolak.");
+    }
   });
   router.get("/bot/plugins/store", (req, res) => {
     res.json(resolveRuntime(req).getPluginStoreSnapshot());
@@ -353007,8 +356298,8 @@ ${result.amount ? `Nominal: Rp ${result.amount.toLocaleString("id-ID")}
   });
   router.get("/bot/docs/user-guide", (_req, res) => {
     try {
-      const guidePath = resolveSafeSubpath(import_node_path41.default.resolve(process.cwd(), "docs"), "USER_GUIDE.md");
-      const content = import_node_fs44.default.existsSync(guidePath) ? import_node_fs44.default.readFileSync(guidePath, "utf8") : "# CUYARA Core User Guide\nDokumentasi belum tersedia.";
+      const guidePath = resolveSafeSubpath(import_node_path42.default.resolve(process.cwd(), "docs"), "USER_GUIDE.md");
+      const content = import_node_fs45.default.existsSync(guidePath) ? import_node_fs45.default.readFileSync(guidePath, "utf8") : "# CUYARA Core User Guide\nDokumentasi belum tersedia.";
       res.json({ content });
     } catch {
       res.status(500).json({ error: "Failed to read user guide." });
@@ -353016,8 +356307,8 @@ ${result.amount ? `Nominal: Rp ${result.amount.toLocaleString("id-ID")}
   });
   router.get("/bot/docs/plugin-guide", (_req, res) => {
     try {
-      const guidePath = resolveSafeSubpath(import_node_path41.default.resolve(process.cwd(), "docs"), "PLUGIN_DEVELOPER_GUIDE.md");
-      const content = import_node_fs44.default.existsSync(guidePath) ? import_node_fs44.default.readFileSync(guidePath, "utf8") : "# CUYARA Plugin Developer Guide\nDokumentasi belum tersedia.";
+      const guidePath = resolveSafeSubpath(import_node_path42.default.resolve(process.cwd(), "docs"), "PLUGIN_DEVELOPER_GUIDE.md");
+      const content = import_node_fs45.default.existsSync(guidePath) ? import_node_fs45.default.readFileSync(guidePath, "utf8") : "# CUYARA Plugin Developer Guide\nDokumentasi belum tersedia.";
       res.json({ content });
     } catch {
       res.status(500).json({ error: "Failed to read plugin developer guide." });
@@ -353623,19 +356914,21 @@ ${result.amount ? `Nominal: Rp ${result.amount.toLocaleString("id-ID")}
 }
 
 // server/remoteRelayHub.ts
-var import_node_crypto26 = __toESM(require("node:crypto"), 1);
+var import_node_crypto28 = __toESM(require("node:crypto"), 1);
 var MAX_RELAY_BODY_BYTES = 8 * 1024 * 1024;
+var CHUNK_THRESHOLD_B64_CHARS = 52e4;
+var CHUNK_B64_SIZE = 44e4;
 var HTTP_PROXY_TIMEOUT_MS = 25e3;
 var MAX_PENDING_PER_HOST = 64;
 function sha256Hex4(raw) {
-  return import_node_crypto26.default.createHash("sha256").update(raw, "utf8").digest("hex");
+  return import_node_crypto28.default.createHash("sha256").update(raw, "utf8").digest("hex");
 }
 function timingSafeHexEqual3(a, b) {
   if (!a || !b) return false;
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return import_node_crypto26.default.timingSafeEqual(bufA, bufB);
+  return import_node_crypto28.default.timingSafeEqual(bufA, bufB);
 }
 var HOP_BY_HOP_HEADERS = /* @__PURE__ */ new Set([
   "connection",
@@ -353698,8 +356991,21 @@ var RemoteRelayHub = class {
     this.expectedRegistrySecrets.delete(hostId.trim().toLowerCase());
   }
   setupHostWss() {
-    this.hostWss.on("connection", (ws) => {
+    this.hostWss.on("connection", (ws, req) => {
       let registeredHost = null;
+      let expectedUpgradeHostId = "";
+      let headerSecret = "";
+      try {
+        if (req?.url) {
+          const reqUrl = new URL(req.url, "http://127.0.0.1");
+          expectedUpgradeHostId = String(reqUrl.searchParams.get("hostId") ?? "").trim().toLowerCase();
+        }
+        const rawHdrSecret = req?.headers?.["x-cuyara-relay-secret"];
+        if (typeof rawHdrSecret === "string") {
+          headerSecret = rawHdrSecret.trim();
+        }
+      } catch {
+      }
       const authTimer = setTimeout(() => {
         if (!registeredHost) {
           try {
@@ -353728,7 +357034,17 @@ var RemoteRelayHub = class {
             ws.close(4003, "INVALID_CREDENTIALS");
             return;
           }
+          if (expectedUpgradeHostId && hostId !== expectedUpgradeHostId) {
+            ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "HOST_ID_MISMATCH" }));
+            ws.close(4003, "HOST_ID_MISMATCH");
+            return;
+          }
           const candidateHash = sha256Hex4(hostSecret);
+          if (headerSecret && !timingSafeHexEqual3(sha256Hex4(headerSecret), candidateHash)) {
+            ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "SECRET_MISMATCH" }));
+            ws.close(4003, "SECRET_MISMATCH");
+            return;
+          }
           const preAuthorizedHash = this.expectedRegistrySecrets.get(hostId);
           if (this.requireKnownHosts && !preAuthorizedHash) {
             ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "UNKNOWN_HOST" }));
@@ -353771,6 +357087,7 @@ var RemoteRelayHub = class {
             connectedAtMs: Date.now(),
             lastHeartbeatAtMs: Date.now(),
             pendingHttp: /* @__PURE__ */ new Map(),
+            pendingChunkedResponses: /* @__PURE__ */ new Map(),
             clientWsStreams: /* @__PURE__ */ new Map()
           };
           this.hosts.set(hostId, registeredHost);
@@ -353780,11 +357097,66 @@ var RemoteRelayHub = class {
         if (!registeredHost) return;
         registeredHost.lastHeartbeatAtMs = Date.now();
         if (msg.type === "ping") {
-          ws.send(JSON.stringify({ type: "pong", ts: msg.ts ?? Date.now() }));
+          ws.send(
+            JSON.stringify({
+              type: "pong",
+              ...msg.ts !== void 0 ? { ts: msg.ts } : {}
+            })
+          );
+          return;
+        }
+        if (msg.type === "http_response_start") {
+          const reqId = String(msg.reqId ?? "");
+          if (reqId && registeredHost.pendingHttp.has(reqId)) {
+            registeredHost.pendingChunkedResponses.set(reqId, {
+              status: Number(msg.status) || 200,
+              headers: msg.headers && typeof msg.headers === "object" ? msg.headers : {},
+              chunks: [],
+              totalB64Len: 0
+            });
+          }
+          return;
+        }
+        if (msg.type === "http_response_chunk") {
+          const reqId = String(msg.reqId ?? "");
+          const entry = registeredHost.pendingChunkedResponses.get(reqId);
+          if (!entry) return;
+          const chunkB64 = typeof msg.chunkB64 === "string" ? msg.chunkB64 : "";
+          entry.totalB64Len += chunkB64.length;
+          if (Math.ceil(entry.totalB64Len * 3 / 4) > MAX_RELAY_BODY_BYTES) {
+            registeredHost.pendingChunkedResponses.delete(reqId);
+            const pending = registeredHost.pendingHttp.get(reqId);
+            if (pending) {
+              clearTimeout(pending.timer);
+              registeredHost.pendingHttp.delete(reqId);
+              pending.reject(new Error("RELAY_BODY_TOO_LARGE"));
+            }
+            return;
+          }
+          entry.chunks.push(chunkB64);
+          return;
+        }
+        if (msg.type === "http_response_end") {
+          const reqId = String(msg.reqId ?? "");
+          const entry = registeredHost.pendingChunkedResponses.get(reqId);
+          registeredHost.pendingChunkedResponses.delete(reqId);
+          const pending = registeredHost.pendingHttp.get(reqId);
+          if (pending && entry) {
+            clearTimeout(pending.timer);
+            registeredHost.pendingHttp.delete(reqId);
+            pending.resolve({
+              type: "http_response",
+              reqId,
+              status: entry.status,
+              headers: entry.headers,
+              bodyB64: entry.chunks.join("")
+            });
+          }
           return;
         }
         if (msg.type === "http_response") {
           const reqId = String(msg.reqId ?? "");
+          registeredHost.pendingChunkedResponses.delete(reqId);
           const pending = registeredHost.pendingHttp.get(reqId);
           if (pending) {
             clearTimeout(pending.timer);
@@ -353855,7 +357227,7 @@ var RemoteRelayHub = class {
           ws.close(1013, "HOST_OFFLINE");
           return;
         }
-        const streamId = `wstr_${import_node_crypto26.default.randomBytes(8).toString("hex")}`;
+        const streamId = `wstr_${import_node_crypto28.default.randomBytes(8).toString("hex")}`;
         host.clientWsStreams.set(streamId, ws);
         host.socket.send(
           JSON.stringify({
@@ -353997,28 +357369,55 @@ var RemoteRelayHub = class {
     }
     const subPath = match2[2] || "/";
     const forwardPath = `${subPath}${parsed.search}`;
-    const reqId = `hr_${import_node_crypto26.default.randomBytes(8).toString("hex")}`;
+    const reqId = `hr_${import_node_crypto28.default.randomBytes(8).toString("hex")}`;
     const clientIp = String(req.socket?.remoteAddress ?? "remote");
-    const payload = {
-      type: "http_request",
-      reqId,
-      method: String(req.method ?? "GET").toUpperCase(),
-      path: forwardPath,
-      headers: flattenRequestHeaders(req.headers),
-      bodyB64: bodyBuf.toString("base64"),
-      clientIp
-    };
+    const bodyB64 = bodyBuf.toString("base64");
+    const method = String(req.method ?? "GET").toUpperCase();
+    const headers = flattenRequestHeaders(req.headers);
     try {
       const response = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           host.pendingHttp.delete(reqId);
+          host.pendingChunkedResponses.delete(reqId);
           reject(new Error("REMOTE_TUNNEL_TIMEOUT"));
         }, HTTP_PROXY_TIMEOUT_MS);
         if (typeof timer.unref === "function") {
           timer.unref();
         }
         host.pendingHttp.set(reqId, { resolve, reject, timer });
-        host.socket.send(JSON.stringify(payload));
+        if (bodyB64.length <= CHUNK_THRESHOLD_B64_CHARS) {
+          const payload = {
+            type: "http_request",
+            reqId,
+            method,
+            path: forwardPath,
+            headers,
+            bodyB64,
+            clientIp
+          };
+          host.socket.send(JSON.stringify(payload));
+        } else {
+          host.socket.send(
+            JSON.stringify({
+              type: "http_request_start",
+              reqId,
+              method,
+              path: forwardPath,
+              headers,
+              clientIp
+            })
+          );
+          for (let offset = 0; offset < bodyB64.length; offset += CHUNK_B64_SIZE) {
+            host.socket.send(
+              JSON.stringify({
+                type: "http_request_chunk",
+                reqId,
+                chunkB64: bodyB64.slice(offset, offset + CHUNK_B64_SIZE)
+              })
+            );
+          }
+          host.socket.send(JSON.stringify({ type: "http_request_end", reqId }));
+        }
       });
       const outHeaders = {};
       for (const [k2, v] of Object.entries(response.headers || {})) {
@@ -354026,8 +357425,13 @@ var RemoteRelayHub = class {
           outHeaders[k2] = v;
         }
       }
-      res.writeHead(response.status || 200, outHeaders);
-      res.end(response.bodyB64 ? Buffer.from(response.bodyB64, "base64") : Buffer.alloc(0));
+      const status = response.status || 200;
+      res.writeHead(status, outHeaders);
+      if (status === 204 || status === 205 || status === 304) {
+        res.end();
+      } else {
+        res.end(response.bodyB64 ? Buffer.from(response.bodyB64, "base64") : Buffer.alloc(0));
+      }
     } catch (err2) {
       const msg = err2 instanceof Error ? err2.message : String(err2);
       res.writeHead(msg === "REMOTE_TUNNEL_TIMEOUT" ? 504 : 502, {
@@ -354068,27 +357472,52 @@ var RemoteRelayHub = class {
 };
 
 // server/remoteTunnelClient.ts
+var import_node_crypto29 = __toESM(require("node:crypto"), 1);
 var import_node_http3 = __toESM(require("node:http"), 1);
 var INITIAL_BACKOFF_MS = 1500;
-var MAX_BACKOFF_MS = 3e4;
-var HEARTBEAT_INTERVAL_MS = 2e4;
-var MAX_HTTP_RESPONSE_BYTES = 10 * 1024 * 1024;
-function toRelayWsUrl(rawUrl) {
+var MAX_BACKOFF_MS = 12e4;
+var HEARTBEAT_INTERVAL_MS = 45e3;
+var PONG_TIMEOUT_MS = 15e3;
+var REGISTER_ACK_TIMEOUT_MS = 1e4;
+var MAX_HTTP_RESPONSE_BYTES = 8 * 1024 * 1024;
+var MAX_RELAY_BODY_BYTES2 = 8 * 1024 * 1024;
+var CHUNK_THRESHOLD_B64_CHARS2 = 52e4;
+var CHUNK_B64_SIZE2 = 44e4;
+var MAX_PENDING_WS_FRAMES_PER_STREAM = 64;
+var MAX_PENDING_WS_BYTES_PER_STREAM = 512 * 1024;
+function toRelayWsUrl(rawUrl, hostId) {
   const parsed = new URL(rawUrl.trim());
   const wsProto = parsed.protocol === "https:" ? "wss:" : parsed.protocol === "http:" ? "ws:" : parsed.protocol;
   let pathname = parsed.pathname.replace(/\/+$/, "");
   if (!pathname.endsWith("/ws/relay-host")) {
     pathname = `${pathname}/ws/relay-host`;
   }
-  return `${wsProto}//${parsed.host}${pathname}${parsed.search}`;
+  const params = new URLSearchParams(parsed.search);
+  params.delete("secret");
+  if (hostId && hostId.trim()) {
+    params.set("hostId", hostId.trim().toLowerCase());
+  }
+  const qs = params.toString();
+  return `${wsProto}//${parsed.host}${pathname}${qs ? `?${qs}` : ""}`;
 }
 var RemoteTunnelClient = class {
   constructor(options) {
     this.socket = null;
     this.reconnectTimer = null;
+    this.registerAckTimer = null;
     this.heartbeatTimer = null;
+    this.pongTimer = null;
     this.localWsStreams = /* @__PURE__ */ new Map();
+    this.pendingLocalWsFrames = /* @__PURE__ */ new Map();
+    this.pendingChunkedRequests = /* @__PURE__ */ new Map();
     this.stopped = false;
+    this.networkOnline = true;
+    this.lastTransportSignature = null;
+    this.lastConfigSignature = null;
+    this.permanentAuthError = null;
+    this.awaitingPong = false;
+    this.lastPingSentAtMs = 0;
+    this.connectAttemptSeq = 0;
     this.backoffAttempt = 0;
     this.activeHttpRequests = 0;
     this.remoteManager = options.remoteManager;
@@ -354100,12 +357529,26 @@ var RemoteTunnelClient = class {
     this.stopped = false;
     this.syncWithConfig();
   }
+  buildConfigSignature() {
+    const cfg = this.remoteManager.getInternalRelayConfig();
+    const secretDigest = cfg.relaySecret ? import_node_crypto29.default.createHash("sha256").update(cfg.relaySecret).digest("hex").slice(0, 12) : "";
+    return `${cfg.enabled}|${cfg.mode}|${cfg.relayUrl}|${cfg.hostId}|${cfg.hostLabel}|${secretDigest}`;
+  }
   syncWithConfig() {
     const cfg = this.remoteManager.getInternalRelayConfig();
+    const nextConfigSig = this.buildConfigSignature();
+    const configChanged = this.lastConfigSignature !== null && this.lastConfigSignature !== nextConfigSig;
+    this.lastConfigSignature = nextConfigSig;
+    if (configChanged) {
+      this.permanentAuthError = null;
+      this.backoffAttempt = 0;
+    }
     if (this.stopped || !cfg.enabled || cfg.mode !== "RELAY_TUNNEL" || !cfg.relayUrl) {
-      this.teardownSocketOnly();
+      const disabledByOwner = !cfg.enabled || cfg.mode === "DISABLED";
+      this.teardownSocketOnly(disabledByOwner);
       this.clearReconnectTimer();
-      if (!cfg.enabled || cfg.mode === "DISABLED") {
+      this.permanentAuthError = null;
+      if (disabledByOwner) {
         this.remoteManager.updateTunnelTelemetry({
           state: "DISABLED",
           connected: false,
@@ -354116,8 +357559,24 @@ var RemoteTunnelClient = class {
       }
       return;
     }
-    if (this.socket && (this.socket.readyState === import_websocket.default.OPEN || this.socket.readyState === import_websocket.default.CONNECTING)) {
+    if (!this.networkOnline) {
+      this.teardownSocketOnly();
+      this.clearReconnectTimer();
+      this.remoteManager.updateTunnelTelemetry({
+        state: "DISCONNECTED",
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: "Jaringan HP host sedang offline \u2014 tunnel menunggu internet."
+      });
       return;
+    }
+    if (!configChanged && this.socket && (this.socket.readyState === import_websocket.default.OPEN || this.socket.readyState === import_websocket.default.CONNECTING)) {
+      return;
+    }
+    if (configChanged) {
+      this.clearReconnectTimer();
+      this.teardownSocketOnly();
     }
     this.connectNow();
   }
@@ -354125,20 +357584,74 @@ var RemoteTunnelClient = class {
     this.clearReconnectTimer();
     this.teardownSocketOnly();
     this.backoffAttempt = 0;
+    this.permanentAuthError = null;
     const cfg = this.remoteManager.getInternalRelayConfig();
-    if (!this.stopped && cfg.enabled && cfg.mode === "RELAY_TUNNEL" && cfg.relayUrl) {
-      this.connectNow();
+    if (this.stopped || !cfg.enabled || cfg.mode !== "RELAY_TUNNEL" || !cfg.relayUrl) return;
+    if (!this.networkOnline) {
+      this.remoteManager.updateTunnelTelemetry({
+        state: "DISCONNECTED",
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: "Jaringan HP host sedang offline \u2014 tunnel menunggu internet."
+      });
+      return;
     }
+    this.connectNow();
   }
-  onNetworkRecovered() {
+  onNetworkStateChange(state) {
+    const prevOnline = this.networkOnline;
+    this.networkOnline = Boolean(state.online);
+    const transportSig = String(state.transport || (this.networkOnline ? "ONLINE" : "NONE")).trim().toUpperCase();
+    const transportChanged = this.lastTransportSignature !== null && this.lastTransportSignature !== transportSig;
+    this.lastTransportSignature = transportSig;
     const cfg = this.remoteManager.getInternalRelayConfig();
-    if (this.stopped || !cfg.enabled || cfg.mode !== "RELAY_TUNNEL") return;
-    if (!this.socket || this.socket.readyState !== import_websocket.default.OPEN) {
+    if (this.stopped || !cfg.enabled || cfg.mode !== "RELAY_TUNNEL" || !cfg.relayUrl) {
+      return;
+    }
+    if (!this.networkOnline) {
+      const wasActive = Boolean(this.socket || this.reconnectTimer);
+      this.clearReconnectTimer();
+      this.teardownSocketOnly();
+      this.remoteManager.updateTunnelTelemetry({
+        state: "DISCONNECTED",
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: "Jaringan HP host offline \u2014 tunnel dijeda untuk hemat baterai & kuota."
+      });
+      if (prevOnline || wasActive) {
+        this.onTelemetryEvent?.({
+          eventType: "REMOTE_TUNNEL_PAUSED_OFFLINE",
+          message: `Tunnel remote dijeda karena jaringan HP host offline (${state.reason || transportSig}).`,
+          severity: "INFO",
+          outcome: "INFO"
+        });
+      }
+      return;
+    }
+    if (this.permanentAuthError) return;
+    const socketHealthy = Boolean(this.socket && this.socket.readyState === import_websocket.default.OPEN);
+    if (!socketHealthy || transportChanged || this.awaitingPong || !prevOnline) {
+      this.onTelemetryEvent?.({
+        eventType: "REMOTE_TUNNEL_NETWORK_RECOVERY",
+        message: `Jaringan HP host pulih (${transportSig}); menyambungkan ulang tunnel remote.`,
+        severity: "INFO",
+        outcome: "INFO"
+      });
       this.reconnectNow();
     }
   }
+  onNetworkRecovered() {
+    this.onNetworkStateChange({
+      online: true,
+      transport: this.lastTransportSignature || "ONLINE",
+      reason: "network_recovered"
+    });
+  }
   stop() {
     this.stopped = true;
+    this.permanentAuthError = null;
     this.clearReconnectTimer();
     this.teardownSocketOnly();
     this.remoteManager.updateTunnelTelemetry({
@@ -354156,54 +357669,108 @@ var RemoteTunnelClient = class {
       this.reconnectTimer = null;
     }
   }
-  teardownSocketOnly() {
+  clearPongTimer() {
+    this.awaitingPong = false;
+    if (this.pongTimer !== null) {
+      clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+    }
+  }
+  clearRegisterAckTimer() {
+    if (this.registerAckTimer !== null) {
+      clearTimeout(this.registerAckTimer);
+      this.registerAckTimer = null;
+    }
+  }
+  teardownSocketOnly(disabledByOwner = false) {
+    this.clearPongTimer();
+    this.clearRegisterAckTimer();
+    this.pendingChunkedRequests.clear();
+    this.pendingLocalWsFrames.clear();
     if (this.heartbeatTimer !== null) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+    if (disabledByOwner && this.socket && this.socket.readyState === import_websocket.default.OPEN) {
+      for (const streamId of this.localWsStreams.keys()) {
+        try {
+          this.socket.send(
+            JSON.stringify({
+              type: "ws_close",
+              streamId,
+              code: 4001,
+              reason: "REMOTE_DISABLED"
+            })
+          );
+        } catch {
+        }
+      }
+    }
     for (const localWs of this.localWsStreams.values()) {
       try {
-        localWs.close(1001, "TUNNEL_CLOSED");
+        localWs.close(disabledByOwner ? 4001 : 1001, disabledByOwner ? "REMOTE_DISABLED" : "TUNNEL_CLOSED");
       } catch {
         localWs.terminate();
       }
     }
     this.localWsStreams.clear();
+    this.remoteManager.updateTunnelTelemetry({
+      activeTunneledWsStreams: 0
+    });
     if (this.socket) {
+      const staleSocket = this.socket;
+      this.socket = null;
       try {
-        this.socket.removeAllListeners();
-        this.socket.close(1e3, "CLIENT_STOP");
+        staleSocket.removeAllListeners();
+        if (staleSocket.readyState === import_websocket.default.OPEN) {
+          staleSocket.close(1e3, "CLIENT_STOP");
+        } else {
+          staleSocket.terminate();
+        }
       } catch {
         try {
-          this.socket.terminate();
+          staleSocket.terminate();
         } catch {
         }
       }
-      this.socket = null;
     }
   }
   scheduleReconnect(reason) {
-    if (this.stopped) return;
+    if (this.stopped || this.permanentAuthError) return;
     const cfg = this.remoteManager.getInternalRelayConfig();
+    if (!this.networkOnline) {
+      this.remoteManager.updateTunnelTelemetry({
+        state: "DISCONNECTED",
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: "Jaringan HP host offline \u2014 menunggu koneksi kembali."
+      });
+      return;
+    }
     if (!cfg.enabled || cfg.mode !== "RELAY_TUNNEL" || !cfg.autoReconnect) {
       this.remoteManager.updateTunnelTelemetry({
         state: "DISCONNECTED",
         connected: false,
+        connectedSinceMs: null,
         nextRetryDelayMs: null,
         lastError: reason
       });
       return;
     }
     this.clearReconnectTimer();
-    const delayMs2 = Math.min(
+    const baseDelay = Math.min(
       MAX_BACKOFF_MS,
       Math.round(INITIAL_BACKOFF_MS * Math.pow(1.8, this.backoffAttempt))
     );
+    const jitterMs = Math.floor(Math.random() * 400);
+    const delayMs2 = Math.min(MAX_BACKOFF_MS, baseDelay + jitterMs);
     this.backoffAttempt = Math.min(this.backoffAttempt + 1, 10);
     const prevStatus = this.remoteManager.getTunnelStatus();
     this.remoteManager.updateTunnelTelemetry({
       state: "RECONNECTING",
       connected: false,
+      connectedSinceMs: null,
       reconnectCount: prevStatus.reconnectCount + 1,
       nextRetryDelayMs: delayMs2,
       lastError: reason
@@ -354217,22 +357784,24 @@ var RemoteTunnelClient = class {
     }
   }
   connectNow() {
-    if (this.stopped) return;
+    if (this.stopped || !this.networkOnline || this.permanentAuthError) return;
     const cfg = this.remoteManager.getInternalRelayConfig();
     if (!cfg.enabled || cfg.mode !== "RELAY_TUNNEL" || !cfg.relayUrl) return;
     let wsUrl;
     try {
-      wsUrl = toRelayWsUrl(cfg.relayUrl);
+      wsUrl = toRelayWsUrl(cfg.relayUrl, cfg.hostId);
     } catch (err2) {
       const msg = err2 instanceof Error ? err2.message : "URL relay tidak valid.";
       this.remoteManager.updateTunnelTelemetry({
         state: "ERROR",
         connected: false,
+        nextRetryDelayMs: null,
         lastError: msg
       });
       return;
     }
     this.teardownSocketOnly();
+    const attemptSeq = ++this.connectAttemptSeq;
     this.remoteManager.updateTunnelTelemetry({
       state: "CONNECTING",
       connected: false,
@@ -354240,10 +357809,33 @@ var RemoteTunnelClient = class {
       nextRetryDelayMs: null
     });
     const ws = new import_websocket.default(wsUrl, {
-      handshakeTimeout: 12e3
+      handshakeTimeout: 12e3,
+      headers: {
+        "x-cuyara-relay-secret": cfg.relaySecret,
+        "x-cuyara-host-label": cfg.hostLabel || "CUYARA Host"
+      }
     });
     this.socket = ws;
     ws.on("open", () => {
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) {
+        ws.terminate();
+        return;
+      }
+      this.clearRegisterAckTimer();
+      this.registerAckTimer = setTimeout(() => {
+        if (this.socket === ws && attemptSeq === this.connectAttemptSeq) {
+          this.remoteManager.updateTunnelTelemetry({
+            lastError: "Relay tidak merespons handshake register_ack tepat waktu \u2014 menyambung ulang."
+          });
+          try {
+            ws.terminate();
+          } catch {
+          }
+        }
+      }, REGISTER_ACK_TIMEOUT_MS);
+      if (typeof this.registerAckTimer.unref === "function") {
+        this.registerAckTimer.unref();
+      }
       ws.send(
         JSON.stringify({
           type: "register",
@@ -354253,7 +357845,30 @@ var RemoteTunnelClient = class {
         })
       );
     });
+    ws.on("unexpected-response", (_req, res) => {
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) return;
+      const code = res.statusCode || 0;
+      if (code === 401 || code === 403 || code === 400) {
+        this.permanentAuthError = `HTTP_${code}`;
+        const friendly = code === 401 || code === 403 ? `Autentikasi Relay ditolak (HTTP ${code}). Pastikan CUYARA_RELAY_SECRET di Worker sama dengan Relay Secret di Host.` : `Relay menolak Host ID "${cfg.hostId}" (HTTP ${code}).`;
+        this.teardownSocketOnly();
+        this.remoteManager.updateTunnelTelemetry({
+          state: "ERROR",
+          connected: false,
+          connectedSinceMs: null,
+          nextRetryDelayMs: null,
+          lastError: friendly
+        });
+        this.onTelemetryEvent?.({
+          eventType: "REMOTE_TUNNEL_AUTH_REJECTED",
+          message: friendly,
+          severity: "ERROR",
+          outcome: "FAILED"
+        });
+      }
+    });
     ws.on("message", (raw) => {
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) return;
       let msg;
       try {
         msg = JSON.parse(raw.toString());
@@ -354261,12 +357876,16 @@ var RemoteTunnelClient = class {
         return;
       }
       if (msg.type === "register_ack") {
+        this.clearRegisterAckTimer();
         if (msg.ok) {
+          const connectedAt = Date.now();
           this.backoffAttempt = 0;
+          this.permanentAuthError = null;
           this.remoteManager.updateTunnelTelemetry({
             state: "CONNECTED",
             connected: true,
-            connectedSinceMs: Date.now(),
+            connectedSinceMs: connectedAt,
+            lastConnectedAtMs: connectedAt,
             lastError: null,
             nextRetryDelayMs: null
           });
@@ -354276,29 +357895,77 @@ var RemoteTunnelClient = class {
             severity: "INFO",
             outcome: "SUCCESS"
           });
-          this.startHeartbeat(ws);
+          this.startHeartbeat(ws, attemptSeq);
         } else {
           const errCode = String(msg.error || "REGISTER_REJECTED");
+          this.permanentAuthError = errCode;
           this.remoteManager.updateTunnelTelemetry({
             state: "ERROR",
             connected: false,
-            lastError: `Relay menolak registrasi: ${errCode}`
+            connectedSinceMs: null,
+            nextRetryDelayMs: null,
+            lastError: `Relay menolak registrasi (${errCode}). Periksa Relay Secret / Host ID lalu klik Simpan atau Reconnect.`
           });
           ws.close(4003, errCode);
         }
         return;
       }
       if (msg.type === "pong") {
-        const sentTs = Number(msg.ts);
-        if (Number.isFinite(sentTs) && sentTs > 0) {
-          this.remoteManager.updateTunnelTelemetry({
-            lastPingMs: Date.now(),
-            latencyMs: Math.max(0, Date.now() - sentTs)
+        this.clearPongTimer();
+        const now = Date.now();
+        const rawTs = Number(msg.ts);
+        const sentTs = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : this.lastPingSentAtMs;
+        this.remoteManager.updateTunnelTelemetry({
+          lastPingMs: now,
+          latencyMs: sentTs > 0 ? Math.max(0, now - sentTs) : 0
+        });
+        return;
+      }
+      if (msg.type === "http_request_start") {
+        const reqId = String(msg.reqId ?? "");
+        if (reqId) {
+          this.pendingChunkedRequests.set(reqId, {
+            method: String(msg.method ?? "GET").toUpperCase(),
+            path: String(msg.path ?? "/"),
+            headers: msg.headers && typeof msg.headers === "object" ? msg.headers : {},
+            clientIp: String(msg.clientIp ?? ""),
+            chunks: [],
+            totalB64Len: 0
           });
         }
         return;
       }
-      if (msg.type === "http_request") {
+      if (msg.type === "http_request_chunk") {
+        const reqId = String(msg.reqId ?? "");
+        const entry = this.pendingChunkedRequests.get(reqId);
+        if (!entry) return;
+        const chunkB64 = typeof msg.chunkB64 === "string" ? msg.chunkB64 : "";
+        entry.totalB64Len += chunkB64.length;
+        if (Math.ceil(entry.totalB64Len * 3 / 4) > MAX_RELAY_BODY_BYTES2) {
+          this.pendingChunkedRequests.delete(reqId);
+          this.sendHttpResponseFrames(ws, reqId, 413, { "content-type": "application/json" }, Buffer.from(JSON.stringify({ error: "Payload permintaan melebihi batas 8 MB relay." })));
+          return;
+        }
+        entry.chunks.push(chunkB64);
+        return;
+      }
+      if (msg.type === "http_request_end") {
+        const reqId = String(msg.reqId ?? "");
+        const entry = this.pendingChunkedRequests.get(reqId);
+        this.pendingChunkedRequests.delete(reqId);
+        if (entry) {
+          void this.handleTunneledHttpRequest(ws, {
+            reqId,
+            method: entry.method,
+            path: entry.path,
+            headers: entry.headers,
+            clientIp: entry.clientIp,
+            bodyB64: entry.chunks.join("")
+          });
+        }
+        return;
+      }
+      if (msg.type === "http_request" || msg.type === "http_req") {
         void this.handleTunneledHttpRequest(ws, msg);
         return;
       }
@@ -354306,15 +357973,29 @@ var RemoteTunnelClient = class {
         this.handleTunneledWsOpen(ws, msg);
         return;
       }
-      if (msg.type === "ws_frame") {
+      if (msg.type === "ws_frame" || msg.type === "ws_data") {
         const streamId = String(msg.streamId ?? "");
         const localWs = this.localWsStreams.get(streamId);
-        if (localWs && localWs.readyState === import_websocket.default.OPEN) {
-          const isBinary = Boolean(msg.isBinary);
-          if (isBinary && typeof msg.dataB64 === "string") {
-            localWs.send(Buffer.from(msg.dataB64, "base64"), { binary: true });
-          } else if (typeof msg.data === "string") {
-            localWs.send(msg.data, { binary: false });
+        if (!localWs) return;
+        const isBinary = Boolean(msg.isBinary);
+        let payload = null;
+        if (isBinary && typeof msg.dataB64 === "string") {
+          payload = Buffer.from(msg.dataB64, "base64");
+        } else if (typeof msg.data === "string") {
+          payload = msg.data;
+        } else if (typeof msg.dataB64 === "string") {
+          payload = Buffer.from(msg.dataB64, "base64").toString("utf8");
+        }
+        if (payload === null) return;
+        if (localWs.readyState === import_websocket.default.OPEN) {
+          localWs.send(payload, { binary: isBinary });
+        } else if (localWs.readyState === import_websocket.default.CONNECTING) {
+          const pending = this.pendingLocalWsFrames.get(streamId) ?? { frames: [], bytes: 0 };
+          const payloadSize = typeof payload === "string" ? Buffer.byteLength(payload, "utf8") : payload.length;
+          if (pending.frames.length < MAX_PENDING_WS_FRAMES_PER_STREAM && pending.bytes + payloadSize <= MAX_PENDING_WS_BYTES_PER_STREAM) {
+            pending.frames.push({ data: payload, isBinary });
+            pending.bytes += payloadSize;
+            this.pendingLocalWsFrames.set(streamId, pending);
           }
         }
         return;
@@ -354323,12 +358004,21 @@ var RemoteTunnelClient = class {
         const streamId = String(msg.streamId ?? "");
         const localWs = this.localWsStreams.get(streamId);
         if (localWs) {
+          const closeCode = Number(msg.code) || 1e3;
+          const closeReason = String(msg.reason ?? "").slice(0, 120);
+          if (localWs.readyState === import_websocket.default.CONNECTING) {
+            const pending = this.pendingLocalWsFrames.get(streamId) ?? { frames: [], bytes: 0 };
+            pending.closeFrame = { code: closeCode, reason: closeReason };
+            this.pendingLocalWsFrames.set(streamId, pending);
+            return;
+          }
           this.localWsStreams.delete(streamId);
+          this.pendingLocalWsFrames.delete(streamId);
           this.remoteManager.updateTunnelTelemetry({
             activeTunneledWsStreams: this.localWsStreams.size
           });
           try {
-            localWs.close(Number(msg.code) || 1e3, String(msg.reason ?? "").slice(0, 120));
+            localWs.close(closeCode, closeReason);
           } catch {
             localWs.terminate();
           }
@@ -354336,6 +358026,8 @@ var RemoteTunnelClient = class {
       }
     });
     ws.on("error", (err2) => {
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) return;
+      if (this.permanentAuthError) return;
       const msg = sanitizeLogText(err2?.message || "Tunnel socket error");
       this.remoteManager.updateTunnelTelemetry({
         state: "ERROR",
@@ -354344,13 +358036,32 @@ var RemoteTunnelClient = class {
       });
     });
     ws.on("close", (code, reason) => {
-      if (this.socket !== ws) return;
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq) return;
+      const wasConnected = this.remoteManager.getTunnelStatus().connected;
       this.teardownSocketOnly();
+      if (wasConnected) {
+        this.remoteManager.updateTunnelTelemetry({
+          lastDisconnectedAtMs: Date.now()
+        });
+      }
       const reasonText = sanitizeLogText(reason?.toString() || `code ${code}`);
+      if (code === 4003 || this.permanentAuthError) {
+        if (!this.permanentAuthError) {
+          this.permanentAuthError = reasonText;
+        }
+        this.remoteManager.updateTunnelTelemetry({
+          state: "ERROR",
+          connected: false,
+          connectedSinceMs: null,
+          nextRetryDelayMs: null,
+          lastError: `Autentikasi relay ditolak (${reasonText}). Perbaiki konfigurasi sebelum menyambung ulang.`
+        });
+        return;
+      }
       if (!this.stopped) {
         this.onTelemetryEvent?.({
           eventType: "REMOTE_TUNNEL_DISCONNECTED",
-          message: `Tunnel remote terputus (${reasonText}), menjadwalkan reconnect.`,
+          message: `Tunnel remote terputus (${reasonText})${this.networkOnline ? ", menjadwalkan reconnect." : " (offline)."}`,
           severity: "WARN",
           outcome: "INFO"
         });
@@ -354358,16 +358069,81 @@ var RemoteTunnelClient = class {
       }
     });
   }
-  startHeartbeat(ws) {
+  startHeartbeat(ws, attemptSeq) {
     if (this.heartbeatTimer !== null) {
       clearInterval(this.heartbeatTimer);
     }
+    this.clearPongTimer();
     this.heartbeatTimer = setInterval(() => {
-      if (ws.readyState !== import_websocket.default.OPEN) return;
-      ws.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+      if (this.socket !== ws || attemptSeq !== this.connectAttemptSeq || ws.readyState !== import_websocket.default.OPEN) {
+        return;
+      }
+      if (this.awaitingPong) {
+        ws.terminate();
+        return;
+      }
+      this.awaitingPong = true;
+      this.lastPingSentAtMs = Date.now();
+      ws.send('{"type":"ping"}');
+      this.pongTimer = setTimeout(() => {
+        if (this.awaitingPong && this.socket === ws && attemptSeq === this.connectAttemptSeq) {
+          this.remoteManager.updateTunnelTelemetry({
+            lastError: "Heartbeat pong timeout dari relay \u2014 menyambung ulang tunnel."
+          });
+          try {
+            ws.terminate();
+          } catch {
+          }
+        }
+      }, PONG_TIMEOUT_MS);
+      if (typeof this.pongTimer.unref === "function") {
+        this.pongTimer.unref();
+      }
     }, HEARTBEAT_INTERVAL_MS);
     if (typeof this.heartbeatTimer.unref === "function") {
       this.heartbeatTimer.unref();
+    }
+  }
+  sendHttpResponseFrames(tunnelWs, reqId, status, headers, body) {
+    if (tunnelWs.readyState !== import_websocket.default.OPEN) return;
+    const bodyB64 = body.length > 0 ? body.toString("base64") : "";
+    if (bodyB64.length <= CHUNK_THRESHOLD_B64_CHARS2) {
+      tunnelWs.send(
+        JSON.stringify({
+          type: "http_response",
+          reqId,
+          status,
+          headers,
+          bodyB64
+        })
+      );
+      return;
+    }
+    tunnelWs.send(
+      JSON.stringify({
+        type: "http_response_start",
+        reqId,
+        status,
+        headers
+      })
+    );
+    for (let offset = 0; offset < bodyB64.length; offset += CHUNK_B64_SIZE2) {
+      if (tunnelWs.readyState !== import_websocket.default.OPEN) return;
+      tunnelWs.send(
+        JSON.stringify({
+          type: "http_response_chunk",
+          reqId,
+          chunkB64: bodyB64.slice(offset, offset + CHUNK_B64_SIZE2)
+        })
+      );
+    }
+    if (tunnelWs.readyState === import_websocket.default.OPEN) {
+      tunnelWs.send(
+        JSON.stringify({
+          type: "http_response_end",
+          reqId
+        })
+      );
     }
   }
   async handleTunneledHttpRequest(tunnelWs, msg) {
@@ -354375,14 +358151,12 @@ var RemoteTunnelClient = class {
     if (!reqId) return;
     const localPort = this.getLocalPort();
     if (!localPort || localPort <= 0) {
-      tunnelWs.send(
-        JSON.stringify({
-          type: "http_response",
-          reqId,
-          status: 503,
-          headers: { "content-type": "application/json" },
-          bodyB64: Buffer.from(JSON.stringify({ error: "Local server not ready" })).toString("base64")
-        })
+      this.sendHttpResponseFrames(
+        tunnelWs,
+        reqId,
+        503,
+        { "content-type": "application/json" },
+        Buffer.from(JSON.stringify({ error: "Local server not ready" }))
       );
       return;
     }
@@ -354402,9 +358176,10 @@ var RemoteTunnelClient = class {
         }
       }
     }
+    const clientIp = String(msg.clientIp ?? "").trim() || (typeof reqHeaders["x-forwarded-for"] === "string" ? reqHeaders["x-forwarded-for"].split(",")[0].trim() : "relay-client");
     reqHeaders["x-cuyara-remote-tunnel-internal"] = this.internalTunnelSecret;
     reqHeaders["x-cuyara-remote-transport"] = "REMOTE_TUNNEL";
-    reqHeaders["x-cuyara-remote-client-ip"] = String(msg.clientIp ?? "relay-client").slice(0, 80);
+    reqHeaders["x-cuyara-remote-client-ip"] = clientIp.slice(0, 80);
     if (bodyBuf.length > 0 && !reqHeaders["content-length"]) {
       reqHeaders["content-length"] = String(bodyBuf.length);
     }
@@ -354452,30 +358227,22 @@ var RemoteTunnelClient = class {
         }
         req.end();
       });
-      if (tunnelWs.readyState === import_websocket.default.OPEN) {
-        tunnelWs.send(
-          JSON.stringify({
-            type: "http_response",
-            reqId,
-            status: localRes.status,
-            headers: localRes.headers,
-            bodyB64: localRes.body.toString("base64")
-          })
-        );
-      }
+      this.sendHttpResponseFrames(
+        tunnelWs,
+        reqId,
+        localRes.status,
+        localRes.headers,
+        localRes.body
+      );
     } catch (err2) {
-      if (tunnelWs.readyState === import_websocket.default.OPEN) {
-        const errMsg = err2 instanceof Error ? err2.message : "Local dispatch error";
-        tunnelWs.send(
-          JSON.stringify({
-            type: "http_response",
-            reqId,
-            status: 502,
-            headers: { "content-type": "application/json" },
-            bodyB64: Buffer.from(JSON.stringify({ error: errMsg })).toString("base64")
-          })
-        );
-      }
+      const errMsg = err2 instanceof Error ? err2.message : "Local dispatch error";
+      this.sendHttpResponseFrames(
+        tunnelWs,
+        reqId,
+        502,
+        { "content-type": "application/json" },
+        Buffer.from(JSON.stringify({ error: errMsg }))
+      );
     } finally {
       this.activeHttpRequests = Math.max(0, this.activeHttpRequests - 1);
       this.remoteManager.updateTunnelTelemetry({
@@ -354488,22 +358255,21 @@ var RemoteTunnelClient = class {
     const targetPath = String(msg.path ?? "/ws/bot");
     const localPort = this.getLocalPort();
     if (!streamId || !localPort || localPort <= 0) return;
+    const hdrs = msg.headers && typeof msg.headers === "object" ? msg.headers : {};
+    const clientIp = String(msg.clientIp ?? "").trim() || (typeof hdrs["x-forwarded-for"] === "string" ? hdrs["x-forwarded-for"].split(",")[0].trim() : "relay-client");
     const wsHeaders = {
       "x-cuyara-remote-tunnel-internal": this.internalTunnelSecret,
       "x-cuyara-remote-transport": "REMOTE_TUNNEL",
-      "x-cuyara-remote-client-ip": String(msg.clientIp ?? "relay-client").slice(0, 80)
+      "x-cuyara-remote-client-ip": clientIp.slice(0, 80)
     };
-    if (msg.headers && typeof msg.headers === "object") {
-      const hdrs = msg.headers;
-      for (const copyHeader of [
-        "authorization",
-        "x-cuyara-remote-token",
-        "x-cuyara-owner-token",
-        "user-agent"
-      ]) {
-        if (typeof hdrs[copyHeader] === "string" && hdrs[copyHeader]) {
-          wsHeaders[copyHeader] = String(hdrs[copyHeader]);
-        }
+    for (const copyHeader of [
+      "authorization",
+      "x-cuyara-remote-token",
+      "x-cuyara-owner-token",
+      "user-agent"
+    ]) {
+      if (typeof hdrs[copyHeader] === "string" && hdrs[copyHeader]) {
+        wsHeaders[copyHeader] = String(hdrs[copyHeader]);
       }
     }
     const localWs = new import_websocket.default(
@@ -354513,6 +358279,26 @@ var RemoteTunnelClient = class {
     this.localWsStreams.set(streamId, localWs);
     this.remoteManager.updateTunnelTelemetry({
       activeTunneledWsStreams: this.localWsStreams.size
+    });
+    localWs.on("open", () => {
+      const pending = this.pendingLocalWsFrames.get(streamId);
+      if (!pending) return;
+      this.pendingLocalWsFrames.delete(streamId);
+      for (const frame of pending.frames) {
+        if (localWs.readyState !== import_websocket.default.OPEN) break;
+        localWs.send(frame.data, { binary: frame.isBinary });
+      }
+      if (pending.closeFrame) {
+        this.localWsStreams.delete(streamId);
+        this.remoteManager.updateTunnelTelemetry({
+          activeTunneledWsStreams: this.localWsStreams.size
+        });
+        try {
+          localWs.close(pending.closeFrame.code, pending.closeFrame.reason);
+        } catch {
+          localWs.terminate();
+        }
+      }
     });
     localWs.on("message", (data, isBinary) => {
       if (tunnelWs.readyState !== import_websocket.default.OPEN) return;
@@ -354528,6 +358314,7 @@ var RemoteTunnelClient = class {
     });
     localWs.on("close", (code, reason) => {
       this.localWsStreams.delete(streamId);
+      this.pendingLocalWsFrames.delete(streamId);
       this.remoteManager.updateTunnelTelemetry({
         activeTunneledWsStreams: this.localWsStreams.size
       });
@@ -354544,6 +358331,7 @@ var RemoteTunnelClient = class {
     });
     localWs.on("error", () => {
       this.localWsStreams.delete(streamId);
+      this.pendingLocalWsFrames.delete(streamId);
       this.remoteManager.updateTunnelTelemetry({
         activeTunneledWsStreams: this.localWsStreams.size
       });
@@ -354563,8 +358351,8 @@ var RemoteTunnelClient = class {
 
 // server.ts
 var import_meta = {};
-var resolvedFilename = typeof __filename === "string" && __filename ? __filename : typeof import_meta?.url === "string" && import_meta.url ? (0, import_node_url3.fileURLToPath)(import_meta.url) : import_node_path42.default.resolve("server.ts");
-var resolvedDirname = typeof __dirname === "string" && __dirname ? __dirname : import_node_path42.default.dirname(resolvedFilename);
+var resolvedFilename = typeof __filename === "string" && __filename ? __filename : typeof import_meta?.url === "string" && import_meta.url ? (0, import_node_url3.fileURLToPath)(import_meta.url) : import_node_path43.default.resolve("server.ts");
+var resolvedDirname = typeof __dirname === "string" && __dirname ? __dirname : import_node_path43.default.dirname(resolvedFilename);
 function parseAllowedOrigins() {
   const configured = String(process.env.ALLOWED_ORIGINS ?? "").split(",").map((s2) => s2.trim()).filter(Boolean);
   const origins = new Set(configured);
@@ -354630,7 +358418,7 @@ async function startCuyaraServer(options) {
   const lanTokens = new LanDashboardTokenManager(multiBotManager.getStorageRootDir());
   const remoteControl = new RemoteControlManager(multiBotManager.getStorageRootDir());
   const remoteRelayHub = process.env.CUYARA_REMOTE_RELAY_HUB === "0" ? null : new RemoteRelayHub();
-  const internalRemoteTunnelSecret = import_node_crypto27.default.randomBytes(24).toString("hex");
+  const internalRemoteTunnelSecret = import_node_crypto30.default.randomBytes(24).toString("hex");
   const runtime = multiBotManager.getDefaultRuntime();
   const runtimeIntelligence = multiBotManager.getRuntimeIntelligence();
   runtimeIntelligence.setHooks({
@@ -355196,7 +358984,7 @@ async function startCuyaraServer(options) {
     const tunnelHdrBuf = Buffer.from(tunnelHdr, "utf8");
     const tunnelSecBuf = Buffer.from(internalRemoteTunnelSecret, "utf8");
     const isVerifiedTunneledWs = Boolean(
-      tunnelHdr && isLoopbackIp(request.socket?.remoteAddress) && tunnelHdrBuf.length === tunnelSecBuf.length && import_node_crypto27.default.timingSafeEqual(tunnelHdrBuf, tunnelSecBuf)
+      tunnelHdr && isLoopbackIp(request.socket?.remoteAddress) && tunnelHdrBuf.length === tunnelSecBuf.length && import_node_crypto30.default.timingSafeEqual(tunnelHdrBuf, tunnelSecBuf)
     );
     if (!isVerifiedTunneledWs && wsOrigin && !isOriginAllowed(wsOrigin, wsHost)) {
       socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
@@ -355248,7 +359036,7 @@ async function startCuyaraServer(options) {
       const candidate = headerToken || queryToken;
       const bufA = Buffer.from(candidate, "utf8");
       const bufB = Buffer.from(expectedLocalToken, "utf8");
-      if (!candidate || bufA.length !== bufB.length || !import_node_crypto27.default.timingSafeEqual(bufA, bufB)) {
+      if (!candidate || bufA.length !== bufB.length || !import_node_crypto30.default.timingSafeEqual(bufA, bufB)) {
         socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
         socket.destroy();
         return;
@@ -355366,14 +359154,14 @@ async function startCuyaraServer(options) {
       });
       app.use(viteServer.middlewares);
     } else {
-      const staticDir = import_node_path42.default.resolve(
-        process.env.CUYARA_STATIC_DIST_DIR || import_node_path42.default.join(resolvedDirname, "dist")
+      const staticDir = import_node_path43.default.resolve(
+        process.env.CUYARA_STATIC_DIST_DIR || import_node_path43.default.join(resolvedDirname, "dist")
       );
-      if (import_node_fs45.default.existsSync(staticDir)) {
+      if (import_node_fs46.default.existsSync(staticDir)) {
         app.use(import_express2.default.static(staticDir));
         app.use((_req, res) => {
-          const indexHtml = import_node_path42.default.join(staticDir, "index.html");
-          if (import_node_fs45.default.existsSync(indexHtml)) {
+          const indexHtml = import_node_path43.default.join(staticDir, "index.html");
+          if (import_node_fs46.default.existsSync(indexHtml)) {
             res.sendFile(indexHtml);
           } else {
             res.status(404).json({ error: "Frontend asset index.html tidak ditemukan." });
@@ -355457,6 +359245,13 @@ async function startCuyaraServer(options) {
       process.off("uncaughtException", onUncaughtException);
       process.off("unhandledRejection", onUnhandledRejection);
     }
+    remoteRelayHub?.close();
+    wss.close();
+    await lanDashboard.stop().catch(() => void 0);
+    await multiBotManager.shutdownAll().catch(() => void 0);
+    if (viteServer) {
+      await viteServer.close().catch(() => void 0);
+    }
     throw listenErr;
   }
   supervisor.startHeartbeatLoop((hbMs) => {
@@ -355470,7 +359265,8 @@ async function startCuyaraServer(options) {
   } catch {
   }
   remoteTunnelClient.start();
-  if (isAndroidLocal && process.env.CUYARA_ANDROID_AUTO_RESUME !== "0") {
+  const shouldAutoResumeOnStartup = isAndroidLocal && process.env.CUYARA_ANDROID_AUTO_RESUME !== "0" || !isAndroidLocal && !process.env.NODE_TEST_CONTEXT && process.env.CUYARA_AUTO_RESUME !== "0";
+  if (shouldAutoResumeOnStartup) {
     const resumeTimer = setTimeout(() => {
       if (closingPromise) return;
       void multiBotManager.autoResumeEnabledBots().catch((err2) => {
@@ -355550,7 +359346,7 @@ async function startCuyaraServer(options) {
     close
   };
 }
-var isEntrypoint = Boolean(process.argv[1] && import_node_path42.default.resolve(process.argv[1]) === import_node_path42.default.resolve(resolvedFilename)) || process.env.CUYARA_ANDROID_AUTOSTART === "1";
+var isEntrypoint = Boolean(process.argv[1] && import_node_path43.default.resolve(process.argv[1]) === import_node_path43.default.resolve(resolvedFilename)) || process.env.CUYARA_ANDROID_AUTOSTART === "1";
 if (isEntrypoint) {
   startCuyaraServer().then((handle) => {
     const handleSignal = async () => {

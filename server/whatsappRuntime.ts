@@ -135,6 +135,7 @@ import {
   extractCandidateDigits,
   extractJidDigits,
   extractMessageSummary,
+  inspectProtocolOrEdit,
   isLidJid,
   isPrioritySender,
   MessageMonitor,
@@ -171,7 +172,11 @@ import { SecretCrypto } from './secretCrypto.ts';
 import { StickerPlugin } from './stickerPlugin.ts';
 import { StoreManager } from './storeManager.ts';
 import { StudentWorkspaceManager } from './studentWorkspaceManager.ts';
-import { StoryAndMediaHandler, StoryPriorityQueue } from './storyHandler.ts';
+import {
+  createStoryTraceId,
+  StoryAndMediaHandler,
+  StoryPriorityQueue,
+} from './storyHandler.ts';
 import {
   ensureTempRoot,
   prepareBaileysMediaTempEnvironment,
@@ -1175,18 +1180,17 @@ export class WhatsAppBotRuntime {
         patchStats,
         rememberSentId,
         shouldDeferStoryMedia: ({ isPriority }) => {
-          if (!isPriority && this.powerThermalSnapshot.nonEssentialPaused) {
+          // Prioritas hanya mengatur urutan antrean; story non-prioritas hanya ditunda sementara
+          // saat overload benar-benar CRITICAL agar kondisi HIGH/SEVERE tidak menahan unduhan permanen.
+          const criticalBackpressure = this.powerThermalSnapshot.backpressureLevel === 'CRITICAL';
+          const criticalThermal = this.powerThermalSnapshot.thermalState === 'CRITICAL';
+          if (!isPriority && (criticalBackpressure || criticalThermal)) {
             const reasons: string[] = [];
-            if (this.powerThermalSnapshot.thermalThrottled) {
+            if (criticalThermal) {
               reasons.push(`thermal=${this.powerThermalSnapshot.thermalState}`);
             }
-            if (this.powerThermalSnapshot.backpressurePaused) {
-              reasons.push(
-                `backpressure=${this.powerThermalSnapshot.backpressureLevel ?? 'HIGH'}`
-              );
-            }
-            if (reasons.length === 0) {
-              reasons.push(`mode=${this.powerThermalSnapshot.batteryMode}`);
+            if (criticalBackpressure) {
+              reasons.push(`backpressure=${this.powerThermalSnapshot.backpressureLevel ?? 'CRITICAL'}`);
             }
             return {
               defer: true,
@@ -1399,6 +1403,7 @@ export class WhatsAppBotRuntime {
     const prevInterval = this.powerThermalSnapshot.schedulerIntervalMs;
     const prevBp = this.powerThermalSnapshot.backpressureLevel ?? 'NORMAL';
     const prevNonEssentialPaused = this.powerThermalSnapshot.nonEssentialPaused;
+    const prevShouldDeferStory = prevBp === 'CRITICAL' || prevThermal === 'CRITICAL';
     const nextBp = bp?.level ?? 'NORMAL';
     const changed =
       prevThermal !== thermalState ||
@@ -1467,9 +1472,10 @@ export class WhatsAppBotRuntime {
       this.scheduleNextSchedulerTick();
     }
 
+    const nextShouldDeferStory = nextBp === 'CRITICAL' || thermalState === 'CRITICAL';
     if (
-      !effective.nonEssentialPaused &&
-      (prevNonEssentialPaused || this.storyHandler.getDeferredStoriesCount() > 0) &&
+      !nextShouldDeferStory &&
+      (prevShouldDeferStory || prevNonEssentialPaused || this.storyHandler.getDeferredStoriesCount() > 0) &&
       !this.runtimeShuttingDown &&
       !this.stoppedByUser
     ) {
@@ -6336,7 +6342,7 @@ export class WhatsAppBotRuntime {
         const receivedAtMs = Date.now();
         const cfg = this.configManager.get();
 
-        const statusMsgs: Array<{ msg: WAMessage; isPriority: boolean }> = [];
+        const statusMsgs: Array<{ msg: WAMessage; isPriority: boolean; traceId: string }> = [];
         const nonStatusMsgs: WAMessage[] = [];
 
         for (const msg of rawMessages) {
@@ -6347,7 +6353,13 @@ export class WhatsAppBotRuntime {
               msg.key,
               (msg as { participant?: string }).participant
             );
-            statusMsgs.push({ msg, isPriority: prio.isPriority });
+            const traceId = createStoryTraceId();
+            this.logger.push(
+              'INFO',
+              'STORY',
+              `[STORY_RECEIVED] Event story diterima (traceId=${traceId}, msgId=${msg.key.id ?? 'unknown'}, source=messages.upsert:${upsert.type}, priority=${String(prio.isPriority)}).`
+            );
+            statusMsgs.push({ msg, isPriority: prio.isPriority, traceId });
           } else {
             nonStatusMsgs.push(msg);
           }
@@ -6357,12 +6369,21 @@ export class WhatsAppBotRuntime {
         statusMsgs.sort((a, b) => Number(b.isPriority) - Number(a.isPriority));
 
         for (const item of statusMsgs) {
-          const storyJobKey = item.msg.key?.id ? `story:${this.botId}:${item.msg.key.id}` : undefined;
+          const itemMsgId = item.msg.key?.id ?? '';
+          if (itemMsgId && this.storyHandler.hasPendingOrHandledStory(itemMsgId)) {
+            this.logger.push(
+              'INFO',
+              'STORY',
+              `[STORY_DEDUP_SKIPPED] Story dilewati sebelum masuk antrean (traceId=${item.traceId}, msgId=${itemMsgId}, reason=already_pending_or_handled).`
+            );
+            continue;
+          }
+          const storyJobKey = itemMsgId ? `story:${this.botId}:${itemMsgId}` : undefined;
           const qPending = this.storyQueue.getPendingCount();
           this.logger.push(
             'INFO',
             'STORY',
-            `Event story diterima & masuk antrean (msgId=${item.msg.key?.id ?? 'unknown'}, priority=${String(item.isPriority)}, queuePending=${qPending.priority + qPending.normal}).`
+            `[STORY_QUEUE_ADMITTED] Event story diterima & masuk antrean (traceId=${item.traceId}, msgId=${itemMsgId || 'unknown'}, source=messages.upsert:${upsert.type}, priority=${String(item.isPriority)}, queuePending=${qPending.priority + qPending.normal}).`
           );
           void this.storyQueue
             .enqueue(
@@ -6370,7 +6391,11 @@ export class WhatsAppBotRuntime {
                 if (signal.aborted || epoch !== this.socketEpoch || this.stoppedByUser) {
                   return Promise.resolve();
                 }
-                return this.handleIncomingMessage(sock, item.msg, { receivedAtMs, queueDelayMs });
+                return this.handleIncomingMessage(sock, item.msg, {
+                  receivedAtMs,
+                  queueDelayMs,
+                  traceId: item.traceId,
+                });
               },
               item.isPriority,
               {
@@ -6391,7 +6416,7 @@ export class WhatsAppBotRuntime {
               this.logger.push(
                 'ERROR',
                 'STORY',
-                `Gagal memproses story masuk (${upsert.type}): ${reason}`
+                `Gagal memproses story masuk (${upsert.type}, traceId=${item.traceId}): ${reason}`
               );
             });
         }
@@ -6437,6 +6462,96 @@ export class WhatsAppBotRuntime {
         );
         this.logger.push('WARN', 'ANTI_EDIT', `Handler messages.update terisolasi gagal: ${reason}`);
       });
+
+      try {
+        if (!Array.isArray(updates) || updates.length === 0) return;
+        const cfg = this.configManager.get();
+        const receivedAtMs = Date.now();
+        for (const item of updates) {
+          if (!item || !item.key || item.key.remoteJid !== 'status@broadcast') continue;
+          const updatedMessage = item.update?.message;
+          if (!updatedMessage) continue;
+          if (inspectProtocolOrEdit(updatedMessage, item.key) !== null) continue;
+          const msgId = item.key.id ?? '';
+          if (this.commandHandler.isBotOwnMessageId(msgId)) continue;
+
+          const traceId = createStoryTraceId();
+          const participantHint =
+            (item.update as { participant?: string } | undefined)?.participant ||
+            item.key.participantAlt ||
+            item.key.participant;
+          const prio = isPrioritySender(cfg, item.key, participantHint);
+          this.logger.push(
+            'INFO',
+            'STORY',
+            `[STORY_RECEIVED] Event story update diterima (traceId=${traceId}, msgId=${msgId || 'unknown'}, source=messages.update, priority=${String(prio.isPriority)}).`
+          );
+
+          if (msgId && this.storyHandler.hasPendingOrHandledStory(msgId)) {
+            this.logger.push(
+              'INFO',
+              'STORY',
+              `[STORY_DEDUP_SKIPPED] Story update dilewati sebelum masuk antrean (traceId=${traceId}, msgId=${msgId}, reason=already_pending_or_handled).`
+            );
+            continue;
+          }
+
+          const reconstructedMsg = {
+            key: item.key,
+            message: updatedMessage,
+            messageTimestamp: item.update?.messageTimestamp,
+            pushName: item.update?.pushName,
+            participant: (item.update as { participant?: string } | undefined)?.participant,
+          } as WAMessage;
+
+          const storyJobKey = msgId ? `story:${this.botId}:${msgId}` : undefined;
+          const qPending = this.storyQueue.getPendingCount();
+          this.logger.push(
+            'INFO',
+            'STORY',
+            `[STORY_QUEUE_ADMITTED] Event story diterima & masuk antrean (traceId=${traceId}, msgId=${msgId || 'unknown'}, source=messages.update, priority=${String(prio.isPriority)}, queuePending=${qPending.priority + qPending.normal}).`
+          );
+          void this.storyQueue
+            .enqueue(
+              ({ queueDelayMs, signal }) => {
+                if (signal.aborted || epoch !== this.socketEpoch || this.stoppedByUser) {
+                  return Promise.resolve();
+                }
+                return this.handleIncomingMessage(sock, reconstructedMsg, {
+                  receivedAtMs,
+                  queueDelayMs,
+                  traceId,
+                });
+              },
+              prio.isPriority,
+              {
+                jobKey: storyJobKey,
+                traceStore: this.incidentTraceStore,
+                botId: this.botId,
+                botLabel: this.botLabel,
+                jobType: 'STORY_PROCESS',
+                stage: 'STORY_HANDLER',
+                failureSource: 'storyHandler',
+                receivedAtMs,
+              }
+            )
+            .catch((err) => {
+              const reason = sanitizeLogText(
+                err instanceof Error ? err.message : 'Unknown messages.update story error'
+              );
+              this.logger.push(
+                'ERROR',
+                'STORY',
+                `Gagal memproses story update (traceId=${traceId}): ${reason}`
+              );
+            });
+        }
+      } catch (err) {
+        const reason = sanitizeLogText(
+          err instanceof Error ? err.message : 'messages.update story wrapper error'
+        );
+        this.logger.push('WARN', 'STORY', `Error terisolasi di listener story messages.update: ${reason}`);
+      }
     });
 
     sock.ev.on('group-participants.update', (ev) => {
@@ -6927,7 +7042,7 @@ export class WhatsAppBotRuntime {
   private async handleIncomingMessage(
     sock: WASocket,
     msg: WAMessage,
-    timingOptions?: { receivedAtMs?: number; queueDelayMs?: number }
+    timingOptions?: { receivedAtMs?: number; queueDelayMs?: number; traceId?: string }
   ): Promise<void> {
     const handlerStartMs = Date.now();
     const receivedAtMs = timingOptions?.receivedAtMs ?? handlerStartMs;
@@ -6967,7 +7082,7 @@ export class WhatsAppBotRuntime {
         this.logger.push(
           'WARN',
           'STORY',
-          `Event status@broadcast diterima tanpa payload msg.message (msgId=${msg.key?.id ?? 'unknown'}, stub=${String(stubType ?? 'none')}) — kemungkinan ciphertext/senderKey belum siap.`
+          `[STORY_ELIGIBILITY_CHECK] Event status@broadcast diterima tanpa payload msg.message (traceId=${timingOptions?.traceId ?? 'unknown'}, msgId=${msg.key?.id ?? 'unknown'}, stub=${String(stubType ?? 'none')}, eligible=false, reason=missing_payload) — kemungkinan ciphertext/senderKey belum siap.`
         );
       }
       return;
