@@ -1207,7 +1207,12 @@ export async function startCuyaraServer(options?: {
 
   remoteTunnelClient.start();
 
-  if (isAndroidLocal && process.env.CUYARA_ANDROID_AUTO_RESUME !== '0') {
+  const shouldAutoResumeOnStartup =
+    (isAndroidLocal && process.env.CUYARA_ANDROID_AUTO_RESUME !== '0') ||
+    (!isAndroidLocal &&
+      !process.env.NODE_TEST_CONTEXT &&
+      process.env.CUYARA_AUTO_RESUME !== '0');
+  if (shouldAutoResumeOnStartup) {
     const resumeTimer = setTimeout(() => {
       if (closingPromise) return;
       void multiBotManager.autoResumeEnabledBots().catch((err) => {

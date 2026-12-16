@@ -659,76 +659,132 @@ class BotForegroundService : Service() {
             if (!isForegroundActive || isManualStopFlagSet()) return@execute
             var conn: HttpURLConnection? = null
             try {
-                val url = URL("http://127.0.0.1:$port/api/bot/info")
-                conn = (url.openConnection() as HttpURLConnection).apply {
+                val botsUrl = URL("http://127.0.0.1:$port/api/bots")
+                conn = (botsUrl.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 2000
                     readTimeout = 3000
                     setRequestProperty("x-cuyara-local-token", token)
                 }
-                if (conn.responseCode !in 200..299) return@execute
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(body)
-                val info = json.optJSONObject("info") ?: json
-                val unified = info.optString("unifiedConnectionState", "")
-                val connState = info.optString("connectionState", "")
-                val autoStartEnabled = info.optBoolean("autoStartEnabled", false)
-                val stoppedByUser = info.optBoolean("stoppedByUser", false)
-                val desiredState = info.optString("desiredState", "")
-                val lastRecoveredAtMs = info.optLong("lastRecoveredAtMs", 0L)
-                val lastRecoveryCause = info.optString("lastRecoveryCause", "")
-
-                val shouldAutoStart = if (info.has("autoStartEnabled")) {
-                    autoStartEnabled && !stoppedByUser
-                } else {
-                    desiredState == "STARTED" && !stoppedByUser
+                val infoEntries = ArrayList<Pair<String, JSONObject>>()
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(body)
+                    val botsArr = json.optJSONArray("bots")
+                    if (botsArr != null) {
+                        for (i in 0 until botsArr.length()) {
+                            val botObj = botsArr.optJSONObject(i) ?: continue
+                            if (!botObj.optBoolean("enabled", true)) continue
+                            val infoObj = botObj.optJSONObject("info") ?: continue
+                            val label = botObj.optString("label", botObj.optString("id", "Bot")).ifBlank { "Bot" }
+                            infoEntries.add(label to infoObj)
+                        }
+                    }
                 }
-                setDesiredRunningFlag(shouldAutoStart)
+                conn.disconnect()
+                conn = null
 
-                if (shouldAutoStart &&
-                    !validatedNetworks.isEmpty() &&
-                    (connState == "NETWORK_OFFLINE" || connState == "ERROR" || connState == "DISCONNECTED") &&
-                    pendingRecoveryFuture == null
-                ) {
+                if (infoEntries.isEmpty()) {
+                    val url = URL("http://127.0.0.1:$port/api/bot/info")
+                    conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 2000
+                        readTimeout = 3000
+                        setRequestProperty("x-cuyara-local-token", token)
+                    }
+                    if (conn.responseCode !in 200..299) return@execute
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(body)
+                    val info = json.optJSONObject("info") ?: json
+                    val label = info.optString("botLabel", "Bot Utama").ifBlank { "Bot Utama" }
+                    infoEntries.add(label to info)
+                }
+
+                var anyAutoStart = false
+                var needsNetworkHeal = false
+                var anyConnected = false
+                var latestRecoveredAt = 0L
+                var latestRecoveryCause = ""
+                var latestRecoveredLabel = ""
+                var sessionInvalidLabel: String? = null
+                var recoveryFailedLabel: String? = null
+
+                for ((label, info) in infoEntries) {
+                    val unified = info.optString("unifiedConnectionState", "")
+                    val connState = info.optString("connectionState", "")
+                    val autoStartEnabled = info.optBoolean("autoStartEnabled", false)
+                    val stoppedByUser = info.optBoolean("stoppedByUser", false)
+                    val desiredState = info.optString("desiredState", "")
+                    val lastRecoveredAtMs = info.optLong("lastRecoveredAtMs", 0L)
+                    val lastRecoveryCause = info.optString("lastRecoveryCause", "")
+
+                    val shouldAutoStart = if (info.has("autoStartEnabled")) {
+                        autoStartEnabled && !stoppedByUser
+                    } else {
+                        desiredState == "STARTED" && !stoppedByUser
+                    }
+                    if (shouldAutoStart) {
+                        anyAutoStart = true
+                    }
+
+                    if (shouldAutoStart &&
+                        (connState == "NETWORK_OFFLINE" || connState == "ERROR" || connState == "DISCONNECTED")
+                    ) {
+                        needsNetworkHeal = true
+                    }
+
+                    if (unified == "CONNECTED") {
+                        anyConnected = true
+                        if (lastRecoveredAtMs > 0L && lastRecoveredAtMs > latestRecoveredAt && lastRecoveryCause.isNotEmpty()) {
+                            latestRecoveredAt = lastRecoveredAtMs
+                            latestRecoveryCause = lastRecoveryCause
+                            latestRecoveredLabel = label
+                        }
+                    } else if ((unified == "SESSION_INVALID" || connState == "LOGGED_OUT") && sessionInvalidLabel == null) {
+                        sessionInvalidLabel = label
+                    } else if (unified == "RECOVERY_FAILED" && recoveryFailedLabel == null) {
+                        recoveryFailedLabel = label
+                    }
+                }
+
+                setDesiredRunningFlag(anyAutoStart)
+
+                if (needsNetworkHeal && !validatedNetworks.isEmpty() && pendingRecoveryFuture == null) {
                     syncActiveNetworkNow("watchdog_heal_online", force = true)
                 }
 
-                if (unified == "CONNECTED") {
+                if (anyConnected && recoveryFailedLabel == null && sessionInvalidLabel == null) {
                     lastAlertedFailureState = null
-                    if (lastRecoveredAtMs > 0L && lastRecoveredAtMs > lastAlertRecoveryAtMs && lastRecoveryCause.isNotEmpty()) {
-                        if (lastAlertRecoveryAtMs == 0L) {
-                            lastAlertRecoveryAtMs = lastRecoveredAtMs
-                            postCoreAlertNotification(
-                                notifId = ALERT_BOT_ONLINE_RESTORED_ID,
-                                title = "CUYARA Core Online Kembali",
-                                message = "WhatsApp tersambung kembali ($lastRecoveryCause) menggunakan sesi sebelumnya."
-                            )
-                        } else {
-                            lastAlertRecoveryAtMs = lastRecoveredAtMs
-                            postCoreAlertNotification(
-                                notifId = ALERT_BOT_ONLINE_RESTORED_ID,
-                                title = "CUYARA Core Online Kembali",
-                                message = "WhatsApp tersambung kembali ($lastRecoveryCause) menggunakan sesi sebelumnya."
-                            )
-                        }
-                    }
-                } else if (unified == "SESSION_INVALID" || connState == "LOGGED_OUT") {
-                    setDesiredRunningFlag(false)
+                }
+
+                if (latestRecoveredAt > lastAlertRecoveryAtMs && latestRecoveryCause.isNotEmpty()) {
+                    lastAlertRecoveryAtMs = latestRecoveredAt
+                    val prefix = if (infoEntries.size > 1) "$latestRecoveredLabel: " else ""
+                    postCoreAlertNotification(
+                        notifId = ALERT_BOT_ONLINE_RESTORED_ID,
+                        title = "CUYARA Core Online Kembali",
+                        message = "${prefix}WhatsApp tersambung kembali ($latestRecoveryCause) menggunakan sesi sebelumnya."
+                    )
+                }
+
+                if (sessionInvalidLabel != null) {
                     if (lastAlertedFailureState != "SESSION_INVALID") {
                         lastAlertedFailureState = "SESSION_INVALID"
+                        val prefix = if (infoEntries.size > 1) "$sessionInvalidLabel: " else ""
                         postCoreAlertNotification(
                             notifId = ALERT_SESSION_INVALID_ID,
                             title = "Sesi WhatsApp Keluar (401)",
-                            message = "Perangkat keluar dari WhatsApp. Buka CUYARA Core untuk menautkan ulang."
+                            message = "${prefix}Perangkat keluar dari WhatsApp. Buka CUYARA Core untuk menautkan ulang."
                         )
                     }
-                } else if (unified == "RECOVERY_FAILED") {
+                } else if (recoveryFailedLabel != null) {
                     if (lastAlertedFailureState != "RECOVERY_FAILED") {
                         lastAlertedFailureState = "RECOVERY_FAILED"
+                        val prefix = if (infoEntries.size > 1) "$recoveryFailedLabel: " else ""
                         postCoreAlertNotification(
                             notifId = ALERT_RECOVERY_FAILED_ID,
                             title = "Pemulihan WhatsApp Terhambat",
-                            message = "Bot gagal menyambung ulang. Buka CUYARA Core untuk mengecek diagnosa jaringan/sesi."
+                            message = "${prefix}Bot gagal menyambung ulang. Buka CUYARA Core untuk mengecek diagnosa jaringan/sesi."
                         )
                     }
                 }

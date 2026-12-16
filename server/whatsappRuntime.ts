@@ -290,6 +290,7 @@ export interface WhatsAppBotRuntimeOptions {
   createSocket?: (config: Parameters<typeof makeWASocket>[0]) => WASocket;
   pairingHandshakeTimeoutMs?: number;
   pairingCodeRequestTimeoutMs?: number;
+  connectingTimeoutMs?: number;
 }
 
 export class PairingCodeInProgressError extends Error {
@@ -302,6 +303,7 @@ export class PairingCodeInProgressError extends Error {
 
 const PAIRING_HANDSHAKE_TIMEOUT_MS = 28_000;
 const PAIRING_CODE_REQUEST_TIMEOUT_MS = 25_000;
+const CONNECTING_HANDSHAKE_TIMEOUT_MS = 45_000;
 
 function formatDisconnectReasonLabel(statusCode: number | undefined): string {
   if (typeof statusCode !== 'number') return 'unknown';
@@ -701,6 +703,7 @@ export class WhatsAppBotRuntime {
   private readonly socketFactory: (config: Parameters<typeof makeWASocket>[0]) => WASocket;
   private readonly pairingHandshakeTimeoutMs: number;
   private readonly pairingCodeRequestTimeoutMs: number;
+  private readonly connectingTimeoutMs: number;
 
   private activeSocket: WASocket | null = null;
   private socketEpoch = 0;
@@ -721,6 +724,8 @@ export class WhatsAppBotRuntime {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private qrExpiryTimer: ReturnType<typeof setTimeout> | null = null;
   private stableConnectionTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectingTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectingStartedAtMs: number | null = null;
   private reconnectAttempts = 0;
   private readonly maxReconnectAttempts = 12;
   private reconnectRecoveryStatus: ReconnectRecoveryStatus = 'IDLE';
@@ -881,6 +886,10 @@ export class WhatsAppBotRuntime {
     this.pairingCodeRequestTimeoutMs = Math.max(
       20,
       options?.pairingCodeRequestTimeoutMs ?? PAIRING_CODE_REQUEST_TIMEOUT_MS
+    );
+    this.connectingTimeoutMs = Math.max(
+      50,
+      options?.connectingTimeoutMs ?? CONNECTING_HANDSHAKE_TIMEOUT_MS
     );
     this.lifecyclePath = resolveSafeSubpath(this.storageRootDir, 'runtime-lifecycle.json');
     const persistedLifecycle = this.loadPersistedLifecycle();
@@ -1198,7 +1207,8 @@ export class WhatsAppBotRuntime {
       },
     });
 
-    this.storeManager.getEngine().setAutomationHook((ev) => {
+    this.storeManager.getEngine().registerAutomationHook(this.botId, (ev) => {
+      if (this.runtimeShuttingDown || !this.botEnabled) return;
       void this.automationEngine.handleTrigger(this.activeSocket, {
         trigger: ev.trigger,
         senderName: `Business(${ev.storeId})`,
@@ -1207,8 +1217,10 @@ export class WhatsAppBotRuntime {
       });
     });
 
-    this.storeManager.getEngine().setNotificationHook(async (params) => {
-      if (!this.activeSocket || this.connectionState !== 'CONNECTED') return;
+    this.storeManager.getEngine().registerNotificationHook(this.botId, async (params) => {
+      if (this.runtimeShuttingDown || !this.botEnabled || !this.activeSocket || this.connectionState !== 'CONNECTED') {
+        return;
+      }
       if (params.kind.startsWith('OWNER_')) {
         await this.notifyStoreTransaction(params.message);
       }
@@ -4793,6 +4805,53 @@ export class WhatsAppBotRuntime {
     }
   }
 
+  private clearConnectingTimeout(): void {
+    if (this.connectingTimeoutTimer) {
+      clearTimeout(this.connectingTimeoutTimer);
+      this.connectingTimeoutTimer = null;
+    }
+    this.connectingStartedAtMs = null;
+  }
+
+  private scheduleConnectingTimeout(epoch: number): void {
+    this.clearConnectingTimeout();
+    if (
+      this.runtimeShuttingDown ||
+      this.stoppedByUser ||
+      this.desiredState !== 'STARTED' ||
+      this.pairingSocketPendingCode ||
+      this.pairingRequestInFlight !== null
+    ) {
+      return;
+    }
+    this.connectingStartedAtMs = Date.now();
+    this.connectingTimeoutTimer = setTimeout(() => {
+      this.connectingTimeoutTimer = null;
+      if (
+        epoch !== this.socketEpoch ||
+        this.runtimeShuttingDown ||
+        this.stoppedByUser ||
+        this.desiredState !== 'STARTED' ||
+        this.pairingSocketPendingCode ||
+        this.pairingRequestInFlight !== null
+      ) {
+        return;
+      }
+      if (this.connectionState !== 'CONNECTING' && this.connectionState !== 'RECONNECTING') {
+        return;
+      }
+      this.logger.push(
+        'WARN',
+        'CONNECTION',
+        `Handshake koneksi akun "${this.botLabel}" melebihi ${Math.round(this.connectingTimeoutMs / 1000)}s tanpa respons. Mengulang koneksi terisolasi...`
+      );
+      void this.recoverAfterNetworkChange().catch(() => undefined);
+    }, this.connectingTimeoutMs);
+    if (typeof (this.connectingTimeoutTimer as { unref?: () => void }).unref === 'function') {
+      (this.connectingTimeoutTimer as { unref: () => void }).unref();
+    }
+  }
+
   private clearTimers(): void {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -4806,6 +4865,7 @@ export class WhatsAppBotRuntime {
       clearTimeout(this.stableConnectionTimer);
       this.stableConnectionTimer = null;
     }
+    this.clearConnectingTimeout();
     this.currentRetryDelayMs = null;
     this.nextRetryAtMs = null;
   }
@@ -4883,6 +4943,23 @@ export class WhatsAppBotRuntime {
     }
   }
 
+  private disposeSocketListeners(sock: WASocket | null | undefined): void {
+    if (!sock?.ev) return;
+    try {
+      sock.ev.removeAllListeners('connection.update');
+      sock.ev.removeAllListeners('creds.update');
+      sock.ev.removeAllListeners('messages.upsert');
+      sock.ev.removeAllListeners('messages.update');
+      sock.ev.removeAllListeners('contacts.upsert');
+      sock.ev.removeAllListeners('contacts.update');
+      sock.ev.removeAllListeners('call');
+      sock.ev.removeAllListeners('group-participants.update');
+      sock.ev.removeAllListeners('presence.update');
+    } catch {
+      // Ignore listener disposal errors.
+    }
+  }
+
   private async closeCurrentSocket(reasonText?: string): Promise<void> {
     const prevEpoch = this.socketEpoch;
     this.socketEpoch += 1;
@@ -4902,15 +4979,7 @@ export class WhatsAppBotRuntime {
         prevEpoch
       );
       try {
-        sock.ev.removeAllListeners('connection.update');
-        sock.ev.removeAllListeners('creds.update');
-        sock.ev.removeAllListeners('messages.upsert');
-        sock.ev.removeAllListeners('messages.update');
-        sock.ev.removeAllListeners('contacts.upsert');
-        sock.ev.removeAllListeners('contacts.update');
-        sock.ev.removeAllListeners('call');
-        sock.ev.removeAllListeners('group-participants.update');
-        sock.ev.removeAllListeners('presence.update');
+        this.disposeSocketListeners(sock);
         sock.end(reasonText ? new Error(reasonText) : undefined);
       } catch {
         // Ignore teardown errors.
@@ -5599,6 +5668,56 @@ export class WhatsAppBotRuntime {
     return 'HEALTHY';
   }
 
+  async verifyHealthyOrRecover(): Promise<'HEALTHY' | 'RECONNECTED' | 'SKIPPED'> {
+    if (
+      this.runtimeShuttingDown ||
+      !this.botEnabled ||
+      this.desiredState !== 'STARTED' ||
+      this.stoppedByUser ||
+      this.pairingRequestInFlight !== null ||
+      this.pairingSocketPendingCode ||
+      !this.authManager.isRegisteredSession()
+    ) {
+      return 'SKIPPED';
+    }
+
+    const wsObj = (
+      this.activeSocket as unknown as { ws?: { isOpen?: boolean; readyState?: number } } | null
+    )?.ws;
+
+    if (this.connectionState === 'CONNECTED') {
+      const wsDead =
+        !this.activeSocket ||
+        wsObj?.isOpen === false ||
+        (typeof wsObj?.readyState === 'number' && wsObj.readyState !== 1);
+      if (!wsDead) {
+        return 'HEALTHY';
+      }
+      this.logger.push(
+        'WARN',
+        'CONNECTION',
+        `Watchdog mendeteksi socket akun "${this.botLabel}" terputus diam-diam (half-open). Memulihkan akun ini tanpa mengganggu akun lain...`
+      );
+      return this.recoverAfterNetworkChange();
+    }
+
+    if (this.connectionState === 'CONNECTING' || this.connectionState === 'RECONNECTING') {
+      const timedOut =
+        this.connectingStartedAtMs !== null &&
+        Date.now() - this.connectingStartedAtMs >= this.connectingTimeoutMs;
+      const wsClosed =
+        wsObj?.isOpen === false || (typeof wsObj?.readyState === 'number' && wsObj.readyState !== 1);
+      const orphanedState =
+        !this.activeSocket && !this.reconnectTimer && !this.openingInFlight;
+      if (timedOut || wsClosed || orphanedState) {
+        return this.recoverAfterNetworkChange();
+      }
+      return 'SKIPPED';
+    }
+
+    return this.recoverAfterNetworkChange();
+  }
+
   async deleteSession(): Promise<void> {
     this.clearTimers();
     this.sessionEverConnected = false;
@@ -5670,10 +5789,13 @@ export class WhatsAppBotRuntime {
     this.runtimeShuttingDown = true;
     // CRITICAL: NEVER set stoppedByUser = true during process/app shutdown!
     // Otherwise app restart or Android reboot treats the bot as manually stopped and skips auto-recovery.
+    this.clearTimers();
     if (this.schedulerTicker) {
       clearTimeout(this.schedulerTicker);
       this.schedulerTicker = null;
     }
+    this.storeManager.getEngine().unregisterAutomationHook(this.botId);
+    this.storeManager.getEngine().unregisterNotificationHook(this.botId);
     await this.drainBackgroundQueues(1500);
     await this.flushPendingCredsSave();
     await this.authManager.flushWrites();
@@ -5682,6 +5804,8 @@ export class WhatsAppBotRuntime {
     await this.flushPendingCredsSave();
     await this.authManager.flushWrites();
     await this.openPluginHost.shutdown();
+    this.statusListeners.clear();
+    this.qrListeners.clear();
   }
 
   private async openSocket(intent: StartIntent): Promise<void> {
@@ -5894,6 +6018,9 @@ export class WhatsAppBotRuntime {
 
     this.activeSocket = sock;
     this.bindSocketEventHandlers(sock, epoch, intent, saveCreds);
+    if ((intent === 'AUTO' || intent === 'RECONNECT') && !isUnregisteredBeforeLoad) {
+      this.scheduleConnectingTimeout(epoch);
+    }
     return { sock, epoch };
   }
 
@@ -6144,6 +6271,7 @@ export class WhatsAppBotRuntime {
     }
 
     if (qr && intent !== 'PAIRING_CODE') {
+      this.clearConnectingTimeout();
       const wasAvailable = Boolean(this.lastQrData);
       this.emitQrUpdate(qr);
       this.qrStatus = intent === 'QR_REFRESH' || wasAvailable ? 'refreshed' : 'available';
@@ -6271,9 +6399,7 @@ export class WhatsAppBotRuntime {
         if (staleSock) {
           queueMicrotask(() => {
             try {
-              staleSock.ev.removeAllListeners('connection.update');
-              staleSock.ev.removeAllListeners('creds.update');
-              staleSock.ev.removeAllListeners('messages.upsert');
+              this.disposeSocketListeners(staleSock);
               staleSock.end(new Error('connectionReplaced (440)'));
             } catch {
               // Ignore teardown errors.
@@ -6309,19 +6435,7 @@ export class WhatsAppBotRuntime {
         const staleSock = this.activeSocket;
         this.activeSocket = null;
         if (staleSock) {
-          try {
-            staleSock.ev.removeAllListeners('connection.update');
-            staleSock.ev.removeAllListeners('creds.update');
-            staleSock.ev.removeAllListeners('messages.upsert');
-            staleSock.ev.removeAllListeners('messages.update');
-            staleSock.ev.removeAllListeners('contacts.upsert');
-            staleSock.ev.removeAllListeners('contacts.update');
-            staleSock.ev.removeAllListeners('call');
-            staleSock.ev.removeAllListeners('group-participants.update');
-            staleSock.ev.removeAllListeners('presence.update');
-          } catch {
-            // Ignore cleanup errors.
-          }
+          this.disposeSocketListeners(staleSock);
         }
         this.authManager.releaseProcessLock();
 
@@ -6364,8 +6478,7 @@ export class WhatsAppBotRuntime {
         if (staleSock) {
           queueMicrotask(() => {
             try {
-              staleSock.ev.removeAllListeners('connection.update');
-              staleSock.ev.removeAllListeners('creds.update');
+              this.disposeSocketListeners(staleSock);
               staleSock.end(new Error(errorMessage));
             } catch {
               // Ignore teardown error.

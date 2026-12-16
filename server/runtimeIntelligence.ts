@@ -595,6 +595,35 @@ export class RuntimeIntelligenceService {
     return this.getSnapshot();
   }
 
+  recordAccountHealthy(botId: string): void {
+    const cleanBotId = String(botId || '').trim();
+    if (!cleanBotId) return;
+    const acc = this.state.accountStates[cleanBotId];
+    if (!acc) return;
+    const changed =
+      acc.locked ||
+      acc.lockReason !== null ||
+      acc.backoffAttempt !== 0 ||
+      acc.cooldownUntilMs !== null ||
+      acc.failureTimestamps.length > 0 ||
+      acc.lastError !== null;
+    if (!changed) return;
+    acc.locked = false;
+    acc.lockReason = null;
+    acc.backoffAttempt = 0;
+    acc.cooldownUntilMs = null;
+    acc.failureTimestamps = [];
+    acc.lastError = null;
+    this.saveState();
+  }
+
+  removeAccountState(botId: string): void {
+    const cleanBotId = String(botId || '').trim();
+    if (!cleanBotId || !this.state.accountStates[cleanBotId]) return;
+    delete this.state.accountStates[cleanBotId];
+    this.saveState();
+  }
+
   async executeRecovery(options?: {
     action?: RuntimeRecoveryAction;
     botId?: string;

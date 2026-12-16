@@ -246,6 +246,17 @@ export class BusinessStoreEngine {
     message: string;
     kind: string;
   }) => Promise<void> | void) | null = null;
+  private readonly automationHooksByBot = new Map<string, (ev: BusinessAutomationHookEvent) => void>();
+  private readonly notificationHooksByBot = new Map<
+    string,
+    (params: {
+      storeId: string;
+      botId: string;
+      targetPhones: string[];
+      message: string;
+      kind: string;
+    }) => Promise<void> | void
+  >();
   private state: PersistedBusinessCenter;
   private txQueue: Promise<unknown> = Promise.resolve();
   private recoveryWarnings: string[] = [];
@@ -290,6 +301,18 @@ export class BusinessStoreEngine {
     this.automationHook = hook;
   }
 
+  registerAutomationHook(botId: string, hook: (ev: BusinessAutomationHookEvent) => void): void {
+    const clean = String(botId || '').trim();
+    if (!clean) return;
+    this.automationHooksByBot.set(clean, hook);
+  }
+
+  unregisterAutomationHook(botId: string): void {
+    const clean = String(botId || '').trim();
+    if (!clean) return;
+    this.automationHooksByBot.delete(clean);
+  }
+
   setNotificationHook(
     hook:
       | ((params: {
@@ -302,6 +325,57 @@ export class BusinessStoreEngine {
       | null
   ): void {
     this.notificationHook = hook;
+  }
+
+  registerNotificationHook(
+    botId: string,
+    hook: (params: {
+      storeId: string;
+      botId: string;
+      targetPhones: string[];
+      message: string;
+      kind: string;
+    }) => Promise<void> | void
+  ): void {
+    const clean = String(botId || '').trim();
+    if (!clean) return;
+    this.notificationHooksByBot.set(clean, hook);
+  }
+
+  unregisterNotificationHook(botId: string): void {
+    const clean = String(botId || '').trim();
+    if (!clean) return;
+    this.notificationHooksByBot.delete(clean);
+  }
+
+  private emitAutomationHook(ev: BusinessAutomationHookEvent): void {
+    const targetId = String(ev.botId || '').trim();
+    const scoped = targetId ? this.automationHooksByBot.get(targetId) : undefined;
+    if (scoped) {
+      scoped(ev);
+      return;
+    }
+    const fallback = this.automationHook ?? this.automationHooksByBot.values().next().value;
+    fallback?.(ev);
+  }
+
+  private emitNotificationHook(params: {
+    storeId: string;
+    botId: string;
+    targetPhones: string[];
+    message: string;
+    kind: string;
+  }): void {
+    const targetId = String(params.botId || '').trim();
+    const scoped = targetId ? this.notificationHooksByBot.get(targetId) : undefined;
+    if (scoped) {
+      void scoped(params);
+      return;
+    }
+    const fallback = this.notificationHook ?? this.notificationHooksByBot.values().next().value;
+    if (fallback) {
+      void fallback(params);
+    }
   }
 
   private createEmptyState(): PersistedBusinessCenter {
@@ -1634,7 +1708,7 @@ export class BusinessStoreEngine {
         metadata: { storeId: store.id, productId: product.id, sku: product.sku, stock: product.stock, threshold: product.lowStockThreshold },
       }
     );
-    this.automationHook?.({
+    this.emitAutomationHook({
       trigger: 'BUSINESS_LOW_STOCK',
       storeId: store.id,
       botId: store.assignedBotId,
@@ -1642,7 +1716,7 @@ export class BusinessStoreEngine {
       metadata: { storeId: store.id, sku: product.sku, stock: product.stock },
     });
     if (store.settings.whatsappNotifications.notifyOwnerLowStock && store.adminPhones.length > 0) {
-      void this.notificationHook?.({
+      this.emitNotificationHook({
         storeId: store.id,
         botId: store.assignedBotId,
         targetPhones: store.adminPhones,
@@ -2479,7 +2553,7 @@ export class BusinessStoreEngine {
       botId: order.botId,
       metadata: { storeId: store.id, orderCode: order.orderCode, channel, totalAmount: order.totalAmount },
     });
-    this.automationHook?.({
+    this.emitAutomationHook({
       trigger: 'BUSINESS_ORDER_CREATED',
       storeId: store.id,
       botId: order.botId,
@@ -2493,7 +2567,7 @@ export class BusinessStoreEngine {
     }
 
     if (store.settings.whatsappNotifications.notifyOwnerNewOrder && store.adminPhones.length > 0 && channel !== 'POS') {
-      void this.notificationHook?.({
+      this.emitNotificationHook({
         storeId: store.id,
         botId: order.botId,
         targetPhones: store.adminPhones,
@@ -2618,7 +2692,7 @@ export class BusinessStoreEngine {
       order.channel !== 'POS' &&
       prevStatus !== nextOrderStatus
     ) {
-      void this.notificationHook?.({
+      this.emitNotificationHook({
         storeId: store.id,
         botId: order.botId,
         targetPhones: [order.customerPhone],
@@ -2746,7 +2820,7 @@ export class BusinessStoreEngine {
         botId: order.botId,
         metadata: { orderCode: order.orderCode, txCode: tx.txCode, method: input.method, amount: order.totalAmount },
       });
-      this.automationHook?.({
+      this.emitAutomationHook({
         trigger: 'BUSINESS_PAYMENT_PAID',
         storeId: order.storeId,
         botId: order.botId,
@@ -2818,7 +2892,7 @@ export class BusinessStoreEngine {
       order.customerPhone &&
       order.channel !== 'POS'
     ) {
-      void this.notificationHook?.({
+      this.emitNotificationHook({
         storeId: store.id,
         botId: order.botId,
         targetPhones: [order.customerPhone],

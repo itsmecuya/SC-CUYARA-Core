@@ -8,7 +8,7 @@ import type {
 } from '../core/autoReadStoryTypes';
 import { controlApiClient } from '../core/controlApiClient';
 import { formatPhoneWithSensor } from '../core/botBridge';
-import { formatIndonesianTimeOnly } from '../core/timeFormat';
+import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
 import {
   hasPersistedBotSession,
   isStartBotButtonDisabled,
@@ -92,9 +92,13 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
     }
   };
 
+  const botsStateSignature = (botsSnapshot?.bots ?? [])
+    .map((b) => `${b.id}:${b.info.connectionState}:${b.enabled ? '1' : '0'}`)
+    .join('|');
+
   useEffect(() => {
     void loadIntelOverview();
-  }, [botsSnapshot?.bots.length, isMock]);
+  }, [botsStateSignature, isMock]);
 
   useEffect(() => {
     if (botsSnapshot?.globalConfig) {
@@ -181,7 +185,7 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
 
   const handleBotLifecycle = async (
     bot: BotInstanceSummary,
-    action: 'start' | 'stop' | 'reconnect'
+    action: 'start' | 'stop' | 'reconnect' | 'override_reconnect'
   ) => {
     setBusyId(bot.id);
     setErrorMsg(null);
@@ -191,10 +195,17 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
         await controlApiClient.startBotInstance(bot.id);
       } else if (action === 'stop') {
         await controlApiClient.stopBotInstance(bot.id);
+      } else if (action === 'override_reconnect') {
+        await controlApiClient.overrideRuntimeCrashLoop(
+          `Manual per-account isolation override for ${bot.id}`,
+          bot.id
+        );
+        await controlApiClient.reconnectBotInstance(bot.id);
+        setNoticeMsg(`Isolasi akun "${bot.label}" di-reset & reconnect dipicu tanpa mengganggu akun lain.`);
       } else {
         await controlApiClient.reconnectBotInstance(bot.id);
       }
-      await onRefreshMultiBots();
+      await Promise.all([onRefreshMultiBots(), loadIntelOverview()]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : `Gagal menjalankan ${action} pada ${bot.label}.`);
     } finally {
@@ -275,6 +286,16 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
 
   const bots = botsSnapshot?.bots ?? [];
   const connectedCount = bots.filter((b) => b.info.connectionState === 'CONNECTED').length;
+  const recoveringCount = bots.filter(
+    (b) =>
+      b.info.connectionState === 'CONNECTING' ||
+      b.info.connectionState === 'RECONNECTING' ||
+      b.info.connectionState === 'NETWORK_OFFLINE'
+  ).length;
+  const errorCount = bots.filter(
+    (b) => b.info.connectionState === 'ERROR' || b.info.connectionState === 'LOGGED_OUT'
+  ).length;
+  const stoppedCount = bots.filter((b) => b.info.connectionState === 'DISCONNECTED').length;
   const overviewMap = new Map(
     (intelOverview?.accounts ?? []).map((acc) => [acc.botId, acc])
   );
@@ -337,6 +358,9 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
             <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Connected Accounts</p>
             <p className="mt-0.5 font-mono text-base font-bold text-[#34D399] tabular-nums">
               {connectedCount} / {bots.length}
+            </p>
+            <p className="mt-0.5 font-mono text-[10px] text-[#94A3B8] tabular-nums">
+              Recovery: {recoveringCount} · Error/Out: {errorCount} · Stop: {stoppedCount}
             </p>
           </div>
           <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3.5 py-2.5">
@@ -604,6 +628,49 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2">
+                <div className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5">
+                  <p className="text-[#94A3B8]">Last Connected</p>
+                  <p className="font-mono text-[#F1F5F9] tabular-nums">
+                    {bot.info.lastSuccessfulConnectionAtMs
+                      ? formatIndonesianDateTime(bot.info.lastSuccessfulConnectionAtMs, { includeSeconds: true })
+                      : 'Belum pernah tersambung'}
+                  </p>
+                </div>
+                <div className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5">
+                  <p className="text-[#94A3B8]">Last Disconnected</p>
+                  <p className="font-mono text-[#F1F5F9] tabular-nums">
+                    {bot.info.lastDisconnectedAtMs
+                      ? formatIndonesianDateTime(bot.info.lastDisconnectedAtMs, { includeSeconds: true })
+                      : 'Belum ada putus koneksi'}
+                  </p>
+                  {bot.info.lastDisconnectReason && (
+                    <p className="mt-0.5 truncate font-mono text-[10px] text-[#94A3B8]" title={bot.info.lastDisconnectReason}>
+                      {bot.info.lastDisconnectReason}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {((bot.info.reconnectAttempts ?? 0) > 0 || bot.info.nextRetryAtMs || bot.info.lastRecoveredAtMs) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 font-mono text-[10px] text-[#94A3B8]">
+                  <span>
+                    Recovery: <strong className="text-[#22D3EE]">{bot.info.reconnectRecoveryStatus}</strong>
+                    {(bot.info.reconnectAttempts ?? 0) > 0 ? ` · Attempt #${bot.info.reconnectAttempts}` : ''}
+                    {bot.info.lastRecoveryCause ? ` · Cause: ${bot.info.lastRecoveryCause}` : ''}
+                  </span>
+                  {bot.info.nextRetryAtMs ? (
+                    <span className="text-[#FBBF24] tabular-nums">
+                      Next Retry: {formatIndonesianTimeOnly(bot.info.nextRetryAtMs)}
+                    </span>
+                  ) : bot.info.lastRecoveredAtMs ? (
+                    <span className="text-[#34D399] tabular-nums">
+                      Pulih: {formatIndonesianTimeOnly(bot.info.lastRecoveredAtMs)}
+                    </span>
+                  ) : null}
+                </div>
+              )}
+
               {/* Connection History Timeline Toggle */}
               <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[11px]">
                 <button
@@ -698,6 +765,18 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                   <RotateCw className="h-3 w-3 text-[#22D3EE]" />
                   <span>Reconnect</span>
                 </button>
+
+                {intelAcc?.crashLoopLocked && (
+                  <button
+                    type="button"
+                    disabled={isBusy || !bot.enabled}
+                    onClick={() => void handleBotLifecycle(bot, 'override_reconnect')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#F43F5E]/45 bg-[#F43F5E]/15 px-2.5 py-1.5 text-xs font-semibold text-[#FB7185] disabled:opacity-40"
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    <span>Reset Isolasi & Reconnect</span>
+                  </button>
+                )}
 
                 <button
                   type="button"

@@ -470,6 +470,8 @@ export class MultiBotManager {
             message: info.lastError || `Koneksi akun "${rec.label}" mengalami error.`,
             countTowardCrashLoop: cause !== 'NETWORK_LOSS',
           });
+        } else if (info.connectionState === 'CONNECTED') {
+          this.runtimeIntelligence.recordAccountHealthy(rec.id);
         }
       }
       for (const cb of this.botStatusListeners) cb(info);
@@ -824,6 +826,8 @@ export class MultiBotManager {
             message: info.lastError || `Koneksi akun "${rec.label}" mengalami error.`,
             countTowardCrashLoop: cause !== 'NETWORK_LOSS',
           });
+        } else if (info.connectionState === 'CONNECTED') {
+          this.runtimeIntelligence.recordAccountHealthy(rec.id);
         }
       }
       for (const cb of this.botStatusListeners) cb(info);
@@ -934,6 +938,7 @@ export class MultiBotManager {
     }
     await runtime.deleteSession();
     this.lastBotStates.set(safeBotId, 'LOGGED_OUT');
+    this.runtimeIntelligence.recordAccountHealthy(safeBotId);
     return runtime.getInfo();
   }
 
@@ -959,6 +964,7 @@ export class MultiBotManager {
     this.runtimeUnsubs.delete(safeBotId);
     this.runtimes.delete(safeBotId);
     this.lastBotStates.delete(safeBotId);
+    this.runtimeIntelligence.removeAccountState(safeBotId);
     this.registryRecords.splice(idx, 1);
 
     if (this.activeBotId === safeBotId) {
@@ -1196,31 +1202,34 @@ export class MultiBotManager {
     const offlineWaitIds: string[] = [];
     const skippedIds: string[] = [];
 
-    for (const rec of this.registryRecords) {
-      const rt = this.runtimes.get(rec.id);
-      if (!rt || !rec.enabled) {
-        skippedIds.push(rec.id);
-        continue;
-      }
-      try {
-        const outcome = await rt.notifyNetworkState({
-          online,
-          transport,
-          reason: input.reason,
-        });
-        if (outcome === 'RECONNECTED') {
-          reconnectedIds.push(rec.id);
-        } else if (outcome === 'HEALTHY') {
-          healthyIds.push(rec.id);
-        } else if (outcome === 'OFFLINE_WAIT') {
-          offlineWaitIds.push(rec.id);
-        } else {
+    const records = [...this.registryRecords];
+    await Promise.allSettled(
+      records.map(async (rec) => {
+        const rt = this.runtimes.get(rec.id);
+        if (!rt || !rec.enabled) {
+          skippedIds.push(rec.id);
+          return;
+        }
+        try {
+          const outcome = await rt.notifyNetworkState({
+            online,
+            transport,
+            reason: input.reason,
+          });
+          if (outcome === 'RECONNECTED') {
+            reconnectedIds.push(rec.id);
+          } else if (outcome === 'HEALTHY') {
+            healthyIds.push(rec.id);
+          } else if (outcome === 'OFFLINE_WAIT') {
+            offlineWaitIds.push(rec.id);
+          } else {
+            skippedIds.push(rec.id);
+          }
+        } catch {
           skippedIds.push(rec.id);
         }
-      } catch {
-        skippedIds.push(rec.id);
-      }
-    }
+      })
+    );
 
     return {
       online,
@@ -1240,64 +1249,70 @@ export class MultiBotManager {
     const reconnectedIds: string[] = [];
     const healthyIds: string[] = [];
     const skippedIds: string[] = [];
-    for (const rec of this.registryRecords) {
-      const rt = this.runtimes.get(rec.id);
-      if (!rt || !rec.enabled) {
-        skippedIds.push(rec.id);
-        continue;
-      }
-      try {
-        const outcome =
-          rt.getInfo().networkOnline === false
-            ? await rt.notifyNetworkState({
-                online: true,
-                transport: 'ONLINE',
-                reason: 'network_recovered_trigger',
-              })
-            : await rt.recoverAfterNetworkChange();
-        if (outcome === 'RECONNECTED') {
-          reconnectedIds.push(rec.id);
-        } else if (outcome === 'HEALTHY') {
-          healthyIds.push(rec.id);
-        } else {
+    const records = [...this.registryRecords];
+    await Promise.allSettled(
+      records.map(async (rec) => {
+        const rt = this.runtimes.get(rec.id);
+        if (!rt || !rec.enabled) {
+          skippedIds.push(rec.id);
+          return;
+        }
+        try {
+          const outcome =
+            rt.getInfo().networkOnline === false
+              ? await rt.notifyNetworkState({
+                  online: true,
+                  transport: 'ONLINE',
+                  reason: 'network_recovered_trigger',
+                })
+              : await rt.recoverAfterNetworkChange();
+          if (outcome === 'RECONNECTED') {
+            reconnectedIds.push(rec.id);
+          } else if (outcome === 'HEALTHY') {
+            healthyIds.push(rec.id);
+          } else {
+            skippedIds.push(rec.id);
+          }
+        } catch {
           skippedIds.push(rec.id);
         }
-      } catch {
-        skippedIds.push(rec.id);
-      }
-    }
+      })
+    );
     return { reconnectedIds, healthyIds, skippedIds };
   }
 
   async autoResumeEnabledBots(): Promise<string[]> {
     const resumedIds: string[] = [];
-    for (const rec of this.registryRecords) {
-      const rt = this.runtimes.get(rec.id);
-      if (
-        !rt ||
-        !rec.enabled ||
-        rt.getDesiredState() !== 'STARTED' ||
-        !rt.hasSavedRegisteredSession() ||
-        rt.wasManuallyStopped()
-      ) {
-        continue;
-      }
-      const info = rt.getInfo();
-      const state = info.connectionState;
-      if (
-        state === 'CONNECTED' ||
-        state === 'CONNECTING' ||
-        (state === 'NETWORK_OFFLINE' && info.networkOnline === false)
-      ) {
-        continue;
-      }
-      try {
-        await rt.startBot();
-        resumedIds.push(rec.id);
-      } catch {
-        // Non-fatal during startup auto-resume
-      }
-    }
+    const records = [...this.registryRecords];
+    await Promise.allSettled(
+      records.map(async (rec) => {
+        const rt = this.runtimes.get(rec.id);
+        if (
+          !rt ||
+          !rec.enabled ||
+          rt.getDesiredState() !== 'STARTED' ||
+          !rt.hasSavedRegisteredSession() ||
+          rt.wasManuallyStopped()
+        ) {
+          return;
+        }
+        const info = rt.getInfo();
+        const state = info.connectionState;
+        if (
+          state === 'CONNECTED' ||
+          state === 'CONNECTING' ||
+          (state === 'NETWORK_OFFLINE' && info.networkOnline === false)
+        ) {
+          return;
+        }
+        try {
+          await rt.startBot();
+          resumedIds.push(rec.id);
+        } catch {
+          // Non-fatal during startup auto-resume
+        }
+      })
+    );
     return resumedIds;
   }
 
@@ -1343,32 +1358,40 @@ export class MultiBotManager {
     try {
       const intelSnap = this.runtimeIntelligence.getSnapshot();
       const now = Date.now();
-      for (const rec of this.registryRecords) {
-        if (!rec.enabled) continue;
-        const rt = this.runtimes.get(rec.id);
-        if (!rt || rt.wasManuallyStopped() || !rt.hasSavedRegisteredSession()) continue;
-        if (rt.getDesiredState() !== 'STARTED') continue;
-        const info = rt.getInfo();
-        const iso = intelSnap.accountIsolation?.[rec.id];
-        if (iso?.locked) continue;
-        if (iso?.cooldownUntilMs && now < iso.cooldownUntilMs) continue;
-        if (
-          info.connectionState === 'NETWORK_OFFLINE' ||
-          info.connectionState === 'DISCONNECTED' ||
-          (info.connectionState === 'RECONNECTING' &&
-            !rt.getActiveSocket() &&
-            !info.nextRetryAtMs)
-        ) {
-          await rt.recoverAfterNetworkChange().catch(() => undefined);
-          continue;
-        }
-        if (info.connectionState !== 'ERROR') continue;
-        await this.runtimeIntelligence.executeRecovery({
-          action: 'RECONNECT_WA',
-          botId: rec.id,
-          reason: 'Watchdog self-healing per-akun',
-        });
-      }
+      const records = [...this.registryRecords];
+      await Promise.allSettled(
+        records.map(async (rec) => {
+          if (!rec.enabled) return;
+          const rt = this.runtimes.get(rec.id);
+          if (!rt || rt.wasManuallyStopped() || !rt.hasSavedRegisteredSession()) return;
+          if (rt.getDesiredState() !== 'STARTED') return;
+          const info = rt.getInfo();
+          const iso = intelSnap.accountIsolation?.[rec.id];
+          if (iso?.locked) return;
+          if (iso?.cooldownUntilMs && now < iso.cooldownUntilMs) return;
+
+          if (info.connectionState === 'CONNECTED' || info.connectionState === 'CONNECTING') {
+            await rt.verifyHealthyOrRecover().catch(() => undefined);
+            return;
+          }
+          if (
+            info.connectionState === 'NETWORK_OFFLINE' ||
+            info.connectionState === 'DISCONNECTED' ||
+            (info.connectionState === 'RECONNECTING' &&
+              !rt.getActiveSocket() &&
+              !info.nextRetryAtMs)
+          ) {
+            await rt.recoverAfterNetworkChange().catch(() => undefined);
+            return;
+          }
+          if (info.connectionState !== 'ERROR') return;
+          await this.runtimeIntelligence.executeRecovery({
+            action: 'RECONNECT_WA',
+            botId: rec.id,
+            reason: 'Watchdog self-healing per-akun',
+          });
+        })
+      );
     } catch {
       // Non-fatal watchdog tick
     } finally {
