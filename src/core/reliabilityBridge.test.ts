@@ -7,6 +7,8 @@ import {
   detectOemDiagnosticProfile,
   normalizeReliabilityStatus,
   shouldShowMandatorySetupGate,
+  subscribeAppPermissions,
+  type AppPermissionsSnapshot,
 } from './reliabilityBridge';
 
 test('computeAllRequiredReady requires notifications, battery exemption, and autostart confirmation', () => {
@@ -223,6 +225,79 @@ test('student alarm adapter handles web fallback and delegates cleanly to native
       'cancel:asg-99',
       'openExactAlarmSettings',
     ]);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
+test('multi-subscriber native reliability and app permissions dispatchers do not overwrite or break unsubscription order', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const fakeWindow: {
+    __CuyaraCoreSystemBridge?: Record<string, unknown>;
+    __cuyaraOnReliabilityChanged?: (s: Record<string, unknown>) => void;
+    __cuyaraOnPermissionsChanged?: (s: AppPermissionsSnapshot) => void;
+  } = {
+    __CuyaraCoreSystemBridge: {
+      getReliabilityStatusJson: () => JSON.stringify({ isNativeAndroid: true }),
+      requestNotifications: () => {},
+      requestDisableBatteryOptimization: () => {},
+      openAutostartSettings: () => {},
+      openOemBatterySettings: () => {},
+      openAppPermissionsSettings: () => {},
+      confirmAutostartEnabled: () => '{}',
+      completeSetup: () => '{}',
+    },
+  };
+  (globalThis as { window?: unknown }).window = fakeWindow;
+
+  try {
+    const bridgeA = createSystemReliabilityBridge();
+    const bridgeB = createSystemReliabilityBridge();
+    const relA: boolean[] = [];
+    const relB: boolean[] = [];
+    const unsubRelA = bridgeA.subscribe((s) => relA.push(s.notificationsEnabled));
+    const unsubRelB = bridgeB.subscribe((s) => relB.push(s.notificationsEnabled));
+
+    fakeWindow.__cuyaraOnReliabilityChanged?.({ isNativeAndroid: true, notificationsEnabled: true });
+    assert.deepEqual(relA, [true]);
+    assert.deepEqual(relB, [true]);
+
+    unsubRelA();
+    fakeWindow.__cuyaraOnReliabilityChanged?.({ isNativeAndroid: true, notificationsEnabled: false });
+    assert.deepEqual(relA, [true]);
+    assert.deepEqual(relB, [true, false]);
+    unsubRelB();
+
+    const permA: string[] = [];
+    const permB: string[] = [];
+    const unsubPermA = subscribeAppPermissions((s) => permA.push(s.bluetooth.state));
+    const unsubPermB = subscribeAppPermissions((s) => permB.push(s.bluetooth.state));
+
+    const snap1: AppPermissionsSnapshot = {
+      isNativeAndroid: true,
+      androidSdk: 34,
+      notifications: { state: 'GRANTED', granted: true, required: true },
+      location: { state: 'NOT_REQUESTED', granted: false, required: false },
+      bluetooth: { state: 'DENIED', granted: false, required: false, supported: true },
+      batteryOptimization: { state: 'GRANTED', granted: true, required: true },
+    };
+    fakeWindow.__cuyaraOnPermissionsChanged?.(snap1);
+    assert.deepEqual(permA, ['DENIED']);
+    assert.deepEqual(permB, ['DENIED']);
+
+    // Unsubscribe A first -> B must STILL receive subsequent updates cleanly
+    unsubPermA();
+    fakeWindow.__cuyaraOnPermissionsChanged?.({
+      ...snap1,
+      bluetooth: { state: 'GRANTED', granted: true, required: false, supported: true },
+    });
+    assert.deepEqual(permA, ['DENIED']);
+    assert.deepEqual(permB, ['DENIED', 'GRANTED']);
+    unsubPermB();
   } finally {
     if (prevWindow === undefined) {
       delete (globalThis as { window?: unknown }).window;

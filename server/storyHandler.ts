@@ -294,8 +294,81 @@ interface DeferredStoryEntry {
   lastReason: string;
 }
 
-const MAX_DEFERRED_STORIES = 100;
+interface PersistedDeferredStoryEntry {
+  canonicalKey: string;
+  msgId: string;
+  traceId: string;
+  msg: unknown;
+  unwrapped: unknown;
+  contentType: string;
+  participantJid: string;
+  senderInfo: { displayName: string; phoneLabel: string; pnDigits: string; allLidJids: string[] };
+  resolvedFilterDigits: string[];
+  senderLabel: string;
+  uploadedAtMs: number | null;
+  receivedAtMs: number;
+  source: string;
+  attempts: number;
+  maxAttempts: number;
+  deferredAtMs: number;
+  nextAttemptAtMs: number;
+  lastReason: string;
+}
+
+const MAX_DEFERRED_STORIES = 250;
+const MAX_DEFERRED_STORY_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_LIFECYCLE_RECORDS = 5000;
+
+function encodeDeferredQueueValue(val: unknown, depth = 0): unknown {
+  if (val === null || val === undefined || depth > 14) return val;
+  if (Buffer.isBuffer(val) || val instanceof Uint8Array) {
+    return { __cuyaraBytesB64: Buffer.from(val).toString('base64') };
+  }
+  if (typeof val === 'bigint') {
+    return Number(val);
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => encodeDeferredQueueValue(item, depth + 1));
+  }
+  if (typeof val === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (v === undefined || typeof v === 'function') continue;
+      out[k] = encodeDeferredQueueValue(v, depth + 1);
+    }
+    return out;
+  }
+  return val;
+}
+
+function decodeDeferredQueueValue(val: unknown, depth = 0): unknown {
+  if (val === null || val === undefined || depth > 14) return val;
+  if (Array.isArray(val)) {
+    return val.map((item) => decodeDeferredQueueValue(item, depth + 1));
+  }
+  if (typeof val === 'object') {
+    const rec = val as Record<string, unknown>;
+    if (
+      typeof rec.__cuyaraBytesB64 === 'string' &&
+      Object.keys(rec).length === 1
+    ) {
+      return Buffer.from(rec.__cuyaraBytesB64, 'base64');
+    }
+    if (
+      rec.type === 'Buffer' &&
+      Array.isArray(rec.data) &&
+      Object.keys(rec).length === 2
+    ) {
+      return Buffer.from(rec.data as number[]);
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rec)) {
+      out[k] = decodeDeferredQueueValue(v, depth + 1);
+    }
+    return out;
+  }
+  return val;
+}
 
 export function createStoryTraceId(): string {
   return `st_${crypto.randomBytes(4).toString('hex')}`;
@@ -620,6 +693,7 @@ export class StoryAndMediaHandler {
   private readonly botId: string;
   private readonly mediaIndexPath: string;
   private readonly storyStatePath: string;
+  private readonly deferredQueuePath: string;
   private readonly configManager: ConfigManager;
   private readonly contactManager: ContactManager;
   private readonly logger: StructuredBotLogger;
@@ -637,9 +711,10 @@ export class StoryAndMediaHandler {
   private readonly deferredStories = new Map<string, DeferredStoryEntry>();
   private deferredFlushTimer: ReturnType<typeof setTimeout> | null = null;
   private deferredFlushInFlight = false;
+  private pendingImmediateResumeTrigger: string | null = null;
   private disposed = false;
   private readonly deferredRetryDelayMs: number;
-  private readonly maxDeferredRetries: number;
+  private maxDeferredRetries: number;
   private readonly forwardRetryDelayMs: number;
   private readonly maxForwardAttempts: number;
 
@@ -655,16 +730,18 @@ export class StoryAndMediaHandler {
     this.botId = (callbacks.botId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_') || 'default';
     this.mediaIndexPath = resolveSafeSubpath(resolvedRoot, 'media_index.json');
     this.storyStatePath = resolveSafeSubpath(resolvedRoot, 'story-forward-state.json');
+    this.deferredQueuePath = resolveSafeSubpath(resolvedRoot, 'story-deferred-queue.json');
     this.configManager = configManager;
     this.contactManager = contactManager;
     this.logger = logger;
     this.callbacks = callbacks;
     this.deferredRetryDelayMs = Math.max(20, Math.floor(callbacks.deferredRetryDelayMs ?? 3000));
-    this.maxDeferredRetries = Math.max(1, Math.floor(callbacks.maxDeferredRetries ?? 6));
+    this.maxDeferredRetries = Math.max(1, Math.floor(callbacks.maxDeferredRetries ?? 24));
     this.forwardRetryDelayMs = Math.max(10, Math.floor(callbacks.forwardRetryDelayMs ?? 200));
     this.maxForwardAttempts = Math.max(1, Math.min(5, Math.floor(callbacks.maxForwardAttempts ?? 3)));
     this.loadStoryLifecycleState();
     this.loadMediaIndex();
+    this.loadDeferredStoriesQueue();
   }
 
   private rebuildMediaLookup(): void {
@@ -1726,6 +1803,129 @@ export class StoryAndMediaHandler {
     }
   }
 
+  private loadDeferredStoriesQueue(): void {
+    if (!fs.existsSync(this.deferredQueuePath)) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.deferredQueuePath, 'utf8')) as unknown;
+      if (!Array.isArray(parsed)) return;
+      const now = Date.now();
+      let restoredCount = 0;
+      for (const raw of parsed) {
+        if (this.deferredStories.size >= MAX_DEFERRED_STORIES) break;
+        if (!raw || typeof raw !== 'object') continue;
+        const item = raw as Partial<PersistedDeferredStoryEntry>;
+        const msgId = typeof item.msgId === 'string' ? normalizeStoryMessageId(item.msgId) : '';
+        if (!msgId || msgId === 'unknown') continue;
+        const receivedAtMs =
+          typeof item.receivedAtMs === 'number' && Number.isFinite(item.receivedAtMs)
+            ? item.receivedAtMs
+            : now;
+        if (now - receivedAtMs > MAX_DEFERRED_STORY_AGE_MS) continue;
+        const canonicalKey = buildCanonicalStoryKey(this.botId, msgId);
+        const dupGuard = this.shouldSkipOrBlockIncomingStory(msgId);
+        if (dupGuard.skip) continue;
+        const msg = decodeDeferredQueueValue(item.msg) as WAMessage | undefined;
+        const unwrapped = decodeDeferredQueueValue(item.unwrapped) as
+          | NonNullable<ReturnType<typeof extractMessageContent>>
+          | undefined;
+        const contentType = typeof item.contentType === 'string' ? item.contentType : '';
+        if (!msg || !unwrapped || !contentType) continue;
+        this.deferredStories.set(canonicalKey, {
+          canonicalKey,
+          msgId,
+          traceId: typeof item.traceId === 'string' && item.traceId ? item.traceId : createStoryTraceId(),
+          sock: null as unknown as WASocket,
+          msg,
+          unwrapped,
+          contentType,
+          participantJid: typeof item.participantJid === 'string' ? item.participantJid : '',
+          senderInfo: item.senderInfo ?? {
+            displayName: 'Kontak WhatsApp',
+            phoneLabel: '',
+            pnDigits: '',
+            allLidJids: [],
+          },
+          resolvedFilterDigits: Array.isArray(item.resolvedFilterDigits) ? item.resolvedFilterDigits : [],
+          senderLabel: typeof item.senderLabel === 'string' ? item.senderLabel : 'Kontak WhatsApp',
+          uploadedAtMs: typeof item.uploadedAtMs === 'number' ? item.uploadedAtMs : null,
+          receivedAtMs,
+          source: typeof item.source === 'string' ? `${item.source}:restored` : 'disk_restored',
+          attempts: typeof item.attempts === 'number' && Number.isFinite(item.attempts) ? Math.max(0, item.attempts) : 0,
+          maxAttempts:
+            typeof item.maxAttempts === 'number' && Number.isFinite(item.maxAttempts)
+              ? Math.max(1, item.maxAttempts)
+              : this.maxDeferredRetries,
+          deferredAtMs:
+            typeof item.deferredAtMs === 'number' && Number.isFinite(item.deferredAtMs)
+              ? item.deferredAtMs
+              : now,
+          nextAttemptAtMs: now,
+          lastReason: typeof item.lastReason === 'string' ? item.lastReason : 'restored_after_restart',
+        });
+        restoredCount += 1;
+      }
+      if (restoredCount > 0) {
+        this.logger.push(
+          'INFO',
+          'STORY',
+          `[STORY_DEFERRED_RESTORED] Memuat ${restoredCount} antrean story tertunda yang belum terkirim dari disk untuk pemulihan otomatis.`
+        );
+      }
+    } catch {
+      // Non-fatal deferred queue load safeguard
+    }
+  }
+
+  private saveDeferredStoriesQueue(): void {
+    try {
+      const now = Date.now();
+      const serializable: PersistedDeferredStoryEntry[] = [];
+      for (const entry of this.deferredStories.values()) {
+        if (now - entry.receivedAtMs > MAX_DEFERRED_STORY_AGE_MS) continue;
+        const rec = this.lifecycleRecords.get(entry.canonicalKey);
+        if (
+          this.seenStatusIds.has(entry.msgId) ||
+          rec?.state === 'SENT' ||
+          rec?.state === 'PERMANENT_FAILURE' ||
+          rec?.ambiguousSend
+        ) {
+          continue;
+        }
+        serializable.push({
+          canonicalKey: entry.canonicalKey,
+          msgId: entry.msgId,
+          traceId: entry.traceId,
+          msg: encodeDeferredQueueValue(entry.msg),
+          unwrapped: encodeDeferredQueueValue(entry.unwrapped),
+          contentType: entry.contentType,
+          participantJid: entry.participantJid,
+          senderInfo: entry.senderInfo,
+          resolvedFilterDigits: [...entry.resolvedFilterDigits],
+          senderLabel: entry.senderLabel,
+          uploadedAtMs: entry.uploadedAtMs,
+          receivedAtMs: entry.receivedAtMs,
+          source: entry.source,
+          attempts: entry.attempts,
+          maxAttempts: entry.maxAttempts,
+          deferredAtMs: entry.deferredAtMs,
+          nextAttemptAtMs: entry.nextAttemptAtMs,
+          lastReason: entry.lastReason,
+        });
+      }
+      if (serializable.length === 0) {
+        if (fs.existsSync(this.deferredQueuePath)) {
+          fs.unlinkSync(this.deferredQueuePath);
+        }
+        return;
+      }
+      const tmpPath = `${this.deferredQueuePath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(serializable.slice(-MAX_DEFERRED_STORIES)), 'utf8');
+      fs.renameSync(tmpPath, this.deferredQueuePath);
+    } catch {
+      // Non-fatal deferred queue write safeguard
+    }
+  }
+
   getDeferredStoriesCount(): number {
     return this.deferredStories.size;
   }
@@ -1735,6 +1935,7 @@ export class StoryAndMediaHandler {
       clearTimeout(this.deferredFlushTimer);
       this.deferredFlushTimer = null;
     }
+    this.pendingImmediateResumeTrigger = null;
     const count = this.deferredStories.size;
     if (count > 0) {
       this.deferredStories.clear();
@@ -1744,12 +1945,26 @@ export class StoryAndMediaHandler {
         `Membersihkan ${count} antrean story tertunda (${sanitizeLogText(reason)}).`
       );
     }
+    this.saveDeferredStoriesQueue();
     return count;
   }
 
   dispose(reason = 'Disposed'): void {
     this.disposed = true;
-    this.cancelDeferredStories(reason);
+    this.pendingImmediateResumeTrigger = null;
+    if (this.deferredFlushTimer) {
+      clearTimeout(this.deferredFlushTimer);
+      this.deferredFlushTimer = null;
+    }
+    this.saveDeferredStoriesQueue();
+    if (this.deferredStories.size > 0) {
+      this.logger.push(
+        'INFO',
+        'STORY',
+        `Menyimpan ${this.deferredStories.size} antrean story tertunda ke disk sebelum runtime ditutup (${sanitizeLogText(reason)}).`
+      );
+      this.deferredStories.clear();
+    }
   }
 
   private scheduleDeferredFlush(): void {
@@ -1912,6 +2127,7 @@ export class StoryAndMediaHandler {
               nextAttemptAtMs: now + this.deferredRetryDelayMs,
               lastReason: reasonLabel,
             });
+            this.saveDeferredStoriesQueue();
             this.scheduleDeferredFlush();
             this.logger.push(
               'WARN',
@@ -2413,6 +2629,7 @@ export class StoryAndMediaHandler {
             nextAttemptAtMs: now + this.deferredRetryDelayMs,
             lastReason: 'download_transient_failure',
           });
+          this.saveDeferredStoriesQueue();
           this.scheduleDeferredFlush();
           this.logger.push(
             'WARN',
@@ -2515,6 +2732,7 @@ export class StoryAndMediaHandler {
         nextAttemptAtMs: now + this.deferredRetryDelayMs,
         lastReason: 'forward_transient_failure',
       });
+      this.saveDeferredStoriesQueue();
       this.scheduleDeferredFlush();
     }
     return {
@@ -2552,11 +2770,18 @@ export class StoryAndMediaHandler {
     trigger = 'manual',
     options?: { ignoreBackoff?: boolean }
   ): Promise<number> {
-    if (this.disposed || this.deferredFlushInFlight || this.deferredStories.size === 0) {
+    if (this.disposed || this.deferredStories.size === 0) {
+      return 0;
+    }
+    if (this.deferredFlushInFlight) {
+      if (options?.ignoreBackoff) {
+        this.pendingImmediateResumeTrigger = trigger;
+      }
       return 0;
     }
     this.deferredFlushInFlight = true;
     let resumedCount = 0;
+    let queueMutated = false;
     const scheduledTasks: Array<Promise<void>> = [];
 
     try {
@@ -2565,6 +2790,12 @@ export class StoryAndMediaHandler {
       for (const entry of snapshot) {
         if (this.disposed || this.callbacks.isRuntimeStoppedOrDisposed?.()) {
           this.deferredStories.delete(entry.canonicalKey);
+          queueMutated = true;
+          continue;
+        }
+        if (now - entry.receivedAtMs > MAX_DEFERRED_STORY_AGE_MS) {
+          this.deferredStories.delete(entry.canonicalKey);
+          queueMutated = true;
           continue;
         }
         if (!options?.ignoreBackoff && entry.nextAttemptAtMs > now) {
@@ -2579,6 +2810,7 @@ export class StoryAndMediaHandler {
           // If runtime was explicitly stopped, cancel; otherwise keep deferred for socket_reconnected recovery!
           if (!this.callbacks.getActiveSocket) {
             this.deferredStories.delete(entry.canonicalKey);
+            queueMutated = true;
             this.logger.push(
               'WARN',
               'STORY',
@@ -2586,6 +2818,7 @@ export class StoryAndMediaHandler {
             );
           } else {
             entry.nextAttemptAtMs = Date.now() + this.deferredRetryDelayMs;
+            queueMutated = true;
             this.logger.push(
               'WARN',
               'STORY',
@@ -2604,6 +2837,7 @@ export class StoryAndMediaHandler {
         const isPriority = this.isPrioritySenderDigits(entry.resolvedFilterDigits);
         if (!config.downloadMediaStatus) {
           this.deferredStories.delete(entry.canonicalKey);
+          queueMutated = true;
           this.logger.push(
             'INFO',
             'STORY',
@@ -2627,6 +2861,7 @@ export class StoryAndMediaHandler {
         const filterCheck = this.isAllowedByFilter(entry.resolvedFilterDigits);
         if (!filterCheck.allowed) {
           this.deferredStories.delete(entry.canonicalKey);
+          queueMutated = true;
           this.logger.push(
             'INFO',
             'STORY',
@@ -2647,6 +2882,7 @@ export class StoryAndMediaHandler {
           continue;
         }
 
+        const effectiveMaxAttempts = Math.max(1, this.maxDeferredRetries);
         if (this.callbacks.shouldDeferStoryMedia) {
           const deferral = this.callbacks.shouldDeferStoryMedia({
             isPriority,
@@ -2655,7 +2891,8 @@ export class StoryAndMediaHandler {
           if (deferral.defer) {
             entry.attempts += 1;
             entry.lastReason = deferral.reason || 'proteksi termal/backpressure';
-            if (entry.attempts >= entry.maxAttempts) {
+            queueMutated = true;
+            if (entry.attempts >= effectiveMaxAttempts) {
               this.deferredStories.delete(entry.canonicalKey);
               const rec = this.ensureLifecycleRecord(entry.msgId, entry.traceId);
               this.transitionLifecycleState(rec, 'RETRYABLE_FAILURE', 'deferred_max_retries_exceeded', {
@@ -2664,7 +2901,7 @@ export class StoryAndMediaHandler {
               this.logger.push(
                 'ERROR',
                 'STORY',
-                `[STORY_DOWNLOAD_FAILED] Story tertunda melebihi batas retry (${entry.attempts}/${entry.maxAttempts}, traceId=${entry.traceId}, botId=${sanitizeSafeBotId(this.botId)}, storyKey=${safeKey}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}) — dibersihkan.`
+                `[STORY_DOWNLOAD_FAILED] Story tertunda melebihi batas retry (${entry.attempts}/${effectiveMaxAttempts}, traceId=${entry.traceId}, botId=${sanitizeSafeBotId(this.botId)}, storyKey=${safeKey}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}) — dibersihkan.`
               );
             } else {
               const backoffMs = Math.min(
@@ -2675,7 +2912,7 @@ export class StoryAndMediaHandler {
               this.logger.push(
                 'WARN',
                 'STORY',
-                `[STORY_DEFERRED] Story tertunda masih menunggu kondisi pulih (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+                `[STORY_DEFERRED] Story tertunda masih menunggu kondisi pulih (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${effectiveMaxAttempts}).`
               );
             }
             continue;
@@ -2683,6 +2920,7 @@ export class StoryAndMediaHandler {
         }
 
         this.deferredStories.delete(entry.canonicalKey);
+        queueMutated = true;
         const dupGuard = this.shouldSkipOrBlockIncomingStory(entry.msgId);
         if (dupGuard.skip) {
           this.logger.push(
@@ -2724,6 +2962,7 @@ export class StoryAndMediaHandler {
             if (!this.disposed && !this.callbacks.isRuntimeStoppedOrDisposed?.() && this.callbacks.getActiveSocket) {
               entry.nextAttemptAtMs = Date.now() + this.deferredRetryDelayMs;
               this.deferredStories.set(entry.canonicalKey, entry);
+              this.saveDeferredStoriesQueue();
               this.scheduleDeferredFlush();
             }
             return;
@@ -2769,20 +3008,23 @@ export class StoryAndMediaHandler {
             if (outcome.deferred) {
               entry.attempts += 1;
               entry.lastReason = outcome.deferReason || 'proteksi termal/backpressure';
-              if (entry.attempts < entry.maxAttempts && !this.disposed) {
+              const maxCap = Math.max(1, this.maxDeferredRetries);
+              if (entry.attempts < maxCap && !this.disposed) {
                 const backoffMs = Math.min(
                   30_000,
                   this.deferredRetryDelayMs * Math.pow(2, entry.attempts - 1)
                 );
                 entry.nextAttemptAtMs = Date.now() + backoffMs;
                 this.deferredStories.set(entry.canonicalKey, entry);
+                this.saveDeferredStoriesQueue();
                 this.scheduleDeferredFlush();
                 this.logger.push(
                   'WARN',
                   'STORY',
-                  `[STORY_DEFERRED] Story tertunda kembali ditunda saat eksekusi (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+                  `[STORY_DEFERRED] Story tertunda kembali ditunda saat eksekusi (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${maxCap}).`
                 );
               } else {
+                this.saveDeferredStoriesQueue();
                 this.transitionLifecycleState(rec, 'RETRYABLE_FAILURE', 'deferred_max_retries_exceeded', {
                   persist: true,
                 });
@@ -2826,12 +3068,26 @@ export class StoryAndMediaHandler {
         );
       }
 
+      if (queueMutated) {
+        this.saveDeferredStoriesQueue();
+      }
       if (scheduledTasks.length > 0) {
         await Promise.allSettled(scheduledTasks);
       }
     } finally {
       this.deferredFlushInFlight = false;
-      if (!this.disposed && this.deferredStories.size > 0) {
+      const pendingTrigger = this.pendingImmediateResumeTrigger;
+      this.pendingImmediateResumeTrigger = null;
+      if (
+        pendingTrigger &&
+        !this.disposed &&
+        this.deferredStories.size > 0 &&
+        !this.callbacks.isRuntimeStoppedOrDisposed?.()
+      ) {
+        queueMicrotask(() => {
+          void this.resumeDeferredStories(pendingTrigger, { ignoreBackoff: true });
+        });
+      } else if (!this.disposed && this.deferredStories.size > 0) {
         this.scheduleDeferredFlush();
       }
     }

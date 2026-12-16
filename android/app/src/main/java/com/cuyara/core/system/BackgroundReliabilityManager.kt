@@ -194,11 +194,23 @@ class BackgroundReliabilityManager(
     }
 
     fun isLocationPermissionGranted(): Boolean {
-        return false
+        val coarseGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val fineGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return coarseGranted || fineGranted
     }
 
     fun getCachedLocationLabel(): String {
-        return "Lokasi tidak tersedia"
+        return if (isLocationPermissionGranted()) {
+            "Izin lokasi aktif (opsional)"
+        } else {
+            "Lokasi tidak tersedia"
+        }
     }
 
     fun getBackendUrl(): String {
@@ -273,8 +285,8 @@ class BackgroundReliabilityManager(
         val autoRevokeOk = isAutoRevokeWhitelisted()
         val autostartConfirmed = isAutostartConfirmedByUser()
         val allRequired = notificationsOk && batteryOk && autostartConfirmed
-        val locationGranted = false
-        val locationLabel = "Lokasi tidak tersedia"
+        val locationGranted = isLocationPermissionGranted()
+        val locationLabel = getCachedLocationLabel()
 
         return JSONObject().apply {
             put("isNativeAndroid", true)

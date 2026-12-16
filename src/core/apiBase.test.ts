@@ -165,3 +165,102 @@ test('Regression: remote browser on Vercel /remote/{hostId}/ routes HTTP, media 
   });
 });
 
+test('Security regression: x-cuyara-local-token & ?lt= are strictly restricted to validated loopback origins and never leak externally', () => {
+  withMockWindow(
+    {
+      getLocalAuthToken: () => 'local-rpc-secret-xyz',
+      getLocalRuntimeUrl: () => 'http://127.0.0.1:41923',
+      getLocalRuntimeStatusJson: () =>
+        JSON.stringify({ state: 'LISTENING', port: 41923, localUrl: 'http://127.0.0.1:41923' }),
+    },
+    'https://appassets.androidplatform.net/assets/web/index.html',
+    () => {
+      // Relative path and matching loopback origin receive local token
+      assert.equal(getAuthHeaders('/api/bot/info')['x-cuyara-local-token'], 'local-rpc-secret-xyz');
+      assert.equal(
+        getAuthHeaders('http://127.0.0.1:41923/api/bot/info')['x-cuyara-local-token'],
+        'local-rpc-secret-xyz'
+      );
+      assert.ok(
+        buildAuthenticatedMediaUrl('/api/bot/assets/CUYARA_MENU_BANNER_URL/local').includes('lt=local-rpc-secret-xyz')
+      );
+
+      // Matching localhost / IPv6 loopback runtime origins are supported when active backend matches
+      withMockWindow(
+        {
+          getLocalAuthToken: () => 'local-rpc-secret-xyz',
+          getLocalRuntimeUrl: () => 'http://localhost:41923',
+        },
+        'https://appassets.androidplatform.net/assets/web/index.html',
+        () => {
+          assert.equal(
+            getAuthHeaders('http://localhost:41923/api/bot/info')['x-cuyara-local-token'],
+            'local-rpc-secret-xyz'
+          );
+          assert.equal(
+            getAuthHeaders('http://127.0.0.1:9999/api/bot/info')['x-cuyara-local-token'],
+            undefined
+          );
+        }
+      );
+      withMockWindow(
+        {
+          getLocalAuthToken: () => 'local-rpc-secret-xyz',
+          getLocalRuntimeUrl: () => 'http://[::1]:41923',
+        },
+        'https://appassets.androidplatform.net/assets/web/index.html',
+        () => {
+          assert.equal(
+            getAuthHeaders('http://[::1]:41923/api/bot/info')['x-cuyara-local-token'],
+            'local-rpc-secret-xyz'
+          );
+        }
+      );
+
+      // External HTTPS, Vercel, LAN, different port, protocol-relative //, and @ userinfo spoofing MUST NEVER receive local token
+      for (const untrustedTarget of [
+        'http://127.0.0.1:9999/api/bot/info',
+        'https://itsmecuya.vercel.app/api/bot/info',
+        'https://attacker.example.com/steal',
+        'http://192.168.1.55:3000/api/bot/info',
+        '//attacker.example.com/api/bot/info',
+        'http://127.0.0.1@attacker.example.com/api/bot/info',
+        'http://evil.com\\@127.0.0.1/api/bot/info',
+      ]) {
+        const hdrs = getAuthHeaders(untrustedTarget);
+        assert.equal(hdrs['x-cuyara-local-token'], undefined, `Must block header leak to ${untrustedTarget}`);
+        const media = buildAuthenticatedMediaUrl(untrustedTarget);
+        assert.equal(media.includes('lt='), false, `Must block ?lt= leak to ${untrustedTarget}`);
+      }
+
+      // Userinfo manipulation in setBackendBaseUrl must be rejected
+      assert.throws(
+        () => setBackendBaseUrl('http://127.0.0.1@attacker.example.com'),
+        /kredensial/
+      );
+      assert.equal(getBackendBaseUrl(), 'http://127.0.0.1:41923');
+    }
+  );
+
+  // External Vercel browser origin even if local runtime shim somehow existed
+  withMockWindow(
+    {
+      getLocalAuthToken: () => 'local-rpc-secret-xyz',
+      getLocalRuntimeUrl: () => '',
+    },
+    'https://itsmecuya.vercel.app/remote/hp-01/',
+    () => {
+      assert.equal(getAuthHeaders('/api/bot/info')['x-cuyara-local-token'], undefined);
+      assert.equal(getWsUrl('/ws/bot?botId=default').includes('lt='), false);
+      assert.equal(
+        buildAuthenticatedMediaUrl('/api/bot/assets/CUYARA_MENU_BANNER_URL/local').includes('lt='),
+        false
+      );
+
+      setBackendBaseUrl('https://external-backend.example.com');
+      assert.equal(getAuthHeaders()['x-cuyara-local-token'], undefined);
+      assert.equal(getWsUrl('/ws/bot?botId=default').includes('lt='), false);
+    }
+  );
+});
+

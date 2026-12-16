@@ -438,6 +438,7 @@ class MainActivity : AppCompatActivity() {
             reliabilityManager.openAppNotificationSettings(this)
         } else {
             systemBridge.dispatchStatusToWeb()
+            systemBridge.dispatchPermissionsStatusToWeb()
         }
     }
 
@@ -449,14 +450,29 @@ class MainActivity : AppCompatActivity() {
             ).filter {
                 ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
             }
-            if (missing.isEmpty()) return
-            try {
-                bluetoothPermissionLauncher.launch(missing.toTypedArray())
+            if (missing.isEmpty()) {
+                if (::systemBridge.isInitialized) {
+                    systemBridge.dispatchPermissionsStatusToWeb()
+                }
                 return
-            } catch (_: Throwable) {
-                // Fallback to app settings below
+            }
+            val prefs = getSharedPreferences("cuyara_permissions_center", Context.MODE_PRIVATE)
+            val alreadyAsked = prefs.getBoolean("bluetooth_asked", false)
+            val showRationale = missing.any {
+                ActivityCompat.shouldShowRequestPermissionRationale(this, it)
+            }
+            if (!alreadyAsked || showRationale) {
+                prefs.edit().putBoolean("bluetooth_asked", true).apply()
+                try {
+                    bluetoothPermissionLauncher.launch(missing.toTypedArray())
+                    return
+                } catch (_: Throwable) {
+                    // Fallback to app settings below
+                }
             }
             reliabilityManager.openAppDetailsSettings(this)
+        } else if (::systemBridge.isInitialized) {
+            systemBridge.dispatchPermissionsStatusToWeb()
         }
     }
 
@@ -525,14 +541,26 @@ class MainActivity : AppCompatActivity() {
         } else {
             true
         }
+        val bluetoothAsked = prefs.getBoolean("bluetooth_asked", false)
+        val bluetoothRationale = if (bluetoothSupported) {
+            ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.BLUETOOTH_CONNECT) ||
+                ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.BLUETOOTH_SCAN)
+        } else {
+            false
+        }
+        val bluetoothState = when {
+            bluetoothGranted || !bluetoothSupported -> "GRANTED"
+            bluetoothAsked && !bluetoothRationale -> "PERMANENTLY_DENIED"
+            bluetoothAsked -> "DENIED"
+            else -> "NOT_REQUESTED"
+        }
         val notifState = when {
             notificationsGranted -> "GRANTED"
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                reliabilityManager.hasAskedNotificationPermission() &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> "DENIED"
+            reliabilityManager.hasAskedNotificationPermission() &&
                 !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.POST_NOTIFICATIONS) ->
                 "PERMANENTLY_DENIED"
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                reliabilityManager.hasAskedNotificationPermission() -> "DENIED"
+            reliabilityManager.hasAskedNotificationPermission() -> "DENIED"
             else -> "NOT_REQUESTED"
         }
 
@@ -552,7 +580,7 @@ class MainActivity : AppCompatActivity() {
                 put("required", false)
             })
             put("bluetooth", JSONObject().apply {
-                put("state", if (bluetoothGranted) "GRANTED" else "DENIED")
+                put("state", bluetoothState)
                 put("granted", bluetoothGranted)
                 put("required", false)
                 put("supported", bluetoothSupported)

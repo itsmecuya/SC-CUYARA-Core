@@ -233,29 +233,40 @@ class SystemReliabilityBridge(
         return appUpdateManager.openUnknownSourcesSettings()
     }
 
+    private fun escapeInlineJsonForEvaluateJavascript(rawJson: String): String {
+        val safe = rawJson.trim().ifEmpty { "{}" }
+        return safe
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
+    }
+
     fun dispatchStatusToWeb(statusJson: String = manager.buildStatusJson().toString()) {
-        val js = "window.__cuyaraOnReliabilityChanged && window.__cuyaraOnReliabilityChanged($statusJson);"
+        val safeJson = escapeInlineJsonForEvaluateJavascript(statusJson)
+        val js = "window.__cuyaraOnReliabilityChanged && window.__cuyaraOnReliabilityChanged($safeJson);"
         webView.post {
             webView.evaluateJavascript(js, null)
         }
     }
 
     fun dispatchLocalRuntimeToWeb(statusJson: String = onGetLocalRuntimeStatusJson().toString()) {
-        val js = "window.__cuyaraOnLocalRuntimeChanged && window.__cuyaraOnLocalRuntimeChanged($statusJson);"
+        val safeJson = escapeInlineJsonForEvaluateJavascript(statusJson)
+        val js = "window.__cuyaraOnLocalRuntimeChanged && window.__cuyaraOnLocalRuntimeChanged($safeJson);"
         webView.post {
             webView.evaluateJavascript(js, null)
         }
     }
 
     fun dispatchAppUpdateProgressToWeb(progressJson: String) {
-        val js = "window.__cuyaraOnAppUpdateProgress && window.__cuyaraOnAppUpdateProgress($progressJson);"
+        val safeJson = escapeInlineJsonForEvaluateJavascript(progressJson)
+        val js = "window.__cuyaraOnAppUpdateProgress && window.__cuyaraOnAppUpdateProgress($safeJson);"
         webView.post {
             webView.evaluateJavascript(js, null)
         }
     }
 
     fun dispatchPermissionsStatusToWeb(permissionsJson: String = onGetPermissionsStatusJson().toString()) {
-        val js = "window.__cuyaraOnPermissionsChanged && window.__cuyaraOnPermissionsChanged($permissionsJson);"
+        val safeJson = escapeInlineJsonForEvaluateJavascript(permissionsJson)
+        val js = "window.__cuyaraOnPermissionsChanged && window.__cuyaraOnPermissionsChanged($safeJson);"
         webView.post {
             webView.evaluateJavascript(js, null)
         }

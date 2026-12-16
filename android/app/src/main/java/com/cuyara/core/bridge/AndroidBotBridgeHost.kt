@@ -60,25 +60,6 @@ class AndroidBotBridgeHost(
                 .replace(SENSITIVE_KEY_REGEX, "$1=[REDACTED]")
                 .replace(TOKEN_REGEX, "$1=[REDACTED]")
         }
-
-        fun buildDefaultConfigJson(): JSONObject {
-            return JSONObject().apply {
-                put("autoReadStatus", false)
-                put("autoLikeStatus", false)
-                put("downloadMediaStatus", true)
-                put("sensorNomor", false)
-                put("antiTelpon", false)
-                put("autoKickStory", false)
-                put("viewOnce", true)
-                put("antiDeleteMessage", true)
-                put("antiEditMessage", true)
-                put("accessMode", "SELF")
-                put("language", "id")
-                put("emojis", JSONArray(listOf("❤️", "🔥", "👍")))
-                put("blackList", JSONArray())
-                put("whiteList", JSONArray())
-            }
-        }
     }
 
     private fun getBluetoothAdapter(): BluetoothAdapter? {
@@ -446,72 +427,9 @@ class AndroidBotBridgeHost(
                     resolveRpc(requestId, ok = true, payload = res.toString())
                 }
 
-                "getBotInfo" -> {
-                    val hasSaved = storage.hasSavedAuthSession()
-                    val info = JSONObject().apply {
-                        put("isMock", false)
-                        put("runtimeLabel", "CUYARA Core Android Native Host")
-                        put("sourceRepository", "https://github.com/itsmecuya/CUYARA-Core")
-                        put("connectionState", "DISCONNECTED")
-                        put("unifiedConnectionState", if (hasSaved) "SESSION_RESTORING" else "DISCONNECTED")
-                        put("connectedPhone", JSONObject.NULL)
-                        put("connectedName", JSONObject.NULL)
-                        put("connectedJid", JSONObject.NULL)
-                        put("sessionExists", hasSaved)
-                        put("sessionPersisted", hasSaved)
-                        put("sessionRegistered", hasSaved)
-                        put(
-                            "authSessionStatus",
-                            if (hasSaved) "AUTH_SESSION_VALID" else "AUTH_SESSION_MISSING"
-                        )
-                        put("autoStartEnabled", hasSaved)
-                        put("sessionDirectory", storage.authDir.absolutePath)
-                        put("lastQrData", JSONObject.NULL)
-                        put("lastPairingCode", JSONObject.NULL)
-                        put("lastUpdatedAtMs", System.currentTimeMillis())
-                        put("lastError", JSONObject.NULL)
-                        put("stats", JSONObject().apply {
-                            put("storiesRead", 0)
-                            put("storiesLiked", 0)
-                            put("mediaDownloaded", 0)
-                            put("viewOnceCaptured", 0)
-                            put("callsRejected", 0)
-                            put("groupKicks", 0)
-                            put("storiesPosted", 0)
-                        })
-                    }
-                    resolveRpc(requestId, ok = true, payload = info.toString())
-                }
-
-                "getBotConfig" -> {
-                    val cfgJson = if (storage.configFile.exists()) {
-                        try {
-                            val existing = JSONObject(storage.configFile.readText())
-                            val defaults = buildDefaultConfigJson()
-                            defaults.keys().forEach { key ->
-                                if (!existing.has(key)) {
-                                    existing.put(key, defaults.get(key))
-                                }
-                            }
-                            existing.toString()
-                        } catch (_: Throwable) {
-                            buildDefaultConfigJson().toString()
-                        }
-                    } else {
-                        buildDefaultConfigJson().toString()
-                    }
-                    resolveRpc(requestId, ok = true, payload = cfgJson)
-                }
-
-                "deleteSession" -> {
-                    val ok = storage.deleteAuthSession()
-                    resolveRpc(
-                        requestId,
-                        ok = ok,
-                        payload = if (ok) "null" else JSONObject.quote("Gagal menghapus auth_info_baileys")
-                    )
-                }
-
+                "getBotInfo",
+                "getBotConfig",
+                "deleteSession",
                 "startBot",
                 "stopBot",
                 "reconnectBot",
@@ -576,17 +494,26 @@ class AndroidBotBridgeHost(
         bridgeScope.cancel()
     }
 
+    private fun escapeInlineJsonForEvaluateJavascript(rawJson: String): String {
+        val safe = rawJson.trim().ifEmpty { "null" }
+        return safe
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
+    }
+
     private fun resolveRpc(requestId: String, ok: Boolean, payload: String) {
-        val safeReqId = JSONObject.quote(requestId)
-        val js = "window.__cuyaraResolveRpc && window.__cuyaraResolveRpc($safeReqId, $ok, $payload);"
+        val safeReqId = escapeInlineJsonForEvaluateJavascript(JSONObject.quote(requestId))
+        val safePayload = escapeInlineJsonForEvaluateJavascript(payload)
+        val js = "window.__cuyaraResolveRpc && window.__cuyaraResolveRpc($safeReqId, $ok, $safePayload);"
         webView.post {
             webView.evaluateJavascript(js, null)
         }
     }
 
     private fun dispatchEvent(eventType: String, jsonPayload: String) {
-        val safeType = JSONObject.quote(eventType)
-        val js = "window.__cuyaraDispatchEvent && window.__cuyaraDispatchEvent($safeType, $jsonPayload);"
+        val safeType = escapeInlineJsonForEvaluateJavascript(JSONObject.quote(eventType))
+        val safePayload = escapeInlineJsonForEvaluateJavascript(jsonPayload)
+        val js = "window.__cuyaraDispatchEvent && window.__cuyaraDispatchEvent($safeType, $safePayload);"
         webView.post {
             webView.evaluateJavascript(js, null)
         }

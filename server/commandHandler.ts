@@ -1324,6 +1324,17 @@ export class CommandHandler {
             `Layanan  : AI ${aiConfigured ? 'Siap' : 'Belum Atur'} · Store ${storeProducts} produk · Plugin ${visiblePlugins.length}`,
           ]
         : [`Layanan  : AI ${aiConfigured ? 'Siap' : 'Belum Atur'} · Store ${storeProducts} produk`]),
+      ...(visiblePlugins.length > 0
+        ? [
+            '',
+            lang === 'id' ? '*Plugin Eksternal Aktif:*' : '*Active External Plugins:*',
+            ...visiblePlugins.slice(0, 8).map((p) => {
+              const cmds = p.commands.map((c) => `${prefix}${c}`).join(', ') || '-';
+              const badge = p.access === 'OWNER' ? ' [Owner]' : '';
+              return `• ${p.name}${badge}: ${cmds}`;
+            }),
+          ]
+        : []),
       '',
       `Ketik *${prefix}menu <kategori>* (contoh: *${prefix}menu story*, *${prefix}menu remote*) atau *${prefix}fitur*.`,
     ];
@@ -1391,6 +1402,121 @@ export class CommandHandler {
         { id: `${prefix}donasi`, displayText: 'Donasi / QRIS' },
         ...(options.isOwner
           ? [{ id: `${prefix}remote status`, displayText: 'Status Remote' }]
+          : [{ id: `${prefix}ping`, displayText: 'Cek Ping' }]),
+      ],
+    };
+  }
+
+  buildInteractiveFiturPayload(options: {
+    isOwner: boolean;
+    prefix?: string;
+    bodyText?: string;
+  }): InteractiveCardPayload {
+    const config = this.ctx.configManager.get();
+    const lang = config.language;
+    const prefix =
+      options.prefix || config.customCommandPrefix?.trim() || config.commandPrefixes?.[0] || '#';
+    const accessMode = config.accessMode ?? 'SELF';
+    const pList = (config.commandPrefixes ?? ['.', '#', '!', '/']).join(' ');
+    const aiConfigured = this.ctx.aiSettingsManager?.isAnyProviderConfigured() ?? false;
+    const assetMgr = this.ctx.getAssetConfigManager?.() ?? null;
+    const staticQrisReady = Boolean(
+      (this.ctx.paymentManager?.getPublicSettings().staticQrisUploaded &&
+        this.ctx.paymentManager?.getPublicSettings().staticQrisEnabled) ||
+        assetMgr?.resolveConfiguredUrl('CUYARA_QRIS_IMAGE_URL').url ||
+        assetMgr?.getLocalAssetBuffer('CUYARA_QRIS_IMAGE_URL')
+    );
+    const activeExternalPlugins =
+      this.ctx.openPluginHost
+        ?.getSnapshot()
+        .plugins.filter((p) => !p.isBuiltIn && p.enabled && p.status === 'ACTIVE') ?? [];
+    const visibleExternal = activeExternalPlugins.filter((p) => options.isOwner || p.access === 'PUBLIC');
+
+    const defaultBodyLines: string[] = [
+      `Mode Akses : *${accessMode}* · Prefix: ${pList}`,
+      `Peran Anda : ${options.isOwner ? 'Owner / Perangkat Ter-pair' : 'Pengguna Umum (Public)'}`,
+      '',
+      `*🎛️ Kontrol & Remote:* ${prefix}menu, ${prefix}fitur, ${prefix}ping, ${prefix}status${options.isOwner ? `, ${prefix}remote, ${prefix}dasbor, ${prefix}set, ${prefix}self/${prefix}public, ${prefix}backup` : ''}`,
+      `*🎨 Media & Dokumen:* ${prefix}s, ${prefix}toimg, ${prefix}brat, ${prefix}bratvideo, ${prefix}sa, ${prefix}qr, ${prefix}qrmedia, ${prefix}pdf`,
+      `*🤖 Otomasi & AI:* ${prefix}ai (${aiConfigured ? 'Siap' : 'Belum Atur'})${options.isOwner ? `, ${prefix}responder, ${prefix}jadwal, ${prefix}kirimchat` : ''}`,
+      `*🛒 Store & Donasi:* ${prefix}katalog, ${prefix}keranjang, ${prefix}checkout, ${prefix}pesanan, ${prefix}qris, ${prefix}donasi (QRIS ${staticQrisReady ? 'Siap' : 'Menunggu'})`,
+      `*🧰 Produktivitas:* ${prefix}ingat, ${prefix}todo, ${prefix}tugas, ${prefix}catatan, ${prefix}arsip${options.isOwner ? `, ${prefix}save, ${prefix}vault` : ''}`,
+      ...(options.isOwner
+        ? [
+            `*🛡️ Story & Grup:* ${prefix}prioritas, ${prefix}tujuan, ${prefix}whitelist, ${prefix}blacklist, ${prefix}poststory, ${prefix}antispam, ${prefix}antilink, ${prefix}welcome, ${prefix}goodbye`,
+          ]
+        : []),
+      ...(visibleExternal.length > 0
+        ? [
+            '',
+            `*🧩 Plugin Eksternal Aktif (${visibleExternal.length}):* ` +
+              visibleExternal
+                .slice(0, 6)
+                .map((p) => `${p.name} (${p.commands.map((c) => `${prefix}${c}`).join(', ') || 'hook'})`)
+                .join(' · '),
+          ]
+        : []),
+    ];
+
+    return {
+      title: lang === 'id' ? 'PANDUAN FITUR CUYARA CORE' : 'CUYARA CORE FEATURE GUIDE',
+      subtitle: `Mode ${accessMode} · Prefix ${pList}`,
+      assetKey: 'CUYARA_MENU_BANNER_URL',
+      bodyText: options.bodyText || defaultBodyLines.join('\n'),
+      footer: CUYARA_ASSISTANT_FOOTER,
+      buttonLabel: 'Buka Kategori',
+      preferNativeInteractive: true,
+      sections: [
+        {
+          title: 'Navigasi Kategori Fitur',
+          rows: [
+            ...(options.isOwner
+              ? [
+                  {
+                    id: `${prefix}menu account`,
+                    title: 'Akun & Keamanan',
+                    description: 'Mode akses, prioritas, tujuan forward & filter',
+                  },
+                  {
+                    id: `${prefix}menu system`,
+                    title: 'Sistem & Grup',
+                    description: 'Status runtime, moderasi grup & backup',
+                  },
+                  {
+                    id: `${prefix}menu story`,
+                    title: 'Story Manager',
+                    description: 'Post Story, Auto-Read/Like, Whitelist & Blacklist',
+                  },
+                  {
+                    id: `${prefix}menu remote`,
+                    title: 'Remote Control & Dasbor',
+                    description: 'Link pairing remote via Vercel & Web LAN lokal',
+                  },
+                ]
+              : []),
+            {
+              id: `${prefix}menu media`,
+              title: 'Media, Stiker & Dokumen',
+              description: 'Stiker WebP, Brat, Sticker Audio, QR & PDF',
+            },
+            {
+              id: `${prefix}menu downloader`,
+              title: 'Downloader & Capture',
+              description: 'TikTok audio, Story DL, ViewOnce, Anti-Delete/Edit',
+            },
+            {
+              id: `${prefix}menu store`,
+              title: 'AI, Business Store & Tools',
+              description: 'AI Assistant, katalog toko, QRIS & produktivitas',
+            },
+          ],
+        },
+      ],
+      buttons: [
+        { id: `${prefix}menu`, displayText: 'Menu Utama' },
+        { id: `${prefix}donasi`, displayText: 'Donasi / QRIS' },
+        ...(options.isOwner
+          ? [{ id: `${prefix}status`, displayText: 'Status Bot' }]
           : [{ id: `${prefix}ping`, displayText: 'Cek Ping' }]),
       ],
     };
@@ -1546,10 +1672,12 @@ export class CommandHandler {
       const accessMode = config.accessMode ?? 'SELF';
       const pList = (config.commandPrefixes ?? ['.', '#', '!', '/']).join(' ');
       const aiConfigured = this.ctx.aiSettingsManager?.isAnyProviderConfigured() ?? false;
+      const assetMgr = this.ctx.getAssetConfigManager?.() ?? null;
       const staticQrisReady = Boolean(
         (this.ctx.paymentManager?.getPublicSettings().staticQrisUploaded &&
           this.ctx.paymentManager?.getPublicSettings().staticQrisEnabled) ||
-          this.ctx.getAssetConfigManager?.()?.resolveConfiguredUrl('CUYARA_QRIS_IMAGE_URL').url
+          assetMgr?.resolveConfiguredUrl('CUYARA_QRIS_IMAGE_URL').url ||
+          assetMgr?.getLocalAssetBuffer('CUYARA_QRIS_IMAGE_URL')
       );
       const activeExternalPlugins =
         this.ctx.openPluginHost
@@ -1944,7 +2072,18 @@ export class CommandHandler {
       const qrisEnvOrCustom = assetMgr?.resolveConfiguredUrl('CUYARA_QRIS_IMAGE_URL').url ?? '';
       const staticFile = this.ctx.paymentManager?.getStaticQrisFile() ?? null;
       const staticEnabled = Boolean(this.ctx.paymentManager?.getPublicSettings().staticQrisEnabled);
-      const hasAuthenticQris = Boolean(qrisEnvOrCustom || (staticEnabled && staticFile));
+      const localQrisFallback = assetMgr?.getLocalAssetBuffer('CUYARA_QRIS_IMAGE_URL') ?? null;
+      const hasAuthenticQris = Boolean(
+        (staticEnabled && staticFile) || qrisEnvOrCustom || localQrisFallback
+      );
+      const qrisSourceLabel =
+        staticEnabled && staticFile
+          ? 'QRIS Statis Kustom Owner (Aktif)'
+          : qrisEnvOrCustom
+            ? 'QRIS Resmi Kustom / URL Aktif'
+            : localQrisFallback
+              ? 'Tersedia (QRIS Resmi Bawaan Offline)'
+              : 'Tidak Tersedia';
 
       return {
         ok: true,
@@ -1954,10 +2093,10 @@ export class CommandHandler {
           title: 'DUKUNGAN & DONASI CUYARA CORE',
           subtitle: hasAuthenticQris
             ? 'Scan QRIS resmi untuk mendukung pengembangan CUYARA Core.'
-            : 'QRIS donasi resmi belum diunggah oleh Owner saat ini.',
+            : 'QRIS donasi resmi belum tersedia saat ini.',
           fields: [
             { label: 'Brand', value: '@ITSME.CUYA' },
-            { label: 'Status QRIS', value: hasAuthenticQris ? 'Tersedia' : 'Menunggu QRIS Asli di Dashboard' },
+            { label: 'Status QRIS', value: qrisSourceLabel },
           ],
           bodyLines: hasAuthenticQris
             ? [`Anda juga dapat menggunakan *${prefix}qris* untuk melihat QRIS pembayaran.`]

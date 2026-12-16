@@ -449,6 +449,25 @@ function writePreviewStatusToStorage(status: BackgroundReliabilityStatus): void 
   }
 }
 
+const nativeReliabilitySubscribers = new Set<
+  (rawStatus: Partial<BackgroundReliabilityStatus>) => void
+>();
+const appPermissionsSubscribers = new Set<(snapshot: AppPermissionsSnapshot) => void>();
+
+function ensureGlobalReliabilityDispatcher(): void {
+  if (typeof window === 'undefined') return;
+  window.__cuyaraOnReliabilityChanged = (rawStatus) => {
+    nativeReliabilitySubscribers.forEach((cb) => cb(rawStatus));
+  };
+}
+
+function ensureGlobalPermissionsDispatcher(): void {
+  if (typeof window === 'undefined') return;
+  window.__cuyaraOnPermissionsChanged = (snap) => {
+    appPermissionsSubscribers.forEach((cb) => cb(snap));
+  };
+}
+
 export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
   const nativeBridge =
     typeof window !== 'undefined' ? window.__CuyaraCoreSystemBridge : undefined;
@@ -470,11 +489,12 @@ export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
 
     const getStatus = () => parseNativeJson(nativeBridge.getReliabilityStatusJson());
 
-    if (typeof window !== 'undefined') {
-      window.__cuyaraOnReliabilityChanged = (rawStatus) => {
-        emit(normalizeReliabilityStatus(rawStatus, true));
-      };
-    }
+    const handleNativeReliabilityUpdate = (rawStatus: Partial<BackgroundReliabilityStatus>) => {
+      emit(normalizeReliabilityStatus(rawStatus, true));
+    };
+
+    ensureGlobalReliabilityDispatcher();
+    nativeReliabilitySubscribers.add(handleNativeReliabilityUpdate);
 
     return {
       isNativeAndroid: true,
@@ -553,9 +573,14 @@ export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
         nativeBridge.openExactAlarmSettings?.();
       },
       subscribe(listener) {
+        ensureGlobalReliabilityDispatcher();
+        nativeReliabilitySubscribers.add(handleNativeReliabilityUpdate);
         listeners.add(listener);
         return () => {
           listeners.delete(listener);
+          if (listeners.size === 0) {
+            nativeReliabilitySubscribers.delete(handleNativeReliabilityUpdate);
+          }
         };
       },
     };
@@ -712,14 +737,9 @@ export function subscribeAppPermissions(
   listener: (snapshot: AppPermissionsSnapshot) => void
 ): () => void {
   if (typeof window === 'undefined') return () => {};
-  const prev = window.__cuyaraOnPermissionsChanged;
-  window.__cuyaraOnPermissionsChanged = (snap) => {
-    prev?.(snap);
-    listener(snap);
-  };
+  ensureGlobalPermissionsDispatcher();
+  appPermissionsSubscribers.add(listener);
   return () => {
-    if (window.__cuyaraOnPermissionsChanged) {
-      window.__cuyaraOnPermissionsChanged = prev;
-    }
+    appPermissionsSubscribers.delete(listener);
   };
 }

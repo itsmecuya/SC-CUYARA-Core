@@ -193,6 +193,7 @@ import {
   wrapBaileysSocketMediaTemp,
 } from './tempDirectoryManager.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
+import { WhatsAppInteractiveUiManager } from './whatsappInteractiveUi.ts';
 import type {
   AnalyticsSnapshot,
   AndroidThermalStatus,
@@ -652,6 +653,7 @@ export class WhatsAppBotRuntime {
   private readonly mediaEngine: MediaEngine;
   private readonly qrPdfPlugin: QrPdfPlugin;
   private readonly assetConfigManager: AssetConfigManager;
+  private readonly interactiveUi: WhatsAppInteractiveUiManager;
   private readonly automationEngine: AutomationEngine;
   private readonly commandHandler: CommandHandler;
   private readonly secretCrypto: SecretCrypto;
@@ -1088,6 +1090,10 @@ export class WhatsAppBotRuntime {
       sharedRootDir: options?.sharedRootDir || this.storageRootDir,
       logger: this.logger,
       imageHostingService: this.qrPdfPlugin.getHostingService(),
+    });
+    this.interactiveUi = new WhatsAppInteractiveUiManager({
+      assetConfigManager: this.assetConfigManager,
+      rememberSentId,
     });
 
     this.automationEngine = new AutomationEngine(this.storageRootDir, this.configManager, this.logger, {
@@ -4962,6 +4968,10 @@ export class WhatsAppBotRuntime {
     }
   }
 
+  getInteractiveUiManager(): WhatsAppInteractiveUiManager {
+    return this.interactiveUi;
+  }
+
   async executeCommand(
     commandText: string,
     source: 'WHATSAPP' | 'DASHBOARD' = 'DASHBOARD',
@@ -7853,7 +7863,20 @@ export class WhatsAppBotRuntime {
     }
 
     // Owner AFK & quick group commands (unified case-insensitive parser for all configured prefixes)
-    const preParsedOwner = trimmed ? this.commandHandler.parseCommand(trimmed) : null;
+    let effectiveCommandText = trimmed;
+    if (effectiveCommandText && /^\d{1,2}$/.test(effectiveCommandText)) {
+      const resolvedInteractiveCmd = this.interactiveUi.resolveNumberedReply(
+        this.botId,
+        remoteJid,
+        effectiveCommandText
+      );
+      if (resolvedInteractiveCmd) {
+        effectiveCommandText = resolvedInteractiveCmd;
+      }
+    }
+    const preParsedOwner = effectiveCommandText
+      ? this.commandHandler.parseCommand(effectiveCommandText)
+      : null;
     if (msg.key.fromMe && trimmed) {
       if (preParsedOwner?.name === 'afk') {
         const arg = preParsedOwner.argsText.trim();
@@ -8467,7 +8490,7 @@ export class WhatsAppBotRuntime {
             },
             () =>
               this.withPresenceGuard(sock, remoteJid, 'composing', useTypingCmd, () =>
-                this.commandHandler.execute(trimmed, 'WHATSAPP', access.isOwner, {
+                this.commandHandler.execute(effectiveCommandText, 'WHATSAPP', access.isOwner, {
                   remoteJid,
                   targetGroupJid: isGroup ? remoteJid : undefined,
                   senderName,
@@ -8502,8 +8525,108 @@ export class WhatsAppBotRuntime {
         }
         if (res.output && remoteJid) {
           try {
-            const sent = await sock.sendMessage(remoteJid, { text: res.output }, { quoted: msg });
-            this.commandHandler.rememberBotSentId(sent?.key?.id);
+            let deliveryNote = '';
+            if (
+              res.ok &&
+              (parsed.name === 'menu' ||
+                parsed.name === 'help' ||
+                parsed.name === 'bantuan' ||
+                parsed.name === 'fitur' ||
+                parsed.name === 'features')
+            ) {
+              const cardPayload =
+                parsed.name === 'fitur' || parsed.name === 'features'
+                  ? this.commandHandler.buildInteractiveFiturPayload({
+                      isOwner: access.isOwner,
+                      prefix: parsed.prefix,
+                    })
+                  : this.commandHandler.buildInteractiveMenuPayload({
+                      categoryRaw: parsed.argsText,
+                      isOwner: access.isOwner,
+                      prefix: parsed.prefix,
+                    });
+              const outcome = await this.interactiveUi.sendInteractiveOrFallback(
+                sock,
+                this.botId,
+                remoteJid,
+                cardPayload,
+                { quoted: msg }
+              );
+              deliveryNote = ` [${outcome.deliveryMode}]`;
+            } else if (res.ok && (parsed.name === 'donasi' || parsed.name === 'donate')) {
+              const staticEnabled = Boolean(
+                this.paymentManager.getPublicSettings().staticQrisEnabled
+              );
+              const staticFile = staticEnabled ? this.paymentManager.getStaticQrisFile() : null;
+              const qrisMedia = staticFile
+                ? {
+                    buffer: staticFile.buffer,
+                    mimeType: staticFile.mimeType || 'image/jpeg',
+                    source: 'OWNER_STATIC_QRIS' as const,
+                  }
+                : await this.assetConfigManager
+                    .resolveMediaBuffer('CUYARA_QRIS_IMAGE_URL')
+                    .catch(() => null);
+
+              if (qrisMedia && qrisMedia.buffer.length > 0) {
+                try {
+                  const sent = await withScopedBaileysTempWorkspace(
+                    { feature: 'donasi-qris', botId: this.botId },
+                    async () =>
+                      await sock.sendMessage(
+                        remoteJid,
+                        {
+                          image: qrisMedia.buffer,
+                          mimetype: qrisMedia.mimeType || 'image/jpeg',
+                          caption: res.output,
+                        },
+                        { quoted: msg }
+                      )
+                  );
+                  this.commandHandler.rememberBotSentId(sent?.key?.id);
+                  deliveryNote = ` [QRIS:${qrisMedia.source}]`;
+                } catch (imgErr) {
+                  const imgReason = sanitizeLogText(
+                    imgErr instanceof Error ? imgErr.message : 'QRIS image send error'
+                  );
+                  this.logger.push(
+                    'WARN',
+                    'PAYMENT',
+                    `Pengiriman gambar QRIS ${parsed.prefix}${parsed.name} gagal (${imgReason}); fallback ke teks jujur.`
+                  );
+                  const sentFallback = await sock.sendMessage(
+                    remoteJid,
+                    {
+                      text: `${res.output}\n\n⚠️ Gambar QRIS gagal dikirim saat ini (${imgReason}).`,
+                    },
+                    { quoted: msg }
+                  );
+                  this.commandHandler.rememberBotSentId(sentFallback?.key?.id);
+                  deliveryNote = ' [TEXT_FALLBACK]';
+                }
+              } else {
+                const honestMissingText =
+                  /belum tersedia|Tidak Tersedia/i.test(res.output)
+                    ? res.output
+                    : [
+                        'ℹ️ *DUKUNGAN & DONASI CUYARA CORE*',
+                        '',
+                        'Status QRIS: *Belum tersedia* saat ini.',
+                        'Owner dapat mengatur `CUYARA_QRIS_IMAGE_URL` di tab Asset & Media',
+                        'atau mengunggah Static QRIS asli pada menu Payment Settings.',
+                      ].join('\n');
+                const sent = await sock.sendMessage(
+                  remoteJid,
+                  { text: honestMissingText },
+                  { quoted: msg }
+                );
+                this.commandHandler.rememberBotSentId(sent?.key?.id);
+                deliveryNote = ' [NO_QRIS_ASSET]';
+              }
+            } else {
+              const sent = await sock.sendMessage(remoteJid, { text: res.output }, { quoted: msg });
+              this.commandHandler.rememberBotSentId(sent?.key?.id);
+            }
             this.stats = {
               ...this.stats,
               messagesOut: (this.stats.messagesOut ?? 0) + 1,
@@ -8513,7 +8636,7 @@ export class WhatsAppBotRuntime {
             this.logger.push(
               'SUCCESS',
               'COMMAND',
-              `Balasan perintah ${parsed.prefix}${parsed.name} terkirim ke WhatsApp [queue=${t.queueDelayMs}ms, exec=${t.execMs}ms, total=${t.totalMs}ms].`
+              `Balasan perintah ${parsed.prefix}${parsed.name}${deliveryNote} terkirim ke WhatsApp [queue=${t.queueDelayMs}ms, exec=${t.execMs}ms, total=${t.totalMs}ms].`
             );
             if (isGroup && res.ok && msg.key.id) {
               const regFeat = findRegistryFeatureByCommand(parsed.name);

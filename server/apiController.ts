@@ -474,6 +474,7 @@ function isMediaTicketPath(pathName: string): boolean {
     /^\/bot\/backups\/[^/]+\/download$/.test(pathName) ||
     /^\/bot\/store\/media\/[^/]+$/.test(pathName) ||
     pathName === '/bot/payments/static-qris/file' ||
+    /^\/bot\/assets\/[^/]+\/local$/.test(pathName) ||
     /^\/bot\/media\/sticker-audio\/[^/]+\/file$/.test(pathName) ||
     /^\/bot\/vault\/items\/[^/]+\/file$/.test(pathName)
   );
@@ -7383,26 +7384,27 @@ export function createBotApiRouter(
 
   router.get('/bot/assets/:key/local', (req: AuthenticatedRequest, res: Response) => {
     const key = String(req.params.key ?? '').trim();
-    if (!isValidAssetConfigKey(key)) {
+    if (
+      !key ||
+      key.includes('..') ||
+      key.includes('/') ||
+      key.includes('\\') ||
+      key.includes('\0') ||
+      !isValidAssetConfigKey(key)
+    ) {
       res.status(400).json({ error: 'Kunci aset gambar tidak dikenali.' });
       return;
     }
     const mgr = resolveRuntime(req).getAssetConfigManager();
-    const item = mgr.getSnapshot().items.find((i) => i.key === key);
-    if (!item?.localPreviewPath) {
-      res.status(404).json({ error: 'Aset lokal default tidak tersedia.' });
-      return;
-    }
-    const allowedBase = path.resolve(process.cwd(), 'server', 'assets', 'menu');
-    const resolvedPath = path.resolve(process.cwd(), item.localPreviewPath);
-    if (!resolvedPath.startsWith(allowedBase + path.sep) || !fs.existsSync(resolvedPath)) {
+    const localAsset = mgr.getLocalAssetBuffer(key);
+    if (!localAsset || localAsset.buffer.length === 0) {
       res.status(404).json({ error: 'File aset lokal default tidak ditemukan.' });
       return;
     }
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.setHeader('Content-Type', 'image/jpeg');
-    res.sendFile(resolvedPath);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Content-Type', localAsset.mimeType || 'image/jpeg');
+    res.send(localAsset.buffer);
   });
 
   router.put('/bot/assets/:key', async (req: AuthenticatedRequest, res: Response) => {
@@ -7769,11 +7771,15 @@ export function createBotApiRouter(
     const allLogs = resolveRuntime(req).getLogs();
     const rawLimit = req.query.limit;
     if (rawLimit !== undefined) {
-      const parsedLimit = Math.max(1, Math.min(500, Math.floor(Number(rawLimit) || 250)));
-      res.json(allLogs.slice(-parsedLimit));
+      const numericLimit = Number(rawLimit);
+      const parsedLimit =
+        Number.isFinite(numericLimit) && numericLimit > 0
+          ? Math.min(500, Math.floor(numericLimit))
+          : 250;
+      res.json(allLogs.slice(0, parsedLimit));
       return;
     }
-    res.json(allLogs.length > 500 ? allLogs.slice(-500) : allLogs);
+    res.json(allLogs.length > 500 ? allLogs.slice(0, 500) : allLogs);
   });
 
   router.delete('/bot/logs', (req: AuthenticatedRequest, res: Response) => {

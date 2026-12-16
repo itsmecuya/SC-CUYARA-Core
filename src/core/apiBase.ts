@@ -449,6 +449,38 @@ export function getLocalEmbeddedUnavailableError(): Error {
   );
 }
 
+export function isLoopbackHostname(rawHostname: string): boolean {
+  const host = String(rawHostname ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+export function isLoopbackHttpOrWsUrl(rawUrl: string | null | undefined): boolean {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed || trimmed.startsWith('//')) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.protocol !== 'http:' &&
+    parsed.protocol !== 'https:' &&
+    parsed.protocol !== 'ws:' &&
+    parsed.protocol !== 'wss:'
+  ) {
+    return false;
+  }
+  // Reject URL authority manipulation such as http://127.0.0.1@evil.com or userinfo injection
+  if (parsed.username || parsed.password || trimmed.split(/[/?#]/, 3)[2]?.includes('@')) {
+    return false;
+  }
+  return isLoopbackHostname(parsed.hostname);
+}
+
 export function normalizeBackendUrl(raw: string): string {
   const trimmed = String(raw ?? '').trim().replace(/\/+$/, '');
   if (!trimmed) return '';
@@ -457,6 +489,9 @@ export function normalizeBackendUrl(raw: string): string {
     parsed = new URL(trimmed);
   } catch {
     throw new Error('URL server tidak valid. Contoh: https://bot.domainanda.com');
+  }
+  if (parsed.username || parsed.password || trimmed.split(/[/?#]/, 3)[2]?.includes('@')) {
+    throw new Error('URL server tidak boleh menyertakan kredensial (@).');
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error('URL server harus menggunakan protokol https:// atau http://.');
@@ -555,11 +590,55 @@ export function setBackendBaseUrl(rawUrl: string): string {
   return normalized;
 }
 
-export function getApiUrl(pathOrUrl: string): string {
-  if (/^https?:\/\//i.test(pathOrUrl)) {
-    return pathOrUrl;
+function resolveCurrentBrowserOrigin(): string {
+  if (typeof window === 'undefined' || !window.location) return '';
+  if (window.location.origin && window.location.origin !== 'null') {
+    return window.location.origin;
   }
-  const normalizedPath = pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`;
+  if (window.location.protocol && window.location.host) {
+    return `${window.location.protocol}//${window.location.host}`;
+  }
+  if (window.location.href) {
+    try {
+      return new URL(window.location.href).origin;
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+export function shouldAttachLocalTokenForTarget(targetUrlOrPath?: string): boolean {
+  if (isRemoteRelayUrlPath() || isLanBrowserOrigin()) {
+    return false;
+  }
+  const rawTarget = String(targetUrlOrPath ?? '').trim();
+  if (rawTarget) {
+    // Block protocol-relative //evil.com and explicit external URLs
+    if (rawTarget.startsWith('//')) {
+      return false;
+    }
+    if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(rawTarget)) {
+      return isLoopbackHttpOrWsUrl(rawTarget);
+    }
+  }
+  const base = getBackendBaseUrl();
+  if (base) {
+    return isLoopbackHttpOrWsUrl(base);
+  }
+  const browserOrigin = resolveCurrentBrowserOrigin();
+  return isLoopbackHttpOrWsUrl(browserOrigin);
+}
+
+export function getApiUrl(pathOrUrl: string): string {
+  const trimmed = String(pathOrUrl ?? '').trim();
+  if (trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
   const base = getBackendBaseUrl();
   if (!base) {
     const remotePrefix = getRemoteBasePathPrefix();
@@ -577,38 +656,48 @@ export function getApiUrl(pathOrUrl: string): string {
 
 export function getWsUrl(pathAndQuery: string): string {
   captureDashboardTokenFromUrlOnce();
-  const lt = getLocalAuthToken();
-  let finalPath = pathAndQuery.startsWith('/') ? pathAndQuery : `/${pathAndQuery}`;
-  if (lt && !/[?&]lt=/.test(finalPath)) {
-    finalPath += `${finalPath.includes('?') ? '&' : '?'}lt=${encodeURIComponent(lt)}`;
-  }
-  if (inMemoryDashboardToken && !/[?&]dt=/.test(finalPath)) {
-    finalPath += `${finalPath.includes('?') ? '&' : '?'}dt=${encodeURIComponent(inMemoryDashboardToken)}`;
-  }
-  if (inMemoryRemoteToken && !/[?&]rt=/.test(finalPath)) {
-    finalPath += `${finalPath.includes('?') ? '&' : '?'}rt=${encodeURIComponent(inMemoryRemoteToken)}`;
-  }
-  if (inMemoryOwnerToken && !/[?&]ot=/.test(finalPath)) {
-    finalPath += `${finalPath.includes('?') ? '&' : '?'}ot=${encodeURIComponent(inMemoryOwnerToken)}`;
-  }
-
   const base = getBackendBaseUrl();
+  const remotePrefix = !base ? getRemoteBasePathPrefix() : '';
+
+  let targetOriginUrl = '';
+  let resolvedPath = pathAndQuery.startsWith('/') ? pathAndQuery : `/${pathAndQuery}`;
   if (base) {
     const u = new URL(base);
     const wsProto = u.protocol === 'https:' ? 'wss:' : 'ws:';
     const basePath = u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '');
-    return `${wsProto}//${u.host}${basePath}${finalPath}`;
+    targetOriginUrl = `${wsProto}//${u.host}${basePath}`;
+  } else if (typeof window !== 'undefined') {
+    if (
+      remotePrefix &&
+      resolvedPath !== remotePrefix &&
+      !resolvedPath.startsWith(`${remotePrefix}/`)
+    ) {
+      resolvedPath = `${remotePrefix}${resolvedPath}`;
+    }
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    targetOriginUrl = `${protocol}//${window.location.host}`;
   }
-  if (typeof window === 'undefined') {
-    return finalPath;
+
+  const lt =
+    targetOriginUrl && shouldAttachLocalTokenForTarget(targetOriginUrl)
+      ? getLocalAuthToken()
+      : !targetOriginUrl && shouldAttachLocalTokenForTarget()
+        ? getLocalAuthToken()
+        : '';
+  if (lt && !/[?&]lt=/.test(resolvedPath)) {
+    resolvedPath += `${resolvedPath.includes('?') ? '&' : '?'}lt=${encodeURIComponent(lt)}`;
   }
-  const remotePrefix = getRemoteBasePathPrefix();
-  const prefixedPath =
-    remotePrefix && finalPath !== remotePrefix && !finalPath.startsWith(`${remotePrefix}/`)
-      ? `${remotePrefix}${finalPath}`
-      : finalPath;
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}${prefixedPath}`;
+  if (inMemoryDashboardToken && !/[?&]dt=/.test(resolvedPath)) {
+    resolvedPath += `${resolvedPath.includes('?') ? '&' : '?'}dt=${encodeURIComponent(inMemoryDashboardToken)}`;
+  }
+  if (inMemoryRemoteToken && !/[?&]rt=/.test(resolvedPath)) {
+    resolvedPath += `${resolvedPath.includes('?') ? '&' : '?'}rt=${encodeURIComponent(inMemoryRemoteToken)}`;
+  }
+  if (inMemoryOwnerToken && !/[?&]ot=/.test(resolvedPath)) {
+    resolvedPath += `${resolvedPath.includes('?') ? '&' : '?'}ot=${encodeURIComponent(inMemoryOwnerToken)}`;
+  }
+
+  return targetOriginUrl ? `${targetOriginUrl}${resolvedPath}` : resolvedPath;
 }
 
 export function getSessionToken(): string | null {
@@ -700,15 +789,35 @@ export function isLanBrowserOrigin(): boolean {
   );
 }
 
-export function getAuthHeaders(): Record<string, string> {
+export function getAuthHeaders(targetUrlOrPath?: string): Record<string, string> {
   captureDashboardTokenFromUrlOnce();
   const headers: Record<string, string> = {};
+  const rawTarget = String(targetUrlOrPath ?? '').trim();
+  const isCrossOriginExternalTarget =
+    rawTarget.startsWith('//') ||
+    (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(rawTarget) &&
+      (() => {
+        try {
+          const parsed = new URL(rawTarget);
+          const expectedBase = getBackendBaseUrl() || resolveCurrentBrowserOrigin();
+          return !expectedBase || parsed.origin !== new URL(expectedBase).origin;
+        } catch {
+          return true;
+        }
+      })());
+
+  if (isCrossOriginExternalTarget) {
+    return headers;
+  }
+
   if (inMemorySessionToken) {
     headers.Authorization = `Bearer ${inMemorySessionToken}`;
   }
-  const localToken = getLocalAuthToken();
-  if (localToken) {
-    headers['x-cuyara-local-token'] = localToken;
+  if (shouldAttachLocalTokenForTarget(targetUrlOrPath)) {
+    const localToken = getLocalAuthToken();
+    if (localToken) {
+      headers['x-cuyara-local-token'] = localToken;
+    }
   }
   if (inMemoryDashboardToken) {
     headers['x-cuyara-dashboard-token'] = inMemoryDashboardToken;
@@ -848,7 +957,26 @@ export function buildAuthenticatedMediaUrl(
   pathOrUrl: string,
   options?: { download?: boolean; botId?: string }
 ): string {
-  let out = pathOrUrl;
+  const resolvedBaseUrl = getApiUrl(pathOrUrl);
+  const trimmedOrig = String(pathOrUrl ?? '').trim();
+  const isExternalNonLoopbackOverride =
+    trimmedOrig.startsWith('//') ||
+    (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmedOrig) &&
+      (() => {
+        try {
+          const parsed = new URL(trimmedOrig);
+          const expectedBase = getBackendBaseUrl() || resolveCurrentBrowserOrigin();
+          return !expectedBase || parsed.origin !== new URL(expectedBase).origin;
+        } catch {
+          return true;
+        }
+      })());
+
+  if (isExternalNonLoopbackOverride) {
+    return resolvedBaseUrl;
+  }
+
+  let out = resolvedBaseUrl;
   const params: string[] = [];
   if (options?.download && !/[?&]download=1\b/.test(out)) {
     params.push('download=1');
@@ -860,9 +988,11 @@ export function buildAuthenticatedMediaUrl(
   if (mt && !/[?&]mt=/.test(out)) {
     params.push(`mt=${encodeURIComponent(mt)}`);
   }
-  const lt = getLocalAuthToken();
-  if (lt && !/[?&]lt=/.test(out)) {
-    params.push(`lt=${encodeURIComponent(lt)}`);
+  if (shouldAttachLocalTokenForTarget(out)) {
+    const lt = getLocalAuthToken();
+    if (lt && !/[?&]lt=/.test(out)) {
+      params.push(`lt=${encodeURIComponent(lt)}`);
+    }
   }
   const dt = getDashboardToken();
   if (dt && !/[?&]dt=/.test(out)) {
@@ -879,7 +1009,7 @@ export function buildAuthenticatedMediaUrl(
   if (params.length > 0) {
     out += (out.includes('?') ? '&' : '?') + params.join('&');
   }
-  return getApiUrl(out);
+  return out;
 }
 
 export async function probeBackendHealth(

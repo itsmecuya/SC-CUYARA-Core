@@ -9,7 +9,13 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
-import { getApiUrl, getAuthHeaders } from '../core/apiBase';
+import {
+  buildAuthenticatedMediaUrl,
+  ensureMediaTicket,
+  getApiUrl,
+  getAuthHeaders,
+  onMediaTicketChange,
+} from '../core/apiBase';
 
 interface AssetConfigItem {
   key: string;
@@ -48,11 +54,21 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [brokenPreviewKeys, setBrokenPreviewKeys] = useState<Record<string, boolean>>({});
+  const [, setMediaTicketVersion] = useState(0);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  useEffect(() => {
+    const unsub = onMediaTicketChange(() => {
+      setMediaTicketVersion((v) => v + 1);
+      setBrokenPreviewKeys({});
+    });
+    return unsub;
+  }, []);
 
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
     try {
+      await ensureMediaTicket().catch(() => '');
       const resp = await fetch(getApiUrl('/api/bot/assets'), {
         headers: getAuthHeaders(),
       });
@@ -398,7 +414,9 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
             const previewSrc = isSafeHttpsPreviewUrl(item.url)
               ? item.url
               : item.hasLocalFallback
-                ? getApiUrl(`/api/bot/assets/${encodeURIComponent(item.key)}/local`)
+                ? buildAuthenticatedMediaUrl(
+                    `/api/bot/assets/${encodeURIComponent(item.key)}/local`
+                  )
                 : '';
             const showPreview = Boolean(previewSrc) && !brokenPreviewKeys[item.key];
             const statusTone =

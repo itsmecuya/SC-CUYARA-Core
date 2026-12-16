@@ -420,15 +420,32 @@ export class PluginManager {
     let mediaKind = input.mediaKind ?? existing?.mediaKind ?? null;
 
     if (input.mediaBase64) {
-      const buf = Buffer.from(input.mediaBase64, 'base64');
-      if (buf.length > 0) {
-        const cleanFile = (mediaFileName || `sched_${taskId}.bin`).replace(/[^a-zA-Z0-9._-]/g, '_');
-        const rel = `${taskId}_${cleanFile}`;
-        const abs = resolveSafeSubpath(this.scheduledMediaDir, rel);
-        fs.writeFileSync(abs, buf);
-        mediaRelativePath = rel;
-        mediaFileName = cleanFile;
+      const MAX_SCHEDULED_MEDIA_BYTES = 10 * 1024 * 1024;
+      const stripped = String(input.mediaBase64)
+        .trim()
+        .replace(/^data:[^;]+;base64,/i, '')
+        .replace(/\s+/g, '');
+      if (!stripped || stripped.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(stripped)) {
+        throw new Error('Lampiran media terjadwal bukan Base64 yang valid.');
       }
+      const paddingLen = stripped.endsWith('==') ? 2 : stripped.endsWith('=') ? 1 : 0;
+      const estimatedBytes = Math.floor((stripped.length * 3) / 4) - paddingLen;
+      if (estimatedBytes > MAX_SCHEDULED_MEDIA_BYTES) {
+        throw new Error('Ukuran lampiran media terjadwal melebihi batas maksimal 10 MB.');
+      }
+      const buf = Buffer.from(stripped, 'base64');
+      if (buf.length === 0) {
+        throw new Error('Lampiran media terjadwal tidak valid atau kosong.');
+      }
+      if (buf.length > MAX_SCHEDULED_MEDIA_BYTES) {
+        throw new Error('Ukuran lampiran media terjadwal melebihi batas maksimal 10 MB.');
+      }
+      const cleanFile = (mediaFileName || `sched_${taskId}.bin`).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const rel = `${taskId}_${cleanFile}`;
+      const abs = resolveSafeSubpath(this.scheduledMediaDir, rel);
+      fs.writeFileSync(abs, buf);
+      mediaRelativePath = rel;
+      mediaFileName = cleanFile;
     }
 
     const scheduleKind =
