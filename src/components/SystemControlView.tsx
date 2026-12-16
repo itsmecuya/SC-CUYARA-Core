@@ -53,6 +53,7 @@ import {
   Download,
   FolderLock,
   GitCommitHorizontal,
+  Image as ImageIcon,
   LifeBuoy,
   RefreshCw,
   Settings,
@@ -66,6 +67,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { BotLogEntry } from '../core/autoReadStoryTypes';
+import { AssetImageSettingsPanel } from './AssetImageSettingsPanel';
 
 export type SystemControlTab =
   | 'monitor'
@@ -74,6 +76,7 @@ export type SystemControlTab =
   | 'analytics'
   | 'migration'
   | 'settings'
+  | 'assets'
   | 'security'
   | 'webhooks';
 
@@ -468,6 +471,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     { id: 'recovery', label: isId ? 'Pemulihan' : 'Recovery', icon: LifeBuoy },
     { id: 'migration', label: isId ? 'Migrasi' : 'Migration', icon: FolderLock },
     { id: 'settings', label: isId ? 'Setelan' : 'Settings', icon: Settings },
+    { id: 'assets', label: isId ? 'Aset Gambar' : 'Assets', icon: ImageIcon },
     { id: 'analytics', label: isId ? 'Analitik' : 'Analytics', icon: BarChart3 },
     { id: 'security', label: isId ? 'Keamanan' : 'Security', icon: ShieldCheck },
     { id: 'webhooks', label: 'Webhooks', icon: Webhook },
@@ -1991,6 +1995,9 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* TAB: ASSETS */}
+      {!isMock && currentTab === 'assets' && <AssetImageSettingsPanel isId={isId} />}
 
       {/* TAB: WEBHOOKS */}
       {!isMock && currentTab === 'webhooks' && (

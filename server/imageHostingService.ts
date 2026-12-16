@@ -1446,7 +1446,7 @@ export class ImageHostingService {
     try {
       const normalized = this.allowLoopbackForTests
         ? String(rawUrl ?? '').trim()
-        : validateSafeExternalUrl(rawUrl);
+        : await validateSafeExternalUrl(rawUrl);
       parsed = new URL(normalized);
       if (!this.allowLoopbackForTests && isUnsafePrivateLiteralHostname(parsed.hostname)) {
         return {
@@ -1477,7 +1477,7 @@ export class ImageHostingService {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), Math.max(1500, Math.min(15_000, timeoutMs)));
       try {
-        const resp = await this.fetchFn(parsed.toString(), {
+        const resp = await this.fetchImpl(parsed.toString(), {
           method,
           signal: controller.signal,
           headers:

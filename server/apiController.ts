@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
+import { isValidAssetConfigKey } from './assetConfigManager.ts';
 import { REGISTERED_COMMANDS } from './commandHandler.ts';
 import { resolveSafeSubpath } from './configManager.ts';
 import { ImageHostingError } from './imageHostingService.ts';
@@ -7341,6 +7342,106 @@ export function createBotApiRouter(
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Type', file.mimeType);
     res.sendFile(file.absPath);
+  });
+
+  // --- Centralized Image & Thumbnail Asset URL Management ---
+  router.get('/bot/assets', (req: AuthenticatedRequest, res: Response) => {
+    const mgr = resolveRuntime(req).getAssetConfigManager();
+    res.json(mgr.getSnapshot());
+  });
+
+  router.put('/bot/assets/:key', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const key = String(req.params.key ?? '').trim();
+      if (!isValidAssetConfigKey(key)) {
+        res.status(400).json({ error: 'Kunci aset gambar tidak dikenali.' });
+        return;
+      }
+      const url = typeof req.body?.url === 'string' ? req.body.url : '';
+      const mgr = resolveRuntime(req).getAssetConfigManager();
+      const snapshot = await mgr.updateAssetUrl(key, url);
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui URL aset gambar.');
+    }
+  });
+
+  router.post('/bot/assets/:key/test', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const key = String(req.params.key ?? '').trim();
+      if (!isValidAssetConfigKey(key)) {
+        res.status(400).json({ error: 'Kunci aset gambar tidak dikenali.' });
+        return;
+      }
+      const candidateUrl = typeof req.body?.url === 'string' ? req.body.url : undefined;
+      const mgr = resolveRuntime(req).getAssetConfigManager();
+      const result = await mgr.testAssetUrl(key, candidateUrl);
+      res.json({ result, snapshot: mgr.getSnapshot() });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal menguji URL aset gambar.');
+    }
+  });
+
+  router.delete('/bot/assets/:key', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const key = String(req.params.key ?? '').trim();
+      if (!isValidAssetConfigKey(key)) {
+        res.status(400).json({ error: 'Kunci aset gambar tidak dikenali.' });
+        return;
+      }
+      const mgr = resolveRuntime(req).getAssetConfigManager();
+      const snapshot = await mgr.updateAssetUrl(key, '');
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mereset URL aset gambar.');
+    }
+  });
+
+  router.post('/bot/assets/:key/upload', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const key = String(req.params.key ?? '').trim();
+      if (!isValidAssetConfigKey(key)) {
+        res.status(400).json({ error: 'Kunci aset gambar tidak dikenali.' });
+        return;
+      }
+      const rawBase64 = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+      if (!rawBase64) {
+        res.status(400).json({ error: 'Data gambar base64 wajib diisi.' });
+        return;
+      }
+      const stripped = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+      const buf = Buffer.from(stripped, 'base64');
+      if (buf.length === 0 || buf.length > 5 * 1024 * 1024) {
+        res.status(400).json({ error: 'Ukuran gambar harus di antara 1 byte hingga 5 MB.' });
+        return;
+      }
+      const fileName =
+        typeof req.body?.fileName === 'string' && req.body.fileName.trim()
+          ? req.body.fileName.trim().slice(0, 80)
+          : `${key.toLowerCase()}.jpg`;
+      const mimeType =
+        typeof req.body?.mimeType === 'string' && req.body.mimeType.startsWith('image/')
+          ? req.body.mimeType.trim().slice(0, 64)
+          : 'image/jpeg';
+      const mgr = resolveRuntime(req).getAssetConfigManager();
+      const out = await mgr.uploadAndBindAsset({
+        key,
+        buffer: buf,
+        fileName,
+        mimeType,
+      });
+      res.json({
+        upload: {
+          hostedUrl: out.upload.hostedUrl,
+          providerLabel: out.upload.providerLabel,
+          deduplicated: out.upload.deduplicated,
+          uploadStatus: out.upload.uploadStatus,
+        },
+        snapshot: out.snapshot,
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal mengunggah gambar ke image hosting.');
+    }
   });
 
   router.put('/bot/payments/dynamic-qris', async (req: AuthenticatedRequest, res: Response) => {

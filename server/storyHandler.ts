@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pino from 'pino';
 import {
+  areJidsSameUser,
   downloadMediaMessage,
   extractMessageContent,
   getContentType,

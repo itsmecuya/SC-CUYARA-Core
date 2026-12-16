@@ -141,6 +141,14 @@ export function isValidAssetConfigKey(raw: string): raw is AssetConfigKey {
   return VALID_KEYS.has(raw as AssetConfigKey);
 }
 
+async function assertHttpsAssetUrl(rawUrl: string): Promise<string> {
+  const parsed = await validateSafeExternalUrl(rawUrl, 'URL aset gambar');
+  if (parsed.protocol !== 'https:') {
+    throw new Error('URL aset gambar wajib menggunakan protokol HTTPS.');
+  }
+  return parsed.toString();
+}
+
 export class AssetConfigManager {
   private readonly sharedRootDir: string;
   private readonly configFilePath: string;
@@ -250,7 +258,7 @@ export class AssetConfigManager {
     const resolved = this.resolveConfiguredUrl(key);
     if (resolved.url) {
       try {
-        const safeUrl = validateSafeExternalUrl(resolved.url);
+        const safeUrl = await assertHttpsAssetUrl(resolved.url);
         const controller = new AbortController();
         const timeoutMs = Math.max(1500, Math.min(12_000, options?.timeoutMs ?? 6_000));
         const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -327,13 +335,13 @@ export class AssetConfigManager {
     };
   }
 
-  updateAssetUrl(key: AssetConfigKey, rawUrl: string): AssetConfigSnapshot {
+  async updateAssetUrl(key: AssetConfigKey, rawUrl: string): Promise<AssetConfigSnapshot> {
     const trimmed = String(rawUrl ?? '').trim();
     if (!trimmed) {
       delete this.state.urls[key];
       delete this.state.checks[key];
     } else {
-      const safe = validateSafeExternalUrl(trimmed);
+      const safe = await assertHttpsAssetUrl(trimmed);
       this.state.urls[key] = safe;
       this.state.checks[key] = {
         status: 'UNKNOWN',
@@ -395,7 +403,7 @@ export class AssetConfigManager {
 
     let safeUrl: string;
     try {
-      safeUrl = validateSafeExternalUrl(rawTarget);
+      safeUrl = await assertHttpsAssetUrl(rawTarget);
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'URL tidak valid atau melanggar keamanan SSRF.';
       this.state.checks[key] = {
@@ -470,12 +478,9 @@ export class AssetConfigManager {
     if (!this.imageHostingService) {
       throw new Error('ImageHostingService (cdn.zass.in) tidak tersedia pada runtime ini.');
     }
-    const upload = await this.imageHostingService.uploadBuffer({
-      buffer: params.buffer,
+    const upload = await this.imageHostingService.uploadImage(params.buffer, {
       fileName: params.fileName || `${params.key.toLowerCase()}.jpg`,
       mimeType: params.mimeType,
-      source: 'DASHBOARD',
-      caption: params.key,
     });
     const probe = await this.imageHostingService.verifyHostedUrlAccessible(upload.hostedUrl);
     this.state.urls[params.key] = upload.hostedUrl;

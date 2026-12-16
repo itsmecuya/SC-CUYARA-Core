@@ -336,6 +336,10 @@ export class QrPdfPlugin {
     this.enforceDiskEviction();
   }
 
+  getHostingService(): ImageHostingService {
+    return this.hostingService;
+  }
+
   getHostingSettings(): ImageHostingPublicSettings {
     return this.hostingService.getPublicSettings();
   }

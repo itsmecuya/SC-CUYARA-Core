@@ -593,10 +593,14 @@ test('R2-4. Download & forward retries recover without duplicate audio captions 
     };
     await handler.handleStatusMessage(harness.sock, failedStoryMsg);
     assert.equal(sendAttempt, 3);
-    assert.equal(handler.hasPendingOrHandledStory('ST_NO_POISON'), false);
+    // Transient forward failure must NOT poison seenStatusIds as already_sent; it is safely queued in deferredStories for automatic retry.
+    const skipAfterExhaust = handler.shouldSkipOrBlockIncomingStory('ST_NO_POISON');
+    assert.equal(skipAfterExhaust.reason, 'already_deferred');
+    assert.equal(handler.getDeferredStoriesCount() >= 1, true);
 
-    // Recover socket -> re-running ST_NO_POISON succeeds!
+    // Recover socket -> clearing deferred queue and re-delivering ST_NO_POISON succeeds cleanly once!
     failMode = 'TRANSIENT_DL';
+    handler.cancelDeferredStories('Test manual retry after socket recovery');
     const beforeRecover = sentPayloads.length;
     await handler.handleStatusMessage(harness.sock, failedStoryMsg);
     assert.equal(sentPayloads.length, beforeRecover + 1);

@@ -18,6 +18,7 @@ import pino from 'pino';
 import dns from 'node:dns';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AssetConfigManager } from './assetConfigManager.ts';
 import { AuthSessionManager } from './authManager.ts';
 import { AutomationEngine } from './automationEngine.ts';
 import {
@@ -649,6 +650,7 @@ export class WhatsAppBotRuntime {
   private readonly systemMonitor: SystemMonitorService;
   private readonly mediaEngine: MediaEngine;
   private readonly qrPdfPlugin: QrPdfPlugin;
+  private readonly assetConfigManager: AssetConfigManager;
   private readonly automationEngine: AutomationEngine;
   private readonly commandHandler: CommandHandler;
   private readonly secretCrypto: SecretCrypto;
@@ -1080,6 +1082,11 @@ export class WhatsAppBotRuntime {
       rememberSentId,
       secretCrypto: this.secretCrypto,
     });
+    this.assetConfigManager = new AssetConfigManager({
+      sharedRootDir: options?.sharedRootDir || this.storageRootDir,
+      logger: this.logger,
+      imageHostingService: this.qrPdfPlugin.getHostingService(),
+    });
 
     this.automationEngine = new AutomationEngine(this.storageRootDir, this.configManager, this.logger, {
       patchStats,
@@ -1298,6 +1305,7 @@ export class WhatsAppBotRuntime {
       },
       getLanDashboardController: () => this.lanDashboardGetter?.() ?? null,
       getOwnerSecurityManager: () => this.ownerSecurityGetter?.() ?? null,
+      getAssetConfigManager: () => this.assetConfigManager,
       onConfigUpdated: () => {
         this.recomputePowerThermalPolicy('config_command');
         this.emitStatusUpdate();
@@ -2742,6 +2750,10 @@ export class WhatsAppBotRuntime {
 
   getPaymentManager(): PaymentManager {
     return this.paymentManager;
+  }
+
+  getAssetConfigManager(): AssetConfigManager {
+    return this.assetConfigManager;
   }
 
   getStudentWorkspace(): StudentWorkspaceManager {
