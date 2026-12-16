@@ -122,9 +122,29 @@ export async function startCuyaraServer(options?: {
   let lanBoundPort = 0;
 
   const allowedOrigins = parseAllowedOrigins();
+  const isOriginAllowed = (origin: string, hostHeader: string | undefined): boolean => {
+    if (!origin) return false;
+    const sameOriginHttp = hostHeader ? `http://${hostHeader}` : '';
+    const sameOriginHttps = hostHeader ? `https://${hostHeader}` : '';
+    const isLoopbackOrigin = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin);
+    return (
+      origin === sameOriginHttp ||
+      origin === sameOriginHttps ||
+      allowedOrigins.has(origin) ||
+      ((!isProd || isAndroidLocal) && isLoopbackOrigin)
+    );
+  };
+  const hasProxyForwardHeaders = (headers: http.IncomingHttpHeaders): boolean =>
+    Boolean(
+      headers['x-forwarded-for'] ||
+        headers.forwarded ||
+        headers['x-real-ip'] ||
+        headers['x-forwarded-host']
+    );
+
   app.use((req, res, next) => {
     const isLanReq = Boolean((req as unknown as { __cuyaraIsLanServer?: boolean }).__cuyaraIsLanServer);
-    if (isLanReq && !isPrivateLanIp(req.socket?.remoteAddress)) {
+    if (isLanReq && (!isPrivateLanIp(req.socket?.remoteAddress) || hasProxyForwardHeaders(req.headers))) {
       res.status(403).json({
         error: 'Akses Local Web Dashboard ditolak: hanya diizinkan dari jaringan Wi-Fi/LAN lokal.',
       });
@@ -135,17 +155,7 @@ export async function startCuyaraServer(options?: {
     res.setHeader('Referrer-Policy', 'no-referrer');
 
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
-    const hostHeader = req.get('host');
-    const sameOriginHttp = hostHeader ? `http://${hostHeader}` : '';
-    const sameOriginHttps = hostHeader ? `https://${hostHeader}` : '';
-    const isLoopbackOrigin = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin);
-
-    const originAllowed =
-      Boolean(origin) &&
-      (origin === sameOriginHttp ||
-        origin === sameOriginHttps ||
-        allowedOrigins.has(origin) ||
-        ((!isProd || isAndroidLocal) && isLoopbackOrigin));
+    const originAllowed = isOriginAllowed(origin, req.get('host'));
 
     if (originAllowed) {
       res.setHeader('Access-Control-Allow-Origin', origin);
@@ -681,7 +691,15 @@ export async function startCuyaraServer(options?: {
   );
 
   handleWsUpgrade = (request, socket, head, fromLanServer) => {
-    if (fromLanServer && !isPrivateLanIp(request.socket?.remoteAddress)) {
+    if (fromLanServer && (!isPrivateLanIp(request.socket?.remoteAddress) || hasProxyForwardHeaders(request.headers))) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const wsOrigin = typeof request.headers.origin === 'string' ? request.headers.origin.trim() : '';
+    const wsHost = typeof request.headers.host === 'string' ? request.headers.host.trim() : undefined;
+    if (wsOrigin && !isOriginAllowed(wsOrigin, wsHost)) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;

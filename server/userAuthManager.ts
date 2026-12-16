@@ -52,6 +52,7 @@ export interface SessionTokenClaims {
 
 export interface ScopedTicketClaims {
   uid: string;
+  sid?: string;
   botId?: string;
   purpose: 'ws' | 'media';
   iat: number;
@@ -96,6 +97,7 @@ export class UserAuthManager {
   private readonly usersFilePath: string;
   private readonly policyFilePath: string;
   private readonly secretKeyPath: string;
+  private readonly revokedSidsPath: string;
   private readonly signingSecret: Buffer;
   private readonly revokedSids = new Map<string, number>();
   private users: StoredUserRecord[] = [];
@@ -107,9 +109,11 @@ export class UserAuthManager {
     this.usersFilePath = resolveSafeSubpath(this.storageRootDir, 'users.json');
     this.policyFilePath = resolveSafeSubpath(this.storageRootDir, 'auth-policy.json');
     this.secretKeyPath = resolveSafeSubpath(this.storageRootDir, '.cuyara_session.key');
+    this.revokedSidsPath = resolveSafeSubpath(this.storageRootDir, 'revoked-sessions.json');
     this.signingSecret = this.resolveSigningSecret();
     this.policy = this.loadPolicy();
     this.users = this.loadUsers();
+    this.loadRevokedSids();
   }
 
   private resolveSigningSecret(): Buffer {
@@ -192,6 +196,43 @@ export class UserAuthManager {
   private saveUsers(): void {
     const payload: UsersFile = { version: 1, users: this.users };
     this.writeJsonAtomic(this.usersFilePath, payload);
+  }
+
+  private loadRevokedSids(): void {
+    if (!fs.existsSync(this.revokedSidsPath)) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.revokedSidsPath, 'utf8')) as {
+        revoked?: Array<[string, number]>;
+      };
+      const now = Date.now();
+      if (Array.isArray(parsed?.revoked)) {
+        for (const item of parsed.revoked) {
+          if (
+            Array.isArray(item) &&
+            typeof item[0] === 'string' &&
+            typeof item[1] === 'number' &&
+            item[1] >= now
+          ) {
+            this.revokedSids.set(item[0], item[1]);
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt revocation store
+    }
+  }
+
+  private saveRevokedSids(): void {
+    const now = Date.now();
+    for (const [sid, exp] of this.revokedSids.entries()) {
+      if (exp < now) this.revokedSids.delete(sid);
+    }
+    try {
+      const entries = Array.from(this.revokedSids.entries()).slice(-2000);
+      this.writeJsonAtomic(this.revokedSidsPath, { version: 1, revoked: entries });
+    } catch {
+      // Non-fatal
+    }
   }
 
   private toPublicUser(rec: StoredUserRecord): PublicUserAccount {
@@ -548,7 +589,9 @@ export class UserAuthManager {
     return this.signPayload('cuy1', claims);
   }
 
-  verifySessionToken(token: string | undefined | null): PublicUserAccount | null {
+  verifySessionTokenWithMeta(
+    token: string | undefined | null
+  ): { user: PublicUserAccount; sid: string } | null {
     if (!token) return null;
     const claims = this.verifySignedPayload<SessionTokenClaims>(token, 'cuy1');
     if (!claims || !claims.uid || !claims.sid) return null;
@@ -559,7 +602,11 @@ export class UserAuthManager {
     const user = this.users.find((u) => u.id === claims.uid);
     if (!user || user.disabled) return null;
     if (claims.iat < user.passwordChangedAtMs - 1000) return null;
-    return this.toPublicUser(user);
+    return { user: this.toPublicUser(user), sid: claims.sid };
+  }
+
+  verifySessionToken(token: string | undefined | null): PublicUserAccount | null {
+    return this.verifySessionTokenWithMeta(token)?.user ?? null;
   }
 
   revokeSessionToken(token: string | undefined | null): void {
@@ -567,17 +614,13 @@ export class UserAuthManager {
     const claims = this.verifySignedPayload<SessionTokenClaims>(token, 'cuy1');
     if (claims?.sid) {
       this.revokedSids.set(claims.sid, claims.exp || Date.now() + DEFAULT_TOKEN_TTL_MS);
-    }
-    if (this.revokedSids.size > 1000) {
-      const now = Date.now();
-      for (const [sid, exp] of this.revokedSids.entries()) {
-        if (exp < now) this.revokedSids.delete(sid);
-      }
+      this.saveRevokedSids();
     }
   }
 
   createScopedTicket(params: {
     uid: string;
+    sid?: string;
     botId?: string;
     purpose: 'ws' | 'media';
     ttlMs?: number;
@@ -586,6 +629,7 @@ export class UserAuthManager {
     const ttlMs = Math.max(15_000, Math.min(10 * 60_000, params.ttlMs ?? 5 * 60_000));
     const claims: ScopedTicketClaims = {
       uid: params.uid,
+      ...(params.sid ? { sid: params.sid } : {}),
       botId: params.botId,
       purpose: params.purpose,
       iat: now,
@@ -603,8 +647,10 @@ export class UserAuthManager {
     if (!claims || claims.purpose !== expectedPurpose || !claims.uid) return null;
     const now = Date.now();
     if (typeof claims.exp !== 'number' || now > claims.exp) return null;
+    if (claims.sid && this.revokedSids.has(claims.sid)) return null;
     const user = this.users.find((u) => u.id === claims.uid);
     if (!user || user.disabled) return null;
+    if (typeof claims.iat !== 'number' || claims.iat < user.passwordChangedAtMs - 1000) return null;
     return { user: this.toPublicUser(user), botId: claims.botId };
   }
 }

@@ -15,6 +15,7 @@ import {
   computeCanonicalPluginDigest,
   computePluginPackageDigest,
   CUYARA_CORE_VERSION,
+  listPluginHelperCodeFiles,
   parseStaticManifestObjectLiteral,
   PluginTrustStore,
 } from './pluginTrust.ts';
@@ -1557,18 +1558,15 @@ export class OpenPluginHost {
     const sourceCode = fs.readFileSync(entryAbs, 'utf8');
     const validation = await validatePluginSourceCode(sourceCode, { allowLegacyCjs: true });
     if (item.sourceType === 'DIRECTORY') {
-      const libDir = path.join(pluginDir, 'lib');
-      if (fs.existsSync(libDir) && fs.statSync(libDir).isDirectory()) {
-        const libFiles = fs
-          .readdirSync(libDir, { withFileTypes: true })
-          .filter((d) => d.isFile() && /\.(?:js|mjs|cjs)$/i.test(d.name));
-        for (const lf of libFiles) {
-          const libSrc = fs.readFileSync(path.join(libDir, lf.name), 'utf8');
-          for (const rule of DISALLOWED_PLUGIN_PATTERNS) {
-            if (rule.pattern.test(libSrc)) {
-              validation.errors.push(`lib/${lf.name}: ${rule.reason}`);
-              validation.valid = false;
-            }
+      const entryRel = entryName.replace(/\\/g, '/').replace(/^\.\//, '');
+      const helperFiles = listPluginHelperCodeFiles(pluginDir, new Set([entryRel]));
+      for (const rel of helperFiles) {
+        const libAbs = resolveSafeSubpath(pluginDir, rel);
+        const libSrc = fs.readFileSync(libAbs, 'utf8');
+        for (const rule of DISALLOWED_PLUGIN_PATTERNS) {
+          if (rule.pattern.test(libSrc)) {
+            validation.errors.push(`${rel}: ${rule.reason}`);
+            validation.valid = false;
           }
         }
       }

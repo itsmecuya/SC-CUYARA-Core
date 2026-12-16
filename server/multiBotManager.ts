@@ -622,6 +622,27 @@ export class MultiBotManager {
     return rec;
   }
 
+  hasRuntime(botId: string): boolean {
+    const clean = String(botId ?? '').trim();
+    if (!clean) return false;
+    return this.runtimes.has(clean);
+  }
+
+  hasExistingTenant(userId: string): boolean {
+    const cleanUid = String(userId ?? '').replace(/[^a-zA-Z0-9_-]/g, '_');
+    if (!cleanUid) return false;
+    if (cleanUid === 'admin') return true;
+    if (this.tenantScopes.has(cleanUid)) return true;
+    if (this.userAuthManager.getUserById(cleanUid)) return true;
+    try {
+      const usersRoot = resolveSafeSubpath(this.storageRootDir, 'users');
+      const tenantRoot = resolveSafeSubpath(usersRoot, cleanUid);
+      return fs.existsSync(tenantRoot);
+    } catch {
+      return false;
+    }
+  }
+
   getRuntime(botId?: string): WhatsAppBotRuntime {
     const requested = (botId || this.activeBotId || 'default').trim();
     const target = this.runtimes.get(requested) ?? this.runtimes.get('default');

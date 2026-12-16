@@ -744,11 +744,15 @@ export class BusinessStoreEngine {
   getStaffMemberByUsername(username: string, storeId?: string): BusinessStaffMember | null {
     const clean = String(username ?? '').trim().toLowerCase();
     if (!clean) return null;
-    const targetStoreId = storeId || this.state.activeStoreId;
+    const explicitStoreId = String(storeId ?? '').trim();
+    const targetStoreId = explicitStoreId || this.state.activeStoreId;
     const exact = this.state.staff.find(
       (s) => s.storeId === targetStoreId && s.username && s.username.trim().toLowerCase() === clean
     );
     if (exact) return { ...exact };
+    if (explicitStoreId) {
+      return null;
+    }
     const anyStore = this.state.staff.find(
       (s) => s.username && s.username.trim().toLowerCase() === clean
     );

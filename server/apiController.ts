@@ -74,12 +74,31 @@ import { PairingCodeInProgressError, type WhatsAppBotRuntime } from './whatsappR
 
 interface AuthenticatedRequest extends Request {
   authUser?: PublicUserAccount;
+  authSessionSid?: string;
   scopedTicketBotId?: string;
   isLanClient?: boolean;
   lanDashboardToken?: PublicLanDashboardToken;
   ownerSessionValid?: boolean;
   ownerReauthValid?: boolean;
   verifiedLocalLoopback?: boolean;
+}
+
+function hasUntrustedProxyForwardHeaders(req: Request): boolean {
+  return Boolean(
+    req.headers['x-forwarded-for'] ||
+      req.headers.forwarded ||
+      req.headers['x-real-ip'] ||
+      req.headers['x-forwarded-host']
+  );
+}
+
+function isDirectHostLoopback(req: AuthenticatedRequest): boolean {
+  return (
+    !req.isLanClient &&
+    !hasUntrustedProxyForwardHeaders(req) &&
+    isLoopbackIp(req.socket?.remoteAddress) &&
+    isLoopbackIp(req.ip || req.socket?.remoteAddress)
+  );
 }
 
 function isSensitiveOwnerRoute(method: string, pathName: string, isLanClient = false): boolean {
@@ -321,7 +340,7 @@ function resolveBusinessContext(
     serverMaxRole = lanMaxRole;
   } else if (userMaxRole) {
     serverMaxRole = userMaxRole;
-  } else if (req.verifiedLocalLoopback || (!req.isLanClient && isLoopbackIp(req.socket?.remoteAddress))) {
+  } else if (req.verifiedLocalLoopback || isDirectHostLoopback(req)) {
     serverMaxRole = 'OWNER';
   } else {
     serverMaxRole = 'AUDITOR';
@@ -330,7 +349,7 @@ function resolveBusinessContext(
   const actor =
     req.authUser?.username ||
     (req.lanDashboardToken ? `lan:${req.lanDashboardToken.label}` : '') ||
-    (req.verifiedLocalLoopback || (!req.isLanClient && isLoopbackIp(req.socket?.remoteAddress))
+    (req.verifiedLocalLoopback || isDirectHostLoopback(req)
       ? 'local-owner'
       : 'remote-client');
 
@@ -677,7 +696,7 @@ export function createBotApiRouter(
     if (fromLanServer) {
       const isPairingClaimRoute = req.method === 'POST' && req.path === '/dashboard/lan/pairings/claim';
       if (isPairingClaimRoute) {
-        if (!isPrivateLanIp(req.socket?.remoteAddress)) {
+        if (!isPrivateLanIp(req.socket?.remoteAddress) || hasUntrustedProxyForwardHeaders(req)) {
           res.status(403).json({
             error: 'Klaim pairing hanya diizinkan dari jaringan LAN privat.',
             code: 'LAN_PRIVATE_ONLY',
@@ -758,7 +777,7 @@ export function createBotApiRouter(
       });
       return;
     }
-    if (isLoopbackIp(req.socket?.remoteAddress) && headerToken && timingSafeStringEqual(headerToken, expectedLocalToken)) {
+    if (isDirectHostLoopback(req) && headerToken && timingSafeStringEqual(headerToken, expectedLocalToken)) {
       req.verifiedLocalLoopback = true;
     }
     next();
@@ -801,9 +820,11 @@ export function createBotApiRouter(
       (req.method === 'POST' && req.path === '/security/owner/recover') ||
       (req.method === 'POST' && req.path === '/dashboard/lan/pairings/claim') ||
       (req.method === 'POST' && req.path === '/bot/payments/webhook') ||
-      (req.method === 'POST' && req.path === '/bots/network-recovered') ||
-      (req.method === 'POST' && req.path === '/bots/network-state') ||
-      (req.method === 'POST' && req.path === '/bot/ops/device-health/report');
+      (isDirectHostLoopback(req) &&
+        req.method === 'POST' &&
+        (req.path === '/bots/network-recovered' ||
+          req.path === '/bots/network-state' ||
+          req.path === '/bot/ops/device-health/report'));
 
     // Enforce Local Owner Lock on both host device and LAN clients when Owner PIN is configured
     if (ownerSecurity.isConfigured() && !isOwnerPublicRoute) {
@@ -933,9 +954,10 @@ export function createBotApiRouter(
   router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const bearer = extractBearerToken(req);
     if (bearer && userAuth) {
-      const verified = userAuth.verifySessionToken(bearer);
+      const verified = userAuth.verifySessionTokenWithMeta(bearer);
       if (verified) {
-        req.authUser = verified;
+        req.authUser = verified.user;
+        req.authSessionSid = verified.sid;
       }
     }
 
@@ -960,6 +982,7 @@ export function createBotApiRouter(
 
     const isVerifiedLocalSystemCall =
       Boolean(req.verifiedLocalLoopback) &&
+      isDirectHostLoopback(req) &&
       req.method === 'POST' &&
       (req.path === '/bots/network-recovered' ||
         req.path === '/bots/network-state' ||
@@ -968,6 +991,7 @@ export function createBotApiRouter(
     const isLanPairingClaim =
       Boolean(req.isLanClient) &&
       isPrivateLanIp(req.socket?.remoteAddress) &&
+      !hasUntrustedProxyForwardHeaders(req) &&
       req.method === 'POST' &&
       req.path === '/dashboard/lan/pairings/claim';
 
@@ -1296,7 +1320,7 @@ export function createBotApiRouter(
       return;
     }
     if (!checkAuthRateLimit(req, res)) return;
-    const isHostLoopback = !req.isLanClient && isLoopbackIp(req.socket?.remoteAddress);
+    const isHostLoopback = isDirectHostLoopback(req);
     if (!isHostLoopback) {
       res.status(403).json({
         error:
@@ -1469,7 +1493,7 @@ export function createBotApiRouter(
       return;
     }
     if (!checkAuthRateLimit(req, res)) return;
-    if (!isPrivateLanIp(req.socket?.remoteAddress)) {
+    if (!isPrivateLanIp(req.socket?.remoteAddress) || hasUntrustedProxyForwardHeaders(req)) {
       res.status(403).json({
         error: 'Klaim pairing hanya diizinkan dari jaringan LAN lokal.',
         code: 'LAN_PRIVATE_ONLY',
@@ -1682,7 +1706,7 @@ export function createBotApiRouter(
       return;
     }
     if (!checkAuthRateLimit(req, res)) return;
-    const isHostLoopback = !req.isLanClient && isLoopbackIp(req.socket?.remoteAddress);
+    const isHostLoopback = isDirectHostLoopback(req);
     if (!isHostLoopback) {
       res.status(403).json({
         error:
@@ -1820,6 +1844,7 @@ export function createBotApiRouter(
       }
       const ticket = userAuth.createScopedTicket({
         uid: req.authUser.id,
+        sid: req.authSessionSid,
         botId: botId || undefined,
         purpose: 'ws',
         ttlMs: 2 * 60_000,
@@ -1847,6 +1872,7 @@ export function createBotApiRouter(
       }
       const ticket = userAuth.createScopedTicket({
         uid: req.authUser.id,
+        sid: req.authSessionSid,
         botId: botId || undefined,
         purpose: 'media',
         ttlMs: 10 * 60_000,
@@ -6346,10 +6372,18 @@ export function createBotApiRouter(
       let notifyRt: WhatsAppBotRuntime | null = getDefaultRuntime();
       if (manager) {
         if (botId) {
+          if (!manager.hasRuntime(botId)) {
+            res.status(404).json({ error: 'Target bot webhook tidak ditemukan.' });
+            return;
+          }
           const rt = manager.getRuntime(botId);
           payMgr = rt.getPaymentManager();
           notifyRt = rt;
         } else if (userId) {
+          if (!manager.hasExistingTenant(userId)) {
+            res.status(404).json({ error: 'Target tenant webhook tidak ditemukan.' });
+            return;
+          }
           payMgr = manager.getTenantScope(userId).paymentManager;
           notifyRt = null;
         }

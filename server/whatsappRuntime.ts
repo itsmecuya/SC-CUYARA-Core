@@ -7236,6 +7236,17 @@ export class WhatsAppBotRuntime {
       }
 
       if (parsed.name === 'save' || parsed.name === 'simpan') {
+        if (!access.isOwner) {
+          if (remoteJid) {
+            const sent = await sock.sendMessage(
+              remoteJid,
+              { text: '⚠️ Perintah #save/#simpan hanya diizinkan untuk Owner bot.' },
+              { quoted: msg }
+            );
+            this.commandHandler.rememberBotSentId(sent?.key?.id);
+          }
+          return;
+        }
         try {
           const saved = await this.personalVault.saveFromWhatsAppMessage({
             sock,

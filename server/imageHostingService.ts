@@ -1286,11 +1286,19 @@ export class ImageHostingService {
 
           const resp = await this.fetchImpl(targetUrl, {
             method: 'POST',
+            redirect: 'manual',
             body: form,
             headers,
             signal: controller.signal,
           });
           clearTimeout(timer);
+          if (resp.status >= 300 && resp.status < 400) {
+            throw new ImageHostingError(
+              'PROVIDER_REJECTED',
+              `Redirect HTTP (${resp.status}) dari provider image hosting ditolak demi keamanan.`,
+              resp.status
+            );
+          }
 
           const rawBody = await resp.text().catch(() => '');
 

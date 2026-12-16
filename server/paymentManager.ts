@@ -712,6 +712,7 @@ export class PaymentManager {
       const safeEndpoint = await validateSafeWebhookUrl(this.state.dynamicCustomEndpointUrl);
       const res = await fetch(safeEndpoint, {
         method: 'POST',
+        redirect: 'manual',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${serverKey}`,
@@ -727,6 +728,9 @@ export class PaymentManager {
         }),
         signal: AbortSignal.timeout(15_000),
       });
+      if (res.status >= 300 && res.status < 400) {
+        throw new Error(`Custom QRIS endpoint mengembalikan redirect HTTP ${res.status} yang ditolak.`);
+      }
       const json = (await res.json()) as {
         referenceId?: string;
         qrString?: string;
@@ -752,12 +756,39 @@ export class PaymentManager {
         errorCorrectionLevel: 'M',
       });
     } else if (qrImageUrl) {
-      const safeQrUrl = await validateSafeWebhookUrl(qrImageUrl);
-      const imgRes = await fetch(safeQrUrl, { signal: AbortSignal.timeout(10_000) });
+      let currentUrl = await validateSafeWebhookUrl(qrImageUrl);
+      let imgRes: Response | null = null;
+      for (let hops = 0; hops < 3; hops += 1) {
+        const resAttempt = await fetch(currentUrl, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (resAttempt.status >= 300 && resAttempt.status < 400) {
+          const loc = resAttempt.headers.get('location');
+          if (!loc) {
+            throw new Error(`Redirect gambar QRIS tanpa location (${resAttempt.status}).`);
+          }
+          currentUrl = await validateSafeWebhookUrl(new URL(loc, currentUrl).toString());
+          continue;
+        }
+        imgRes = resAttempt;
+        break;
+      }
+      if (!imgRes) {
+        throw new Error('Terlalu banyak redirect saat mengunduh gambar QRIS.');
+      }
       if (!imgRes.ok) {
         throw new Error(`Gagal mengunduh gambar QRIS dari gateway (HTTP ${imgRes.status}).`);
       }
+      const declaredLen = Number(imgRes.headers.get('content-length') || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) {
+        throw new Error('Ukuran gambar QRIS dari gateway melebihi batas 10 MB.');
+      }
       qrImageBuffer = Buffer.from(await imgRes.arrayBuffer());
+      if (qrImageBuffer.length > 10 * 1024 * 1024) {
+        throw new Error('Ukuran gambar QRIS dari gateway melebihi batas 10 MB.');
+      }
     } else {
       throw new Error('Gateway Dynamic QRIS tidak mengembalikan qr_string maupun qrImageUrl.');
     }

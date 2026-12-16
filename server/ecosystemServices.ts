@@ -1063,10 +1063,14 @@ export class WebhookManager {
         }
         const res = await fetch(safeUrl, {
           method: 'POST',
+          redirect: 'manual',
           headers,
           body: JSON.stringify({ event: eventName, timestampMs: Date.now(), payload }),
           signal: AbortSignal.timeout(6000),
         });
+        if (res.status >= 300 && res.status < 400) {
+          throw new Error(`HTTP redirect (${res.status}) pada webhook ditolak oleh proteksi SSRF.`);
+        }
         ep.lastStatusCode = res.status;
         ep.lastTriggeredAtMs = Date.now();
         ep.lastError = res.ok ? null : `HTTP ${res.status}`;

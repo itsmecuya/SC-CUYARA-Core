@@ -22,3 +22,11 @@
    - Optional `#DASBOR` LAN access operates over plaintext HTTP/WS on verified private LAN subnets (`isPrivateLanIp()`). Do not expose `#DASBOR` via router port forwarding; off-LAN access requires an encrypted loopback-terminated tunnel such as Tailscale Serve configured outside the app.
 5. **Android 14–16 `dataSync` Limit, `440` Replacement, TCP Printer LAN Policy, Zass CDN & Unmapped `@lid`**:
    - Unchanged design behaviors: Android 15+ 6h `dataSync` quota fallback notification; manual Reconnect pause on WhatsApp `440 connectionReplaced`; strict RFC1918/ULA + DNS-pinned TCP thermal printer policy; external `cdn.zass.in` availability fallback (`qr_preserved_media/`); `Tidak tersedia` display when Baileys lacks a PN mapping for `@lid`.
+
+## 3. Comprehensive Security Audit Open Blockers (`CORE-COMPREHENSIVE-SECURITY-AUDIT-01`)
+1. **Missing `BridgeShimInjector` Class (`CRITICAL` Build Defect — `F-09`)**:
+   - `android/app/src/main/java/com/cuyara/core/MainActivity.kt` (`lines 37, 233`) and `BotWebViewClient.kt` (`line 18`) reference `com.cuyara.core.webview.BridgeShimInjector`, which does not exist in `android/app/src/main/java/`. Must be restored or cleaned up before Gradle APK compilation.
+2. **Release APK Minification Disabled & Android Host Hardening (`F-11`, `F-17`)**:
+   - `android/app/build.gradle.kts:193` currently sets `isMinifyEnabled = false`; `BotWebViewClient` lacks `shouldOverrideUrlLoading` allowlisting; `BackgroundReliabilityManager.setBackendUrl` accepts non-TLS `http://`; and `AppUpdateManager.kt:319` skips SHA-256 comparison if `expectedSha256.length != 64`.
+3. **Non-Android Auth Default, Outbound DNS Rebinding Window & CI Lockfile (`F-12`, `F-13`, `F-15`, `F-16`, `F-18`)**:
+   - Outside Android local runtime, default boot (`0.0.0.0:3000` with `0` users and `CUYARA_REQUIRE_AUTH` unset) leaves auth unenforced until first admin bootstrap; `validateSafeExternalUrl` checks DNS prior to Node `fetch()` without IP-pinned sockets (unlike `businessPrinterEngine.ts`); `.github/workflows/ci-build.yml` falls back to `npm install` when `package-lock.json` is absent. See `project-docs/audits/CORE_COMPREHENSIVE_SECURITY_AUDIT_REPORT.md` for full evidence.

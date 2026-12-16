@@ -618,6 +618,7 @@ export class AiSettingsManager {
     }
     const res = await fetch(safeEndpoint, {
       method: 'POST',
+      redirect: 'manual',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
@@ -625,6 +626,11 @@ export class AiSettingsManager {
       body: JSON.stringify(requestPayload),
       signal: AbortSignal.timeout(20_000),
     });
+    if (res.status >= 300 && res.status < 400) {
+      const msg = `Provider ${providerId} mengembalikan redirect HTTP ${res.status} yang ditolak demi keamanan.`;
+      this.setHealth(providerId, 'unavailable', msg);
+      throw Object.assign(new Error(msg), { geminiStatus: 'unavailable' });
+    }
 
     if (!res.ok) {
       const bodyText = sanitizeGeminiSecretText(await res.text().catch(() => ''), apiKey);

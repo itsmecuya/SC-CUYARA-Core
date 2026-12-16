@@ -59,6 +59,30 @@ export function buildExternalPluginManifest(input: {
   };
 }
 
+export function listPluginHelperCodeFiles(
+  pluginDir: string,
+  excludeRelPaths: Set<string> = new Set()
+): string[] {
+  const results: string[] = [];
+  const walk = (dir: string, relPrefix: string) => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const d of entries) {
+      if (d.name === 'node_modules' || d.name === 'data' || d.name.startsWith('.')) continue;
+      const rel = relPrefix ? `${relPrefix}/${d.name}` : d.name;
+      const abs = path.join(dir, d.name);
+      if (d.isDirectory()) {
+        walk(abs, rel);
+      } else if (d.isFile() && /\.(?:js|mjs|cjs)$/i.test(d.name) && !excludeRelPaths.has(rel)) {
+        results.push(rel);
+      }
+    }
+  };
+  if (fs.existsSync(pluginDir) && fs.statSync(pluginDir).isDirectory()) {
+    walk(pluginDir, '');
+  }
+  return results;
+}
+
 export function computePluginPackageDigest(params: {
   sourceType: 'DIRECTORY' | 'SINGLE_FILE';
   pluginDir: string;
@@ -76,22 +100,20 @@ export function computePluginPackageDigest(params: {
     }
 
     const files: Array<[string, string]> = [];
+    const included = new Set<string>();
     const manifestAbs = path.join(params.pluginDir, 'manifest.json');
     if (fs.existsSync(manifestAbs) && fs.statSync(manifestAbs).isFile()) {
       files.push(['manifest.json', fs.readFileSync(manifestAbs, 'utf8')]);
+      included.add('manifest.json');
     }
     const entryRel = params.entryFileName.replace(/\\/g, '/').replace(/^\.\//, '');
     files.push([entryRel, fs.readFileSync(entryAbs, 'utf8')]);
+    included.add(entryRel);
 
-    const libDir = path.join(params.pluginDir, 'lib');
-    if (fs.existsSync(libDir) && fs.statSync(libDir).isDirectory()) {
-      const libEntries = fs
-        .readdirSync(libDir, { withFileTypes: true })
-        .filter((d) => d.isFile() && /\.(?:js|mjs|cjs)$/i.test(d.name))
-        .sort((a, b) => a.name.localeCompare(b.name));
-      for (const lf of libEntries) {
-        files.push([`lib/${lf.name}`, fs.readFileSync(path.join(libDir, lf.name), 'utf8')]);
-      }
+    const extraHelpers = listPluginHelperCodeFiles(params.pluginDir, included);
+    for (const rel of extraHelpers) {
+      const abs = resolveSafeSubpath(params.pluginDir, rel);
+      files.push([rel, fs.readFileSync(abs, 'utf8')]);
     }
     return computeCanonicalPluginDigest(files);
   } catch {
