@@ -29,6 +29,7 @@ import {
   resolveOwnerPrivateChatJid,
   unwrapMessageContainers,
 } from './messageMonitor.ts';
+import { prepareMediaDownloadTempEnvironment } from './tempDirectoryManager.ts';
 import {
   extractEventTimestampMs,
   formatIndonesianDateTime,
@@ -1348,6 +1349,7 @@ export class StoryAndMediaHandler {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
+        prepareMediaDownloadTempEnvironment('story-media-download');
         const buffer = this.callbacks.downloadMediaFn
           ? await this.callbacks.downloadMediaFn(msg, sock)
           : await downloadMediaMessage(

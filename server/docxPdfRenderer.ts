@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
@@ -27,6 +26,7 @@ import {
   isMediaBinaryAvailable,
   runMediaCommand,
 } from './nativeCommandRunner.ts';
+import { withTempWorkspace } from './tempDirectoryManager.ts';
 
 export interface DocxRenderOptions {
   title?: string;
@@ -4180,27 +4180,35 @@ export async function renderDocxToPdfBuffer(
           } else if (isJpg) {
             embeddedImages.set(mediaPath, await pdfDoc.embedJpg(buf));
           } else {
-            const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-docx-img-'));
-            try {
-              const ext = path.extname(mediaPath) || '.img';
-              const inPath = path.join(tmpDir, `in${ext}`);
-              const outPath = path.join(tmpDir, 'out.png');
-              fs.writeFileSync(inPath, buf);
-              let ok = await convertImageViaHost({
-                inputPath: inPath,
-                outputPath: outPath,
-                format: 'png',
-              });
-              if (!ok && isMediaBinaryAvailable('ffmpeg')) {
-                await runMediaCommand('ffmpeg', ['-y', '-i', inPath, '-frames:v', '1', outPath], {
-                  timeoutMs: 10_000,
+            await withTempWorkspace(
+              { feature: 'docx-image-convert', prefix: 'cuyara-docx-img-' },
+              async ({ path: tmpDir }) => {
+                const ext = path.extname(mediaPath) || '.img';
+                const inPath = path.join(tmpDir, `in${ext}`);
+                const outPath = path.join(tmpDir, 'out.png');
+                fs.writeFileSync(inPath, buf);
+                let ok = await convertImageViaHost({
+                  inputPath: inPath,
+                  outputPath: outPath,
+                  format: 'png',
                 });
-                ok = fs.existsSync(outPath);
-              }
-              if (ok && fs.existsSync(outPath)) {
-                const converted = fs.readFileSync(outPath);
-                if (converted.length > 8) {
-                  embeddedImages.set(mediaPath, await pdfDoc.embedPng(converted));
+                if (!ok && isMediaBinaryAvailable('ffmpeg')) {
+                  await runMediaCommand('ffmpeg', ['-y', '-i', inPath, '-frames:v', '1', outPath], {
+                    timeoutMs: 10_000,
+                  });
+                  ok = fs.existsSync(outPath);
+                }
+                if (ok && fs.existsSync(outPath)) {
+                  const converted = fs.readFileSync(outPath);
+                  if (converted.length > 8) {
+                    embeddedImages.set(mediaPath, await pdfDoc.embedPng(converted));
+                  } else {
+                    recordUnsupported(
+                      parseCtx,
+                      `image-format:${ext.toLowerCase()}`,
+                      `Format gambar tersemat tidak didukung di PDF: ${path.basename(mediaPath)}`
+                    );
+                  }
                 } else {
                   recordUnsupported(
                     parseCtx,
@@ -4208,16 +4216,8 @@ export async function renderDocxToPdfBuffer(
                     `Format gambar tersemat tidak didukung di PDF: ${path.basename(mediaPath)}`
                   );
                 }
-              } else {
-                recordUnsupported(
-                  parseCtx,
-                  `image-format:${ext.toLowerCase()}`,
-                  `Format gambar tersemat tidak didukung di PDF: ${path.basename(mediaPath)}`
-                );
               }
-            } finally {
-              fs.rmSync(tmpDir, { recursive: true, force: true });
-            }
+            );
           }
         } catch (err) {
           recordWarningOnce(

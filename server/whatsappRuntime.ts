@@ -165,6 +165,7 @@ import { StickerPlugin } from './stickerPlugin.ts';
 import { StoreManager } from './storeManager.ts';
 import { StudentWorkspaceManager } from './studentWorkspaceManager.ts';
 import { StoryAndMediaHandler, StoryPriorityQueue } from './storyHandler.ts';
+import { ensureTempRoot } from './tempDirectoryManager.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
   AnalyticsSnapshot,
@@ -942,6 +943,17 @@ export class WhatsAppBotRuntime {
     this.backupManager = new BackupManager(this.storageRootDir);
     this.securityAudit = new SecurityAuditManager(this.storageRootDir);
     this.systemMonitor = new SystemMonitorService(this.storageRootDir);
+    try {
+      ensureTempRoot({ feature: 'whatsapp-runtime-init' });
+    } catch (tempErr) {
+      this.logger.push(
+        'WARN',
+        'SYSTEM',
+        `Inisialisasi direktori temp media menemui peringatan: ${
+          tempErr instanceof Error ? tempErr.message : 'unknown'
+        }`
+      );
+    }
     this.mediaEngine = new MediaEngine(this.storageRootDir);
     this.pluginStoreManager = options?.sharedPluginStore ?? new PluginStoreManager();
     this.storeManager =

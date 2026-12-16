@@ -15,6 +15,7 @@ import {
   extractMessageSummary,
   unwrapMessageContainers,
 } from './messageMonitor.ts';
+import { prepareMediaDownloadTempEnvironment } from './tempDirectoryManager.ts';
 import { extractEventTimestampMs, formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
   PersonalVaultContactInfo,
@@ -552,6 +553,7 @@ export class PersonalVaultManager {
         message: targetMessageContent,
       };
       try {
+        prepareMediaDownloadTempEnvironment('vault-media-download');
         const buf = params.downloadMediaFn
           ? await params.downloadMediaFn(syntheticMsg, sock)
           : await downloadMediaMessage(

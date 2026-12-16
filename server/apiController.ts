@@ -15,6 +15,13 @@ import {
   type LanDashboardController,
   type PublicLanDashboardToken,
 } from './localSecurityManager.ts';
+import {
+  maskClientIpHint,
+  normalizeRemoteMode,
+  normalizeRemoteScope,
+  type RemoteControlManager,
+} from './remoteControlManager.ts';
+import type { RemoteTunnelClient } from './remoteTunnelClient.ts';
 import { SecretCryptoUnavailableError } from './secretCrypto.ts';
 import type { PublicUserAccount, UserRole } from './userAuthManager.ts';
 import { VISUAL_WORKFLOW_TEMPLATES } from './groupIntelligenceEngine.ts';
@@ -68,6 +75,8 @@ import type {
   StoreProductStatus,
   StoreProductVariant,
   StoreProfile,
+  SystemOpsSummarySnapshot,
+  TrustedRemoteDeviceInfo,
   WhatsAppPrivacySettings,
 } from './types.ts';
 import { PairingCodeInProgressError, type WhatsAppBotRuntime } from './whatsappRuntime.ts';
@@ -78,6 +87,10 @@ interface AuthenticatedRequest extends Request {
   scopedTicketBotId?: string;
   isLanClient?: boolean;
   lanDashboardToken?: PublicLanDashboardToken;
+  isRemoteClient?: boolean;
+  remoteDevice?: TrustedRemoteDeviceInfo;
+  remoteTransport?: 'REMOTE_TUNNEL' | 'REMOTE_DIRECT';
+  remoteClientIpHint?: string;
   ownerSessionValid?: boolean;
   ownerReauthValid?: boolean;
   verifiedLocalLoopback?: boolean;
@@ -95,13 +108,19 @@ function hasUntrustedProxyForwardHeaders(req: Request): boolean {
 function isDirectHostLoopback(req: AuthenticatedRequest): boolean {
   return (
     !req.isLanClient &&
+    !req.isRemoteClient &&
     !hasUntrustedProxyForwardHeaders(req) &&
     isLoopbackIp(req.socket?.remoteAddress) &&
     isLoopbackIp(req.ip || req.socket?.remoteAddress)
   );
 }
 
-function isSensitiveOwnerRoute(method: string, pathName: string, isLanClient = false): boolean {
+function isSensitiveOwnerRoute(
+  method: string,
+  pathName: string,
+  isLanClient = false,
+  isRemoteClient = false
+): boolean {
   const m = method.toUpperCase();
   if (m === 'DELETE' && (pathName === '/bot/session' || /^\/bots\/[^/]+\/session$/.test(pathName))) return true;
   if (m === 'DELETE' && /^\/bots\/[^/]+$/.test(pathName)) return true;
@@ -160,6 +179,15 @@ function isSensitiveOwnerRoute(method: string, pathName: string, isLanClient = f
     (m === 'POST' || m === 'DELETE' || (isLanClient && m === 'GET')) &&
     pathName.startsWith('/dashboard/lan/') &&
     pathName !== '/dashboard/lan/pairings/claim'
+  ) {
+    return true;
+  }
+  if (
+    (m === 'POST' || m === 'DELETE' || ((isLanClient || isRemoteClient) && m === 'GET')) &&
+    pathName.startsWith('/remote/') &&
+    pathName !== '/remote/pairings/claim' &&
+    pathName !== '/remote/health' &&
+    pathName !== '/remote/auth/rotate'
   ) {
     return true;
   }
@@ -332,12 +360,31 @@ function resolveBusinessContext(
     }
   }
 
+  let remoteMaxRole: BusinessRole | null = null;
+  if (req.remoteDevice) {
+    const scope = normalizeRemoteScope(req.remoteDevice.scope);
+    if (scope === 'VIEW_ONLY') {
+      remoteMaxRole = 'AUDITOR';
+    } else if (scope === 'OPERATOR') {
+      remoteMaxRole = 'MANAGER';
+    } else {
+      remoteMaxRole = req.ownerSessionValid && req.ownerReauthValid ? 'OWNER' : 'ADMIN';
+    }
+  }
+
   let serverMaxRole: BusinessRole = 'AUDITOR';
-  if (userMaxRole && lanMaxRole) {
+  const transportCap =
+    lanMaxRole && remoteMaxRole
+      ? BUSINESS_ROLE_RANK[lanMaxRole] <= BUSINESS_ROLE_RANK[remoteMaxRole]
+        ? lanMaxRole
+        : remoteMaxRole
+      : lanMaxRole || remoteMaxRole;
+
+  if (userMaxRole && transportCap) {
     serverMaxRole =
-      BUSINESS_ROLE_RANK[userMaxRole] <= BUSINESS_ROLE_RANK[lanMaxRole] ? userMaxRole : lanMaxRole;
-  } else if (lanMaxRole) {
-    serverMaxRole = lanMaxRole;
+      BUSINESS_ROLE_RANK[userMaxRole] <= BUSINESS_ROLE_RANK[transportCap] ? userMaxRole : transportCap;
+  } else if (transportCap) {
+    serverMaxRole = transportCap;
   } else if (userMaxRole) {
     serverMaxRole = userMaxRole;
   } else if (req.verifiedLocalLoopback || isDirectHostLoopback(req)) {
@@ -348,6 +395,7 @@ function resolveBusinessContext(
 
   const actor =
     req.authUser?.username ||
+    (req.remoteDevice ? `remote:${req.remoteDevice.deviceName}` : '') ||
     (req.lanDashboardToken ? `lan:${req.lanDashboardToken.label}` : '') ||
     (req.verifiedLocalLoopback || isDirectHostLoopback(req)
       ? 'local-owner'
@@ -569,11 +617,16 @@ export function createBotApiRouter(
   runtimeOrManager: WhatsAppBotRuntime | MultiBotManager,
   options?: {
     lanDashboard?: LanDashboardController;
+    remoteControl?: RemoteControlManager;
+    remoteTunnelClient?: RemoteTunnelClient;
+    internalRemoteTunnelSecret?: string;
     getLifecycleStatus?: () => ApiServerLifecycleInfo;
     onSessionInvalidated?: (hint?: {
       ownerToken?: string;
       userToken?: string;
       userId?: string;
+      remoteDeviceId?: string;
+      remoteTokenVersion?: number;
       reason?: string;
     }) => void;
   }
@@ -599,6 +652,9 @@ export function createBotApiRouter(
   const userAuth = manager ? manager.getUserAuthManager() : null;
   const ownerSecurity = manager ? manager.getLocalOwnerSecurity() : null;
   const lanDashboard = options?.lanDashboard ?? manager?.getLanDashboardController() ?? null;
+  const remoteControl = options?.remoteControl ?? null;
+  const remoteTunnelClient = options?.remoteTunnelClient ?? null;
+  const internalRemoteTunnelSecret = String(options?.internalRemoteTunnelSecret ?? '').trim();
   const runtimeIntelligence = manager?.getRuntimeIntelligence() ?? null;
 
   router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -644,7 +700,7 @@ export function createBotApiRouter(
     return true;
   };
 
-  // Local Android loopback token + LAN #DASBOR token guard
+  // Local Android loopback token, LAN #DASBOR token, and Cross-Network Remote token guard
   router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const fromLanServer = Boolean(
       (req as unknown as { __cuyaraIsLanServer?: boolean }).__cuyaraIsLanServer
@@ -667,7 +723,57 @@ export function createBotApiRouter(
       req.isLanClient = true;
     }
 
-    if (req.method === 'GET' && req.path === '/health') {
+    const tunnelHeader =
+      typeof req.headers['x-cuyara-remote-tunnel-internal'] === 'string'
+        ? req.headers['x-cuyara-remote-tunnel-internal'].trim()
+        : '';
+    const isVerifiedTunneledRequest = Boolean(
+      internalRemoteTunnelSecret &&
+        tunnelHeader &&
+        isLoopbackIp(req.socket?.remoteAddress) &&
+        timingSafeStringEqual(tunnelHeader, internalRemoteTunnelSecret)
+    );
+    const remoteTokenHeader =
+      typeof req.headers['x-cuyara-remote-token'] === 'string'
+        ? req.headers['x-cuyara-remote-token'].trim()
+        : '';
+    const remoteTokenQuery = typeof req.query.rt === 'string' ? req.query.rt.trim() : '';
+    const remoteTokenCandidate = remoteTokenHeader || remoteTokenQuery;
+    const rawRemoteIp = isVerifiedTunneledRequest
+      ? String(req.headers['x-cuyara-remote-client-ip'] ?? 'relay-client').slice(0, 80)
+      : String(req.socket?.remoteAddress ?? 'remote');
+    req.remoteClientIpHint = maskClientIpHint(rawRemoteIp);
+
+    const isNonLoopbackDirectMainPort =
+      !fromLanServer &&
+      !isVerifiedTunneledRequest &&
+      !req.lanDashboardToken &&
+      !isLoopbackIp(req.socket?.remoteAddress);
+
+    if (isVerifiedTunneledRequest || remoteTokenCandidate || isNonLoopbackDirectMainPort) {
+      if (isVerifiedTunneledRequest) {
+        req.isRemoteClient = true;
+        req.remoteTransport = 'REMOTE_TUNNEL';
+      } else if (!fromLanServer && !req.lanDashboardToken) {
+        req.isRemoteClient = true;
+        req.remoteTransport = 'REMOTE_DIRECT';
+      }
+
+      if (remoteTokenCandidate && remoteControl) {
+        const verifiedRemote = remoteControl.verifyRemoteToken(remoteTokenCandidate, {
+          clientIp: rawRemoteIp,
+          transport: req.remoteTransport ?? 'REMOTE_DIRECT',
+          userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+        });
+        if (verifiedRemote) {
+          req.remoteDevice = verifiedRemote;
+          req.isRemoteClient = true;
+          req.remoteTransport = req.remoteTransport ?? 'REMOTE_DIRECT';
+        }
+      }
+    }
+
+    if (req.method === 'GET' && (req.path === '/health' || req.path === '/remote/health')) {
       next();
       return;
     }
@@ -759,6 +865,76 @@ export function createBotApiRouter(
       return;
     }
 
+    if (req.isRemoteClient) {
+      const isRemoteClaimRoute = req.method === 'POST' && req.path === '/remote/pairings/claim';
+      const remoteCfg = remoteControl?.getPublicRelayConfig();
+      if (!remoteControl || !remoteCfg?.enabled) {
+        res.status(403).json({
+          error: 'Akses Remote Control internet sedang dinonaktifkan oleh Owner pada HP host.',
+          code: 'REMOTE_DISABLED',
+        });
+        return;
+      }
+
+      if (isRemoteClaimRoute) {
+        if (!checkAuthRateLimit(req, res)) {
+          return;
+        }
+        next();
+        return;
+      }
+
+      if (!req.remoteDevice) {
+        res.status(401).json({
+          error: 'Token perangkat remote tidak valid, kedaluwarsa, atau telah dicabut.',
+          code: remoteTokenCandidate ? 'REMOTE_TOKEN_INVALID' : 'REMOTE_TOKEN_REQUIRED',
+        });
+        return;
+      }
+
+      const rateKey = `remote:${req.remoteDevice.deviceId}:${req.remoteClientIpHint || 'remote'}`;
+      if (!remoteControl.checkRateLimit(rateKey, 120, 60_000)) {
+        remoteControl.recordAudit({
+          deviceId: req.remoteDevice.deviceId,
+          deviceName: req.remoteDevice.deviceName,
+          scope: req.remoteDevice.scope,
+          transport: req.remoteTransport ?? 'REMOTE_DIRECT',
+          clientIpHint: req.remoteClientIpHint || 'remote',
+          method: req.method,
+          path: req.path,
+          allowed: false,
+          statusCode: 429,
+          detail: 'Rate limit remote internet (120 req/menit) terlampaui',
+        });
+        res.status(429).json({
+          error: 'Batas laju permintaan remote terlampaui. Tunggu beberapa saat.',
+          code: 'REMOTE_RATE_LIMITED',
+        });
+        return;
+      }
+
+      res.on('finish', () => {
+        const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
+        if (isMutation || res.statusCode >= 400) {
+          remoteControl.recordAudit({
+            deviceId: req.remoteDevice?.deviceId ?? 'unknown',
+            deviceName: req.remoteDevice?.deviceName ?? 'Remote Client',
+            scope: req.remoteDevice?.scope ?? 'VIEW_ONLY',
+            transport: req.remoteTransport ?? 'REMOTE_DIRECT',
+            clientIpHint: req.remoteClientIpHint || 'remote',
+            method: req.method,
+            path: req.path,
+            allowed: res.statusCode < 400,
+            statusCode: res.statusCode,
+            detail: isMutation ? 'Perintah remote internet' : 'Request remote diblokir/error',
+          });
+        }
+      });
+
+      next();
+      return;
+    }
+
     const expectedLocalToken = String(process.env.CUYARA_LOCAL_RPC_TOKEN ?? '').trim();
     if (!expectedLocalToken || req.lanDashboardToken) {
       next();
@@ -804,7 +980,7 @@ export function createBotApiRouter(
     req.ownerReauthValid = ownerSecurity.verifyReauth(reauthHeader).valid;
 
     const isOwnerPublicRoute =
-      (req.method === 'GET' && req.path === '/health') ||
+      (req.method === 'GET' && (req.path === '/health' || req.path === '/remote/health')) ||
       (req.method === 'GET' && req.path === '/auth/status') ||
       (req.method === 'POST' && req.path === '/auth/login') ||
       (req.method === 'POST' && req.path === '/auth/login-pin') ||
@@ -819,6 +995,7 @@ export function createBotApiRouter(
       (req.method === 'POST' && req.path === '/security/owner/reauth') ||
       (req.method === 'POST' && req.path === '/security/owner/recover') ||
       (req.method === 'POST' && req.path === '/dashboard/lan/pairings/claim') ||
+      (req.method === 'POST' && req.path === '/remote/pairings/claim') ||
       (req.method === 'POST' && req.path === '/bot/payments/webhook') ||
       (isDirectHostLoopback(req) &&
         req.method === 'POST' &&
@@ -826,7 +1003,7 @@ export function createBotApiRouter(
           req.path === '/bots/network-state' ||
           req.path === '/bot/ops/device-health/report'));
 
-    // Enforce Local Owner Lock on both host device and LAN clients when Owner PIN is configured
+    // Enforce Local Owner Lock on host device, LAN clients, and Remote internet clients when Owner PIN is configured
     if (ownerSecurity.isConfigured() && !isOwnerPublicRoute) {
       if (!req.ownerSessionValid) {
         res.status(401).json({
@@ -837,12 +1014,12 @@ export function createBotApiRouter(
       }
     }
 
-    // Enforce fresh Owner PIN re-authentication on sensitive actions (especially from LAN clients!)
-    if (isSensitiveOwnerRoute(req.method, req.path, Boolean(req.isLanClient))) {
-      if (req.isLanClient && !ownerSecurity.isConfigured()) {
+    // Enforce fresh Owner PIN re-authentication on sensitive actions (especially from LAN & Remote clients!)
+    if (isSensitiveOwnerRoute(req.method, req.path, Boolean(req.isLanClient), Boolean(req.isRemoteClient))) {
+      if ((req.isLanClient || req.isRemoteClient) && !ownerSecurity.isConfigured()) {
         res.status(403).json({
           error:
-            'Tindakan sensitif dari perangkat LAN diblokir sampai PIN Owner diatur langsung di HP host.',
+            'Tindakan sensitif dari perangkat LAN/Remote diblokir sampai PIN Owner diatur langsung di HP host.',
           code: 'OWNER_SETUP_REQUIRED',
         });
         return;
@@ -863,6 +1040,7 @@ export function createBotApiRouter(
       const isReadMethod = m === 'GET' || m === 'HEAD';
       const adminOnlyLanControlRead =
         req.path.startsWith('/dashboard/lan/') ||
+        req.path.startsWith('/remote/') ||
         req.path.startsWith('/auth/users') ||
         req.path === '/bot/vault/export' ||
         /^\/bot\/backups\/[^/]+\/download$/.test(req.path) ||
@@ -874,7 +1052,7 @@ export function createBotApiRouter(
 
       if (scope !== 'ADMIN_LAN' && isReadMethod && adminOnlyLanControlRead) {
         res.status(403).json({
-          error: 'Endpoint kontrol LAN, pengguna, atau ekspor penuh ini memerlukan scope token ADMIN_LAN.',
+          error: 'Endpoint kontrol LAN, remote, pengguna, atau ekspor penuh ini memerlukan scope token ADMIN_LAN.',
           code: 'LAN_SCOPE_FORBIDDEN',
           scope,
         });
@@ -908,6 +1086,7 @@ export function createBotApiRouter(
       } else if (scope === 'OPERATOR' && !isReadMethod) {
         const adminOnlyMutation =
           (req.path.startsWith('/dashboard/lan/') && req.path !== '/dashboard/lan/pairings/claim') ||
+          req.path.startsWith('/remote/') ||
           req.path === '/bots/global-config' ||
           (m === 'POST' && req.path === '/bots') ||
           /^\/bots\/[^/]+$/.test(req.path) ||
@@ -940,6 +1119,102 @@ export function createBotApiRouter(
           res.status(403).json({
             error: 'Aksi administratif ini memerlukan scope token ADMIN_LAN.',
             code: 'LAN_SCOPE_FORBIDDEN',
+            scope,
+          });
+          return;
+        }
+      }
+    }
+
+    // Enforce Remote Control permission scope (VIEW_ONLY < OPERATOR < REMOTE_ADMIN)
+    if (req.remoteDevice) {
+      const m = req.method.toUpperCase();
+      const scope = normalizeRemoteScope(req.remoteDevice.scope);
+      const isReadMethod = m === 'GET' || m === 'HEAD';
+      const adminOnlyRemoteRead =
+        (req.path.startsWith('/remote/') && req.path !== '/remote/health') ||
+        req.path.startsWith('/dashboard/lan/') ||
+        req.path.startsWith('/auth/users') ||
+        req.path === '/bot/vault/export' ||
+        /^\/bot\/backups\/[^/]+\/download$/.test(req.path) ||
+        req.path === '/business/backup/export';
+      const viewOnlyRestrictedRead =
+        req.path.startsWith('/bot/vault') ||
+        req.path.startsWith('/bot/backups') ||
+        req.path === '/system/intelligence/report';
+
+      if (scope !== 'REMOTE_ADMIN' && isReadMethod && adminOnlyRemoteRead) {
+        res.status(403).json({
+          error: 'Endpoint manajemen remote, pengguna, atau ekspor penuh ini memerlukan scope REMOTE_ADMIN.',
+          code: 'REMOTE_SCOPE_FORBIDDEN',
+          scope,
+        });
+        return;
+      }
+      if (scope === 'VIEW_ONLY' && isReadMethod && viewOnlyRestrictedRead) {
+        res.status(403).json({
+          error: 'Perangkat remote VIEW_ONLY tidak diizinkan membaca vault pribadi, backup, atau diagnostik host.',
+          code: 'REMOTE_SCOPE_FORBIDDEN',
+          scope,
+        });
+        return;
+      }
+      if (scope === 'VIEW_ONLY' && !isReadMethod) {
+        const viewOnlyAllowedPost =
+          req.path === '/security/owner/unlock' ||
+          req.path === '/security/owner/lock' ||
+          req.path === '/auth/login' ||
+          req.path === '/auth/logout' ||
+          req.path === '/auth/ws-ticket' ||
+          req.path === '/auth/media-ticket' ||
+          req.path === '/remote/auth/rotate' ||
+          req.path === '/remote/pairings/claim';
+        if (!viewOnlyAllowedPost) {
+          res.status(403).json({
+            error: 'Perangkat remote ini memiliki izin VIEW_ONLY (Hanya Lihat) dan tidak dapat menjalankan perintah mutasi.',
+            code: 'REMOTE_SCOPE_FORBIDDEN',
+            scope,
+          });
+          return;
+        }
+      } else if (scope === 'OPERATOR' && !isReadMethod) {
+        const remoteAdminOnlyMutation =
+          (req.path.startsWith('/remote/') &&
+            req.path !== '/remote/auth/rotate' &&
+            req.path !== '/remote/pairings/claim') ||
+          (req.path.startsWith('/dashboard/lan/') && req.path !== '/dashboard/lan/pairings/claim') ||
+          req.path === '/bots/global-config' ||
+          (m === 'POST' && req.path === '/bots') ||
+          /^\/bots\/[^/]+$/.test(req.path) ||
+          /^\/bots\/[^/]+\/(config|session)$/.test(req.path) ||
+          req.path === '/bot/session' ||
+          req.path.startsWith('/bot/plugins/') ||
+          req.path.startsWith('/system/intelligence/') ||
+          req.path === '/system/device-context' ||
+          req.path.startsWith('/bot/ai/settings') ||
+          req.path === '/bot/ai/reset' ||
+          req.path === '/bot/ai/test' ||
+          req.path.startsWith('/bot/qr/hosting-settings') ||
+          req.path === '/bot/qr/hosting-cache/clear' ||
+          req.path.startsWith('/bot/privacy') ||
+          (req.path.startsWith('/bot/payments/') && req.path !== '/bot/payments/webhook') ||
+          req.path.startsWith('/bot/backups') ||
+          req.path.startsWith('/bot/migration/') ||
+          req.path === '/bot/vault/clear' ||
+          /^\/bot\/vault\/items\/[^/]+$/.test(req.path) ||
+          req.path === '/bot/logs' ||
+          req.path.startsWith('/business/staff') ||
+          req.path === '/business/backup/restore' ||
+          req.path.startsWith('/auth/users') ||
+          req.path === '/auth/policy' ||
+          req.path === '/security/owner/setup' ||
+          req.path === '/security/owner/change-pin' ||
+          req.path === '/security/owner/recover' ||
+          req.path === '/security/owner/recovery-codes/regenerate';
+        if (remoteAdminOnlyMutation) {
+          res.status(403).json({
+            error: 'Aksi administratif ini memerlukan scope perangkat REMOTE_ADMIN.',
+            code: 'REMOTE_SCOPE_FORBIDDEN',
             scope,
           });
           return;
@@ -990,15 +1265,22 @@ export function createBotApiRouter(
 
     const isLanPairingClaim =
       Boolean(req.isLanClient) &&
+      !req.isRemoteClient &&
       isPrivateLanIp(req.socket?.remoteAddress) &&
       !hasUntrustedProxyForwardHeaders(req) &&
       req.method === 'POST' &&
       req.path === '/dashboard/lan/pairings/claim';
 
+    const isRemotePairingClaim =
+      Boolean(req.isRemoteClient) &&
+      req.method === 'POST' &&
+      req.path === '/remote/pairings/claim';
+
     const isPublicRoute =
       isVerifiedLocalSystemCall ||
       isLanPairingClaim ||
-      (req.method === 'GET' && req.path === '/health') ||
+      isRemotePairingClaim ||
+      (req.method === 'GET' && (req.path === '/health' || req.path === '/remote/health')) ||
       (req.method === 'GET' && req.path === '/auth/status') ||
       (req.method === 'GET' && req.path === '/security/owner/status') ||
       (req.method === 'POST' && req.path === '/auth/login') ||
@@ -1033,6 +1315,20 @@ export function createBotApiRouter(
       return;
     }
 
+    if (
+      !isPublicRoute &&
+      req.remoteDevice &&
+      req.authUser &&
+      ((req.remoteDevice.issuedByUserId && req.authUser.id !== req.remoteDevice.issuedByUserId) ||
+        (!req.remoteDevice.issuedByUserId && req.authUser.role !== 'ADMIN'))
+    ) {
+      res.status(403).json({
+        error: 'Perangkat remote ini tidak terikat ke akun pengguna yang sedang login.',
+        code: 'REMOTE_USER_MISMATCH',
+      });
+      return;
+    }
+
     next();
   });
 
@@ -1048,18 +1344,20 @@ export function createBotApiRouter(
 
   const assertLanBotScope = (req: AuthenticatedRequest, explicitBotId?: string): string => {
     const lanBotId = req.lanDashboardToken?.botId?.trim() || '';
+    const remoteBotId = req.remoteDevice?.botId?.trim() || '';
+    const scopedTokenBotId = lanBotId || remoteBotId;
     const ticketBotId = req.scopedTicketBotId?.trim() || '';
     const requested = String(explicitBotId ?? '').trim();
-    if (lanBotId && ticketBotId && lanBotId !== ticketBotId) {
-      throw new BotAccessDeniedError('Cakupan bot token LAN tidak cocok dengan tiket akses.');
+    if (scopedTokenBotId && ticketBotId && scopedTokenBotId !== ticketBotId) {
+      throw new BotAccessDeniedError('Cakupan bot token akses tidak cocok dengan tiket akses.');
     }
-    if (lanBotId && requested && requested !== lanBotId) {
-      throw new BotAccessDeniedError(`Token LAN ini dibatasi hanya untuk bot "${lanBotId}".`);
+    if (scopedTokenBotId && requested && requested !== scopedTokenBotId) {
+      throw new BotAccessDeniedError(`Token akses ini dibatasi hanya untuk bot "${scopedTokenBotId}".`);
     }
     if (ticketBotId && requested && requested !== ticketBotId) {
       throw new BotAccessDeniedError('Tiket media tidak berlaku untuk bot yang diminta.');
     }
-    return requested || ticketBotId || lanBotId || '';
+    return requested || ticketBotId || scopedTokenBotId || '';
   };
 
   const resolveRuntime = (req: AuthenticatedRequest): WhatsAppBotRuntime => {
@@ -1158,6 +1456,13 @@ export function createBotApiRouter(
         localModePromptSetup: false,
         whatsappRecoveryPending: false,
         isLanClient: Boolean(req.isLanClient),
+        isRemoteClient: Boolean(req.isRemoteClient),
+        remoteDeviceId: req.remoteDevice?.deviceId ?? null,
+        remoteDeviceName: req.remoteDevice?.deviceName ?? null,
+        remoteScope: req.remoteDevice?.scope ?? null,
+        remoteTransport: req.remoteTransport ?? null,
+        remoteTokenExpiresAtMs: req.remoteDevice?.expiresAtMs ?? null,
+        remoteTokenVersion: req.remoteDevice?.tokenVersion ?? null,
       });
       return;
     }
@@ -1174,6 +1479,13 @@ export function createBotApiRouter(
       isLanClient: Boolean(req.isLanClient),
       lanTokenLabel: req.lanDashboardToken?.label ?? null,
       lanTokenExpiresAtMs: req.lanDashboardToken?.expiresAtMs ?? null,
+      isRemoteClient: Boolean(req.isRemoteClient),
+      remoteDeviceId: req.remoteDevice?.deviceId ?? null,
+      remoteDeviceName: req.remoteDevice?.deviceName ?? null,
+      remoteScope: req.remoteDevice?.scope ?? null,
+      remoteTransport: req.remoteTransport ?? null,
+      remoteTokenExpiresAtMs: req.remoteDevice?.expiresAtMs ?? null,
+      remoteTokenVersion: req.remoteDevice?.tokenVersion ?? null,
     });
   });
 
@@ -1182,9 +1494,9 @@ export function createBotApiRouter(
       res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
       return;
     }
-    if (req.isLanClient) {
+    if (req.isLanClient || req.isRemoteClient) {
       res.status(403).json({
-        error: 'Setup awal PIN Owner hanya dapat dilakukan langsung di HP host, bukan dari perangkat LAN.',
+        error: 'Setup awal PIN Owner hanya dapat dilakukan langsung di HP host, bukan dari perangkat LAN atau Remote.',
       });
       return;
     }
@@ -1538,6 +1850,323 @@ export function createBotApiRouter(
     res.json({ auditLogs: lanDashboard.listAuditLogs(limit) });
   });
 
+  // --- Remote Internet Control, Outbound Relay Tunnel & Device Pairing ---
+  const emitRemoteTelemetry = (
+    eventType: string,
+    message: string,
+    severity: 'INFO' | 'WARN' | 'ERROR' = 'INFO',
+    outcome: 'SUCCESS' | 'FAILED' | 'BLOCKED' | 'INFO' = 'INFO',
+    botId?: string
+  ) => {
+    try {
+      manager?.getTelemetryBus().emit({
+        source: 'REMOTE_CONTROL',
+        category: 'REMOTE_CONTROL',
+        eventType,
+        severity,
+        outcome,
+        botId,
+        message,
+      });
+    } catch {
+      // Non-fatal
+    }
+  };
+
+  router.get('/remote/health', (_req: Request, res: Response) => {
+    if (!remoteControl) {
+      res.json({
+        ok: false,
+        mode: 'DISABLED',
+        enabled: false,
+        tunnelState: 'DISABLED',
+        connected: false,
+        hostId: null,
+      });
+      return;
+    }
+    const cfg = remoteControl.getPublicRelayConfig();
+    const tunnel = remoteControl.getTunnelStatus();
+    res.json({
+      ok: true,
+      mode: cfg.mode,
+      enabled: cfg.enabled,
+      tunnelState: tunnel.state,
+      connected: tunnel.connected,
+      hostId: cfg.hostId,
+      latencyMs: tunnel.latencyMs,
+      remoteDashboardUrl: tunnel.remoteDashboardUrl,
+    });
+  });
+
+  router.get('/remote/status', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    res.json(
+      remoteControl.getStatusSnapshot({
+        ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
+        maskPairingCodes: Boolean(req.isLanClient || req.isRemoteClient),
+      })
+    );
+  });
+
+  router.post('/remote/relay/config', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const allowLocalRelay = Boolean(body.allowLocalRelay);
+      const updatedConfig = remoteControl.updateRelayConfig({
+        mode: body.mode !== undefined ? normalizeRemoteMode(body.mode) : undefined,
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+        relayUrl: typeof body.relayUrl === 'string' ? body.relayUrl : undefined,
+        publicOriginUrl:
+          typeof body.publicOriginUrl === 'string' ? body.publicOriginUrl : undefined,
+        hostId: typeof body.hostId === 'string' ? body.hostId : undefined,
+        hostLabel: typeof body.hostLabel === 'string' ? body.hostLabel : undefined,
+        relaySecret: typeof body.relaySecret === 'string' ? body.relaySecret : undefined,
+        regenerateRelaySecret: Boolean(body.regenerateRelaySecret),
+        autoReconnect:
+          typeof body.autoReconnect === 'boolean' ? body.autoReconnect : undefined,
+        e2eVerification:
+          typeof body.e2eVerification === 'boolean' ? body.e2eVerification : undefined,
+        allowLocalRelay,
+      });
+      remoteTunnelClient?.syncWithConfig();
+      if (!updatedConfig.enabled) {
+        options?.onSessionInvalidated?.({ reason: 'REMOTE_DISABLED' });
+      }
+      emitRemoteTelemetry(
+        'REMOTE_RELAY_CONFIG_UPDATED',
+        `Konfigurasi remote diperbarui (mode=${updatedConfig.mode}, aktif=${updatedConfig.enabled}).`,
+        'INFO',
+        'SUCCESS'
+      );
+      res.json({
+        ok: true,
+        status: remoteControl.getStatusSnapshot({
+          ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
+          maskPairingCodes: Boolean(req.isLanClient || req.isRemoteClient),
+        }),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memperbarui konfigurasi Remote Relay.');
+    }
+  });
+
+  router.post('/remote/relay/reconnect', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    remoteTunnelClient?.reconnectNow();
+    emitRemoteTelemetry(
+      'REMOTE_TUNNEL_RECONNECT_TRIGGERED',
+      'Penyambungan ulang paksa tunnel remote dipicu dari Dashboard.',
+      'INFO',
+      'INFO'
+    );
+    res.json({
+      ok: true,
+      tunnel: remoteControl.getTunnelStatus(),
+    });
+  });
+
+  router.get('/remote/pairings', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    res.json({
+      pairings: remoteControl.listPairings(Boolean(req.isLanClient || req.isRemoteClient)),
+    });
+  });
+
+  router.post('/remote/pairings', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    try {
+      const rawBotId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : undefined;
+      const effectiveBotId = rawBotId
+        ? assertLanBotScope(req, rawBotId)
+        : req.lanDashboardToken?.botId || req.remoteDevice?.botId;
+      if (effectiveBotId && manager && req.authUser) {
+        manager.assertBotOwnership(effectiveBotId, req.authUser.id);
+      }
+      const pairing = await remoteControl.createPairingChallenge({
+        deviceLabel: typeof req.body?.deviceLabel === 'string' ? req.body.deviceLabel : undefined,
+        scope: normalizeRemoteScope(req.body?.scope),
+        botId: effectiveBotId || undefined,
+        issuedByUserId: req.authUser?.id,
+        ttlMinutes: typeof req.body?.ttlMinutes === 'number' ? req.body.ttlMinutes : undefined,
+      });
+      emitRemoteTelemetry(
+        'REMOTE_PAIRING_CREATED',
+        `Pairing remote dibuat untuk "${pairing.deviceLabel}" (${pairing.scope}).`,
+        'INFO',
+        'SUCCESS',
+        effectiveBotId
+      );
+      res.json({
+        ok: true,
+        pairing,
+        status: remoteControl.getStatusSnapshot({
+          ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
+          maskPairingCodes: Boolean(req.isLanClient || req.isRemoteClient),
+        }),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal membuat kode pairing remote.');
+    }
+  });
+
+  router.post('/remote/pairings/claim', (req: AuthenticatedRequest, res: Response) => {
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    if (!checkAuthRateLimit(req, res)) return;
+    const cfg = remoteControl.getPublicRelayConfig();
+    if (!cfg.enabled) {
+      res.status(403).json({
+        error: 'Akses Remote Control internet belum diaktifkan di perangkat utama.',
+        code: 'REMOTE_DISABLED',
+      });
+      return;
+    }
+    try {
+      const claimed = remoteControl.claimPairingChallenge({
+        pairingCode: String(req.body?.pairingCode ?? '').trim(),
+        deviceName: typeof req.body?.deviceName === 'string' ? req.body.deviceName : undefined,
+        clientIp: req.remoteClientIpHint || req.socket?.remoteAddress,
+        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+        transport: req.remoteTransport ?? 'REMOTE_DIRECT',
+        ttlHours: typeof req.body?.ttlHours === 'number' ? req.body.ttlHours : undefined,
+      });
+      emitRemoteTelemetry(
+        'REMOTE_PAIRING_CLAIMED',
+        `Perangkat remote "${claimed.device.deviceName}" selesai pairing (${claimed.device.scope}).`,
+        'INFO',
+        'SUCCESS',
+        claimed.device.botId
+      );
+      res.json({ ok: true, ...claimed });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Kode pairing remote tidak valid atau kedaluwarsa.');
+    }
+  });
+
+  router.delete('/remote/pairings/:pairingId', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    const pairingId = String(req.params.pairingId ?? '').trim();
+    const ok = remoteControl.revokePairing(pairingId);
+    if (ok) {
+      options?.onSessionInvalidated?.({ reason: 'REMOTE_PAIRING_REVOKED' });
+      emitRemoteTelemetry('REMOTE_PAIRING_REVOKED', `Pairing remote ${pairingId} dicabut.`, 'WARN', 'SUCCESS');
+    }
+    res.status(ok ? 200 : 404).json({
+      ok,
+      error: ok ? undefined : 'Pairing challenge remote tidak ditemukan atau sudah dicabut.',
+    });
+  });
+
+  router.delete('/remote/devices/:deviceId', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    const deviceId = String(req.params.deviceId ?? '').trim();
+    const ok = remoteControl.revokeDevice(deviceId);
+    if (ok) {
+      options?.onSessionInvalidated?.({
+        remoteDeviceId: deviceId,
+        reason: 'REMOTE_DEVICE_REVOKED',
+      });
+      emitRemoteTelemetry(
+        'REMOTE_DEVICE_REVOKED',
+        `Akses perangkat remote ${deviceId} dicabut.`,
+        'WARN',
+        'SUCCESS'
+      );
+    }
+    res.status(ok ? 200 : 404).json({
+      ok,
+      error: ok ? undefined : 'Perangkat remote tidak ditemukan atau sudah dicabut.',
+    });
+  });
+
+  router.post('/remote/devices/revoke-all', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    const revokedCount = remoteControl.revokeAllDevices();
+    if (revokedCount > 0) {
+      options?.onSessionInvalidated?.({ reason: 'REMOTE_DEVICES_REVOKED_ALL' });
+      emitRemoteTelemetry(
+        'REMOTE_DEVICES_REVOKED_ALL',
+        `${revokedCount} perangkat remote dicabut serentak.`,
+        'WARN',
+        'SUCCESS'
+      );
+    }
+    res.json({ ok: true, revokedCount });
+  });
+
+  router.post('/remote/auth/rotate', (req: AuthenticatedRequest, res: Response) => {
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    const requestedDeviceId =
+      !req.remoteDevice && typeof req.body?.deviceId === 'string'
+        ? req.body.deviceId.trim()
+        : '';
+    const targetDeviceId = req.remoteDevice?.deviceId || requestedDeviceId;
+    if (!targetDeviceId) {
+      res.status(400).json({ error: 'ID perangkat remote diperlukan untuk rotasi token.' });
+      return;
+    }
+    try {
+      const rotated = remoteControl.rotateDeviceToken(targetDeviceId);
+      options?.onSessionInvalidated?.({
+        remoteDeviceId: targetDeviceId,
+        remoteTokenVersion: rotated.device.tokenVersion,
+        reason: 'REMOTE_TOKEN_ROTATED',
+      });
+      res.json({ ok: true, ...rotated });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal merotasi token perangkat remote.');
+    }
+  });
+
+  router.get('/remote/audit', (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    const limit = Number(req.query.limit ?? 60);
+    res.json({ auditLogs: remoteControl.listAuditLogs(limit) });
+  });
+
   // --- Multi-User Auth & Admin Control ---
   router.get('/auth/status', (req: AuthenticatedRequest, res: Response) => {
     const ownerConfigured = Boolean(ownerSecurity?.isConfigured());
@@ -1583,7 +2212,7 @@ export function createBotApiRouter(
         recoveryCodes: string[];
       } | null = null;
       const rawPin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
-      if (rawPin && ownerSecurity && !ownerSecurity.isConfigured() && !req.isLanClient) {
+      if (rawPin && ownerSecurity && !ownerSecurity.isConfigured() && !req.isLanClient && !req.isRemoteClient) {
         try {
           pinSetup = ownerSecurity.setupOwner({
             displayName: result.user.displayName,
@@ -1597,7 +2226,7 @@ export function createBotApiRouter(
           });
           return;
         }
-      } else if (ownerSecurity && ownerSecurity.isConfigured() && !req.isLanClient) {
+      } else if (ownerSecurity && ownerSecurity.isConfigured() && !req.isLanClient && !req.isRemoteClient) {
         const ownerSess = ownerSecurity.issueSessionForVerifiedPrimaryOwner();
         if (ownerSess) {
           pinSetup = {
@@ -1659,6 +2288,7 @@ export function createBotApiRouter(
       if (
         result.user.role === 'ADMIN' &&
         !req.isLanClient &&
+        !req.isRemoteClient &&
         ownerSecurity &&
         ownerSecurity.isConfigured()
       ) {
@@ -1683,7 +2313,10 @@ export function createBotApiRouter(
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const unlocked = ownerSecurity.unlockOwner(String(req.body?.pin ?? ''));
-      const ownerAccount = !req.isLanClient && userAuth ? userAuth.issueTokenForVerifiedPrimaryOwner() : null;
+      const ownerAccount =
+        !req.isLanClient && !req.isRemoteClient && userAuth
+          ? userAuth.issueTokenForVerifiedPrimaryOwner()
+          : null;
       res.json({
         ok: true,
         ...unlocked,
@@ -1996,7 +2629,7 @@ export function createBotApiRouter(
 
   // --- Multi-Nomor Bot Manager ---
   router.get('/bots', (req: AuthenticatedRequest, res: Response) => {
-    const scopedBotId = req.lanDashboardToken?.botId?.trim() || '';
+    const scopedBotId = req.lanDashboardToken?.botId?.trim() || req.remoteDevice?.botId?.trim() || '';
     if (manager) {
       const snap = req.authUser ? manager.getSnapshotForUser(req.authUser.id) : manager.getSnapshot();
       if (scopedBotId) {
@@ -2072,8 +2705,8 @@ export function createBotApiRouter(
 
   router.post('/bots', (req: AuthenticatedRequest, res: Response) => {
     try {
-      if (req.lanDashboardToken?.botId) {
-        throw new BotAccessDeniedError('Token LAN terikat ke satu bot dan tidak dapat membuat bot baru.');
+      if (req.lanDashboardToken?.botId || req.remoteDevice?.botId) {
+        throw new BotAccessDeniedError('Token akses terikat ke satu bot dan tidak dapat membuat bot baru.');
       }
       if (!manager) {
         res.status(400).json({ error: 'MultiBotManager tidak aktif.' });
@@ -2171,6 +2804,7 @@ export function createBotApiRouter(
 
   router.post('/bots/network-recovered', async (_req: AuthenticatedRequest, res: Response) => {
     try {
+      remoteTunnelClient?.onNetworkRecovered();
       if (manager) {
         const result = await manager.reconnectEnabledBots();
         runtimeIntelligence?.recordIncident({
@@ -2199,6 +2833,47 @@ export function createBotApiRouter(
       });
     } catch (err) {
       sendRouteError(res, err, 500, 'Failed to trigger network recovery reconnect.');
+    }
+  });
+
+  router.post('/bot/recover-connection', async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const requestedBotId = typeof req.body?.botId === 'string' ? req.body.botId.trim() : '';
+      const scopedBotId = assertLanBotScope(req, requestedBotId);
+      remoteTunnelClient?.onNetworkRecovered();
+      if (manager) {
+        if (scopedBotId) {
+          if (req.authUser) {
+            manager.assertBotOwnership(scopedBotId, req.authUser.id);
+          }
+          const info = await manager.reconnectBot(scopedBotId);
+          res.json({
+            ok: true,
+            reconnectedBots: [info.botId || scopedBotId],
+            tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
+            message: `Penyambungan ulang untuk "${info.botId || scopedBotId}" dan tunnel remote selesai dipicu.`,
+          });
+          return;
+        }
+        const result = await manager.reconnectEnabledBots();
+        res.json({
+          ok: true,
+          reconnectedBots: result.reconnectedIds,
+          tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
+          message: `Pemulihan koneksi selesai (${result.reconnectedIds.length} reconnect, ${result.healthyIds.length} sehat).`,
+        });
+        return;
+      }
+      const rt = getDefaultRuntime();
+      const outcome = await rt.recoverAfterNetworkChange();
+      res.json({
+        ok: true,
+        reconnectedBots: outcome === 'RECONNECTED' ? [rt.getBotId()] : [],
+        tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
+        message: `Status pemulihan WhatsApp: ${outcome}.`,
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal memicu pemulihan koneksi WhatsApp & Remote.');
     }
   });
 
@@ -2708,6 +3383,14 @@ export function createBotApiRouter(
     try {
       const id = String(req.params.id ?? '').trim();
       const acceptUntrustedRisk = req.body?.acceptUntrustedRisk === true;
+      if ((req.isLanClient || req.isRemoteClient) && acceptUntrustedRisk) {
+        res.status(403).json({
+          error:
+            'Persetujuan risiko plugin tidak terpercaya hanya dapat dilakukan langsung di HP host Owner.',
+          code: 'HOST_ONLY_UNTRUSTED_PLUGIN_APPROVAL',
+        });
+        return;
+      }
       res.json(await resolveRuntime(req).approvePluginForOwner(id, { acceptUntrustedRisk }));
     } catch (err) {
       sendRouteError(res, err, 400, 'Failed to approve plugin.');
@@ -3445,10 +4128,14 @@ export function createBotApiRouter(
 
   router.get('/bot/qr/hosting-settings', (req: AuthenticatedRequest, res: Response) => {
     const settings = resolveRuntime(req).getQrHostingSettings();
-    if (req.isLanClient) {
+    const isRestrictedClient = Boolean(req.isLanClient || req.isRemoteClient);
+    const lockedLabel = req.isRemoteClient
+      ? 'Tersimpan di HP host (terkunci di Remote)'
+      : 'Tersimpan di HP host (terkunci di LAN)';
+    if (isRestrictedClient) {
       res.json({
         ...settings,
-        maskedApiKey: settings.hasApiKey ? 'Tersimpan di HP host (terkunci di LAN)' : '',
+        maskedApiKey: settings.hasApiKey ? lockedLabel : '',
         lanRestricted: true,
       });
       return;
@@ -3469,10 +4156,11 @@ export function createBotApiRouter(
         maxFileSizeBytes?: number;
         dedupTtlMs?: number;
       };
-      if (req.isLanClient && typeof body?.apiKey === 'string' && body.apiKey.trim().length > 0) {
+      const isRestrictedClient = Boolean(req.isLanClient || req.isRemoteClient);
+      if (isRestrictedClient && typeof body?.apiKey === 'string' && body.apiKey.trim().length > 0) {
         res.status(403).json({
           error:
-            'Pengelolaan API Key Image Hosting hanya diizinkan langsung dari perangkat host Owner, bukan dari perangkat LAN.',
+            'Pengelolaan API Key Image Hosting hanya diizinkan langsung dari perangkat host Owner, bukan dari perangkat LAN/Remote.',
           code: 'LAN_KEY_ACCESS_BLOCKED',
         });
         return;
@@ -3488,10 +4176,13 @@ export function createBotApiRouter(
         maxFileSizeBytes: body?.maxFileSizeBytes,
         dedupTtlMs: body?.dedupTtlMs,
       });
-      if (req.isLanClient) {
+      if (isRestrictedClient) {
+        const lockedLabel = req.isRemoteClient
+          ? 'Tersimpan di HP host (terkunci di Remote)'
+          : 'Tersimpan di HP host (terkunci di LAN)';
         res.json({
           ...updated,
-          maskedApiKey: updated.hasApiKey ? 'Tersimpan di HP host (terkunci di LAN)' : '',
+          maskedApiKey: updated.hasApiKey ? lockedLabel : '',
           lanRestricted: true,
         });
         return;
@@ -3505,10 +4196,10 @@ export function createBotApiRouter(
   });
 
   router.delete('/bot/qr/hosting-settings/key', (req: AuthenticatedRequest, res: Response) => {
-    if (req.isLanClient) {
+    if (req.isLanClient || req.isRemoteClient) {
       res.status(403).json({
         error:
-          'Penghapusan API Key Image Hosting hanya diizinkan langsung dari perangkat host Owner, bukan dari perangkat LAN.',
+          'Penghapusan API Key Image Hosting hanya diizinkan langsung dari perangkat host Owner, bukan dari perangkat LAN/Remote.',
         code: 'LAN_KEY_ACCESS_BLOCKED',
       });
       return;
@@ -3520,12 +4211,16 @@ export function createBotApiRouter(
     const runtime = resolveRuntime(req);
     const cleared = runtime.clearQrHostingCache();
     const settings = runtime.getQrHostingSettings();
+    const isRestrictedClient = Boolean(req.isLanClient || req.isRemoteClient);
+    const lockedLabel = req.isRemoteClient
+      ? 'Tersimpan di HP host (terkunci di Remote)'
+      : 'Tersimpan di HP host (terkunci di LAN)';
     res.json({
       cleared,
-      settings: req.isLanClient
+      settings: isRestrictedClient
         ? {
             ...settings,
-            maskedApiKey: settings.hasApiKey ? 'Tersimpan di HP host (terkunci di LAN)' : '',
+            maskedApiKey: settings.hasApiKey ? lockedLabel : '',
             lanRestricted: true,
           }
         : settings,
@@ -4382,7 +5077,7 @@ export function createBotApiRouter(
 
   router.get('/multi-account/automation/overview', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const scopedBotId = req.lanDashboardToken?.botId?.trim() || '';
+      const scopedBotId = req.lanDashboardToken?.botId?.trim() || req.remoteDevice?.botId?.trim() || '';
       if (manager) {
         const overview = await manager.getMultiAccountAutomationOverview(req.authUser?.id);
         if (scopedBotId) {
@@ -4673,7 +5368,7 @@ export function createBotApiRouter(
   router.get('/bot/gemini-auto-reply', (req: AuthenticatedRequest, res: Response) => {
     res.json(
       resolveRuntime(req).getGeminiAutoReplySnapshot({
-        redactMaskedKey: Boolean(req.isLanClient),
+        redactMaskedKey: Boolean(req.isLanClient || req.isRemoteClient),
       })
     );
   });
@@ -4688,7 +5383,7 @@ export function createBotApiRouter(
     rt.updateGeminiAutoReplySettings(body);
     res.json(
       rt.getGeminiAutoReplySnapshot({
-        redactMaskedKey: Boolean(req.isLanClient),
+        redactMaskedKey: Boolean(req.isLanClient || req.isRemoteClient),
       })
     );
   });
@@ -5074,13 +5769,14 @@ export function createBotApiRouter(
         manager.assertBotOwnership(scopedBotId, req.authUser.id);
       }
 
+      const scopedBotTokenId = req.lanDashboardToken?.botId || req.remoteDevice?.botId;
       const restrictToOwnedBots =
-        Boolean(req.lanDashboardToken?.botId) ||
+        Boolean(scopedBotTokenId) ||
         Boolean(req.authUser && req.authUser.role !== 'ADMIN');
       let allowedBotIds: Set<string> | null = null;
       if (restrictToOwnedBots) {
-        if (req.lanDashboardToken?.botId) {
-          allowedBotIds = new Set([req.lanDashboardToken.botId]);
+        if (scopedBotTokenId) {
+          allowedBotIds = new Set([scopedBotTokenId]);
         } else if (req.authUser) {
           allowedBotIds = new Set(
             manager.getSnapshotForUser(req.authUser.id).bots.map((b) => b.id)
@@ -5165,6 +5861,37 @@ export function createBotApiRouter(
     res.json({ ok: true, snapshot: runtimeIntelligence.manualOverrideCrashLoop(note, botId) });
   });
 
+  router.get('/system/ops-summary', (_req: AuthenticatedRequest, res: Response) => {
+    const life = getLifecycleStatus();
+    const runtimesList = manager ? manager.listRuntimes() : [runtimeOrManager as WhatsAppBotRuntime];
+    const waConnectedCount = runtimesList.filter((rt) => rt.getInfo().connectionState === 'CONNECTED').length;
+    const intelSnap = runtimeIntelligence?.getSnapshot() ?? null;
+    const lanSnap = lanDashboard?.getStatus() ?? null;
+    const remoteSnap = remoteControl?.getStatusSnapshot() ?? null;
+    const memRssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+
+    const summary: SystemOpsSummarySnapshot = {
+      capturedAtMs: Date.now(),
+      lifecycleState: life.lifecycleState,
+      uptimeMs: Math.max(0, Date.now() - SERVER_BOOT_TIME_MS),
+      waConnectedCount,
+      waTotalCount: runtimesList.length,
+      remoteMode: remoteSnap?.config.mode ?? 'DISABLED',
+      remoteTunnelState: remoteSnap?.tunnel.state ?? 'DISABLED',
+      remoteOnlineDevices: remoteSnap?.onlineDeviceCount ?? 0,
+      remoteActiveDevices: remoteSnap?.activeDeviceCount ?? 0,
+      lanRunning: Boolean(lanSnap?.running),
+      lanActiveTokens: lanSnap?.activeTokenCount ?? 0,
+      memoryRssMb: intelSnap?.resources.memoryRssMb ?? memRssMb,
+      osRamUsedPercent: intelSnap?.resources.osRamUsedPercent ?? 0,
+      cpuPercent: intelSnap?.resources.cpuPercent ?? 0,
+      eventLoopLagMs: intelSnap?.resources.eventLoopLagMs ?? 0,
+      healthScore: intelSnap?.healthScore ?? (life.ready ? 100 : 50),
+      healthGrade: intelSnap?.healthGrade ?? (life.ready ? 'OPTIMAL' : 'DEGRADED'),
+    };
+    res.json(summary);
+  });
+
   // --- CUYARA Plugins Store ---
   router.get('/bot/plugins/store', (req: AuthenticatedRequest, res: Response) => {
     res.json(resolveRuntime(req).getPluginStoreSnapshot());
@@ -5203,15 +5930,15 @@ export function createBotApiRouter(
 
   // --- AI Provider Settings (Encrypted AES-256-GCM, Per-User Tenant Isolated) ---
   const LAN_KEY_BLOCK_MSG =
-    'Pengelolaan API Key hanya diizinkan langsung dari perangkat host Owner, bukan dari perangkat LAN.';
+    'Pengelolaan API Key hanya diizinkan langsung dari perangkat host Owner, bukan dari perangkat LAN atau Remote.';
 
   router.get('/bot/ai/settings', (req: AuthenticatedRequest, res: Response) => {
     const tenant = resolveTenant(req);
     const mgr = tenant ? tenant.aiSettings : resolveRuntime(req).getAiSettingsManager();
-    const isLan = Boolean(req.isLanClient);
+    const isRestrictedClient = Boolean(req.isLanClient || req.isRemoteClient);
     res.json({
-      ...mgr.getPublicSettings({ redactMaskedKey: isLan }),
-      lanRestricted: isLan,
+      ...mgr.getPublicSettings({ redactMaskedKey: isRestrictedClient }),
+      lanRestricted: isRestrictedClient,
     });
   });
 
@@ -5226,8 +5953,8 @@ export function createBotApiRouter(
         model?: string;
         baseUrl?: string;
       };
-      const isLan = Boolean(req.isLanClient);
-      if (isLan && typeof body?.apiKey === 'string' && body.apiKey.trim().length > 0) {
+      const isRestrictedClient = Boolean(req.isLanClient || req.isRemoteClient);
+      if (isRestrictedClient && typeof body?.apiKey === 'string' && body.apiKey.trim().length > 0) {
         res.status(403).json({
           error: LAN_KEY_BLOCK_MSG,
           code: 'LAN_KEY_ACCESS_BLOCKED',
@@ -5238,8 +5965,8 @@ export function createBotApiRouter(
       const mgr = tenant ? tenant.aiSettings : resolveRuntime(req).getAiSettingsManager();
       mgr.updateSettings(body ?? {});
       res.json({
-        ...mgr.getPublicSettings({ redactMaskedKey: isLan }),
-        lanRestricted: isLan,
+        ...mgr.getPublicSettings({ redactMaskedKey: isRestrictedClient }),
+        lanRestricted: isRestrictedClient,
       });
     } catch (err) {
       sendRouteError(res, err, 400, 'Failed to update AI settings.');
@@ -5248,7 +5975,7 @@ export function createBotApiRouter(
 
   router.post('/bot/ai/test', async (req: AuthenticatedRequest, res: Response) => {
     try {
-      if (req.isLanClient) {
+      if (req.isLanClient || req.isRemoteClient) {
         res.status(403).json({
           error: LAN_KEY_BLOCK_MSG,
           code: 'LAN_KEY_ACCESS_BLOCKED',
@@ -5265,7 +5992,7 @@ export function createBotApiRouter(
   });
 
   router.delete('/bot/ai/settings/:provider', (req: AuthenticatedRequest, res: Response) => {
-    if (req.isLanClient) {
+    if (req.isLanClient || req.isRemoteClient) {
       res.status(403).json({
         error: LAN_KEY_BLOCK_MSG,
         code: 'LAN_KEY_ACCESS_BLOCKED',
@@ -5279,7 +6006,7 @@ export function createBotApiRouter(
   });
 
   router.post('/bot/ai/reset', (req: AuthenticatedRequest, res: Response) => {
-    if (req.isLanClient) {
+    if (req.isLanClient || req.isRemoteClient) {
       res.status(403).json({
         error: LAN_KEY_BLOCK_MSG,
         code: 'LAN_KEY_ACCESS_BLOCKED',

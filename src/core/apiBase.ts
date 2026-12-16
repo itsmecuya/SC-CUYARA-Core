@@ -8,6 +8,7 @@ import type {
   LanPairingChallengeInfo,
   LanPermissionScope,
   LanRemoteAuditEntry,
+  RemotePermissionScope,
 } from './autoReadStoryTypes';
 
 export interface AuthUserAccount {
@@ -62,6 +63,13 @@ export interface LocalOwnerStatusPayload {
   isLanClient?: boolean;
   lanTokenLabel?: string | null;
   lanTokenExpiresAtMs?: number | null;
+  isRemoteClient?: boolean;
+  remoteDeviceId?: string | null;
+  remoteDeviceName?: string | null;
+  remoteScope?: RemotePermissionScope | null;
+  remoteTransport?: 'REMOTE_TUNNEL' | 'REMOTE_DIRECT' | null;
+  remoteTokenExpiresAtMs?: number | null;
+  remoteTokenVersion?: number | null;
 }
 
 export interface LanDashboardTokenInfo {
@@ -109,6 +117,8 @@ let inMemoryOwnerToken: string | null = null;
 let inMemoryOwnerReauthToken: string | null = null;
 let inMemoryOwnerReauthExpiresAt = 0;
 let inMemoryDashboardToken: string | null = null;
+let inMemoryRemoteToken: string | null = null;
+let inMemoryPendingRemotePairingCode: string | null = null;
 let dashboardTokenCapturedFromUrl = false;
 let inMemoryMediaTicket = '';
 let inMemoryMediaTicketBotId = '';
@@ -120,18 +130,58 @@ const unauthorizedListeners = new Set<() => void>();
 const ownerLockedListeners = new Set<() => void>();
 const ownerReauthListeners = new Set<(message?: string) => void>();
 const dashboardTokenInvalidListeners = new Set<(message?: string) => void>();
+const remoteTokenInvalidListeners = new Set<(message?: string) => void>();
 const mediaTicketListeners = new Set<(ticket: string) => void>();
 const localRuntimeStatusListeners = new Set<(status: LocalRuntimeStatusPayload | null) => void>();
+
+export function getRemoteBasePathPrefix(): string {
+  if (typeof window === 'undefined') return '';
+  const match = /^\/remote\/([^/]+)(?:\/|$)/.exec(window.location.pathname || '');
+  if (!match || !match[1]) return '';
+  return `/remote/${match[1]}`;
+}
+
+export function isRemoteRelayUrlPath(): boolean {
+  return getRemoteBasePathPrefix().length > 0;
+}
+
+export function isRemoteBrowserClient(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isRemoteRelayUrlPath()) return true;
+  if (isAndroidAssetOrigin() || isLocalEmbeddedAndroidMode()) return false;
+  if (isLanBrowserOrigin()) return false;
+  const host = window.location.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return false;
+  return Boolean(inMemoryRemoteToken || inMemoryPendingRemotePairingCode);
+}
 
 function captureDashboardTokenFromUrlOnce(): void {
   if (dashboardTokenCapturedFromUrl || typeof window === 'undefined') return;
   dashboardTokenCapturedFromUrl = true;
   try {
     const url = new URL(window.location.href);
+    let dirty = false;
     const dt = url.searchParams.get('dt')?.trim();
     if (dt) {
       inMemoryDashboardToken = dt;
       url.searchParams.delete('dt');
+      dirty = true;
+    }
+    const rt = url.searchParams.get('rt')?.trim();
+    if (rt) {
+      inMemoryRemoteToken = rt;
+      url.searchParams.delete('rt');
+      dirty = true;
+    }
+    const rtPair = url.searchParams.get('rt_pair')?.trim();
+    if (rtPair) {
+      inMemoryPendingRemotePairingCode = rtPair
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '');
+      url.searchParams.delete('rt_pair');
+      dirty = true;
+    }
+    if (dirty) {
       const nextUrl = `${url.pathname}${url.searchParams.toString() ? `?${url.searchParams.toString()}` : ''}${url.hash}`;
       window.history.replaceState(null, '', nextUrl);
     }
@@ -473,23 +523,33 @@ export function setBackendBaseUrl(rawUrl: string): string {
 }
 
 export function getApiUrl(pathOrUrl: string): string {
-  const base = getBackendBaseUrl();
   if (/^https?:\/\//i.test(pathOrUrl)) {
     return pathOrUrl;
   }
-  if (!base) return pathOrUrl;
-  return pathOrUrl.startsWith('/') ? `${base}${pathOrUrl}` : `${base}/${pathOrUrl}`;
+  const normalizedPath = pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`;
+  const base = getBackendBaseUrl();
+  if (!base) {
+    const remotePrefix = getRemoteBasePathPrefix();
+    if (remotePrefix && !normalizedPath.startsWith(`${remotePrefix}/`)) {
+      return `${remotePrefix}${normalizedPath}`;
+    }
+    return pathOrUrl;
+  }
+  return `${base}${normalizedPath}`;
 }
 
 export function getWsUrl(pathAndQuery: string): string {
   captureDashboardTokenFromUrlOnce();
   const lt = getLocalAuthToken();
-  let finalPath = pathAndQuery;
+  let finalPath = pathAndQuery.startsWith('/') ? pathAndQuery : `/${pathAndQuery}`;
   if (lt && !/[?&]lt=/.test(finalPath)) {
     finalPath += `${finalPath.includes('?') ? '&' : '?'}lt=${encodeURIComponent(lt)}`;
   }
   if (inMemoryDashboardToken && !/[?&]dt=/.test(finalPath)) {
     finalPath += `${finalPath.includes('?') ? '&' : '?'}dt=${encodeURIComponent(inMemoryDashboardToken)}`;
+  }
+  if (inMemoryRemoteToken && !/[?&]rt=/.test(finalPath)) {
+    finalPath += `${finalPath.includes('?') ? '&' : '?'}rt=${encodeURIComponent(inMemoryRemoteToken)}`;
   }
   if (inMemoryOwnerToken && !/[?&]ot=/.test(finalPath)) {
     finalPath += `${finalPath.includes('?') ? '&' : '?'}ot=${encodeURIComponent(inMemoryOwnerToken)}`;
@@ -500,13 +560,18 @@ export function getWsUrl(pathAndQuery: string): string {
     const u = new URL(base);
     const wsProto = u.protocol === 'https:' ? 'wss:' : 'ws:';
     const basePath = u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '');
-    return `${wsProto}//${u.host}${basePath}${finalPath.startsWith('/') ? finalPath : `/${finalPath}`}`;
+    return `${wsProto}//${u.host}${basePath}${finalPath}`;
   }
   if (typeof window === 'undefined') {
     return finalPath;
   }
+  const remotePrefix = getRemoteBasePathPrefix();
+  const prefixedPath =
+    remotePrefix && !finalPath.startsWith(`${remotePrefix}/`)
+      ? `${remotePrefix}${finalPath}`
+      : finalPath;
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}${finalPath}`;
+  return `${protocol}//${window.location.host}${prefixedPath}`;
 }
 
 export function getSessionToken(): string | null {
@@ -567,6 +632,24 @@ export function setDashboardToken(token: string | null): void {
   inMemoryDashboardToken = token && token.trim() ? token.trim() : null;
 }
 
+export function getRemoteToken(): string | null {
+  captureDashboardTokenFromUrlOnce();
+  return inMemoryRemoteToken;
+}
+
+export function setRemoteToken(token: string | null): void {
+  inMemoryRemoteToken = token && token.trim() ? token.trim() : null;
+}
+
+export function getPendingRemotePairingCode(): string | null {
+  captureDashboardTokenFromUrlOnce();
+  return inMemoryPendingRemotePairingCode;
+}
+
+export function clearPendingRemotePairingCode(): void {
+  inMemoryPendingRemotePairingCode = null;
+}
+
 export function isLanBrowserOrigin(): boolean {
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname.toLowerCase();
@@ -592,6 +675,12 @@ export function getAuthHeaders(): Record<string, string> {
   }
   if (inMemoryDashboardToken) {
     headers['x-cuyara-dashboard-token'] = inMemoryDashboardToken;
+  }
+  if (inMemoryRemoteToken) {
+    headers['x-cuyara-remote-token'] = inMemoryRemoteToken;
+    headers['x-cuyara-remote-transport'] = isRemoteRelayUrlPath()
+      ? 'REMOTE_TUNNEL'
+      : 'REMOTE_DIRECT';
   }
   if (inMemoryOwnerToken) {
     headers['x-cuyara-owner-token'] = inMemoryOwnerToken;
@@ -649,6 +738,18 @@ export function onDashboardTokenInvalid(listener: (message?: string) => void): (
 export function notifyDashboardTokenInvalid(message?: string): void {
   setDashboardToken(null);
   dashboardTokenInvalidListeners.forEach((cb) => cb(message));
+}
+
+export function onRemoteTokenInvalid(listener: (message?: string) => void): () => void {
+  remoteTokenInvalidListeners.add(listener);
+  return () => {
+    remoteTokenInvalidListeners.delete(listener);
+  };
+}
+
+export function notifyRemoteTokenInvalid(message?: string): void {
+  setRemoteToken(null);
+  remoteTokenInvalidListeners.forEach((cb) => cb(message));
 }
 
 export function getCachedMediaTicket(): string {
@@ -729,6 +830,10 @@ export function buildAuthenticatedMediaUrl(
   const dt = getDashboardToken();
   if (dt && !/[?&]dt=/.test(out)) {
     params.push(`dt=${encodeURIComponent(dt)}`);
+  }
+  const rt = getRemoteToken();
+  if (rt && !/[?&]rt=/.test(out)) {
+    params.push(`rt=${encodeURIComponent(rt)}`);
   }
   const ot = getOwnerToken();
   if (ot && !/[?&]ot=/.test(out)) {

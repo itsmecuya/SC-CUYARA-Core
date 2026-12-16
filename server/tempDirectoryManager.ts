@@ -1,0 +1,848 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export const CUYARA_TEMP_WORKSPACE_PREFIX = 'cuyara-';
+
+export type TempDirectoryErrorCode =
+  | 'ERR_TEMP_ROOT_INVALID'
+  | 'ERR_TEMP_PUBLIC_STORAGE_FORBIDDEN'
+  | 'ERR_TEMP_NOT_WRITABLE'
+  | 'ERR_TEMP_PERMISSION_DENIED'
+  | 'ERR_TEMP_DISK_FULL'
+  | 'ERR_TEMP_CREATE_FAILED'
+  | 'ERR_TEMP_UNSAFE_CLEANUP';
+
+export class TempDirectoryError extends Error {
+  readonly code: TempDirectoryErrorCode;
+  readonly causeCode?: string;
+  readonly targetPath?: string;
+  readonly feature?: string;
+
+  constructor(
+    code: TempDirectoryErrorCode,
+    message: string,
+    options?: {
+      causeCode?: string;
+      targetPath?: string;
+      feature?: string;
+      cause?: unknown;
+    }
+  ) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = 'TempDirectoryError';
+    this.code = code;
+    this.causeCode = options?.causeCode;
+    this.targetPath = options?.targetPath;
+    this.feature = options?.feature;
+  }
+}
+
+export interface TempObservabilityEvent {
+  event:
+    | 'TEMP_ROOT_RESOLVED'
+    | 'TEMP_ROOT_CANDIDATE_SKIPPED'
+    | 'TEMP_WORKSPACE_CREATED'
+    | 'TEMP_WORKSPACE_CLEANED'
+    | 'TEMP_WORKSPACE_CLEANUP_FAILED'
+    | 'TEMP_OPERATION_FAILED'
+    | 'TEMP_STALE_CLEANED';
+  feature: string;
+  tempRoot: string;
+  workspaceName?: string;
+  durationMs?: number;
+  success: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+  timestampMs: number;
+}
+
+export type TempObservabilityObserver = (event: TempObservabilityEvent) => void;
+
+export interface ResolveTempRootOptions {
+  tempRoot?: string;
+  feature?: string;
+  syncProcessEnv?: boolean;
+  strictEnvTempDir?: boolean;
+  ignoreEnvOverride?: boolean;
+}
+
+export interface CreateTempWorkspaceOptions extends ResolveTempRootOptions {
+  prefix?: string;
+  observer?: TempObservabilityObserver;
+}
+
+export interface TempWorkspace {
+  path: string;
+  rootDir: string;
+  feature: string;
+  createdAtMs: number;
+  cleanup: () => boolean;
+}
+
+let globalObserver: TempObservabilityObserver | null = null;
+let lastResolvedTempRoot: string | null = null;
+
+export function setTempDirectoryObserver(observer: TempObservabilityObserver | null): void {
+  globalObserver = observer;
+}
+
+function emitTempEvent(
+  event: Omit<TempObservabilityEvent, 'timestampMs'>,
+  localObserver?: TempObservabilityObserver
+): void {
+  const payload: TempObservabilityEvent = {
+    ...event,
+    timestampMs: Date.now(),
+  };
+  try {
+    localObserver?.(payload);
+  } catch {
+    // Observer errors must never break media processing
+  }
+  try {
+    globalObserver?.(payload);
+  } catch {
+    // Global observer errors must never break media processing
+  }
+}
+
+function extractErrnoCode(err: unknown): string {
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string' && code.trim()) {
+      return code.trim();
+    }
+  }
+  return '';
+}
+
+function classifyFsFailure(
+  err: unknown,
+  targetPath: string,
+  action: string,
+  feature?: string
+): TempDirectoryError {
+  const errno = extractErrnoCode(err);
+  const rawMessage = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+
+  if (errno === 'EACCES' || errno === 'EPERM') {
+    return new TempDirectoryError(
+      'ERR_TEMP_PERMISSION_DENIED',
+      `Izin ditolak (${errno}) saat ${action} di direktori sementara "${targetPath}": ${rawMessage}`,
+      { causeCode: errno, targetPath, feature, cause: err }
+    );
+  }
+  if (errno === 'ENOSPC' || errno === 'EDQUOT') {
+    return new TempDirectoryError(
+      'ERR_TEMP_DISK_FULL',
+      `Penyimpanan penuh (${errno}) saat ${action} di direktori sementara "${targetPath}": ${rawMessage}`,
+      { causeCode: errno, targetPath, feature, cause: err }
+    );
+  }
+  if (errno === 'EROFS') {
+    return new TempDirectoryError(
+      'ERR_TEMP_NOT_WRITABLE',
+      `Direktori sementara "${targetPath}" bersifat read-only (${errno}) dan tidak dapat ditulis.`,
+      { causeCode: errno, targetPath, feature, cause: err }
+    );
+  }
+  if (errno === 'ENOTDIR' || errno === 'EEXIST') {
+    return new TempDirectoryError(
+      'ERR_TEMP_ROOT_INVALID',
+      `Path direktori sementara "${targetPath}" tidak valid (${errno}): ${rawMessage}`,
+      { causeCode: errno, targetPath, feature, cause: err }
+    );
+  }
+  if (errno === 'ENOENT') {
+    return new TempDirectoryError(
+      'ERR_TEMP_CREATE_FAILED',
+      `Direktori induk untuk "${targetPath}" tidak tersedia (${errno}) saat ${action}: ${rawMessage}`,
+      { causeCode: errno, targetPath, feature, cause: err }
+    );
+  }
+  return new TempDirectoryError(
+    'ERR_TEMP_NOT_WRITABLE',
+    `Gagal ${action} di direktori sementara "${targetPath}"${errno ? ` (${errno})` : ''}: ${rawMessage}`,
+    { causeCode: errno || undefined, targetPath, feature, cause: err }
+  );
+}
+
+function normalizePosixLikePath(inputPath: string): string {
+  return path.resolve(inputPath).replace(/\\/g, '/').replace(/\/+$/, '') || '/';
+}
+
+function isAndroidRuntimeEnvironment(): boolean {
+  if (process.env.CUYARA_ANDROID_LOCAL_RUNTIME === '1') return true;
+  if (process.platform === ('android' as NodeJS.Platform)) return true;
+  return Boolean((globalThis as { __cuyaraAndroidHost?: unknown }).__cuyaraAndroidHost);
+}
+
+export function isForbiddenPublicOrSystemTempPath(candidatePath: string): boolean {
+  const raw = String(candidatePath ?? '').trim();
+  if (!raw) return true;
+
+  const checkSingle = (p: string): boolean => {
+    const normalized = normalizePosixLikePath(p);
+    const lower = normalized.toLowerCase();
+
+    if (lower === '/') return true;
+    if (lower === '/data/local/tmp' || lower.startsWith('/data/local/tmp/')) return true;
+    if (lower === '/sdcard' || lower.startsWith('/sdcard/')) return true;
+    if (lower === '/mnt/sdcard' || lower.startsWith('/mnt/sdcard/')) return true;
+    if (lower === '/storage/emulated' || lower.startsWith('/storage/emulated/')) return true;
+    if (lower === '/storage/self' || lower.startsWith('/storage/self/')) return true;
+    if (/^\/storage\/[a-z0-9._-]+(?:\/|$)/i.test(normalized)) return true;
+    return false;
+  };
+
+  if (!path.isAbsolute(raw)) {
+    return false;
+  }
+  if (checkSingle(raw)) {
+    return true;
+  }
+
+  // Resolve realpath for existing paths or nearest existing ancestor to prevent symlink bypasses (e.g. /sdcard -> /storage/emulated/0)
+  try {
+    let cursor = path.resolve(raw);
+    for (let i = 0; i < 16; i += 1) {
+      if (fs.existsSync(cursor)) {
+        const real = fs.realpathSync(cursor);
+        if (checkSingle(real)) return true;
+        break;
+      }
+      const parent = path.dirname(cursor);
+      if (parent === cursor) break;
+      cursor = parent;
+    }
+  } catch {
+    // Ignore inspection error here; write probe will catch unusable paths
+  }
+  return false;
+}
+
+export function validateWritableDirectory(
+  dirPath: string,
+  options?: { feature?: string }
+): string {
+  const feature = options?.feature || 'temp-root';
+  const raw = String(dirPath ?? '').trim();
+  if (!raw) {
+    throw new TempDirectoryError(
+      'ERR_TEMP_ROOT_INVALID',
+      'Path direktori sementara kosong dan tidak dapat digunakan.',
+      { targetPath: raw, feature }
+    );
+  }
+  if (!path.isAbsolute(raw)) {
+    throw new TempDirectoryError(
+      'ERR_TEMP_ROOT_INVALID',
+      `Path direktori sementara harus berupa path absolut (ditemukan path relatif: "${raw}").`,
+      { targetPath: raw, feature }
+    );
+  }
+
+  const resolved = path.resolve(raw);
+  if (isForbiddenPublicOrSystemTempPath(resolved)) {
+    throw new TempDirectoryError(
+      'ERR_TEMP_PUBLIC_STORAGE_FORBIDDEN',
+      `Direktori sementara "${resolved}" ditolak karena berada di shared/public storage Android atau path sistem terlarang.`,
+      { targetPath: resolved, feature }
+    );
+  }
+
+  if (fs.existsSync(resolved)) {
+    let existingStat: fs.Stats;
+    try {
+      existingStat = fs.statSync(resolved);
+    } catch (err) {
+      throw classifyFsFailure(err, resolved, 'memeriksa direktori', feature);
+    }
+    if (!existingStat.isDirectory()) {
+      throw new TempDirectoryError(
+        'ERR_TEMP_ROOT_INVALID',
+        `Path direktori sementara "${resolved}" bukan sebuah direktori.`,
+        { targetPath: resolved, feature }
+      );
+    }
+  } else {
+    try {
+      fs.mkdirSync(resolved, { recursive: true, mode: 0o700 });
+    } catch (err) {
+      throw classifyFsFailure(err, resolved, 'membuat direktori', feature);
+    }
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(resolved);
+    } catch (err) {
+      throw classifyFsFailure(err, resolved, 'memeriksa direktori', feature);
+    }
+    if (!stat.isDirectory()) {
+      throw new TempDirectoryError(
+        'ERR_TEMP_ROOT_INVALID',
+        `Path direktori sementara "${resolved}" bukan sebuah direktori.`,
+        { targetPath: resolved, feature }
+      );
+    }
+  }
+
+  if (isForbiddenPublicOrSystemTempPath(resolved)) {
+    throw new TempDirectoryError(
+      'ERR_TEMP_PUBLIC_STORAGE_FORBIDDEN',
+      `Direktori sementara "${resolved}" mengarah ke shared/public storage Android yang dilarang.`,
+      { targetPath: resolved, feature }
+    );
+  }
+
+  const probeName = `.cuyara-write-probe-${process.pid}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+  const probePath = path.join(resolved, probeName);
+  try {
+    fs.writeFileSync(probePath, '', { flag: 'wx', mode: 0o600 });
+  } catch (err) {
+    throw classifyFsFailure(err, resolved, 'menguji izin tulis', feature);
+  } finally {
+    try {
+      if (fs.existsSync(probePath)) {
+        fs.unlinkSync(probePath);
+      }
+    } catch {
+      // Best-effort cleanup of probe file
+    }
+  }
+
+  return resolved;
+}
+
+function getSafeOsTmpdirRaw(): string {
+  try {
+    return String(os.tmpdir() ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function collectFallbackCandidates(options?: ResolveTempRootOptions): string[] {
+  const candidates: string[] = [];
+  const push = (val: string | undefined) => {
+    const trimmed = String(val ?? '').trim();
+    if (!trimmed) return;
+    if (!candidates.includes(trimmed)) {
+      candidates.push(trimmed);
+    }
+  };
+
+  push(process.env.TMPDIR);
+  push(process.env.TEMP);
+  push(process.env.TMP);
+  push(getSafeOsTmpdirRaw());
+
+  const botStorage = String(process.env.BOT_STORAGE_DIR ?? '').trim();
+  if (botStorage && path.isAbsolute(botStorage)) {
+    push(path.join(path.resolve(botStorage), 'tmp'));
+  }
+
+  const homeDir = String(process.env.HOME ?? '').trim();
+  if (homeDir && path.isAbsolute(homeDir) && normalizePosixLikePath(homeDir) !== '/') {
+    push(path.join(path.resolve(homeDir), '.cuyara-tmp'));
+  }
+
+  if (!isAndroidRuntimeEnvironment()) {
+    push('/tmp');
+    push('/tmp/cuyara-core-tmp');
+  }
+
+  try {
+    const osHome = String(os.homedir() ?? '').trim();
+    if (osHome && path.isAbsolute(osHome) && normalizePosixLikePath(osHome) !== '/') {
+      push(path.join(path.resolve(osHome), '.cuyara-tmp'));
+    }
+  } catch {
+    // Ignore os.homedir() errors
+  }
+
+  return candidates;
+}
+
+export function ensureTempRoot(options?: ResolveTempRootOptions): string {
+  const feature = options?.feature || 'temp-root';
+  const explicitTempRoot = options?.tempRoot !== undefined ? String(options.tempRoot).trim() : '';
+  const envOverride = !options?.ignoreEnvOverride ? String(process.env.CUYARA_TEMP_DIR ?? '').trim() : '';
+  const strictCandidate = explicitTempRoot || envOverride;
+
+  let validatedRoot: string;
+
+  if (strictCandidate) {
+    validatedRoot = validateWritableDirectory(strictCandidate, { feature });
+  } else {
+    if (options?.strictEnvTempDir) {
+      const envTmp = String(process.env.TMPDIR ?? '').trim();
+      if (envTmp) {
+        validateWritableDirectory(envTmp, { feature });
+      }
+    }
+
+    const candidates = collectFallbackCandidates(options);
+    const failures: string[] = [];
+    let resolved: string | null = null;
+
+    for (const candidate of candidates) {
+      if (!path.isAbsolute(candidate)) {
+        const msg = `Mengabaikan kandidat temp relatif "${candidate}" (tidak bergantung pada CWD).`;
+        failures.push(msg);
+        emitTempEvent({
+          event: 'TEMP_ROOT_CANDIDATE_SKIPPED',
+          feature,
+          tempRoot: candidate,
+          success: false,
+          errorCode: 'ERR_TEMP_ROOT_INVALID',
+          errorMessage: msg,
+        });
+        continue;
+      }
+
+      try {
+        resolved = validateWritableDirectory(candidate, { feature });
+        break;
+      } catch (err) {
+        const tempErr =
+          err instanceof TempDirectoryError
+            ? err
+            : classifyFsFailure(err, candidate, 'memvalidasi kandidat temp', feature);
+        failures.push(`${candidate}: ${tempErr.message}`);
+        emitTempEvent({
+          event: 'TEMP_ROOT_CANDIDATE_SKIPPED',
+          feature,
+          tempRoot: candidate,
+          success: false,
+          errorCode: tempErr.code,
+          errorMessage: tempErr.message,
+        });
+      }
+    }
+
+    if (!resolved) {
+      const err = new TempDirectoryError(
+        'ERR_TEMP_NOT_WRITABLE',
+        `Tidak ada direktori sementara privat yang valid dan writable. Kandidat dicoba: ${
+          failures.length > 0 ? failures.join(' | ') : '(kosong)'
+        }`,
+        { feature }
+      );
+      emitTempEvent({
+        event: 'TEMP_OPERATION_FAILED',
+        feature,
+        tempRoot: '',
+        success: false,
+        errorCode: err.code,
+        errorMessage: err.message,
+      });
+      throw err;
+    }
+
+    validatedRoot = resolved;
+  }
+
+  if (options?.syncProcessEnv !== false) {
+    process.env.TMPDIR = validatedRoot;
+    process.env.TEMP = validatedRoot;
+    process.env.TMP = validatedRoot;
+  }
+
+  if (lastResolvedTempRoot !== validatedRoot) {
+    lastResolvedTempRoot = validatedRoot;
+    emitTempEvent({
+      event: 'TEMP_ROOT_RESOLVED',
+      feature,
+      tempRoot: validatedRoot,
+      success: true,
+    });
+  }
+
+  return validatedRoot;
+}
+
+export function resolveTempRoot(options?: ResolveTempRootOptions): string {
+  return ensureTempRoot(options);
+}
+
+function normalizeWorkspacePrefix(prefix?: string, feature?: string): string {
+  const raw = String(prefix ?? '').trim();
+  const baseSource = raw || `${CUYARA_TEMP_WORKSPACE_PREFIX}${feature || 'work'}-`;
+  let cleaned = baseSource.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/-+/g, '-');
+  if (!cleaned.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) {
+    cleaned = `${CUYARA_TEMP_WORKSPACE_PREFIX}${cleaned.replace(/^-+/, '')}`;
+  }
+  if (!cleaned.endsWith('-')) {
+    cleaned = `${cleaned}-`;
+  }
+  return cleaned.slice(0, 40);
+}
+
+function getKnownAllowedCleanupRoots(expectedRoot?: string): string[] {
+  const roots: string[] = [];
+  const add = (candidate?: string | null) => {
+    const raw = String(candidate ?? '').trim();
+    if (!raw || !path.isAbsolute(raw)) return;
+    if (isForbiddenPublicOrSystemTempPath(raw)) return;
+    const resolved = path.resolve(raw);
+    if (!roots.includes(resolved)) {
+      roots.push(resolved);
+    }
+    try {
+      if (fs.existsSync(resolved)) {
+        const real = fs.realpathSync(resolved);
+        if (!isForbiddenPublicOrSystemTempPath(real) && !roots.includes(real)) {
+          roots.push(real);
+        }
+      }
+    } catch {
+      // Ignore realpath failure on missing paths
+    }
+  };
+
+  add(expectedRoot);
+  add(lastResolvedTempRoot);
+  add(process.env.CUYARA_TEMP_DIR);
+  add(process.env.TMPDIR);
+  add(process.env.TEMP);
+  add(process.env.TMP);
+  add(getSafeOsTmpdirRaw());
+  const botStorage = String(process.env.BOT_STORAGE_DIR ?? '').trim();
+  if (botStorage && path.isAbsolute(botStorage)) {
+    add(path.join(path.resolve(botStorage), 'tmp'));
+  }
+  if (!isAndroidRuntimeEnvironment()) {
+    add('/tmp');
+    add('/tmp/cuyara-core-tmp');
+  }
+
+  return roots;
+}
+
+function isProtectedPathForCleanup(candidateAbs: string): boolean {
+  const norm = normalizePosixLikePath(candidateAbs);
+  const protectedCandidates = [
+    '/',
+    process.cwd(),
+    process.env.HOME,
+    process.env.BOT_STORAGE_DIR,
+    lastResolvedTempRoot,
+  ];
+  for (const p of protectedCandidates) {
+    if (!p) continue;
+    if (norm === normalizePosixLikePath(p)) {
+      return true;
+    }
+  }
+  const base = path.basename(norm);
+  if (base === 'auth_info_baileys' || base === 'core_data' || base === 'core_bot') {
+    return true;
+  }
+  return false;
+}
+
+export function isOwnedTempWorkspace(
+  workspacePath: string,
+  expectedRoot?: string
+): boolean {
+  const raw = String(workspacePath ?? '').trim();
+  if (!raw || !path.isAbsolute(raw)) return false;
+
+  const target = path.resolve(raw);
+  if (isForbiddenPublicOrSystemTempPath(target) || isProtectedPathForCleanup(target)) {
+    return false;
+  }
+
+  const baseName = path.basename(target);
+  if (!baseName.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) {
+    return false;
+  }
+
+  let targetReal = target;
+  try {
+    if (fs.existsSync(target)) {
+      targetReal = fs.realpathSync(target);
+      if (
+        isForbiddenPublicOrSystemTempPath(targetReal) ||
+        isProtectedPathForCleanup(targetReal) ||
+        !path.basename(targetReal).startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)
+      ) {
+        return false;
+      }
+    }
+  } catch {
+    return false;
+  }
+
+  const allowedRoots = getKnownAllowedCleanupRoots(expectedRoot);
+  return allowedRoots.some((root) => {
+    const isDirectOrNested =
+      (target !== root && target.startsWith(`${root}${path.sep}`)) ||
+      (targetReal !== root && targetReal.startsWith(`${root}${path.sep}`));
+    return isDirectOrNested;
+  });
+}
+
+export function safeCleanupTempWorkspace(
+  workspacePath: string,
+  options?: { expectedRoot?: string; feature?: string; observer?: TempObservabilityObserver }
+): boolean {
+  const feature = options?.feature || 'temp-cleanup';
+  const raw = String(workspacePath ?? '').trim();
+  if (!raw) return false;
+
+  if (!isOwnedTempWorkspace(raw, options?.expectedRoot)) {
+    const err = new TempDirectoryError(
+      'ERR_TEMP_UNSAFE_CLEANUP',
+      `Menolak penghapusan direktori di luar kepemilikan CUYARA temp workspace: "${raw}"`,
+      { targetPath: raw, feature }
+    );
+    emitTempEvent(
+      {
+        event: 'TEMP_WORKSPACE_CLEANUP_FAILED',
+        feature,
+        tempRoot: options?.expectedRoot || lastResolvedTempRoot || '',
+        workspaceName: path.basename(raw),
+        success: false,
+        errorCode: err.code,
+        errorMessage: err.message,
+      },
+      options?.observer
+    );
+    throw err;
+  }
+
+  const resolved = path.resolve(raw);
+  try {
+    if (!fs.existsSync(resolved)) {
+      return true;
+    }
+    fs.rmSync(resolved, { recursive: true, force: true });
+    return !fs.existsSync(resolved);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err ?? 'Unknown cleanup failure');
+    emitTempEvent(
+      {
+        event: 'TEMP_WORKSPACE_CLEANUP_FAILED',
+        feature,
+        tempRoot: options?.expectedRoot || path.dirname(resolved),
+        workspaceName: path.basename(resolved),
+        success: false,
+        errorCode: extractErrnoCode(err) || 'ERR_CLEANUP',
+        errorMessage: msg,
+      },
+      options?.observer
+    );
+    return false;
+  }
+}
+
+export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempWorkspace {
+  const feature = options?.feature || 'media';
+  const rootDir = ensureTempRoot({
+    tempRoot: options?.tempRoot,
+    feature,
+    syncProcessEnv: options?.syncProcessEnv,
+    strictEnvTempDir: options?.strictEnvTempDir,
+    ignoreEnvOverride: options?.ignoreEnvOverride,
+  });
+
+  const normalizedPrefix = normalizeWorkspacePrefix(options?.prefix, feature);
+  const createdAtMs = Date.now();
+  let workspacePath = '';
+
+  try {
+    fs.mkdirSync(rootDir, { recursive: true, mode: 0o700 });
+    workspacePath = fs.mkdtempSync(path.join(rootDir, normalizedPrefix));
+    try {
+      fs.chmodSync(workspacePath, 0o700);
+    } catch {
+      // Ignore chmod failure on platforms/FS without POSIX permissions
+    }
+  } catch (err) {
+    const wrapped = classifyFsFailure(
+      err,
+      path.join(rootDir, normalizedPrefix),
+      'membuat workspace sementara',
+      feature
+    );
+    emitTempEvent(
+      {
+        event: 'TEMP_OPERATION_FAILED',
+        feature,
+        tempRoot: rootDir,
+        success: false,
+        errorCode: wrapped.code,
+        errorMessage: wrapped.message,
+      },
+      options?.observer
+    );
+    throw wrapped;
+  }
+
+  emitTempEvent(
+    {
+      event: 'TEMP_WORKSPACE_CREATED',
+      feature,
+      tempRoot: rootDir,
+      workspaceName: path.basename(workspacePath),
+      success: true,
+    },
+    options?.observer
+  );
+
+  let cleaned = false;
+  const cleanup = (): boolean => {
+    if (cleaned && !fs.existsSync(workspacePath)) {
+      return true;
+    }
+    const ok = safeCleanupTempWorkspace(workspacePath, {
+      expectedRoot: rootDir,
+      feature,
+      observer: options?.observer,
+    });
+    cleaned = ok;
+    if (ok) {
+      emitTempEvent(
+        {
+          event: 'TEMP_WORKSPACE_CLEANED',
+          feature,
+          tempRoot: rootDir,
+          workspaceName: path.basename(workspacePath),
+          durationMs: Math.max(0, Date.now() - createdAtMs),
+          success: true,
+        },
+        options?.observer
+      );
+    }
+    return ok;
+  };
+
+  return {
+    path: workspacePath,
+    rootDir,
+    feature,
+    createdAtMs,
+    cleanup,
+  };
+}
+
+export async function withTempWorkspace<T>(
+  options: CreateTempWorkspaceOptions | string,
+  fn: (workspace: TempWorkspace) => Promise<T> | T
+): Promise<T> {
+  const opts: CreateTempWorkspaceOptions =
+    typeof options === 'string' ? { feature: options } : options;
+  const workspace = createTempWorkspace(opts);
+  try {
+    return await fn(workspace);
+  } catch (err) {
+    emitTempEvent(
+      {
+        event: 'TEMP_OPERATION_FAILED',
+        feature: workspace.feature,
+        tempRoot: workspace.rootDir,
+        workspaceName: path.basename(workspace.path),
+        durationMs: Math.max(0, Date.now() - workspace.createdAtMs),
+        success: false,
+        errorCode: err instanceof TempDirectoryError ? err.code : extractErrnoCode(err) || 'ERR_OP',
+        errorMessage: err instanceof Error ? err.message : String(err ?? 'Unknown error'),
+      },
+      opts.observer
+    );
+    throw err;
+  } finally {
+    try {
+      workspace.cleanup();
+    } catch {
+      // Never mask original processing outcome if cleanup fails on unexpected error
+    }
+  }
+}
+
+export function withTempWorkspaceSync<T>(
+  options: CreateTempWorkspaceOptions | string,
+  fn: (workspace: TempWorkspace) => T
+): T {
+  const opts: CreateTempWorkspaceOptions =
+    typeof options === 'string' ? { feature: options } : options;
+  const workspace = createTempWorkspace(opts);
+  try {
+    return fn(workspace);
+  } catch (err) {
+    emitTempEvent(
+      {
+        event: 'TEMP_OPERATION_FAILED',
+        feature: workspace.feature,
+        tempRoot: workspace.rootDir,
+        workspaceName: path.basename(workspace.path),
+        durationMs: Math.max(0, Date.now() - workspace.createdAtMs),
+        success: false,
+        errorCode: err instanceof TempDirectoryError ? err.code : extractErrnoCode(err) || 'ERR_OP',
+        errorMessage: err instanceof Error ? err.message : String(err ?? 'Unknown error'),
+      },
+      opts.observer
+    );
+    throw err;
+  } finally {
+    try {
+      workspace.cleanup();
+    } catch {
+      // Never mask original processing outcome if cleanup fails
+    }
+  }
+}
+
+export function prepareMediaDownloadTempEnvironment(
+  feature = 'whatsapp-media-download'
+): string {
+  return ensureTempRoot({ feature });
+}
+
+export function cleanupStaleTempWorkspaces(
+  maxAgeMs = 6 * 60 * 60 * 1000,
+  options?: ResolveTempRootOptions
+): { tempRoot: string; removedCount: number; failedCount: number } {
+  const rootDir = ensureTempRoot({
+    ...options,
+    feature: options?.feature || 'stale-temp-cleanup',
+  });
+  let removedCount = 0;
+  let failedCount = 0;
+  const cutoff = Date.now() - Math.max(0, maxAgeMs);
+
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return { tempRoot: rootDir, removedCount: 0, failedCount: 0 };
+  }
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (!entry.name.startsWith(CUYARA_TEMP_WORKSPACE_PREFIX)) continue;
+    const candidate = path.join(rootDir, entry.name);
+    try {
+      const stat = fs.statSync(candidate);
+      if (stat.mtimeMs > cutoff) continue;
+      if (safeCleanupTempWorkspace(candidate, { expectedRoot: rootDir, feature: 'stale-temp-cleanup' })) {
+        removedCount += 1;
+        emitTempEvent({
+          event: 'TEMP_STALE_CLEANED',
+          feature: 'stale-temp-cleanup',
+          tempRoot: rootDir,
+          workspaceName: entry.name,
+          success: true,
+        });
+      } else {
+        failedCount += 1;
+      }
+    } catch {
+      failedCount += 1;
+    }
+  }
+
+  return { tempRoot: rootDir, removedCount, failedCount };
+}

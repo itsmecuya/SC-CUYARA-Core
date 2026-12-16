@@ -29,14 +29,19 @@ import {
   clearOwnerSecurityTokens,
   ensureMediaTicket,
   getLocalRuntimeStatus,
+  getPendingRemotePairingCode,
+  getRemoteToken,
   isLocalEmbeddedAndroidMode,
+  isRemoteBrowserClient,
   onDashboardTokenInvalid,
   onLocalRuntimeStatusChange,
   onMediaTicketChange,
   onOwnerLocked,
   onOwnerReauthRequired,
+  onRemoteTokenInvalid,
   onUnauthorized,
   setOwnerToken,
+  setRemoteToken,
   setSessionToken,
   updateLocalRuntimeStatusFromEvent,
   type AuthStatusPayload,
@@ -203,6 +208,7 @@ import {
   Activity,
   Settings,
   KeyRound,
+  Globe,
 } from 'lucide-react';
 
 type NavSectionId =
@@ -418,6 +424,7 @@ export default function App() {
   const [authUser, setAuthUser] = useState<AuthUserAccount | null>(null);
   const [ownerSecurity, setOwnerSecurity] = useState<LocalOwnerStatusPayload | null>(null);
   const [lanTokenError, setLanTokenError] = useState<string | null>(null);
+  const [remoteTokenError, setRemoteTokenError] = useState<string | null>(null);
   const [reauthModalOpen, setReauthModalOpen] = useState(false);
   const [reauthReason, setReauthReason] = useState<string | null>(null);
   const [authChecking, setAuthChecking] = useState(() => !isMock);
@@ -535,6 +542,7 @@ export default function App() {
         controlApiClient.getOwnerSecurityStatus().catch(() => null),
       ]);
       setLanTokenError(null);
+      setRemoteTokenError(null);
       setAuthStatus(status);
       setAuthUser(status.user ?? null);
       if (ownerSec) {
@@ -544,12 +552,28 @@ export default function App() {
       if (status.user) {
         await ensureMediaTicket(activeBotIdRef.current);
       }
+      if (
+        (status.user || ownerSec?.isRemoteClient || ownerSec?.isLanClient) &&
+        !ownerSec?.locked &&
+        bridge instanceof WebBackendBotBridge &&
+        !bridge.isWsConnected()
+      ) {
+        bridge.reconnectRealtime();
+      }
     } catch (err) {
       const typedErr = err as Error & { code?: string; status?: number };
       if (typedErr?.code === 'DASHBOARD_TOKEN_REQUIRED') {
         backendReliability.markReady();
         setLanTokenError(
           typedErr.message || 'Token Local Web Dashboard diperlukan atau sudah kedaluwarsa.'
+        );
+      } else if (
+        typedErr?.code === 'REMOTE_TOKEN_REQUIRED' ||
+        typedErr?.code === 'REMOTE_TOKEN_INVALID'
+      ) {
+        backendReliability.markReady();
+        setRemoteTokenError(
+          typedErr.message || 'Token perangkat remote diperlukan, kedaluwarsa, atau telah dicabut.'
         );
       } else {
         setAuthStatus(null);
@@ -634,6 +658,9 @@ export default function App() {
     const unsubLanToken = onDashboardTokenInvalid((msg) => {
       setLanTokenError(msg || 'Token Local Web Dashboard kedaluwarsa atau telah dicabut.');
     });
+    const unsubRemoteToken = onRemoteTokenInvalid((msg) => {
+      setRemoteTokenError(msg || 'Token perangkat remote kedaluwarsa atau telah dicabut.');
+    });
     const unsubTicket = onMediaTicketChange(() => {
       setMediaTicketVersion((v) => v + 1);
     });
@@ -642,9 +669,67 @@ export default function App() {
       unsubOwnerLocked();
       unsubReauth();
       unsubLanToken();
+      unsubRemoteToken();
       unsubTicket();
     };
   }, []);
+
+  useEffect(() => {
+    if (!mobileNavOpen || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileNavOpen]);
+
+  useEffect(() => {
+    if (
+      isMock ||
+      !ownerSecurity?.isRemoteClient ||
+      !ownerSecurity.remoteTokenExpiresAtMs ||
+      ownerSecurity.locked
+    ) {
+      return;
+    }
+    const remainingMs = ownerSecurity.remoteTokenExpiresAtMs - Date.now();
+    if (remainingMs > 6 * 3600_000 || remainingMs <= 0) {
+      return;
+    }
+    let cancelled = false;
+    void controlApiClient
+      .rotateRemoteToken()
+      .then((res) => {
+        if (cancelled) return;
+        setRemoteToken(res.token);
+        setOwnerSecurity((prev) =>
+          prev
+            ? {
+                ...prev,
+                remoteTokenExpiresAtMs: res.device.expiresAtMs,
+                remoteTokenVersion: res.device.tokenVersion,
+              }
+            : prev
+        );
+        if (bridge instanceof WebBackendBotBridge) {
+          bridge.reconnectRealtime();
+        }
+      })
+      .catch(() => {
+        // Non-fatal; existing token continues until expiry
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isMock,
+    ownerSecurity?.isRemoteClient,
+    ownerSecurity?.remoteTokenExpiresAtMs,
+    ownerSecurity?.locked,
+    bridge,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -1594,9 +1679,16 @@ export default function App() {
           (ownerSecurity.configured && ownerSecurity.locked))
     );
 
+  const pendingRemotePairingGate = Boolean(
+    !isMock && getPendingRemotePairingCode() && !getRemoteToken()
+  );
+
   const requiresLoginGate =
     !isMock &&
     (Boolean(lanTokenError) ||
+      Boolean(remoteTokenError) ||
+      pendingRemotePairingGate ||
+      (isRemoteBrowserClient() && !getRemoteToken()) ||
       Boolean(authStatus?.authEnforced && !authUser) ||
       requiresLocalOwnerGate);
 
@@ -1610,6 +1702,7 @@ export default function App() {
           authStatus={authStatus}
           ownerSecurity={ownerSecurity}
           lanTokenError={lanTokenError}
+          remoteTokenError={remoteTokenError}
           checking={authChecking}
           backendOnline={backendReachable}
           reliabilitySnap={reliabilitySnap}
@@ -2162,28 +2255,54 @@ export default function App() {
               </button>
             )}
 
-            {ownerSecurity?.isLanClient && (
+            {ownerSecurity?.isRemoteClient ? (
+              <span
+                title={`Sesi Remote Internet (${ownerSecurity.remoteTransport || 'REMOTE_TUNNEL'})${ownerSecurity.remoteDeviceName ? ` · ${ownerSecurity.remoteDeviceName}` : ''}${ownerSecurity.remoteScope ? ` · ${ownerSecurity.remoteScope}` : ''}`}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#06B6D4]/45 bg-[#06B6D4]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#22D3EE] whitespace-nowrap"
+              >
+                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">
+                  {ownerSecurity.remoteTransport === 'REMOTE_DIRECT'
+                    ? 'REMOTE DIRECT'
+                    : 'REMOTE TUNNEL'}
+                  {ownerSecurity.remoteScope ? ` · ${ownerSecurity.remoteScope}` : ''}
+                </span>
+              </span>
+            ) : ownerSecurity?.isLanClient ? (
               <span
                 title={`Sesi Local Web Dashboard (#DASBOR)${ownerSecurity.lanTokenLabel ? ` · ${ownerSecurity.lanTokenLabel}` : ''}`}
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#10B981]/40 bg-[#10B981]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#34D399] whitespace-nowrap"
               >
                 <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">LAN</span>
+                <span className="hidden sm:inline">LAN #DASBOR</span>
               </span>
+            ) : (
+              !isMock &&
+              ownerSecurity && (
+                <span
+                  title="Sesi Host Lokal (127.0.0.1)"
+                  className="hidden md:inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 text-[11px] font-mono font-semibold text-[#94A3B8] whitespace-nowrap"
+                >
+                  LOKAL
+                </span>
+              )
             )}
 
-            {ownerSecurity?.configured && !ownerSecurity?.isLanClient && !authUser && (
-              <button
-                type="button"
-                onClick={() => void handleLockLocalOwner()}
-                aria-label="Kunci aplikasi CUYARA Core"
-                title="Kunci Aplikasi (PIN Owner Lokal)"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#F59E0B]/60 hover:text-[#FBBF24] whitespace-nowrap"
-              >
-                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden lg:inline">{lang === 'id' ? 'Kunci' : 'Lock'}</span>
-              </button>
-            )}
+            {ownerSecurity?.configured &&
+              !ownerSecurity?.isLanClient &&
+              !ownerSecurity?.isRemoteClient &&
+              !authUser && (
+                <button
+                  type="button"
+                  onClick={() => void handleLockLocalOwner()}
+                  aria-label="Kunci aplikasi CUYARA Core"
+                  title="Kunci Aplikasi (PIN Owner Lokal)"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#F59E0B]/60 hover:text-[#FBBF24] whitespace-nowrap"
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden lg:inline">{lang === 'id' ? 'Kunci' : 'Lock'}</span>
+                </button>
+              )}
 
             {authUser && (
               <button

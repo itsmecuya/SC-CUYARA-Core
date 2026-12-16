@@ -2,14 +2,17 @@ import {
   buildAuthenticatedMediaUrl,
   getApiUrl,
   getAuthHeaders,
+  getDashboardToken,
   getLocalEmbeddedUnavailableError,
   getLocalRuntimeStatus,
+  getRemoteToken,
   getSessionToken,
   isLocalEmbeddedAndroidMode,
   isLocalEmbeddedRuntimeReady,
   notifyDashboardTokenInvalid,
   notifyOwnerLocked,
   notifyOwnerReauthRequired,
+  notifyRemoteTokenInvalid,
   notifyUnauthorized,
   type AuthPolicyPayload,
   type AuthStatusPayload,
@@ -122,6 +125,12 @@ import type {
   PrivateForwarderSnapshot,
   PrivateForwardMediaFilter,
   QrGenerationRecord,
+  RemoteAuditEntry,
+  RemoteControlStatusSnapshot,
+  RemotePairingChallengeInfo,
+  RemotePermissionScope,
+  RemoteTransportMode,
+  RemoteTunnelStatusInfo,
   SecurityAuditLog,
   SmartResponderSnapshot,
   ServerPluginSnapshot,
@@ -137,6 +146,7 @@ import type {
   StoreProfile,
   StoreSnapshot,
   SystemMonitorSnapshot,
+  SystemOpsSummarySnapshot,
   SystemReliabilityReport,
   CoreTelemetrySnapshot,
   TelemetryEventSource,
@@ -149,6 +159,7 @@ import type {
   ModerationRiskLevel,
   ModerationRiskSignal,
   MultiAccountAutomationSnapshot,
+  TrustedRemoteDeviceInfo,
   WebhookDeliveryLog,
   WebhookEndpoint,
   WhatsAppPrivacySettings,
@@ -496,6 +507,8 @@ async function executeControlApiRequest<T>(params: {
             notifyOwnerLocked();
           } else if (errCode === 'DASHBOARD_TOKEN_REQUIRED') {
             notifyDashboardTokenInvalid(errMsg);
+          } else if (errCode === 'REMOTE_TOKEN_REQUIRED' || errCode === 'REMOTE_TOKEN_INVALID') {
+            notifyRemoteTokenInvalid(errMsg);
           } else {
             notifyUnauthorized();
           }
@@ -680,7 +693,7 @@ async function apiJson<T>(url: string, init?: ApiJsonRequestOptions, allowAuth40
     !isHealthCheck;
 
   if (canDeduplicateGet) {
-    const tokenKey = getSessionToken() ?? '';
+    const tokenKey = `${getSessionToken() ?? ''}|${getRemoteToken() ?? ''}|${getDashboardToken() ?? ''}`;
     const dedupeKey = `${requestBotId}::${requestEpoch}::${requestRole}::${tokenKey}::${timeoutMs}::${maxAttempts}::${allowAuth401 ? '1' : '0'}::${url}`;
     const existing = inFlightControlGets.get(dedupeKey) as InFlightControlGetEntry<T> | undefined;
     if (existing && !existing.settled && !existing.controller.signal.aborted) {
@@ -2013,7 +2026,7 @@ export const controlApiClient = {
     }>('/api/dashboard/lan/pairings/claim', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    }, true),
   revokeLanPairing: (pairingId: string) =>
     apiJson<{ ok: boolean }>(`/api/dashboard/lan/pairings/${encodeURIComponent(pairingId)}`, {
       method: 'DELETE',
@@ -3357,5 +3370,119 @@ export const controlApiClient = {
     }>(`/api/business/printers/jobs/${encodeURIComponent(jobId)}/ack`, {
       method: 'POST',
       body: JSON.stringify(input),
+    }),
+
+  // Remote Control System (Cross-Network Tunnel & Pairing)
+  getRemoteHealth: () =>
+    apiJson<{
+      ok: boolean;
+      mode: RemoteTransportMode;
+      enabled: boolean;
+      tunnelState: string;
+      connected: boolean;
+      hostId: string;
+      latencyMs?: number | null;
+      remoteDashboardUrl?: string | null;
+    }>('/api/remote/health', undefined, true),
+  getRemoteControlStatus: () =>
+    apiJson<RemoteControlStatusSnapshot>('/api/remote/status'),
+  updateRemoteRelayConfig: (payload: {
+    mode?: RemoteTransportMode;
+    enabled?: boolean;
+    relayUrl?: string;
+    publicOriginUrl?: string;
+    hostId?: string;
+    hostLabel?: string;
+    relaySecret?: string;
+    regenerateRelaySecret?: boolean;
+    autoReconnect?: boolean;
+    e2eVerification?: boolean;
+    allowLocalRelay?: boolean;
+  }) =>
+    apiJson<{ ok: boolean; status: RemoteControlStatusSnapshot }>(
+      '/api/remote/relay/config',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  reconnectRemoteTunnel: () =>
+    apiJson<{ ok: boolean; tunnel: RemoteTunnelStatusInfo }>(
+      '/api/remote/relay/reconnect',
+      { method: 'POST' }
+    ),
+  listRemotePairings: () =>
+    apiJson<{ pairings: RemotePairingChallengeInfo[] }>('/api/remote/pairings'),
+  createRemotePairing: (payload?: {
+    deviceLabel?: string;
+    scope?: RemotePermissionScope;
+    botId?: string;
+    ttlMinutes?: number;
+  }) =>
+    apiJson<{
+      ok: boolean;
+      pairing: RemotePairingChallengeInfo;
+      status: RemoteControlStatusSnapshot;
+    }>('/api/remote/pairings', {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }),
+  claimRemotePairing: (payload: {
+    pairingCode: string;
+    deviceName?: string;
+    ttlHours?: number;
+  }) =>
+    apiJson<{
+      ok: boolean;
+      token: string;
+      device: TrustedRemoteDeviceInfo;
+      pairing: RemotePairingChallengeInfo;
+    }>(
+      '/api/remote/pairings/claim',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      true
+    ),
+  revokeRemotePairing: (pairingId: string) =>
+    apiJson<{ ok: boolean; error?: string }>(
+      `/api/remote/pairings/${encodeURIComponent(pairingId)}`,
+      { method: 'DELETE' }
+    ),
+  revokeRemoteDevice: (deviceId: string) =>
+    apiJson<{ ok: boolean; error?: string }>(
+      `/api/remote/devices/${encodeURIComponent(deviceId)}`,
+      { method: 'DELETE' }
+    ),
+  revokeAllRemoteDevices: () =>
+    apiJson<{ ok: boolean; revokedCount: number }>(
+      '/api/remote/devices/revoke-all',
+      { method: 'POST' }
+    ),
+  rotateRemoteToken: (deviceId?: string) =>
+    apiJson<{
+      ok: boolean;
+      token: string;
+      device: TrustedRemoteDeviceInfo;
+    }>('/api/remote/auth/rotate', {
+      method: 'POST',
+      body: JSON.stringify(deviceId ? { deviceId } : {}),
+    }),
+  getRemoteAudit: (limit = 80) =>
+    apiJson<{ auditLogs: RemoteAuditEntry[] }>(
+      `/api/remote/audit?limit=${encodeURIComponent(limit)}`
+    ),
+  getSystemOpsSummary: () =>
+    apiJson<SystemOpsSummarySnapshot>('/api/system/ops-summary'),
+  recoverBotConnection: (botId?: string) =>
+    apiJson<{
+      ok: boolean;
+      reconnectedBots: string[];
+      tunnelStatus: RemoteTunnelStatusInfo | null;
+      message: string;
+    }>('/api/bot/recover-connection', {
+      method: 'POST',
+      body: JSON.stringify(botId ? { botId } : {}),
     }),
 };

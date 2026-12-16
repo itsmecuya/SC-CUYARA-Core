@@ -49,6 +49,7 @@ import {
   ScopedForwardDedupRegistry,
   areSameForwardTargetJid,
 } from './forwardingCore.ts';
+import { prepareMediaDownloadTempEnvironment } from './tempDirectoryManager.ts';
 import { extractEventTimestampMs, formatIndonesianDateTimeWithZone } from './timeFormat.ts';
 import type {
   BotActivityStats,
@@ -857,6 +858,7 @@ export class PrivateChatForwarder {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
+        prepareMediaDownloadTempEnvironment('private-forward-download');
         const buf = this.callbacks.downloadMediaFn
           ? await this.callbacks.downloadMediaFn(msg, sock)
           : await downloadMediaMessage(

@@ -9,12 +9,16 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { createBotApiRouter, type ApiServerLifecycleInfo } from './server/apiController.ts';
 import {
   detectLanIpv4Addresses,
+  isLoopbackIp,
   isPrivateLanIp,
   LanDashboardTokenManager,
   type LanDashboardController,
   type LanDashboardStatusSnapshot,
 } from './server/localSecurityManager.ts';
 import { BotAccessDeniedError, MultiBotManager } from './server/multiBotManager.ts';
+import { RemoteControlManager } from './server/remoteControlManager.ts';
+import { RemoteRelayHub } from './server/remoteRelayHub.ts';
+import { RemoteTunnelClient } from './server/remoteTunnelClient.ts';
 import {
   classifyRuntimeError,
   generateRuntimeInstanceId,
@@ -22,6 +26,11 @@ import {
   RuntimeLifecycleSupervisor,
   type AndroidRuntimeHostBridge,
 } from './server/runtimeLifecycle.ts';
+import {
+  cleanupStaleTempWorkspaces,
+  ensureTempRoot,
+  setTempDirectoryObserver,
+} from './server/tempDirectoryManager.ts';
 import type { UserRole } from './server/userAuthManager.ts';
 import type { WhatsAppBotRuntime } from './server/whatsappRuntime.ts';
 
@@ -42,6 +51,9 @@ export interface CuyaraServerHandle {
   runtime: WhatsAppBotRuntime;
   multiBotManager: MultiBotManager;
   lanDashboard: LanDashboardController;
+  remoteControl: RemoteControlManager;
+  remoteRelayHub: RemoteRelayHub | null;
+  remoteTunnelClient: RemoteTunnelClient;
   close: () => Promise<void>;
 }
 
@@ -90,10 +102,51 @@ export async function startCuyaraServer(options?: {
     extra: { host, requestedPort: port, isAndroidLocal },
   });
 
+  setTempDirectoryObserver((evt) => {
+    if (
+      evt.event === 'TEMP_ROOT_RESOLVED' ||
+      evt.event === 'TEMP_WORKSPACE_CLEANUP_FAILED' ||
+      evt.event === 'TEMP_OPERATION_FAILED' ||
+      evt.event === 'TEMP_ROOT_CANDIDATE_SKIPPED'
+    ) {
+      logSafeLifecycleEvent('TEMP_DIR_EVENT', {
+        instanceId: supervisor.instanceId,
+        state: supervisor.getSnapshot().lifecycleState,
+        extra: {
+          tempEvent: evt.event,
+          feature: evt.feature,
+          tempRoot: evt.tempRoot,
+          workspaceName: evt.workspaceName,
+          success: evt.success,
+          errorCode: evt.errorCode,
+        },
+      });
+    }
+  });
+  try {
+    const resolvedTempRoot = ensureTempRoot({ feature: 'server-boot' });
+    const staleSummary = cleanupStaleTempWorkspaces();
+    if (staleSummary.removedCount > 0) {
+      logSafeLifecycleEvent('TEMP_STALE_CLEANUP_DONE', {
+        instanceId: supervisor.instanceId,
+        state: supervisor.getSnapshot().lifecycleState,
+        extra: {
+          tempRoot: resolvedTempRoot,
+          removedCount: staleSummary.removedCount,
+        },
+      });
+    }
+  } catch (tempErr) {
+    supervisor.recordNonFatalWarning('tempDirectoryInit', tempErr);
+  }
+
   const multiBotManager = new MultiBotManager(options?.storageDir);
   const userAuth = multiBotManager.getUserAuthManager();
   const ownerSecurity = multiBotManager.getLocalOwnerSecurity();
   const lanTokens = new LanDashboardTokenManager(multiBotManager.getStorageRootDir());
+  const remoteControl = new RemoteControlManager(multiBotManager.getStorageRootDir());
+  const remoteRelayHub = process.env.CUYARA_REMOTE_RELAY_HUB === '0' ? null : new RemoteRelayHub();
+  const internalRemoteTunnelSecret = crypto.randomBytes(24).toString('hex');
   const runtime = multiBotManager.getDefaultRuntime();
   const runtimeIntelligence = multiBotManager.getRuntimeIntelligence();
   runtimeIntelligence.setHooks({
@@ -163,7 +216,7 @@ export async function startCuyaraServer(options?: {
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Authorization, Content-Type, x-bot-id, x-cuyara-request-id, x-cuyara-local-token, x-cuyara-dashboard-token, x-cuyara-owner-token, x-cuyara-owner-reauth'
+        'Authorization, Content-Type, x-bot-id, x-cuyara-request-id, x-cuyara-local-token, x-cuyara-dashboard-token, x-cuyara-remote-token, x-cuyara-remote-transport, x-cuyara-owner-token, x-cuyara-owner-reauth'
       );
     }
 
@@ -172,6 +225,26 @@ export async function startCuyaraServer(options?: {
       return;
     }
     next();
+  });
+
+  const remoteTunnelClient = new RemoteTunnelClient({
+    remoteManager: remoteControl,
+    getLocalPort: () => primaryBoundPort || port,
+    internalTunnelSecret: internalRemoteTunnelSecret,
+    onTelemetryEvent: (evt) => {
+      try {
+        multiBotManager.getTelemetryBus().emit({
+          source: 'REMOTE_CONTROL',
+          category: 'REMOTE_TUNNEL',
+          eventType: evt.eventType,
+          severity: evt.severity ?? 'INFO',
+          outcome: evt.outcome ?? 'INFO',
+          message: evt.message,
+        });
+      } catch {
+        // Ignore telemetry error
+      }
+    },
   });
 
   const buildLanStatus = (): LanDashboardStatusSnapshot => {
@@ -207,6 +280,8 @@ export async function startCuyaraServer(options?: {
     ownerToken?: string;
     userToken?: string;
     userId?: string;
+    remoteDeviceId?: string;
+    remoteTokenVersion?: number;
     reason?: string;
   }) => void = () => {};
 
@@ -455,6 +530,9 @@ export async function startCuyaraServer(options?: {
     '/api',
     createBotApiRouter(multiBotManager, {
       lanDashboard,
+      remoteControl,
+      remoteTunnelClient,
+      internalRemoteTunnelSecret,
       onSessionInvalidated: (hint) => pruneUnauthorizedWsClients(hint),
       getLifecycleStatus: () => {
         supervisor.beatHeartbeat();
@@ -463,7 +541,26 @@ export async function startCuyaraServer(options?: {
     })
   );
 
-  const server = http.createServer(app);
+  const server = http.createServer((req, res) => {
+    if (remoteRelayHub) {
+      void remoteRelayHub.handleHttpRequest(req, res).then(
+        (handled) => {
+          if (!handled) {
+            app(req, res);
+          }
+        },
+        (err) => {
+          console.error('[CUYARA] RemoteRelayHub HTTP error:', err);
+          if (!res.headersSent) {
+            res.writeHead(502, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Relay hub error' }));
+          }
+        }
+      );
+      return;
+    }
+    app(req, res);
+  });
   const wss = new WebSocketServer({ noServer: true });
   interface WsClientMeta {
     botId: string;
@@ -471,9 +568,12 @@ export async function startCuyaraServer(options?: {
     userRole: UserRole | null;
     scopedBotId: string | null;
     lanTokenId: string | null;
+    remoteDeviceId: string | null;
+    remoteTokenVersion: number | null;
     ownerToken: string | null;
     userToken: string | null;
     fromLanServer: boolean;
+    fromRemoteTunnel: boolean;
     isAlive: boolean;
   }
 
@@ -481,13 +581,44 @@ export async function startCuyaraServer(options?: {
 
   const isWsClientStillAuthorized = (
     meta: WsClientMeta,
-    hint?: { ownerToken?: string; userToken?: string; userId?: string; reason?: string }
+    hint?: {
+      ownerToken?: string;
+      userToken?: string;
+      userId?: string;
+      remoteDeviceId?: string;
+      remoteTokenVersion?: number;
+      reason?: string;
+    }
   ): boolean => {
     if (meta.fromLanServer && (!lanServer || lanBoundPort <= 0)) {
       return false;
     }
     if (meta.lanTokenId && !lanTokens.isTokenIdActive(meta.lanTokenId)) {
       return false;
+    }
+    if (meta.remoteDeviceId) {
+      if (!remoteControl.getPublicRelayConfig().enabled) {
+        return false;
+      }
+      if (
+        hint?.remoteDeviceId &&
+        meta.remoteDeviceId === hint.remoteDeviceId &&
+        hint.reason === 'REMOTE_DEVICE_REVOKED'
+      ) {
+        return false;
+      }
+      if (
+        hint?.remoteDeviceId &&
+        meta.remoteDeviceId === hint.remoteDeviceId &&
+        typeof hint.remoteTokenVersion === 'number' &&
+        meta.remoteTokenVersion !== null &&
+        meta.remoteTokenVersion !== hint.remoteTokenVersion
+      ) {
+        return false;
+      }
+      if (!remoteControl.isDeviceActive(meta.remoteDeviceId, meta.remoteTokenVersion ?? undefined)) {
+        return false;
+      }
     }
     if (ownerSecurity.isConfigured()) {
       if (!meta.ownerToken || !ownerSecurity.isOwnerSessionValid(meta.ownerToken)) {
@@ -522,6 +653,7 @@ export async function startCuyaraServer(options?: {
     for (const [client, meta] of wsClients.entries()) {
       if (!isWsClientStillAuthorized(meta, hint)) {
         wsClients.delete(client);
+        remoteControl.markWsDisconnected(meta.remoteDeviceId);
         try {
           client.close(4001, hint?.reason || 'SESSION_REVOKED');
           const killTimer = setTimeout(() => {
@@ -623,9 +755,12 @@ export async function startCuyaraServer(options?: {
         resolvedBotId: string;
         scopedBotId: string | null;
         lanTokenId: string | null;
+        remoteDeviceId: string | null;
+        remoteTokenVersion: number | null;
         ownerToken: string | null;
         userToken: string | null;
         fromLanServer: boolean;
+        fromRemoteTunnel: boolean;
       }
     ) => {
       const targetRt = multiBotManager.getRuntime(authCtx.resolvedBotId);
@@ -638,11 +773,15 @@ export async function startCuyaraServer(options?: {
         userRole: authCtx.userRole,
         scopedBotId,
         lanTokenId: authCtx.lanTokenId,
+        remoteDeviceId: authCtx.remoteDeviceId,
+        remoteTokenVersion: authCtx.remoteTokenVersion,
         ownerToken: authCtx.ownerToken,
         userToken: authCtx.userToken,
         fromLanServer: authCtx.fromLanServer,
+        fromRemoteTunnel: authCtx.fromRemoteTunnel,
         isAlive: true,
       });
+      remoteControl.markWsConnected(authCtx.remoteDeviceId);
 
       ws.on('pong', () => {
         const entry = wsClients.get(ws);
@@ -686,11 +825,16 @@ export async function startCuyaraServer(options?: {
       );
       ws.on('close', () => {
         wsClients.delete(ws);
+        remoteControl.markWsDisconnected(authCtx.remoteDeviceId);
       });
     }
   );
 
   handleWsUpgrade = (request, socket, head, fromLanServer) => {
+    if (!fromLanServer && remoteRelayHub && remoteRelayHub.handleUpgrade(request, socket, head)) {
+      return;
+    }
+
     if (fromLanServer && (!isPrivateLanIp(request.socket?.remoteAddress) || hasProxyForwardHeaders(request.headers))) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
@@ -699,7 +843,20 @@ export async function startCuyaraServer(options?: {
 
     const wsOrigin = typeof request.headers.origin === 'string' ? request.headers.origin.trim() : '';
     const wsHost = typeof request.headers.host === 'string' ? request.headers.host.trim() : undefined;
-    if (wsOrigin && !isOriginAllowed(wsOrigin, wsHost)) {
+    const tunnelHdr =
+      typeof request.headers['x-cuyara-remote-tunnel-internal'] === 'string'
+        ? request.headers['x-cuyara-remote-tunnel-internal'].trim()
+        : '';
+    const tunnelHdrBuf = Buffer.from(tunnelHdr, 'utf8');
+    const tunnelSecBuf = Buffer.from(internalRemoteTunnelSecret, 'utf8');
+    const isVerifiedTunneledWs = Boolean(
+      tunnelHdr &&
+        isLoopbackIp(request.socket?.remoteAddress) &&
+        tunnelHdrBuf.length === tunnelSecBuf.length &&
+        crypto.timingSafeEqual(tunnelHdrBuf, tunnelSecBuf)
+    );
+
+    if (!isVerifiedTunneledWs && wsOrigin && !isOriginAllowed(wsOrigin, wsHost)) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
@@ -722,13 +879,50 @@ export async function startCuyaraServer(options?: {
       ? lanTokens.verifyToken(dashCandidate, request.socket?.remoteAddress)
       : null;
 
+    const remoteTokenHeader =
+      typeof request.headers['x-cuyara-remote-token'] === 'string'
+        ? request.headers['x-cuyara-remote-token'].trim()
+        : '';
+    const remoteTokenQuery = parsedUrl.searchParams.get('rt')?.trim() || '';
+    const remoteTokenCandidate = remoteTokenHeader || remoteTokenQuery;
+    const isRemoteAttempt =
+      !fromLanServer &&
+      !verifiedDashToken &&
+      (isVerifiedTunneledWs ||
+        Boolean(remoteTokenCandidate) ||
+        !isLoopbackIp(request.socket?.remoteAddress));
+
+    let verifiedRemoteDevice = null as ReturnType<RemoteControlManager['verifyRemoteToken']>;
+    if (isRemoteAttempt) {
+      if (!remoteControl.getPublicRelayConfig().enabled) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      const remoteIp = isVerifiedTunneledWs
+        ? String(request.headers['x-cuyara-remote-client-ip'] ?? 'relay-client')
+        : String(request.socket?.remoteAddress ?? 'remote');
+      verifiedRemoteDevice = remoteTokenCandidate
+        ? remoteControl.verifyRemoteToken(remoteTokenCandidate, {
+            clientIp: remoteIp,
+            transport: isVerifiedTunneledWs ? 'REMOTE_TUNNEL' : 'REMOTE_DIRECT',
+            userAgent: typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : null,
+          })
+        : null;
+      if (!verifiedRemoteDevice) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+
     if (fromLanServer) {
       if (!verifiedDashToken) {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
       }
-    } else if (expectedLocalToken && !verifiedDashToken) {
+    } else if (expectedLocalToken && !verifiedDashToken && !verifiedRemoteDevice) {
       const headerToken =
         typeof request.headers['x-cuyara-local-token'] === 'string'
           ? request.headers['x-cuyara-local-token'].trim()
@@ -744,7 +938,7 @@ export async function startCuyaraServer(options?: {
       }
     }
 
-    // Enforce Local Owner PIN lock consistently across both host loopback and LAN clients
+    // Enforce Local Owner PIN lock consistently across host loopback, LAN, and Remote internet clients
     let ownerTokenCandidate: string | null = null;
     if (ownerSecurity.isConfigured()) {
       const ownerHeader =
@@ -761,7 +955,8 @@ export async function startCuyaraServer(options?: {
     }
 
     const requestedBotId = parsedUrl.searchParams.get('botId')?.trim() || '';
-    const lanScopedBotId = verifiedDashToken?.botId?.trim() || null;
+    const lanScopedBotId =
+      verifiedDashToken?.botId?.trim() || verifiedRemoteDevice?.botId?.trim() || null;
     if (lanScopedBotId && requestedBotId && requestedBotId !== lanScopedBotId) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
@@ -807,6 +1002,15 @@ export async function startCuyaraServer(options?: {
         socket.destroy();
         return;
       }
+      if (
+        verifiedRemoteDevice &&
+        ((verifiedRemoteDevice.issuedByUserId && authedUser.id !== verifiedRemoteDevice.issuedByUserId) ||
+          (!verifiedRemoteDevice.issuedByUserId && authedUser.role !== 'ADMIN'))
+      ) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       authedUserId = authedUser.id;
       authedUserRole = authedUser.role;
       authedBearerToken = bearerUser && bearer ? bearer : null;
@@ -830,7 +1034,7 @@ export async function startCuyaraServer(options?: {
         socket.destroy();
         return;
       }
-      if (enforced || verifiedDashToken || effectiveRequestedBotId) {
+      if (enforced || verifiedDashToken || verifiedRemoteDevice || effectiveRequestedBotId) {
         socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
@@ -845,9 +1049,12 @@ export async function startCuyaraServer(options?: {
         resolvedBotId,
         scopedBotId: effectiveScopedBotId,
         lanTokenId: verifiedDashToken?.id ?? null,
+        remoteDeviceId: verifiedRemoteDevice?.deviceId ?? null,
+        remoteTokenVersion: verifiedRemoteDevice?.tokenVersion ?? null,
         ownerToken: ownerTokenCandidate,
         userToken: authedBearerToken,
         fromLanServer,
+        fromRemoteTunnel: isVerifiedTunneledWs,
       });
     });
   };
@@ -998,6 +1205,8 @@ export async function startCuyaraServer(options?: {
     // Non-fatal
   }
 
+  remoteTunnelClient.start();
+
   if (isAndroidLocal && process.env.CUYARA_ANDROID_AUTO_RESUME !== '0') {
     const resumeTimer = setTimeout(() => {
       if (closingPromise) return;
@@ -1040,6 +1249,8 @@ export async function startCuyaraServer(options?: {
           delete (globalThis as unknown as { __cuyaraProcessErrorClassifier?: unknown })
             .__cuyaraProcessErrorClassifier;
         }
+        remoteTunnelClient.stop();
+        remoteRelayHub?.close();
         for (const client of wsClients.keys()) {
           try {
             client.close();
@@ -1074,7 +1285,19 @@ export async function startCuyaraServer(options?: {
   (globalThis as unknown as { __cuyaraShutdownServer?: () => Promise<void> }).__cuyaraShutdownServer =
     close;
 
-  return { app, server, port: boundPort, host, runtime, multiBotManager, lanDashboard, close };
+  return {
+    app,
+    server,
+    port: boundPort,
+    host,
+    runtime,
+    multiBotManager,
+    lanDashboard,
+    remoteControl,
+    remoteRelayHub,
+    remoteTunnelClient,
+    close,
+  };
 }
 
 const isEntrypoint =

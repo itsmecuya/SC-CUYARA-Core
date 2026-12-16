@@ -456,12 +456,18 @@ class LocalNodeRuntimeEngine(
                         nodeRuntime.globalObject.set("__cuyaraAndroidHost", hostObj)
                     }
 
+                    storage.ensureDirectories()
+                    val verifiedTempDir = resolveWritablePrivateTempDir(
+                        preferred = storage.nodeTempDir,
+                        fallbackDir = File(storage.botDataDir, "tmp")
+                    )
+
                     val envBootstrapJs = buildEnvBootstrapScript(
                         instanceId = myInstanceId,
                         runtimeDir = extracted.runtimeDir,
                         webDir = extracted.webDir,
                         dataDir = storage.botDataDir,
-                        tempDir = storage.nodeTempDir,
+                        tempDir = verifiedTempDir,
                         token = localAuthToken,
                         isRecoveryBoot = isRecoveryBoot
                     )
@@ -600,6 +606,26 @@ class LocalNodeRuntimeEngine(
             }
         }
         return err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
+    }
+
+    private fun resolveWritablePrivateTempDir(preferred: File, fallbackDir: File): File {
+        for (candidate in listOf(preferred, fallbackDir)) {
+            try {
+                if (!candidate.exists()) {
+                    candidate.mkdirs()
+                }
+                if (candidate.exists() && candidate.isDirectory) {
+                    val probe = File(candidate, ".cuyara_probe_${System.nanoTime()}")
+                    if (probe.createNewFile()) {
+                        probe.delete()
+                        return candidate
+                    }
+                }
+            } catch (err: Throwable) {
+                Log.w(TAG, "Private temp dir probe failed for ${candidate.absolutePath}: ${err.message}")
+            }
+        }
+        return preferred
     }
 
     private fun verifyRuntimeCodeGeneration(nodeRuntime: NodeRuntime) {

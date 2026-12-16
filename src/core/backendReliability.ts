@@ -39,6 +39,7 @@ export type AuthErrorCategory =
   | 'OWNER_LOCKED'
   | 'OWNER_REAUTH_REQUIRED'
   | 'DASHBOARD_TOKEN_REQUIRED'
+  | 'REMOTE_TOKEN_REQUIRED'
   | 'LOCAL_TOKEN_REQUIRED';
 
 export type ClassifiedErrorCategory =
@@ -246,8 +247,9 @@ export function sanitizeDiagnosticText(input: unknown, maxLen = 260): string {
     .replace(/AIza[0-9A-Za-z_-]{12,}/g, 'AIza***REDACTED***')
     .replace(/sk-[A-Za-z0-9_-]{12,}/g, 'sk-***REDACTED***')
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer ***REDACTED***')
-    .replace(/([?&](?:lt|dt|ot|mt|ticket|token|key|apiKey|pin|recoveryCode)=)[^&\s]+/gi, '$1***')
-    .replace(/("(?:apiKey|token|ownerToken|reauthToken|password|pin|recoveryCode|creds)"\s*:\s*")[^"]+"/gi, '$1***"')
+    .replace(/([?&](?:lt|dt|rt|rt_pair|ot|mt|ticket|token|key|apiKey|pin|recoveryCode|relaySecret)=)[^&\s]+/gi, '$1***')
+    .replace(/\bcyr_[A-Za-z0-9_-]{8,}\b/g, 'cyr_***REDACTED***')
+    .replace(/("(?:apiKey|token|ownerToken|reauthToken|password|pin|recoveryCode|creds|relaySecret)"\s*:\s*")[^"]+"/gi, '$1***"')
     .replace(/\s+/g, ' ')
     .trim();
   return sanitized.slice(0, maxLen);
@@ -365,6 +367,8 @@ export function classifyApiFailure(input: ClassifyFailureInput): ClassifiedFailu
       code === 'OWNER_LOCKED' ||
       code === 'OWNER_REAUTH_REQUIRED' ||
       code === 'DASHBOARD_TOKEN_REQUIRED' ||
+      code === 'REMOTE_TOKEN_REQUIRED' ||
+      code === 'REMOTE_TOKEN_INVALID' ||
       code === 'OWNER_SETUP_REQUIRED')
   ) {
     const category: AuthErrorCategory =
@@ -374,9 +378,11 @@ export function classifyApiFailure(input: ClassifyFailureInput): ClassifiedFailu
           ? 'OWNER_REAUTH_REQUIRED'
           : code === 'DASHBOARD_TOKEN_REQUIRED'
             ? 'DASHBOARD_TOKEN_REQUIRED'
-            : lowerMsg.includes('token runtime lokal')
-              ? 'LOCAL_TOKEN_REQUIRED'
-              : 'AUTH_REQUIRED';
+            : code === 'REMOTE_TOKEN_REQUIRED' || code === 'REMOTE_TOKEN_INVALID'
+              ? 'REMOTE_TOKEN_REQUIRED'
+              : lowerMsg.includes('token runtime lokal')
+                ? 'LOCAL_TOKEN_REQUIRED'
+                : 'AUTH_REQUIRED';
     return {
       domain: 'AUTH',
       category,

@@ -2335,6 +2335,7 @@ export type TelemetryEventSource =
   | 'WHATSAPP'
   | 'PLUGIN'
   | 'REMOTE_LAN'
+  | 'REMOTE_CONTROL'
   | 'AI_ASSISTANT'
   | 'SECURITY'
   | 'BUSINESS'
@@ -2428,4 +2429,137 @@ export interface AiWorkflowDraftPreview {
   riskyActions: string[];
   summary: string;
 }
+
+// --- Remote Internet Control, Tunnel Relay & Device Pairing ---
+export type RemoteTransportMode = 'DISABLED' | 'RELAY_TUNNEL' | 'DIRECT_ORIGIN';
+export type RemoteTunnelState =
+  | 'DISABLED'
+  | 'DISCONNECTED'
+  | 'CONNECTING'
+  | 'CONNECTED'
+  | 'RECONNECTING'
+  | 'ERROR';
+export type RemotePermissionScope = 'VIEW_ONLY' | 'OPERATOR' | 'REMOTE_ADMIN';
+export type RemotePairingStatus = 'PENDING' | 'CLAIMED' | 'REVOKED' | 'EXPIRED';
+
+export interface RemotePairingChallengeInfo {
+  pairingId: string;
+  pairingCode: string;
+  qrDataUrl?: string | null;
+  claimUrl?: string | null;
+  deviceLabel: string;
+  scope: RemotePermissionScope;
+  botId?: string;
+  issuedByUserId?: string;
+  status: RemotePairingStatus;
+  createdAtMs: number;
+  expiresAtMs: number;
+  claimedAtMs: number | null;
+  failedAttempts: number;
+  maxAttempts: number;
+  claimedDeviceId: string | null;
+}
+
+export interface TrustedRemoteDeviceInfo {
+  deviceId: string;
+  deviceName: string;
+  platform: string;
+  browserHint: string;
+  tokenPreview: string;
+  tokenVersion: number;
+  scope: RemotePermissionScope;
+  botId?: string;
+  issuedByUserId?: string;
+  pairingId?: string;
+  transportLastUsed: 'REMOTE_TUNNEL' | 'REMOTE_DIRECT' | 'LOCAL';
+  lastIpHint: string | null;
+  createdAtMs: number;
+  expiresAtMs: number;
+  lastSeenAtMs: number | null;
+  lastRotatedAtMs: number | null;
+  revokedAtMs: number | null;
+  activeWsCount: number;
+  online: boolean;
+  active: boolean;
+  expired: boolean;
+  revoked: boolean;
+}
+
+export interface RemoteAuditEntry {
+  id: string;
+  timestampMs: number;
+  deviceId: string;
+  deviceName: string;
+  scope: RemotePermissionScope;
+  transport: 'REMOTE_TUNNEL' | 'REMOTE_DIRECT' | 'PAIRING';
+  clientIpHint: string;
+  method: string;
+  path: string;
+  allowed: boolean;
+  statusCode: number;
+  detail: string;
+}
+
+export interface RemoteRelayConfigPublic {
+  mode: RemoteTransportMode;
+  enabled: boolean;
+  relayUrl: string;
+  publicOriginUrl: string;
+  hostId: string;
+  hostLabel: string;
+  hasRelaySecret: boolean;
+  relaySecretPreview: string;
+  autoReconnect: boolean;
+  e2eVerification: boolean;
+  updatedAtMs: number | null;
+}
+
+export interface RemoteTunnelStatusInfo {
+  state: RemoteTunnelState;
+  connected: boolean;
+  relayUrl: string;
+  remoteDashboardUrl: string | null;
+  connectedSinceMs: number | null;
+  lastAttemptAtMs: number | null;
+  lastPingMs: number | null;
+  latencyMs: number | null;
+  reconnectCount: number;
+  nextRetryDelayMs: number | null;
+  lastError: string | null;
+  activeTunneledHttpRequests: number;
+  activeTunneledWsStreams: number;
+}
+
+export interface RemoteControlStatusSnapshot {
+  config: RemoteRelayConfigPublic;
+  tunnel: RemoteTunnelStatusInfo;
+  activeDeviceCount: number;
+  onlineDeviceCount: number;
+  devices: TrustedRemoteDeviceInfo[];
+  pairings: RemotePairingChallengeInfo[];
+  auditLogs: RemoteAuditEntry[];
+  ownerLockConfigured: boolean;
+  keystoreAvailable: boolean;
+}
+
+export interface SystemOpsSummarySnapshot {
+  capturedAtMs: number;
+  lifecycleState: string;
+  uptimeMs: number;
+  waConnectedCount: number;
+  waTotalCount: number;
+  remoteMode: RemoteTransportMode;
+  remoteTunnelState: RemoteTunnelState;
+  remoteOnlineDevices: number;
+  remoteActiveDevices: number;
+  lanRunning: boolean;
+  lanActiveTokens: number;
+  memoryRssMb: number;
+  osRamUsedPercent: number;
+  cpuPercent: number;
+  eventLoopLagMs: number;
+  healthScore: number;
+  healthGrade: 'OPTIMAL' | 'DEGRADED' | 'CRITICAL';
+}
+
 

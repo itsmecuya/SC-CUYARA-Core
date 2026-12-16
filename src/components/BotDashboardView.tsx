@@ -19,6 +19,7 @@ import type {
   PersonalReminderTodoSnapshot,
   PersonalVaultSnapshot,
   PrivateForwarderSnapshot,
+  SystemOpsSummarySnapshot,
 } from '../core/autoReadStoryTypes';
 import {
   DEFAULT_CORE_PREFERENCES,
@@ -61,6 +62,7 @@ import {
   Eye,
   FolderLock,
   GitBranch,
+  Globe,
   Heart,
   Info,
   LifeBuoy,
@@ -171,6 +173,9 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
   const isPrerelease = isPreReleaseVersion(installedInfo.versionName);
   const releaseChannel = getReleaseChannelLabel(installedInfo.versionName);
   const [nowMs, setNowMs] = React.useState(() => Date.now());
+  const [opsSummary, setOpsSummary] = React.useState<SystemOpsSummarySnapshot | null>(null);
+  const [recoveringOps, setRecoveringOps] = React.useState(false);
+  const [opsFeedback, setOpsFeedback] = React.useState<string | null>(null);
   const [readinessData, setReadinessData] = React.useState<{
     forwarder: PrivateForwarderSnapshot | null;
     payments: PaymentSettingsPublic | null;
@@ -185,6 +190,16 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
     vault: null,
   });
 
+  const refreshOpsSummary = React.useCallback(async () => {
+    if (info.isMock || !backendReachable) return;
+    try {
+      const next = await controlApiClient.getSystemOpsSummary();
+      setOpsSummary(next);
+    } catch {
+      // Non-fatal summary probe
+    }
+  }, [info.isMock, backendReachable]);
+
   React.useEffect(() => {
     if (info.isMock || !backendReachable) return;
     let active = true;
@@ -195,9 +210,11 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
       controlApiClient.getAiSettings().catch(() => null),
       controlApiClient.getPersonalReminders().catch(() => null),
       controlApiClient.getPersonalVault().catch(() => null),
-    ]).then(([forwarder, payments, ai, reminders, vault]) => {
+      controlApiClient.getSystemOpsSummary().catch(() => null),
+    ]).then(([forwarder, payments, ai, reminders, vault, ops]) => {
       if (!active || controller.signal.aborted) return;
       setReadinessData({ forwarder, payments, ai, reminders, vault });
+      if (ops) setOpsSummary(ops);
     });
     return () => {
       active = false;
@@ -1717,6 +1734,138 @@ export const BotDashboardView: React.FC<BotDashboardViewProps> = ({
           )}
         </div>
       </motion.section>
+
+      {/* Remote Control & Operational Recovery Summary Card */}
+      {!info.isMock && (
+        <motion.section
+          {...fadeUp(0.13)}
+          className="rounded-2xl border border-[#1E293B] bg-[#0E1523] p-6 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <Globe className="h-5 w-5 text-[#22D3EE]" aria-hidden="true" />
+              <div>
+                <h3 className="font-display text-base font-semibold text-[#F1F5F9]">
+                  {isId ? 'Status Remote & Ringkasan Operasional' : 'Remote & Operational Summary'}
+                </h3>
+                <p className="text-xs text-[#94A3B8]">
+                  {isId
+                    ? 'Kesehatan tunnel jarak jauh, sesi WhatsApp aktif, dan pemulihan koneksi 1-klik'
+                    : 'Cross-network tunnel health, active WhatsApp sessions, and 1-click connection recovery'}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenSystemControlTab && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSystemControlTab('security')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#06B6D4]/45 bg-[#06B6D4]/12 px-3 py-1.5 text-xs font-semibold text-[#22D3EE] hover:bg-[#06B6D4]/20"
+                >
+                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isId ? 'Kelola Remote' : 'Manage Remote'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={recoveringOps || !backendReachable}
+                onClick={() => {
+                  setRecoveringOps(true);
+                  setOpsFeedback(null);
+                  void controlApiClient
+                    .recoverBotConnection()
+                    .then((res) => {
+                      setOpsFeedback(res.message);
+                      return refreshOpsSummary();
+                    })
+                    .catch((err) => {
+                      setOpsFeedback(
+                        err instanceof Error ? err.message : 'Gagal memulihkan koneksi.'
+                      );
+                    })
+                    .finally(() => setRecoveringOps(false));
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] px-3 py-1.5 text-xs font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
+              >
+                <RotateCw
+                  className={`h-3.5 w-3.5 ${recoveringOps ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{recoveringOps ? 'Memulihkan...' : isId ? 'Pulihkan Koneksi' : 'Recover Connection'}</span>
+              </button>
+            </div>
+          </div>
+
+          {opsFeedback && (
+            <div className="rounded-lg border border-[#10B981]/40 bg-[#10B981]/10 px-3 py-2 text-xs text-[#34D399]">
+              {opsFeedback}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 text-xs">
+            <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-3">
+              <p className="text-[10px] uppercase text-[#94A3B8]">WhatsApp Aktif</p>
+              <p className="mt-1 font-mono text-sm font-bold text-[#34D399] tabular-nums">
+                {opsSummary ? `${opsSummary.waConnectedCount} / ${opsSummary.waTotalCount}` : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-3">
+              <p className="text-[10px] uppercase text-[#94A3B8]">Tunnel Remote</p>
+              <p
+                className={`mt-1 font-mono text-sm font-bold ${
+                  opsSummary?.remoteTunnelState === 'CONNECTED'
+                    ? 'text-[#34D399]'
+                    : opsSummary?.remoteTunnelState === 'ERROR'
+                      ? 'text-[#FB7185]'
+                      : opsSummary?.remoteMode === 'DISABLED'
+                        ? 'text-[#94A3B8]'
+                        : 'text-[#FBBF24]'
+                }`}
+              >
+                {opsSummary ? opsSummary.remoteTunnelState : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-3">
+              <p className="text-[10px] uppercase text-[#94A3B8]">Client Remote</p>
+              <p className="mt-1 font-mono text-sm font-bold text-[#22D3EE] tabular-nums">
+                {opsSummary
+                  ? `${opsSummary.remoteOnlineDevices} online · ${opsSummary.remoteActiveDevices} aktif`
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-3">
+              <p className="text-[10px] uppercase text-[#94A3B8]">LAN #DASBOR</p>
+              <p className="mt-1 font-mono text-sm font-bold text-[#F1F5F9]">
+                {opsSummary
+                  ? opsSummary.lanRunning
+                    ? `AKTIF (${opsSummary.lanActiveTokens} token)`
+                    : 'NONAKTIF'
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-3">
+              <p className="text-[10px] uppercase text-[#94A3B8]">RAM / Event Loop</p>
+              <p className="mt-1 font-mono text-sm font-bold text-[#F1F5F9] tabular-nums">
+                {opsSummary ? `${opsSummary.memoryRssMb}MB · ${opsSummary.eventLoopLagMs}ms` : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-3">
+              <p className="text-[10px] uppercase text-[#94A3B8]">Skor Kesehatan</p>
+              <p
+                className={`mt-1 font-mono text-sm font-bold tabular-nums ${
+                  opsSummary?.healthGrade === 'OPTIMAL'
+                    ? 'text-[#34D399]'
+                    : opsSummary?.healthGrade === 'CRITICAL'
+                      ? 'text-[#FB7185]'
+                      : 'text-[#FBBF24]'
+                }`}
+              >
+                {opsSummary ? `${opsSummary.healthScore} (${opsSummary.healthGrade})` : '—'}
+              </p>
+            </div>
+          </div>
+        </motion.section>
+      )}
 
       {/* Feature Readiness Matrix */}
       <motion.section

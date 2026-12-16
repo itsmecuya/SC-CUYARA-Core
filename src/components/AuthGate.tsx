@@ -1,8 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  clearPendingRemotePairingCode,
+  getPendingRemotePairingCode,
+  getRemoteToken,
+  isRemoteBrowserClient,
   setDashboardToken,
   setOwnerReauthToken,
   setOwnerToken,
+  setRemoteToken,
   setSessionToken,
   type AuthStatusPayload,
   type AuthUserAccount,
@@ -16,6 +21,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Copy,
+  Globe,
   HelpCircle,
   KeyRound,
   LifeBuoy,
@@ -33,6 +39,7 @@ interface AuthGateProps {
   authStatus: AuthStatusPayload | null;
   ownerSecurity: LocalOwnerStatusPayload | null;
   lanTokenError?: string | null;
+  remoteTokenError?: string | null;
   checking: boolean;
   backendOnline: boolean;
   reliabilitySnap?: BackendReliabilitySnapshot | null;
@@ -52,6 +59,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   authStatus,
   ownerSecurity,
   lanTokenError,
+  remoteTokenError,
   checking,
   backendOnline,
   reliabilitySnap,
@@ -75,8 +83,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const canSelfRegister = Boolean(
     authStatus?.authEnforced && authStatus.hasUsers && authStatus.allowSelfRegistration
   );
+  const pendingRemoteCode = getPendingRemotePairingCode();
+  const hasRemoteToken = Boolean(getRemoteToken());
   const isLanTokenGate = Boolean(lanTokenError);
+  const isRemoteTokenGate =
+    !isLanTokenGate &&
+    (Boolean(remoteTokenError) ||
+      Boolean(pendingRemoteCode && !hasRemoteToken) ||
+      (isRemoteBrowserClient() && !hasRemoteToken && !ownerSecurity?.isRemoteClient));
   const isLanClient = Boolean(ownerSecurity?.isLanClient);
+  const isRemoteClient = Boolean(ownerSecurity?.isRemoteClient);
 
   const [activeTab, setActiveTab] = useState<AuthGateTab>(() =>
     hasAnyCredential ? 'login' : 'register'
@@ -139,6 +155,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [manualLanToken, setManualLanToken] = useState('');
   const [lanPairingCode, setLanPairingCode] = useState('');
   const [lanDeviceLabel, setLanDeviceLabel] = useState('Perangkat LAN');
+
+  // Remote internet pairing & token fallback
+  const [remoteGateMode, setRemoteGateMode] = useState<'pairing' | 'token'>('pairing');
+  const [remotePairingCode, setRemotePairingCode] = useState(() => pendingRemoteCode || '');
+  const [remoteDeviceName, setRemoteDeviceName] = useState('Browser Remote');
+  const [manualRemoteToken, setManualRemoteToken] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -459,15 +481,88 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     }
   };
 
-  const subtitle = isLanTokenGate
-    ? 'Akses Local Web Dashboard (#DASBOR) · Wi-Fi / LAN Privat'
-    : generatedCodes
-      ? 'Simpan Kode Pemulihan Owner (Sekali Tampil)'
-      : lockFileUnreadable
-        ? 'Kunci Enkripsi Perangkat Perlu Pemeriksaan'
-        : hasAnyCredential
-          ? 'Masuk ke Akun Owner · Runtime Lokal Mandiri'
-          : 'Setup Awal Akun & Keamanan Owner Lokal';
+  const handleClaimRemotePairing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+    const cleanCode = remotePairingCode
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    if (cleanCode.length !== 8) {
+      setErrorMsg('Kode pairing remote harus terdiri dari 8 karakter (contoh: ABCD-EFGH).');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await controlApiClient.claimRemotePairing({
+        pairingCode: cleanCode,
+        deviceName: remoteDeviceName.trim() || 'Browser Remote',
+      });
+      setRemoteToken(res.token);
+      clearPendingRemotePairingCode();
+      setRemotePairingCode('');
+      setInfoMsg(`Perangkat "${res.device.deviceName}" berhasil dipasangkan (${res.device.scope}).`);
+      await onRefreshStatus();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Kode pairing remote tidak valid, sudah dipakai, atau kedaluwarsa.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApplyRemoteToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    const cleaned = manualRemoteToken.trim();
+    if (!cleaned) {
+      setErrorMsg('Masukkan token remote (cyr_...) atau tempel URL pairing.');
+      return;
+    }
+    try {
+      if (/^https?:\/\//i.test(cleaned)) {
+        const u = new URL(cleaned);
+        const rt = u.searchParams.get('rt');
+        const rtPair = u.searchParams.get('rt_pair');
+        if (rt) {
+          setRemoteToken(rt.trim());
+          clearPendingRemotePairingCode();
+          setManualRemoteToken('');
+          await onRefreshStatus();
+          return;
+        }
+        if (rtPair) {
+          setRemotePairingCode(rtPair.trim().toUpperCase());
+          setRemoteGateMode('pairing');
+          setManualRemoteToken('');
+          setInfoMsg('Kode pairing diekstrak dari URL. Klik Verifikasi Kode Pairing.');
+          return;
+        }
+      }
+    } catch {
+      // treat as raw token
+    }
+    setRemoteToken(cleaned);
+    clearPendingRemotePairingCode();
+    setManualRemoteToken('');
+    await onRefreshStatus();
+  };
+
+  const subtitle = isRemoteTokenGate
+    ? 'Akses Remote Control Lintas Jaringan · Pairing & Verifikasi Perangkat'
+    : isLanTokenGate
+      ? 'Akses Local Web Dashboard (#DASBOR) · Wi-Fi / LAN Privat'
+      : generatedCodes
+        ? 'Simpan Kode Pemulihan Owner (Sekali Tampil)'
+        : lockFileUnreadable
+          ? 'Kunci Enkripsi Perangkat Perlu Pemeriksaan'
+          : hasAnyCredential
+            ? 'Masuk ke Akun Owner · Runtime Lokal Mandiri'
+            : 'Setup Awal Akun & Keamanan Owner Lokal';
 
   return (
     <div className="min-h-screen bg-[#070B12] text-[#F1F5F9] flex items-center justify-center p-4 sm:p-8">
@@ -690,6 +785,120 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 </form>
               )}
             </div>
+          ) : isRemoteTokenGate ? (
+            <div className="space-y-4 text-xs">
+              <div className="rounded-xl border border-[#06B6D4]/45 bg-[#06B6D4]/10 p-4 space-y-1.5">
+                <p className="font-semibold text-[#22D3EE] flex items-center gap-2">
+                  <Globe className="h-4 w-4 shrink-0" />
+                  <span>Verifikasi Perangkat Remote Internet Diperlukan</span>
+                </p>
+                <p className="text-[#94A3B8] leading-relaxed">
+                  {remoteTokenError ||
+                    'Pindai QR atau masukkan Kode Pairing 8 karakter yang dibuat dari HP server CUYARA Core untuk mengakses dashboard dari jaringan berbeda.'}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#1E293B] bg-[#070B12] p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRemoteGateMode('pairing');
+                    setErrorMsg(null);
+                  }}
+                  className={`rounded-lg py-2 font-semibold transition-colors ${
+                    remoteGateMode === 'pairing'
+                      ? 'bg-[#10B981] text-[#052E16]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  Kode Pairing (8 Karakter)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRemoteGateMode('token');
+                    setErrorMsg(null);
+                  }}
+                  className={`rounded-lg py-2 font-semibold transition-colors ${
+                    remoteGateMode === 'token'
+                      ? 'bg-[#10B981] text-[#052E16]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  Token Manual (cyr_...)
+                </button>
+              </div>
+              {errorMsg && (
+                <div className="rounded-lg border border-[#F43F5E]/45 bg-[#F43F5E]/10 px-3 py-2 text-xs text-[#FB7185]">
+                  {errorMsg}
+                </div>
+              )}
+              {infoMsg && (
+                <div className="rounded-lg border border-[#10B981]/45 bg-[#10B981]/10 px-3 py-2 text-xs text-[#34D399]">
+                  {infoMsg}
+                </div>
+              )}
+              {remoteGateMode === 'pairing' ? (
+                <form onSubmit={(e) => void handleClaimRemotePairing(e)} className="space-y-3">
+                  <div>
+                    <label className="block text-[#94A3B8] mb-1">
+                      Kode Pairing Remote (8 Karakter)
+                    </label>
+                    <input
+                      type="text"
+                      value={remotePairingCode}
+                      onChange={(e) => setRemotePairingCode(e.target.value.toUpperCase())}
+                      placeholder="ABCD-EFGH"
+                      maxLength={12}
+                      className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2.5 text-sm font-mono tracking-widest uppercase text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#94A3B8] mb-1">
+                      Identitas Perangkat Ini
+                    </label>
+                    <input
+                      type="text"
+                      value={remoteDeviceName}
+                      onChange={(e) => setRemoteDeviceName(e.target.value)}
+                      placeholder="Misal: HP B Seluler / Laptop Kerja"
+                      maxLength={60}
+                      className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2.5 text-sm text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy || !backendOnline}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#10B981] px-4 py-3 text-sm font-bold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
+                  >
+                    <Globe className="h-4 w-4" />
+                    <span>{busy ? 'Memverifikasi Pairing...' : 'Verifikasi & Hubungkan Remote'}</span>
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={(e) => void handleApplyRemoteToken(e)} className="space-y-3">
+                  <div>
+                    <label className="block text-[#94A3B8] mb-1">
+                      Token Perangkat Remote (<code className="font-mono text-[#22D3EE]">cyr_...</code>)
+                    </label>
+                    <input
+                      type="password"
+                      value={manualRemoteToken}
+                      onChange={(e) => setManualRemoteToken(e.target.value)}
+                      placeholder="cyr_... atau tempel URL pairing"
+                      className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2.5 text-sm font-mono text-[#F1F5F9] focus:border-[#10B981] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#10B981] px-4 py-3 text-sm font-bold text-[#052E16] hover:bg-[#34D399] disabled:opacity-50"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    <span>Masuk dengan Token Remote</span>
+                  </button>
+                </form>
+              )}
+            </div>
           ) : generatedCodes ? (
             <div className="space-y-4 text-xs">
               <div className="rounded-xl border border-[#10B981]/45 bg-[#10B981]/10 p-4 space-y-1.5">
@@ -794,6 +1003,18 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   </p>
                   <p className="text-[#94A3B8] leading-relaxed">
                     Token LAN telah tervalidasi, tetapi akses dashboard tetap memerlukan verifikasi PIN Owner lokal.
+                  </p>
+                </div>
+              )}
+
+              {isRemoteClient && hasLocalPin && (
+                <div className="rounded-xl border border-[#06B6D4]/40 bg-[#06B6D4]/10 p-3 text-xs space-y-1">
+                  <p className="font-semibold text-[#22D3EE] flex items-center gap-2">
+                    <Globe className="h-4 w-4 shrink-0" />
+                    <span>Verifikasi PIN Owner Diperlukan untuk Sesi Remote Internet</span>
+                  </p>
+                  <p className="text-[#94A3B8] leading-relaxed">
+                    Perangkat remote <strong className="text-[#F1F5F9]">{ownerSecurity?.remoteDeviceName || 'Terpercaya'}</strong> terhubung ({ownerSecurity?.remoteScope || 'OPERATOR'}). Masukkan PIN Owner untuk membuka kontrol dashboard.
                   </p>
                 </div>
               )}

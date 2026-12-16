@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import pino from 'pino';
 import {
@@ -28,6 +27,10 @@ import {
   renderBratPngViaHost,
   runMediaCommand,
 } from './nativeCommandRunner.ts';
+import {
+  prepareMediaDownloadTempEnvironment,
+  withTempWorkspace,
+} from './tempDirectoryManager.ts';
 import type { BotActivityStats } from './types.ts';
 
 export const CUYARA_STICKER_EXIF_DEFAULTS = {
@@ -187,9 +190,6 @@ export function extractWhatsAppStickerExif(
   }
 }
 
-function makeTempWorkDir(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-stk-'));
-}
 
 function assertBinary(cmd: 'ffmpeg' | 'convert', purpose: string): void {
   if (cmd === 'convert' && hasAndroidBitmapBridge()) {
@@ -546,45 +546,21 @@ export async function mediaToWebpSticker(inputBuffer: Buffer, isVideo: boolean):
     assertBinary('ffmpeg', 'konversi media ke stiker WebP');
   }
 
-  const workDir = makeTempWorkDir();
-  try {
-    const inPath = path.join(workDir, isVideo ? 'input.mp4' : 'input.bin');
-    const outPath = path.join(workDir, 'sticker.webp');
-    fs.writeFileSync(inPath, inputBuffer);
+  return await withTempWorkspace(
+    { feature: isVideo ? 'sticker-video' : 'sticker-image', prefix: 'cuyara-stk-' },
+    async ({ path: workDir }) => {
+      const inPath = path.join(workDir, isVideo ? 'input.mp4' : 'input.bin');
+      const outPath = path.join(workDir, 'sticker.webp');
+      fs.writeFileSync(inPath, inputBuffer);
 
-    if (!isVideo) {
-      return await encodeStaticWebpSticker(inPath, outPath, {
-        quality: 80,
-        contextLabel: 'image-sticker',
-      });
-    }
+      if (!isVideo) {
+        return await encodeStaticWebpSticker(inPath, outPath, {
+          quality: 80,
+          contextLabel: 'image-sticker',
+        });
+      }
 
-    const animArgs = [
-      '-y',
-      '-i',
-      inPath,
-      '-t',
-      '6',
-      '-vf',
-      `fps=12,${STICKER_SCALE_PAD_VF}`,
-      '-c:v',
-      'libwebp_anim',
-      '-lossless',
-      '0',
-      '-compression_level',
-      '4',
-      '-q:v',
-      '65',
-      '-loop',
-      '0',
-      '-an',
-      outPath,
-    ];
-    try {
-      await runMediaCommand('ffmpeg', animArgs, { timeoutMs: 25_000 });
-      return readAndValidateWebpOutput(outPath, 'animated-libwebp_anim');
-    } catch {
-      const fallbackArgs = [
+      const animArgs = [
         '-y',
         '-i',
         inPath,
@@ -593,7 +569,11 @@ export async function mediaToWebpSticker(inputBuffer: Buffer, isVideo: boolean):
         '-vf',
         `fps=12,${STICKER_SCALE_PAD_VF}`,
         '-c:v',
-        'libwebp',
+        'libwebp_anim',
+        '-lossless',
+        '0',
+        '-compression_level',
+        '4',
         '-q:v',
         '65',
         '-loop',
@@ -601,39 +581,59 @@ export async function mediaToWebpSticker(inputBuffer: Buffer, isVideo: boolean):
         '-an',
         outPath,
       ];
-      await runMediaCommand('ffmpeg', fallbackArgs, { timeoutMs: 25_000 });
-      return readAndValidateWebpOutput(outPath, 'animated-libwebp');
+      try {
+        await runMediaCommand('ffmpeg', animArgs, { timeoutMs: 25_000 });
+        return readAndValidateWebpOutput(outPath, 'animated-libwebp_anim');
+      } catch {
+        const fallbackArgs = [
+          '-y',
+          '-i',
+          inPath,
+          '-t',
+          '6',
+          '-vf',
+          `fps=12,${STICKER_SCALE_PAD_VF}`,
+          '-c:v',
+          'libwebp',
+          '-q:v',
+          '65',
+          '-loop',
+          '0',
+          '-an',
+          outPath,
+        ];
+        await runMediaCommand('ffmpeg', fallbackArgs, { timeoutMs: 25_000 });
+        return readAndValidateWebpOutput(outPath, 'animated-libwebp');
+      }
     }
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
+  );
 }
 
 export async function webpStickerToPng(stickerBuffer: Buffer): Promise<Buffer> {
-  const workDir = makeTempWorkDir();
-  try {
-    const inPath = path.join(workDir, 'input.webp');
-    const outPath = path.join(workDir, 'output.png');
-    fs.writeFileSync(inPath, stickerBuffer);
+  return await withTempWorkspace(
+    { feature: 'sticker-toimg', prefix: 'cuyara-stk-' },
+    async ({ path: workDir }) => {
+      const inPath = path.join(workDir, 'input.webp');
+      const outPath = path.join(workDir, 'output.png');
+      fs.writeFileSync(inPath, stickerBuffer);
 
-    const decodedByHost = await convertImageViaHost({
-      inputPath: inPath,
-      outputPath: outPath,
-      format: 'png',
-    }).catch(() => false);
-    if (!decodedByHost) {
-      try {
-        await runMediaCommand('convert', [`${inPath}[0]`, outPath], { timeoutMs: 15_000 });
-      } catch {
-        await runMediaCommand('ffmpeg', ['-y', '-i', inPath, '-frames:v', '1', outPath], {
-          timeoutMs: 15_000,
-        });
+      const decodedByHost = await convertImageViaHost({
+        inputPath: inPath,
+        outputPath: outPath,
+        format: 'png',
+      }).catch(() => false);
+      if (!decodedByHost) {
+        try {
+          await runMediaCommand('convert', [`${inPath}[0]`, outPath], { timeoutMs: 15_000 });
+        } catch {
+          await runMediaCommand('ffmpeg', ['-y', '-i', inPath, '-frames:v', '1', outPath], {
+            timeoutMs: 15_000,
+          });
+        }
       }
+      return fs.readFileSync(outPath);
     }
-    return fs.readFileSync(outPath);
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
+  );
 }
 
 export async function audioToOggOpus(inputBuffer: Buffer): Promise<Buffer> {
@@ -641,31 +641,31 @@ export async function audioToOggOpus(inputBuffer: Buffer): Promise<Buffer> {
     throw new Error('File audio kosong atau rusak (terlalu kecil).');
   }
   assertBinary('ffmpeg', 'konversi audio ke OGG/Opus');
-  const workDir = makeTempWorkDir();
-  try {
-    const inPath = path.join(workDir, 'input.media');
-    const outPath = path.join(workDir, 'voice.ogg');
-    fs.writeFileSync(inPath, inputBuffer);
-    try {
-      await runMediaCommand(
-        'ffmpeg',
-        ['-y', '-i', inPath, '-vn', '-c:a', 'libopus', '-b:a', '64k', '-ar', '48000', outPath],
-        { timeoutMs: 25_000 }
-      );
-    } catch {
-      throw new Error('Gagal mengekstrak audio (OGG/Opus): file kosong, rusak, atau format audio tidak didukung.');
+  return await withTempWorkspace(
+    { feature: 'sticker-audio-ogg', prefix: 'cuyara-stk-' },
+    async ({ path: workDir }) => {
+      const inPath = path.join(workDir, 'input.media');
+      const outPath = path.join(workDir, 'voice.ogg');
+      fs.writeFileSync(inPath, inputBuffer);
+      try {
+        await runMediaCommand(
+          'ffmpeg',
+          ['-y', '-i', inPath, '-vn', '-c:a', 'libopus', '-b:a', '64k', '-ar', '48000', outPath],
+          { timeoutMs: 25_000 }
+        );
+      } catch {
+        throw new Error('Gagal mengekstrak audio (OGG/Opus): file kosong, rusak, atau format audio tidak didukung.');
+      }
+      if (!fs.existsSync(outPath)) {
+        throw new Error('Gagal membuat file voice note OGG/Opus.');
+      }
+      const outBuf = fs.readFileSync(outPath);
+      if (outBuf.length < 16) {
+        throw new Error('Output voice note OGG/Opus kosong.');
+      }
+      return outBuf;
     }
-    if (!fs.existsSync(outPath)) {
-      throw new Error('Gagal membuat file voice note OGG/Opus.');
-    }
-    const outBuf = fs.readFileSync(outPath);
-    if (outBuf.length < 16) {
-      throw new Error('Output voice note OGG/Opus kosong.');
-    }
-    return outBuf;
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
+  );
 }
 
 export async function audioToMp3Buffer(inputBuffer: Buffer): Promise<Buffer> {
@@ -673,31 +673,31 @@ export async function audioToMp3Buffer(inputBuffer: Buffer): Promise<Buffer> {
     throw new Error('File audio kosong atau rusak (terlalu kecil).');
   }
   assertBinary('ffmpeg', 'konversi audio ke MP3');
-  const workDir = makeTempWorkDir();
-  try {
-    const inPath = path.join(workDir, 'input.media');
-    const outPath = path.join(workDir, 'audio.mp3');
-    fs.writeFileSync(inPath, inputBuffer);
-    try {
-      await runMediaCommand(
-        'ffmpeg',
-        ['-y', '-i', inPath, '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', outPath],
-        { timeoutMs: 25_000 }
-      );
-    } catch {
-      throw new Error('Gagal mengekstrak audio (MP3): file kosong, rusak, atau format audio tidak didukung.');
+  return await withTempWorkspace(
+    { feature: 'sticker-audio-mp3', prefix: 'cuyara-stk-' },
+    async ({ path: workDir }) => {
+      const inPath = path.join(workDir, 'input.media');
+      const outPath = path.join(workDir, 'audio.mp3');
+      fs.writeFileSync(inPath, inputBuffer);
+      try {
+        await runMediaCommand(
+          'ffmpeg',
+          ['-y', '-i', inPath, '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', outPath],
+          { timeoutMs: 25_000 }
+        );
+      } catch {
+        throw new Error('Gagal mengekstrak audio (MP3): file kosong, rusak, atau format audio tidak didukung.');
+      }
+      if (!fs.existsSync(outPath)) {
+        throw new Error('Gagal membuat file audio MP3.');
+      }
+      const outBuf = fs.readFileSync(outPath);
+      if (outBuf.length < 16) {
+        throw new Error('Output audio MP3 kosong.');
+      }
+      return outBuf;
     }
-    if (!fs.existsSync(outPath)) {
-      throw new Error('Gagal membuat file audio MP3.');
-    }
-    const outBuf = fs.readFileSync(outPath);
-    if (outBuf.length < 16) {
-      throw new Error('Output audio MP3 kosong.');
-    }
-    return outBuf;
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
+  );
 }
 
 export async function renderBratFramePng(
@@ -748,19 +748,19 @@ export async function generateBratSticker(
   if (!text) {
     throw new Error('Teks untuk stiker #brat wajib diisi.');
   }
-  const workDir = makeTempWorkDir();
-  try {
-    const pngPath = path.join(workDir, 'brat.png');
-    const webpPath = path.join(workDir, 'brat.webp');
-    await renderBratFramePng(text, pngPath, variant);
-    return await encodeStaticWebpSticker(pngPath, webpPath, {
-      quality: 82,
-      already512Canvas: true,
-      contextLabel: 'brat-sticker',
-    });
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
+  return await withTempWorkspace(
+    { feature: 'sticker-brat', prefix: 'cuyara-stk-' },
+    async ({ path: workDir }) => {
+      const pngPath = path.join(workDir, 'brat.png');
+      const webpPath = path.join(workDir, 'brat.webp');
+      await renderBratFramePng(text, pngPath, variant);
+      return await encodeStaticWebpSticker(pngPath, webpPath, {
+        quality: 82,
+        already512Canvas: true,
+        contextLabel: 'brat-sticker',
+      });
+    }
+  );
 }
 
 export async function generateBratVideoSticker(
@@ -772,71 +772,71 @@ export async function generateBratVideoSticker(
     throw new Error('Teks untuk stiker #bratvideo wajib diisi.');
   }
   const words = text.split(/\s+/).filter(Boolean).slice(0, 14);
-  const workDir = makeTempWorkDir();
-  try {
-    let frameIndex = 1;
-    for (let i = 0; i < words.length; i += 1) {
-      const partial = words.slice(0, i + 1).join(' ');
-      const framePath = path.join(workDir, `frame_${String(frameIndex).padStart(3, '0')}.png`);
-      await renderBratFramePng(partial, framePath, variant);
-      frameIndex += 1;
-    }
-    // Hold final frame slightly longer for clean loop readability
-    const lastFrame = path.join(workDir, `frame_${String(frameIndex - 1).padStart(3, '0')}.png`);
-    const holdFrame = path.join(workDir, `frame_${String(frameIndex).padStart(3, '0')}.png`);
-    fs.copyFileSync(lastFrame, holdFrame);
+  return await withTempWorkspace(
+    { feature: 'sticker-bratvideo', prefix: 'cuyara-stk-' },
+    async ({ path: workDir }) => {
+      let frameIndex = 1;
+      for (let i = 0; i < words.length; i += 1) {
+        const partial = words.slice(0, i + 1).join(' ');
+        const framePath = path.join(workDir, `frame_${String(frameIndex).padStart(3, '0')}.png`);
+        await renderBratFramePng(partial, framePath, variant);
+        frameIndex += 1;
+      }
+      // Hold final frame slightly longer for clean loop readability
+      const lastFrame = path.join(workDir, `frame_${String(frameIndex - 1).padStart(3, '0')}.png`);
+      const holdFrame = path.join(workDir, `frame_${String(frameIndex).padStart(3, '0')}.png`);
+      fs.copyFileSync(lastFrame, holdFrame);
 
-    const outPath = path.join(workDir, 'bratvideo.webp');
-    try {
-      await runMediaCommand(
-        'ffmpeg',
-        [
-          '-y',
-          '-framerate',
-          '2.5',
-          '-i',
-          path.join(workDir, 'frame_%03d.png'),
-          '-c:v',
-          'libwebp_anim',
-          '-lossless',
-          '0',
-          '-compression_level',
-          '4',
-          '-q:v',
-          '72',
-          '-loop',
-          '0',
-          '-an',
-          outPath,
-        ],
-        { timeoutMs: 30_000 }
-      );
-      return readAndValidateWebpOutput(outPath, 'bratvideo-libwebp_anim');
-    } catch {
-      await runMediaCommand(
-        'ffmpeg',
-        [
-          '-y',
-          '-framerate',
-          '2.5',
-          '-i',
-          path.join(workDir, 'frame_%03d.png'),
-          '-c:v',
-          'libwebp',
-          '-q:v',
-          '72',
-          '-loop',
-          '0',
-          '-an',
-          outPath,
-        ],
-        { timeoutMs: 30_000 }
-      );
-      return readAndValidateWebpOutput(outPath, 'bratvideo-libwebp');
+      const outPath = path.join(workDir, 'bratvideo.webp');
+      try {
+        await runMediaCommand(
+          'ffmpeg',
+          [
+            '-y',
+            '-framerate',
+            '2.5',
+            '-i',
+            path.join(workDir, 'frame_%03d.png'),
+            '-c:v',
+            'libwebp_anim',
+            '-lossless',
+            '0',
+            '-compression_level',
+            '4',
+            '-q:v',
+            '72',
+            '-loop',
+            '0',
+            '-an',
+            outPath,
+          ],
+          { timeoutMs: 30_000 }
+        );
+        return readAndValidateWebpOutput(outPath, 'bratvideo-libwebp_anim');
+      } catch {
+        await runMediaCommand(
+          'ffmpeg',
+          [
+            '-y',
+            '-framerate',
+            '2.5',
+            '-i',
+            path.join(workDir, 'frame_%03d.png'),
+            '-c:v',
+            'libwebp',
+            '-q:v',
+            '72',
+            '-loop',
+            '0',
+            '-an',
+            outPath,
+          ],
+          { timeoutMs: 30_000 }
+        );
+        return readAndValidateWebpOutput(outPath, 'bratvideo-libwebp');
+      }
     }
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
+  );
 }
 
 export async function generateStickerAudioCard(
@@ -849,17 +849,18 @@ export async function generateStickerAudioCard(
       ? formatSecLabel(durationSeconds)
       : 'VOICE';
 
-  const workDir = makeTempWorkDir();
-  try {
-    const pngPath = path.join(workDir, 'audio_card.png');
-    const webpPath = path.join(workDir, 'audio_card.webp');
-    const renderedByHost = await renderAudioCardPngViaHost({
-      title,
-      badgeLabel: `CUYARA AUDIO · ${durationBadge}`,
-      outPngPath: pngPath,
-      canvasSize: 512,
-      transparent: true,
-    }).catch(() => false);
+  return await withTempWorkspace(
+    { feature: 'sticker-audio-card', prefix: 'cuyara-stk-' },
+    async ({ path: workDir }) => {
+      const pngPath = path.join(workDir, 'audio_card.png');
+      const webpPath = path.join(workDir, 'audio_card.webp');
+      const renderedByHost = await renderAudioCardPngViaHost({
+        title,
+        badgeLabel: `CUYARA AUDIO · ${durationBadge}`,
+        outPngPath: pngPath,
+        canvasSize: 512,
+        transparent: true,
+      }).catch(() => false);
 
     if (!renderedByHost) {
       let generatedViaConvert = false;
@@ -946,14 +947,13 @@ export async function generateStickerAudioCard(
       }
     }
 
-    return await encodeStaticWebpSticker(pngPath, webpPath, {
-      quality: 85,
-      already512Canvas: true,
-      contextLabel: 'audio-card-sticker',
-    });
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
+      return await encodeStaticWebpSticker(pngPath, webpPath, {
+        quality: 85,
+        already512Canvas: true,
+        contextLabel: 'audio-card-sticker',
+      });
+    }
+  );
 }
 
 export interface StickerPluginCallbacks {
@@ -995,6 +995,7 @@ export class StickerPlugin {
     if (this.callbacks.downloadMediaFn) {
       return this.callbacks.downloadMediaFn(sock, targetMsg);
     }
+    prepareMediaDownloadTempEnvironment('sticker-media-download');
     const reuploadFn =
       typeof sock?.updateMediaMessage === 'function'
         ? (m: WAMessage) => sock.updateMediaMessage(m)
@@ -1165,15 +1166,14 @@ export class StickerPlugin {
             throw new Error('File media kosong atau rusak (ukurannya terlalu kecil).');
           }
           const sig = detectFileSignatureKind(rawBuf, mimeHint || '', '');
-          const probeDir = makeTempWorkDir();
-          let probe: Awaited<ReturnType<typeof probeMediaFile>> | null = null;
-          try {
-            const tempPath = path.join(probeDir, `inspect.${sig.ext}`);
-            fs.writeFileSync(tempPath, rawBuf);
-            probe = await probeMediaFile(tempPath).catch(() => null);
-          } finally {
-            fs.rmSync(probeDir, { recursive: true, force: true });
-          }
+          const probe = await withTempWorkspace(
+            { feature: 'sticker-audio-inspect', prefix: 'cuyara-stk-' },
+            async ({ path: probeDir }) => {
+              const tempPath = path.join(probeDir, `inspect.${sig.ext}`);
+              fs.writeFileSync(tempPath, rawBuf);
+              return await probeMediaFile(tempPath).catch(() => null);
+            }
+          );
 
           const imageCodecs = new Set(['webp', 'png', 'mjpeg', 'bmp', 'gif', 'tiff']);
           const vCodec = probe?.videoCodec?.toLowerCase() ?? null;
@@ -1311,23 +1311,23 @@ export class StickerPlugin {
               title: tt.title || titleLabel,
             });
           } else if (urlFromArgs && !source) {
-            const workDir = makeTempWorkDir();
-            try {
-              const bgPngPath = path.join(workDir, 'backdrop.png');
-              await renderAudioVisualBackdropPng(bgPngPath, titleLabel);
-              result = await this.mediaEngine.composeStickerAudioVideo({
-                visualBuffer: fs.readFileSync(bgPngPath),
-                visualMimeType: 'image/png',
-                visualFileName: 'backdrop.png',
-                audioUrl: urlFromArgs,
-                audioMode: 'REPLACE',
-                aspectRatio: '1:1',
-                quality: 'STANDARD',
-                title: titleLabel,
-              });
-            } finally {
-              fs.rmSync(workDir, { recursive: true, force: true });
-            }
+            result = await withTempWorkspace(
+              { feature: 'sticker-audio-url-backdrop', prefix: 'cuyara-stk-' },
+              async ({ path: workDir }) => {
+                const bgPngPath = path.join(workDir, 'backdrop.png');
+                await renderAudioVisualBackdropPng(bgPngPath, titleLabel);
+                return await this.mediaEngine.composeStickerAudioVideo({
+                  visualBuffer: fs.readFileSync(bgPngPath),
+                  visualMimeType: 'image/png',
+                  visualFileName: 'backdrop.png',
+                  audioUrl: urlFromArgs,
+                  audioMode: 'REPLACE',
+                  aspectRatio: '1:1',
+                  quality: 'STANDARD',
+                  title: titleLabel,
+                });
+              }
+            );
           } else if (source) {
             const rawMediaBuf = await this.downloadMedia(sock, source.syntheticMsg);
             const inspected = await inspectDownloadedMedia(rawMediaBuf, source.mimeType);
@@ -1335,29 +1335,29 @@ export class StickerPlugin {
             if (inspected.kind === 'AUDIO') {
               const unwrapped = unwrapNestedMessageLayer(source.syntheticMsg.message);
               const audioMeta = unwrapped?.audioMessage as { seconds?: number; mimetype?: string } | undefined;
-              const workDir = makeTempWorkDir();
-              try {
-                const bgPngPath = path.join(workDir, 'backdrop.png');
-                await renderAudioVisualBackdropPng(
-                  bgPngPath,
-                  titleLabel,
-                  audioMeta?.seconds || (inspected.durationSec > 0 ? Math.round(inspected.durationSec) : undefined)
-                );
-                result = await this.mediaEngine.composeStickerAudioVideo({
-                  visualBuffer: fs.readFileSync(bgPngPath),
-                  visualMimeType: 'image/png',
-                  visualFileName: 'backdrop.png',
-                  audioBuffer: rawMediaBuf,
-                  audioMimeType: audioMeta?.mimetype || inspected.sigMime || source.mimeType || 'audio/ogg',
-                  audioFileName: `audio.${inspected.sigExt || 'ogg'}`,
-                  audioMode: 'REPLACE',
-                  aspectRatio: '1:1',
-                  quality: 'STANDARD',
-                  title: titleLabel,
-                });
-              } finally {
-                fs.rmSync(workDir, { recursive: true, force: true });
-              }
+              result = await withTempWorkspace(
+                { feature: 'sticker-audio-reply-backdrop', prefix: 'cuyara-stk-' },
+                async ({ path: workDir }) => {
+                  const bgPngPath = path.join(workDir, 'backdrop.png');
+                  await renderAudioVisualBackdropPng(
+                    bgPngPath,
+                    titleLabel,
+                    audioMeta?.seconds || (inspected.durationSec > 0 ? Math.round(inspected.durationSec) : undefined)
+                  );
+                  return await this.mediaEngine.composeStickerAudioVideo({
+                    visualBuffer: fs.readFileSync(bgPngPath),
+                    visualMimeType: 'image/png',
+                    visualFileName: 'backdrop.png',
+                    audioBuffer: rawMediaBuf,
+                    audioMimeType: audioMeta?.mimetype || inspected.sigMime || source.mimeType || 'audio/ogg',
+                    audioFileName: `audio.${inspected.sigExt || 'ogg'}`,
+                    audioMode: 'REPLACE',
+                    aspectRatio: '1:1',
+                    quality: 'STANDARD',
+                    title: titleLabel,
+                  });
+                }
+              );
             } else {
               if (
                 (inspected.kind === 'IMAGE' ||

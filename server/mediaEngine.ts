@@ -1,7 +1,6 @@
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { resolveSafeSubpath } from './configManager.ts';
@@ -11,6 +10,7 @@ import {
   renderAudioCardPngViaHost,
   runMediaCommand,
 } from './nativeCommandRunner.ts';
+import { withTempWorkspace } from './tempDirectoryManager.ts';
 import type {
   StickerAudioAspectRatio,
   StickerAudioMode,
@@ -952,23 +952,23 @@ export async function downloadPublicTikTokVideo(
         if (buf.length > maxBytes) {
           throw new Error(`Video TikTok melebihi batas maksimal ${Math.round(maxBytes / (1024 * 1024))} MB.`);
         }
-        const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-tt-'));
-        try {
-          const probePath = path.join(probeDir, 'tt.mp4');
-          fs.writeFileSync(probePath, buf);
-          const probe = await probeMediaFile(probePath);
-          if (!probe.hasVideo) {
-            throw new Error('Stream TikTok tidak mengandung video yang valid.');
+        return await withTempWorkspace(
+          { feature: 'tiktok-stream-probe', prefix: 'cuyara-tt-' },
+          async (ws) => {
+            const probePath = path.join(ws.path, 'tt.mp4');
+            fs.writeFileSync(probePath, buf);
+            const probe = await probeMediaFile(probePath);
+            if (!probe.hasVideo) {
+              throw new Error('Stream TikTok tidak mengandung video yang valid.');
+            }
+            return {
+              buffer: buf,
+              finalUrl: currentUrl.toString(),
+              hasAudio: probe.hasAudio,
+              durationSec: probe.durationSec,
+            };
           }
-          return {
-            buffer: buf,
-            finalUrl: currentUrl.toString(),
-            hasAudio: probe.hasAudio,
-            durationSec: probe.durationSec,
-          };
-        } finally {
-          fs.rmSync(probeDir, { recursive: true, force: true });
-        }
+        );
       } finally {
         clearTimeout(timer);
       }
@@ -1084,29 +1084,29 @@ export async function downloadPublicTikTokVideo(
           throw new Error(`Ukuran video melebihi batas ${Math.round(maxBytes / (1024 * 1024))} MB.`);
         }
 
-        const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-tt-'));
-        try {
-          const probePath = path.join(probeDir, 'tt_candidate.mp4');
-          fs.writeFileSync(probePath, buf);
-          const probe = await probeMediaFile(probePath);
-          if (!probe.hasVideo) {
-            throw new Error('File yang diunduh bukan video valid.');
+        return await withTempWorkspace(
+          { feature: 'tiktok-candidate-probe', prefix: 'cuyara-tt-' },
+          async (ws) => {
+            const probePath = path.join(ws.path, 'tt_candidate.mp4');
+            fs.writeFileSync(probePath, buf);
+            const probe = await probeMediaFile(probePath);
+            if (!probe.hasVideo) {
+              throw new Error('File yang diunduh bukan video valid.');
+            }
+            if (probe.durationSec > MEDIA_MAX_DURATION_SECONDS * 3) {
+              throw new Error(
+                `Durasi video (${Math.round(probe.durationSec)}s) terlalu panjang untuk diproses.`
+              );
+            }
+            return {
+              buffer: buf,
+              finalUrl: mediaUrl.toString(),
+              title: resolvedTitle,
+              hasAudio: probe.hasAudio,
+              durationSec: probe.durationSec,
+            };
           }
-          if (probe.durationSec > MEDIA_MAX_DURATION_SECONDS * 3) {
-            throw new Error(
-              `Durasi video (${Math.round(probe.durationSec)}s) terlalu panjang untuk diproses.`
-            );
-          }
-          return {
-            buffer: buf,
-            finalUrl: mediaUrl.toString(),
-            title: resolvedTitle,
-            hasAudio: probe.hasAudio,
-            durationSec: probe.durationSec,
-          };
-        } finally {
-          fs.rmSync(probeDir, { recursive: true, force: true });
-        }
+        );
       } finally {
         clearTimeout(timer);
       }
@@ -1530,11 +1530,17 @@ export class MediaEngine {
       );
     }
 
-    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-sa-'));
-    try {
+    const visualBuf = input.visualBuffer;
+    if (!visualBuf || visualBuf.length === 0) {
+      throw new Error('Buffer media visual kosong.');
+    }
+
+    return await withTempWorkspace(
+      { feature: 'sticker-audio-compose', prefix: 'cuyara-sa-' },
+      async ({ path: workDir }) => {
       notify('PROBING', 40);
       const visualRawPath = path.join(workDir, `visual_in${visualDetected.ext}`);
-      fs.writeFileSync(visualRawPath, input.visualBuffer);
+      fs.writeFileSync(visualRawPath, visualBuf);
 
       let isStillVisual = visualDetected.kind === 'IMAGE';
       let visualInputArg = visualRawPath;
@@ -1782,8 +1788,7 @@ export class MediaEngine {
         buffer: finalBuffer,
         absPath: finalAbsPath,
       };
-    } finally {
-      fs.rmSync(workDir, { recursive: true, force: true });
     }
+    );
   }
 }

@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -19,6 +18,7 @@ import {
   parseStaticManifestObjectLiteral,
   PluginTrustStore,
 } from './pluginTrust.ts';
+import { withTempWorkspace } from './tempDirectoryManager.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
   AutoReadStoryConfig,
@@ -560,32 +560,34 @@ export async function validatePluginSourceCode(
         errors.push(`Syntax error ESM: ${err instanceof Error ? err.message : 'ESM syntax error'}`);
       }
     } else {
-      const checkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-plgchk-'));
-      try {
-        const tmpMjs = path.join(checkDir, 'validate.mjs');
-        fs.writeFileSync(tmpMjs, code, 'utf8');
-        await execFileAsync(process.execPath, ['--check', tmpMjs], { timeout: 5000 });
-      } catch (err) {
-        const errCode =
-          err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
-        if (errCode === 'ENOENT' || errCode === 'EACCES') {
+      await withTempWorkspace(
+        { feature: 'plugin-esm-validate', prefix: 'cuyara-plgchk-' },
+        async ({ path: checkDir }) => {
           try {
-            validateEsmInProcess(code);
-          } catch (vmErr) {
-            errors.push(`Syntax error ESM: ${vmErr instanceof Error ? vmErr.message : 'ESM syntax error'}`);
+            const tmpMjs = path.join(checkDir, 'validate.mjs');
+            fs.writeFileSync(tmpMjs, code, 'utf8');
+            await execFileAsync(process.execPath, ['--check', tmpMjs], { timeout: 5000 });
+          } catch (err) {
+            const errCode =
+              err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+            if (errCode === 'ENOENT' || errCode === 'EACCES') {
+              try {
+                validateEsmInProcess(code);
+              } catch (vmErr) {
+                errors.push(`Syntax error ESM: ${vmErr instanceof Error ? vmErr.message : 'ESM syntax error'}`);
+              }
+            } else {
+              const msg =
+                err && typeof err === 'object' && 'stderr' in err && String(err.stderr).trim()
+                  ? String(err.stderr).trim().split('\n').slice(0, 4).join(' | ')
+                  : err instanceof Error
+                  ? err.message
+                  : 'ESM syntax error';
+              errors.push(`Syntax error ESM: ${msg}`);
+            }
           }
-        } else {
-          const msg =
-            err && typeof err === 'object' && 'stderr' in err && String(err.stderr).trim()
-              ? String(err.stderr).trim().split('\n').slice(0, 4).join(' | ')
-              : err instanceof Error
-              ? err.message
-              : 'ESM syntax error';
-          errors.push(`Syntax error ESM: ${msg}`);
         }
-      } finally {
-        fs.rmSync(checkDir, { recursive: true, force: true });
-      }
+      );
     }
   }
 

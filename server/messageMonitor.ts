@@ -32,6 +32,7 @@ import {
   resolveGroupMetadataSafe,
 } from './groupIdentity.ts';
 import { maskPhoneNumber, normalizePhoneDigits, type StructuredBotLogger } from './logger.ts';
+import { prepareMediaDownloadTempEnvironment } from './tempDirectoryManager.ts';
 import { extractEventTimestampMs, formatIndonesianDateTime } from './timeFormat.ts';
 import type { AutoReadStoryConfig, BotActivityStats } from './types.ts';
 
@@ -954,6 +955,7 @@ export class MessageMonitor {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
+        prepareMediaDownloadTempEnvironment('message-monitor-download');
         const buf = this.callbacks.downloadMediaFn
           ? await this.callbacks.downloadMediaFn(msg, sock)
           : await downloadMediaMessage(

@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import readXlsxFile, { InvalidSpreadsheetError } from 'read-excel-file/universal-single-thread';
 import QRCode from 'qrcode';
@@ -24,6 +23,11 @@ import {
   runMediaCommand,
 } from './nativeCommandRunner.ts';
 import type { SecretCrypto } from './secretCrypto.ts';
+import {
+  prepareMediaDownloadTempEnvironment,
+  TempDirectoryError,
+  withTempWorkspace,
+} from './tempDirectoryManager.ts';
 import { formatIndonesianDateTime } from './timeFormat.ts';
 import type {
   BotActivityStats,
@@ -203,43 +207,43 @@ async function normalizeImageToPngOrJpg(
     if (isJpegBytes(buf)) return { buf, kind: 'jpg' };
   }
 
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-pdf-img-'));
-  try {
-    const inPath = path.join(workDir, 'input.img');
-    const outPath = path.join(workDir, 'converted.png');
-    fs.writeFileSync(inPath, buf);
-    let converted = await convertImageViaHost({
-      inputPath: inPath,
-      outputPath: outPath,
-      format: 'png',
-    }).catch(() => false);
-    if (!converted && checkBinaryAvailable('convert')) {
-      try {
-        await runMediaCommand('convert', [`${inPath}[0]`, '-colorspace', 'sRGB', outPath], {
-          timeoutMs: 15_000,
-        });
-        converted = fs.existsSync(outPath) && fs.statSync(outPath).size > 0;
-      } catch {
-        converted = false;
+  return await withTempWorkspace(
+    { feature: 'pdf-image-normalize', prefix: 'cuyara-pdf-img-' },
+    async ({ path: workDir }) => {
+      const inPath = path.join(workDir, 'input.img');
+      const outPath = path.join(workDir, 'converted.png');
+      fs.writeFileSync(inPath, buf);
+      let converted = await convertImageViaHost({
+        inputPath: inPath,
+        outputPath: outPath,
+        format: 'png',
+      }).catch(() => false);
+      if (!converted && checkBinaryAvailable('convert')) {
+        try {
+          await runMediaCommand('convert', [`${inPath}[0]`, '-colorspace', 'sRGB', outPath], {
+            timeoutMs: 15_000,
+          });
+          converted = fs.existsSync(outPath) && fs.statSync(outPath).size > 0;
+        } catch {
+          converted = false;
+        }
       }
-    }
-    if (!converted && checkBinaryAvailable('ffmpeg')) {
-      try {
-        await runMediaCommand('ffmpeg', ['-y', '-i', inPath, '-frames:v', '1', outPath], {
-          timeoutMs: 15_000,
-        });
-        converted = fs.existsSync(outPath) && fs.statSync(outPath).size > 0;
-      } catch {
-        converted = false;
+      if (!converted && checkBinaryAvailable('ffmpeg')) {
+        try {
+          await runMediaCommand('ffmpeg', ['-y', '-i', inPath, '-frames:v', '1', outPath], {
+            timeoutMs: 15_000,
+          });
+          converted = fs.existsSync(outPath) && fs.statSync(outPath).size > 0;
+        } catch {
+          converted = false;
+        }
       }
+      if (!converted || !fs.existsSync(outPath) || fs.statSync(outPath).size === 0) {
+        throw new Error('Gambar rusak atau format gambar tidak dapat dikonversi ke PNG.');
+      }
+      return { buf: fs.readFileSync(outPath), kind: 'png' };
     }
-    if (!converted || !fs.existsSync(outPath) || fs.statSync(outPath).size === 0) {
-      throw new Error('Gambar rusak atau format gambar tidak dapat dikonversi ke PNG.');
-    }
-    return { buf: fs.readFileSync(outPath), kind: 'png' };
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
+  );
 }
 
 interface QrMediaFileEntry {
@@ -568,67 +572,77 @@ export class QrPdfPlugin {
     });
 
     if (input.logoBase64) {
-      const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-qr-logo-'));
       try {
-        const qrPath = path.join(workDir, 'qr.png');
-        const logoPath = path.join(workDir, 'logo.png');
-        const outPath = path.join(workDir, format === 'jpeg' ? 'out.jpg' : 'out.png');
-        fs.writeFileSync(qrPath, buffer);
-        fs.writeFileSync(logoPath, Buffer.from(input.logoBase64, 'base64'));
-        const logoSize = Math.max(48, Math.round(widthPx * 0.2));
-        const compositedByHost = await compositeQrLogoViaHost({
-          qrPath,
-          logoPath,
-          outPath,
-          logoSize,
-          format,
-        }).catch(() => false);
-        if (!compositedByHost) {
-          await runMediaCommand(
-            'convert',
-            [
+        buffer = await withTempWorkspace(
+          { feature: 'qr-logo-composite', prefix: 'cuyara-qr-logo-' },
+          async ({ path: workDir }) => {
+            const qrPath = path.join(workDir, 'qr.png');
+            const logoPath = path.join(workDir, 'logo.png');
+            const outPath = path.join(workDir, format === 'jpeg' ? 'out.jpg' : 'out.png');
+            fs.writeFileSync(qrPath, buffer);
+            fs.writeFileSync(logoPath, Buffer.from(input.logoBase64!, 'base64'));
+            const logoSize = Math.max(48, Math.round(widthPx * 0.2));
+            const compositedByHost = await compositeQrLogoViaHost({
               qrPath,
-              '(',
               logoPath,
-              '-resize',
-              `${logoSize}x${logoSize}`,
-              ')',
-              '-gravity',
-              'center',
-              '-composite',
               outPath,
-            ],
-            { timeoutMs: 15_000 }
-          );
+              logoSize,
+              format,
+            }).catch(() => false);
+            if (!compositedByHost) {
+              await runMediaCommand(
+                'convert',
+                [
+                  qrPath,
+                  '(',
+                  logoPath,
+                  '-resize',
+                  `${logoSize}x${logoSize}`,
+                  ')',
+                  '-gravity',
+                  'center',
+                  '-composite',
+                  outPath,
+                ],
+                { timeoutMs: 15_000 }
+              );
+            }
+            return fs.readFileSync(outPath);
+          }
+        );
+      } catch (err) {
+        if (err instanceof TempDirectoryError) {
+          throw err;
         }
-        buffer = fs.readFileSync(outPath);
-      } catch {
         // Fallback silently to clean QR without logo if composite fails
-      } finally {
-        fs.rmSync(workDir, { recursive: true, force: true });
       }
     } else if (format === 'jpeg') {
-      const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-qr-jpg-'));
       try {
-        const pngPath = path.join(workDir, 'qr.png');
-        const jpgPath = path.join(workDir, 'qr.jpg');
-        fs.writeFileSync(pngPath, buffer);
-        const convertedByHost = await convertImageViaHost({
-          inputPath: pngPath,
-          outputPath: jpgPath,
-          format: 'jpeg',
-          quality: 92,
-        }).catch(() => false);
-        if (!convertedByHost) {
-          await runMediaCommand('convert', [pngPath, '-quality', '92', jpgPath], {
-            timeoutMs: 10_000,
-          });
+        buffer = await withTempWorkspace(
+          { feature: 'qr-jpeg-convert', prefix: 'cuyara-qr-jpg-' },
+          async ({ path: workDir }) => {
+            const pngPath = path.join(workDir, 'qr.png');
+            const jpgPath = path.join(workDir, 'qr.jpg');
+            fs.writeFileSync(pngPath, buffer);
+            const convertedByHost = await convertImageViaHost({
+              inputPath: pngPath,
+              outputPath: jpgPath,
+              format: 'jpeg',
+              quality: 92,
+            }).catch(() => false);
+            if (!convertedByHost) {
+              await runMediaCommand('convert', [pngPath, '-quality', '92', jpgPath], {
+                timeoutMs: 10_000,
+              });
+            }
+            return fs.readFileSync(jpgPath);
+          }
+        );
+      } catch (err) {
+        if (err instanceof TempDirectoryError) {
+          throw err;
         }
-        buffer = fs.readFileSync(jpgPath);
-      } catch {
         // Keep PNG if conversion unavailable
-      } finally {
-        fs.rmSync(workDir, { recursive: true, force: true });
       }
     }
 
@@ -996,30 +1010,35 @@ export class QrPdfPlugin {
 
     // 1. Dynamic LibreOffice soffice check (highest visual fidelity when installed on host)
     if ((format === 'DOCX' || format === 'XLSX' || format === 'XLS' || format === 'DOC') && checkBinaryAvailable('soffice')) {
-      const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuyara-office-pdf-'));
       try {
-        const extLower = `.${format.toLowerCase()}`;
-        const inPath = path.join(workDir, `input${extLower}`);
-        fs.writeFileSync(inPath, rawBuf);
-        await runMediaCommand(
-          'soffice',
-          ['--headless', '--convert-to', 'pdf', '--outdir', workDir, inPath],
-          { timeoutMs: 30_000 }
+        await withTempWorkspace(
+          { feature: 'office-pdf-convert', prefix: 'cuyara-office-pdf-' },
+          async ({ path: workDir }) => {
+            const extLower = `.${format.toLowerCase()}`;
+            const inPath = path.join(workDir, `input${extLower}`);
+            fs.writeFileSync(inPath, rawBuf);
+            await runMediaCommand(
+              'soffice',
+              ['--headless', '--convert-to', 'pdf', '--outdir', workDir, inPath],
+              { timeoutMs: 30_000 }
+            );
+            const outPdfPath = path.join(workDir, 'input.pdf');
+            if (fs.existsSync(outPdfPath) && fs.statSync(outPdfPath).size > 0) {
+              finalPdfBuf = fs.readFileSync(outPdfPath);
+              const loaded = await PDFDocument.load(finalPdfBuf);
+              finalPageCount = Math.max(1, loaded.getPageCount());
+            }
+          }
         );
-        const outPdfPath = path.join(workDir, 'input.pdf');
-        if (fs.existsSync(outPdfPath) && fs.statSync(outPdfPath).size > 0) {
-          finalPdfBuf = fs.readFileSync(outPdfPath);
-          const loaded = await PDFDocument.load(finalPdfBuf);
-          finalPageCount = Math.max(1, loaded.getPageCount());
-        }
       } catch (err) {
+        if (err instanceof TempDirectoryError) {
+          throw err;
+        }
         this.logger.push(
           'WARN',
           'QR_PDF',
           `Konversi LibreOffice soffice gagal (${err instanceof Error ? err.message : 'error'}), menggunakan pure-Node fallback.`
         );
-      } finally {
-        fs.rmSync(workDir, { recursive: true, force: true });
       }
     }
 
@@ -1465,6 +1484,7 @@ export class QrPdfPlugin {
           });
           return true;
         }
+        prepareMediaDownloadTempEnvironment('qrmedia-download');
         const rawBuf = await downloadMediaMessage(
           mediaTarget.targetMsg,
           'buffer',
@@ -1512,6 +1532,7 @@ export class QrPdfPlugin {
           });
           return true;
         }
+        prepareMediaDownloadTempEnvironment('pdf-media-download');
         const rawBuf = await downloadMediaMessage(
           mediaTarget.targetMsg,
           'buffer',

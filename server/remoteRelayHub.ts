@@ -1,0 +1,549 @@
+import crypto from 'node:crypto';
+import type http from 'node:http';
+import type { Duplex } from 'node:stream';
+import { WebSocket, WebSocketServer } from 'ws';
+
+const MAX_RELAY_BODY_BYTES = 8 * 1024 * 1024;
+const HTTP_PROXY_TIMEOUT_MS = 25_000;
+const MAX_PENDING_PER_HOST = 64;
+
+interface RegisteredRelayHost {
+  hostId: string;
+  hostSecretHash: string;
+  hostLabel: string;
+  socket: WebSocket;
+  connectedAtMs: number;
+  lastHeartbeatAtMs: number;
+  pendingHttp: Map<
+    string,
+    {
+      resolve: (res: RelayHttpResponsePayload) => void;
+      reject: (err: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >;
+  clientWsStreams: Map<string, WebSocket>;
+}
+
+export interface RelayHttpRequestPayload {
+  type: 'http_request';
+  reqId: string;
+  method: string;
+  path: string;
+  headers: Record<string, string>;
+  bodyB64: string;
+  clientIp: string;
+}
+
+export interface RelayHttpResponsePayload {
+  type: 'http_response';
+  reqId: string;
+  status: number;
+  headers: Record<string, string>;
+  bodyB64: string;
+}
+
+function sha256Hex(raw: string): string {
+  return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
+}
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+const HOP_BY_HOP_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'host',
+  'content-length',
+  // Strip any external spoofing of internal tunnel markers
+  'x-cuyara-remote-tunnel-internal',
+  'x-cuyara-remote-client-ip',
+  'x-cuyara-remote-transport',
+]);
+
+function flattenRequestHeaders(rawHeaders: http.IncomingHttpHeaders): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawHeaders)) {
+    const key = k.toLowerCase();
+    if (HOP_BY_HOP_HEADERS.has(key)) continue;
+    if (typeof v === 'string') {
+      out[key] = v;
+    } else if (Array.isArray(v)) {
+      out[key] = v.join(', ');
+    }
+  }
+  return out;
+}
+
+async function readIncomingBody(req: http.IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > MAX_RELAY_BODY_BYTES) {
+      throw new Error('RELAY_BODY_TOO_LARGE');
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Built-in Zero-Cost Reverse WebSocket Relay Hub.
+ * Allows any reachable CUYARA Core / Node relay instance to accept outbound
+ * encrypted host tunnels (`/ws/relay-host`) and forward remote browser HTTP + WS
+ * requests (`/remote/:hostId/*`) without requiring a paid VPS, static IP, or NAT port forwarding.
+ */
+export class RemoteRelayHub {
+  private readonly hostWss = new WebSocketServer({ noServer: true });
+  private readonly clientWss = new WebSocketServer({ noServer: true });
+  private readonly hosts = new Map<string, RegisteredRelayHost>();
+  private readonly expectedRegistrySecrets = new Map<string, string>(); // optional hostId -> sha256(secret)
+  private readonly requireKnownHosts: boolean;
+
+  constructor(options?: { requireKnownHosts?: boolean }) {
+    this.requireKnownHosts = Boolean(options?.requireKnownHosts);
+    this.setupHostWss();
+    this.setupClientWss();
+  }
+
+  allowHostSecret(hostId: string, secret: string): void {
+    const id = hostId.trim().toLowerCase();
+    if (!id || !secret) return;
+    this.expectedRegistrySecrets.set(id, sha256Hex(secret));
+  }
+
+  removeAllowedHost(hostId: string): void {
+    this.expectedRegistrySecrets.delete(hostId.trim().toLowerCase());
+  }
+
+  private setupHostWss(): void {
+    this.hostWss.on('connection', (ws: WebSocket) => {
+      let registeredHost: RegisteredRelayHost | null = null;
+
+      const authTimer = setTimeout(() => {
+        if (!registeredHost) {
+          try {
+            ws.close(4001, 'RELAY_AUTH_TIMEOUT');
+          } catch {
+            ws.terminate();
+          }
+        }
+      }, 10_000);
+      if (typeof (authTimer as { unref?: () => void }).unref === 'function') {
+        (authTimer as { unref: () => void }).unref();
+      }
+
+      ws.on('message', (raw) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(raw.toString()) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+
+        if (msg.type === 'register') {
+          const hostId = String(msg.hostId ?? '').trim().toLowerCase();
+          const hostSecret = String(msg.hostSecret ?? '').trim();
+          const hostLabel = String(msg.hostLabel ?? 'CUYARA Core Host').trim().slice(0, 60);
+
+          if (!/^[a-z0-9-]{4,48}$/.test(hostId) || hostSecret.length < 16) {
+            ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'INVALID_CREDENTIALS' }));
+            ws.close(4003, 'INVALID_CREDENTIALS');
+            return;
+          }
+
+          const candidateHash = sha256Hex(hostSecret);
+          const preAuthorizedHash = this.expectedRegistrySecrets.get(hostId);
+          if (this.requireKnownHosts && !preAuthorizedHash) {
+            ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'UNKNOWN_HOST' }));
+            ws.close(4003, 'UNKNOWN_HOST');
+            return;
+          }
+          if (preAuthorizedHash && !timingSafeHexEqual(candidateHash, preAuthorizedHash)) {
+            ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'SECRET_MISMATCH' }));
+            ws.close(4003, 'SECRET_MISMATCH');
+            return;
+          }
+
+          const existing = this.hosts.get(hostId);
+          if (existing) {
+            if (!timingSafeHexEqual(candidateHash, existing.hostSecretHash)) {
+              ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'HOST_ID_IN_USE' }));
+              ws.close(4003, 'HOST_ID_IN_USE');
+              return;
+            }
+            for (const clientWs of existing.clientWsStreams.values()) {
+              try {
+                clientWs.close(1012, 'HOST_RECONNECTED');
+              } catch {
+                // Ignore
+              }
+            }
+            for (const pending of existing.pendingHttp.values()) {
+              clearTimeout(pending.timer);
+              pending.reject(new Error('Host tunnel reconnected'));
+            }
+            try {
+              existing.socket.close(1000, 'REPLACED_BY_RECONNECT');
+            } catch {
+              // Ignore
+            }
+          }
+
+          clearTimeout(authTimer);
+          registeredHost = {
+            hostId,
+            hostSecretHash: candidateHash,
+            hostLabel,
+            socket: ws,
+            connectedAtMs: Date.now(),
+            lastHeartbeatAtMs: Date.now(),
+            pendingHttp: new Map(),
+            clientWsStreams: new Map(),
+          };
+          this.hosts.set(hostId, registeredHost);
+          ws.send(JSON.stringify({ type: 'register_ack', ok: true, hostId }));
+          return;
+        }
+
+        if (!registeredHost) return;
+        registeredHost.lastHeartbeatAtMs = Date.now();
+
+        if (msg.type === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong', ts: msg.ts ?? Date.now() }));
+          return;
+        }
+
+        if (msg.type === 'http_response') {
+          const reqId = String(msg.reqId ?? '');
+          const pending = registeredHost.pendingHttp.get(reqId);
+          if (pending) {
+            clearTimeout(pending.timer);
+            registeredHost.pendingHttp.delete(reqId);
+            pending.resolve({
+              type: 'http_response',
+              reqId,
+              status: Number(msg.status) || 502,
+              headers:
+                msg.headers && typeof msg.headers === 'object'
+                  ? (msg.headers as Record<string, string>)
+                  : {},
+              bodyB64: typeof msg.bodyB64 === 'string' ? msg.bodyB64 : '',
+            });
+          }
+          return;
+        }
+
+        if (msg.type === 'ws_frame') {
+          const streamId = String(msg.streamId ?? '');
+          const targetWs = registeredHost.clientWsStreams.get(streamId);
+          if (targetWs && targetWs.readyState === WebSocket.OPEN) {
+            const isBinary = Boolean(msg.isBinary);
+            if (isBinary && typeof msg.dataB64 === 'string') {
+              targetWs.send(Buffer.from(msg.dataB64, 'base64'), { binary: true });
+            } else if (typeof msg.data === 'string') {
+              targetWs.send(msg.data, { binary: false });
+            }
+          }
+          return;
+        }
+
+        if (msg.type === 'ws_close') {
+          const streamId = String(msg.streamId ?? '');
+          const targetWs = registeredHost.clientWsStreams.get(streamId);
+          if (targetWs) {
+            registeredHost.clientWsStreams.delete(streamId);
+            try {
+              targetWs.close(Number(msg.code) || 1000, String(msg.reason ?? '').slice(0, 120));
+            } catch {
+              targetWs.terminate();
+            }
+          }
+        }
+      });
+
+      ws.on('close', () => {
+        clearTimeout(authTimer);
+        if (!registeredHost) return;
+        const current = this.hosts.get(registeredHost.hostId);
+        if (current && current.socket === ws) {
+          this.hosts.delete(registeredHost.hostId);
+          for (const pending of registeredHost.pendingHttp.values()) {
+            clearTimeout(pending.timer);
+            pending.reject(new Error('Remote host tunnel disconnected'));
+          }
+          for (const clientWs of registeredHost.clientWsStreams.values()) {
+            try {
+              clientWs.close(1013, 'HOST_OFFLINE');
+            } catch {
+              clientWs.terminate();
+            }
+          }
+        }
+      });
+    });
+  }
+
+  private setupClientWss(): void {
+    this.clientWss.on(
+      'connection',
+      (
+        ws: WebSocket,
+        req: http.IncomingMessage,
+        ctx: { hostId: string; targetPathAndQuery: string; clientIp: string }
+      ) => {
+        const host = this.hosts.get(ctx.hostId);
+        if (!host || host.socket.readyState !== WebSocket.OPEN) {
+          ws.close(1013, 'HOST_OFFLINE');
+          return;
+        }
+        const streamId = `wstr_${crypto.randomBytes(8).toString('hex')}`;
+        host.clientWsStreams.set(streamId, ws);
+
+        host.socket.send(
+          JSON.stringify({
+            type: 'ws_open',
+            streamId,
+            path: ctx.targetPathAndQuery,
+            headers: flattenRequestHeaders(req.headers),
+            clientIp: ctx.clientIp,
+          })
+        );
+
+        ws.on('message', (data, isBinary) => {
+          const liveHost = this.hosts.get(ctx.hostId);
+          if (!liveHost || liveHost.socket.readyState !== WebSocket.OPEN) {
+            ws.close(1013, 'HOST_OFFLINE');
+            return;
+          }
+          liveHost.socket.send(
+            JSON.stringify({
+              type: 'ws_frame',
+              streamId,
+              isBinary,
+              data: isBinary ? undefined : data.toString(),
+              dataB64: isBinary ? Buffer.from(data as Buffer).toString('base64') : undefined,
+            })
+          );
+        });
+
+        ws.on('close', (code, reason) => {
+          const liveHost = this.hosts.get(ctx.hostId);
+          if (liveHost) {
+            liveHost.clientWsStreams.delete(streamId);
+            if (liveHost.socket.readyState === WebSocket.OPEN) {
+              liveHost.socket.send(
+                JSON.stringify({
+                  type: 'ws_close',
+                  streamId,
+                  code,
+                  reason: reason.toString(),
+                })
+              );
+            }
+          }
+        });
+      }
+    );
+  }
+
+  hasConnectedHost(hostId: string): boolean {
+    const host = this.hosts.get(hostId.trim().toLowerCase());
+    return Boolean(host && host.socket.readyState === WebSocket.OPEN);
+  }
+
+  getConnectedHostCount(): number {
+    return this.hosts.size;
+  }
+
+  handleUpgrade(request: http.IncomingMessage, socket: Duplex, head: Buffer): boolean {
+    let parsed: URL;
+    try {
+      parsed = new URL(request.url || '/', 'http://127.0.0.1');
+    } catch {
+      return false;
+    }
+
+    if (parsed.pathname === '/ws/relay-host') {
+      this.hostWss.handleUpgrade(request, socket, head, (ws) => {
+        this.hostWss.emit('connection', ws, request);
+      });
+      return true;
+    }
+
+    const remoteWsMatch = parsed.pathname.match(/^\/remote\/([a-z0-9-]{4,48})\/ws\/bot$/i);
+    if (remoteWsMatch) {
+      const hostId = remoteWsMatch[1].toLowerCase();
+      if (!this.hasConnectedHost(hostId)) {
+        socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return true;
+      }
+      const targetPathAndQuery = `/ws/bot${parsed.search}`;
+      const clientIp = String(request.socket?.remoteAddress ?? 'remote');
+      this.clientWss.handleUpgrade(request, socket, head, (ws) => {
+        this.clientWss.emit('connection', ws, request, {
+          hostId,
+          targetPathAndQuery,
+          clientIp,
+        });
+      });
+      return true;
+    }
+
+    return false;
+  }
+
+  async handleHttpRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
+    let parsed: URL;
+    try {
+      parsed = new URL(req.url || '/', 'http://127.0.0.1');
+    } catch {
+      return false;
+    }
+
+    if (parsed.pathname === '/relay/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          service: 'cuyara-remote-relay-hub',
+          connectedHosts: this.hosts.size,
+        })
+      );
+      return true;
+    }
+
+    const match = parsed.pathname.match(/^\/remote\/([a-z0-9-]{4,48})(\/.*)?$/i);
+    if (!match) return false;
+
+    const hostId = match[1].toLowerCase();
+    // Force trailing slash on /remote/:hostId so SPA relative assets and URL params stay consistent
+    if (!match[2]) {
+      res.writeHead(302, {
+        Location: `/remote/${encodeURIComponent(hostId)}/${parsed.search}`,
+      });
+      res.end();
+      return true;
+    }
+
+    const host = this.hosts.get(hostId);
+    if (!host || host.socket.readyState !== WebSocket.OPEN) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: 'Perangkat utama CUYARA Core sedang offline atau belum tersambung ke Relay.',
+          code: 'REMOTE_HOST_OFFLINE',
+          hostId,
+        })
+      );
+      return true;
+    }
+
+    if (host.pendingHttp.size >= MAX_PENDING_PER_HOST) {
+      res.writeHead(429, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Terlalu banyak permintaan bersamaan ke host remote.' }));
+      return true;
+    }
+
+    let bodyBuf: Buffer;
+    try {
+      bodyBuf = await readIncomingBody(req);
+    } catch {
+      res.writeHead(413, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Payload permintaan melebihi batas 8 MB.' }));
+      return true;
+    }
+
+    const subPath = match[2] || '/';
+    const forwardPath = `${subPath}${parsed.search}`;
+    const reqId = `hr_${crypto.randomBytes(8).toString('hex')}`;
+    const clientIp = String(req.socket?.remoteAddress ?? 'remote');
+
+    const payload: RelayHttpRequestPayload = {
+      type: 'http_request',
+      reqId,
+      method: String(req.method ?? 'GET').toUpperCase(),
+      path: forwardPath,
+      headers: flattenRequestHeaders(req.headers),
+      bodyB64: bodyBuf.toString('base64'),
+      clientIp,
+    };
+
+    try {
+      const response = await new Promise<RelayHttpResponsePayload>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          host.pendingHttp.delete(reqId);
+          reject(new Error('REMOTE_TUNNEL_TIMEOUT'));
+        }, HTTP_PROXY_TIMEOUT_MS);
+        if (typeof (timer as { unref?: () => void }).unref === 'function') {
+          (timer as { unref: () => void }).unref();
+        }
+        host.pendingHttp.set(reqId, { resolve, reject, timer });
+        host.socket.send(JSON.stringify(payload));
+      });
+
+      const outHeaders: Record<string, string> = {};
+      for (const [k, v] of Object.entries(response.headers || {})) {
+        if (!HOP_BY_HOP_HEADERS.has(k.toLowerCase()) && typeof v === 'string') {
+          outHeaders[k] = v;
+        }
+      }
+      res.writeHead(response.status || 200, outHeaders);
+      res.end(response.bodyB64 ? Buffer.from(response.bodyB64, 'base64') : Buffer.alloc(0));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.writeHead(msg === 'REMOTE_TUNNEL_TIMEOUT' ? 504 : 502, {
+        'Content-Type': 'application/json',
+      });
+      res.end(
+        JSON.stringify({
+          error:
+            msg === 'REMOTE_TUNNEL_TIMEOUT'
+              ? 'Host CUYARA Core tidak merespons tepat waktu melalui tunnel.'
+              : 'Koneksi tunnel ke host CUYARA Core terputus.',
+          code: msg,
+        })
+      );
+    }
+
+    return true;
+  }
+
+  close(): void {
+    for (const host of this.hosts.values()) {
+      for (const pending of host.pendingHttp.values()) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error('Relay hub shutdown'));
+      }
+      for (const clientWs of host.clientWsStreams.values()) {
+        try {
+          clientWs.close(1001, 'RELAY_SHUTDOWN');
+        } catch {
+          clientWs.terminate();
+        }
+      }
+      try {
+        host.socket.close(1001, 'RELAY_SHUTDOWN');
+      } catch {
+        host.socket.terminate();
+      }
+    }
+    this.hosts.clear();
+    this.hostWss.close();
+    this.clientWss.close();
+  }
+}

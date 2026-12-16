@@ -7,18 +7,29 @@ import {
   type LocalOwnerStatusPayload,
 } from '../core/apiBase';
 import { controlApiClient } from '../core/controlApiClient';
-import type { LanPermissionScope } from '../core/autoReadStoryTypes';
+import type {
+  LanPermissionScope,
+  RemoteControlStatusSnapshot,
+  RemotePermissionScope,
+  RemoteTransportMode,
+} from '../core/autoReadStoryTypes';
 import { formatIndonesianDateTime, formatIndonesianTimeOnly } from '../core/timeFormat';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  Globe,
   KeyRound,
   Lock,
   Power,
+  QrCode,
   RefreshCw,
+  RotateCw,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Wifi,
   WifiOff,
@@ -36,6 +47,7 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
 }) => {
   const [ownerStatus, setOwnerStatus] = useState<LocalOwnerStatusPayload | null>(null);
   const [lanStatus, setLanStatus] = useState<LanDashboardStatusPayload | null>(null);
+  const [remoteStatus, setRemoteStatus] = useState<RemoteControlStatusSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
@@ -63,19 +75,49 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
   const [issuedUrl, setIssuedUrl] = useState<string | null>(null);
   const [issuedExpiresAt, setIssuedExpiresAt] = useState<number | null>(null);
 
+  // Remote Control Internet configuration & pairing state
+  const [remoteMode, setRemoteMode] = useState<RemoteTransportMode>('DISABLED');
+  const [remoteEnabled, setRemoteEnabled] = useState(false);
+  const [relayUrl, setRelayUrl] = useState('');
+  const [publicOriginUrl, setPublicOriginUrl] = useState('');
+  const [hostIdInput, setHostIdInput] = useState('');
+  const [hostLabelInput, setHostLabelInput] = useState('CUYARA Host');
+  const [relaySecretInput, setRelaySecretInput] = useState('');
+  const [autoReconnectRelay, setAutoReconnectRelay] = useState(true);
+  const [allowLocalRelay, setAllowLocalRelay] = useState(false);
+  const [remotePairingLabel, setRemotePairingLabel] = useState('HP Remote / Laptop');
+  const [remotePairingScope, setRemotePairingScope] = useState<RemotePermissionScope>('OPERATOR');
+  const [remotePairingTtlMinutes, setRemotePairingTtlMinutes] = useState<number>(10);
+  const [rotatedTokenPreview, setRotatedTokenPreview] = useState<string | null>(null);
+  const [showRelayGuide, setShowRelayGuide] = useState(false);
+
+  const syncRemoteFormFromStatus = useCallback((remote: RemoteControlStatusSnapshot | null) => {
+    if (!remote) return;
+    setRemoteMode(remote.config.mode);
+    setRemoteEnabled(remote.config.enabled);
+    setRelayUrl(remote.config.relayUrl || '');
+    setPublicOriginUrl(remote.config.publicOriginUrl || '');
+    setHostIdInput(remote.config.hostId || '');
+    setHostLabelInput(remote.config.hostLabel || 'CUYARA Host');
+    setAutoReconnectRelay(remote.config.autoReconnect);
+  }, []);
+
   const loadPanels = useCallback(async () => {
     setErrorMsg(null);
     try {
-      const [owner, lan] = await Promise.all([
+      const [owner, lan, remote] = await Promise.all([
         controlApiClient.getOwnerSecurityStatus(),
         controlApiClient.getLanDashboardStatus().catch(() => null),
+        controlApiClient.getRemoteControlStatus().catch(() => null),
       ]);
       setOwnerStatus(owner);
       setLanStatus(lan);
+      setRemoteStatus(remote);
+      syncRemoteFormFromStatus(remote);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat status keamanan lokal.');
     }
-  }, []);
+  }, [syncRemoteFormFromStatus]);
 
   useEffect(() => {
     void loadPanels();
@@ -296,6 +338,143 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
     }
   };
 
+  const handleSaveRemoteRelay = async (e: React.FormEvent, regenerateSecret = false) => {
+    e.preventDefault();
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await controlApiClient.updateRemoteRelayConfig({
+        mode: remoteMode,
+        enabled: remoteEnabled,
+        relayUrl: relayUrl.trim(),
+        publicOriginUrl: publicOriginUrl.trim(),
+        hostId: hostIdInput.trim(),
+        hostLabel: hostLabelInput.trim() || 'CUYARA Host',
+        relaySecret: relaySecretInput.trim() || undefined,
+        regenerateRelaySecret: regenerateSecret,
+        autoReconnect: autoReconnectRelay,
+        allowLocalRelay,
+      });
+      setRemoteStatus(res.status);
+      syncRemoteFormFromStatus(res.status);
+      setRelaySecretInput('');
+      setNoticeMsg(
+        regenerateSecret
+          ? 'Relay secret diperbarui & konfigurasi Remote Control disimpan.'
+          : 'Konfigurasi Remote Control & Relay disimpan.'
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi Remote Control.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReconnectRemoteTunnel = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await controlApiClient.reconnectRemoteTunnel();
+      setRemoteStatus((prev) => (prev ? { ...prev, tunnel: res.tunnel } : prev));
+      setNoticeMsg(
+        res.tunnel.connected
+          ? 'Tunnel relay remote terhubung ulang.'
+          : `Status tunnel saat ini: ${res.tunnel.state}${res.tunnel.lastError ? ` (${res.tunnel.lastError})` : ''}`
+      );
+      await loadPanels();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memicu reconnect tunnel remote.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateRemotePairing = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await controlApiClient.createRemotePairing({
+        deviceLabel: remotePairingLabel.trim() || 'Perangkat Remote',
+        scope: remotePairingScope,
+        ttlMinutes: remotePairingTtlMinutes,
+      });
+      setRemoteStatus(res.status);
+      setNoticeMsg(
+        `Kode pairing remote ${res.pairing.pairingCode} (${res.pairing.scope}) aktif selama ${remotePairingTtlMinutes} menit.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat pairing QR remote.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokeRemotePairing = async (pairingId: string) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await controlApiClient.revokeRemotePairing(pairingId);
+      setNoticeMsg('Pairing challenge remote dibatalkan.');
+      await loadPanels();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membatalkan pairing remote.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRotateRemoteDeviceToken = async (deviceId: string) => {
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await controlApiClient.rotateRemoteToken(deviceId);
+      setRotatedTokenPreview(res.token);
+      setNoticeMsg(
+        `Token untuk "${res.device.deviceName}" diputar (v${res.device.tokenVersion}). Sesi WS lama langsung diputus.`
+      );
+      await loadPanels();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memutar token perangkat remote.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokeRemoteDevice = async (deviceId: string) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await controlApiClient.revokeRemoteDevice(deviceId);
+      setNoticeMsg('Akses perangkat remote dicabut & sesi WebSocket diputus.');
+      await loadPanels();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mencabut perangkat remote.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokeAllRemoteDevices = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await controlApiClient.revokeAllRemoteDevices();
+      setRotatedTokenPreview(null);
+      setNoticeMsg(`${res.revokedCount} perangkat remote dicabut permanen.`);
+      await loadPanels();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mencabut semua perangkat remote.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {(errorMsg || noticeMsg) && (
@@ -337,7 +516,7 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {ownerStatus?.configured && !ownerStatus?.isLanClient && (
+              {ownerStatus?.configured && !ownerStatus?.isLanClient && !ownerStatus?.isRemoteClient && (
                 <button
                   type="button"
                   disabled={busy}
@@ -462,7 +641,7 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
           )}
 
           {!ownerStatus?.configured ? (
-            ownerStatus?.isLanClient ? (
+            ownerStatus?.isLanClient || ownerStatus?.isRemoteClient ? (
               <div className="rounded-lg border border-[#FBBF24]/35 bg-[#FBBF24]/10 p-3 text-xs text-[#FBBF24]">
                 Setup awal PIN Owner hanya dapat dilakukan langsung di HP host (127.0.0.1).
               </div>
@@ -883,6 +1062,522 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                       </div>
                     ))
                   )}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Remote Control Cross-Network Internet Panel */}
+        <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 lg:col-span-12 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#06B6D4]/40 bg-[#06B6D4]/12 text-[#22D3EE]">
+                <Globe className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-base font-bold text-[#F1F5F9]">
+                  Remote Control Internet (Lintas Jaringan · Rp0 Tunnel)
+                </h3>
+                <p className="text-[11px] text-[#94A3B8]">
+                  Kendalikan HP host dari jaringan seluler/PC eksternal tanpa port-forwarding atau IP statis
+                </p>
+              </div>
+            </div>
+            {remoteStatus && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                    remoteStatus.tunnel.connected
+                      ? 'border-[#10B981]/45 bg-[#10B981]/12 text-[#34D399]'
+                      : remoteStatus.config.enabled
+                        ? 'border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24]'
+                        : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]'
+                  }`}
+                >
+                  <span>
+                    {remoteStatus.config.mode} · {remoteStatus.tunnel.state}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  disabled={busy || !remoteStatus.config.enabled || remoteStatus.config.mode !== 'RELAY_TUNNEL'}
+                  onClick={() => void handleReconnectRemoteTunnel()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#06B6D4]/45 bg-[#06B6D4]/12 px-2.5 py-1 text-[11px] font-semibold text-[#22D3EE] hover:bg-[#06B6D4]/20 disabled:opacity-45"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                  <span>Reconnect Tunnel</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {!remoteStatus ? (
+            <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-4 text-xs text-[#94A3B8]">
+              Panel manajemen Remote Control hanya dapat diakses dari sesi admin / host yang memiliki izin <code className="font-mono text-[#22D3EE]">REMOTE_ADMIN</code>.
+            </div>
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-12 text-xs">
+              {/* Left Column: Relay & Tunnel Config */}
+              <div className="lg:col-span-6 space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Status Tunnel</p>
+                    <p
+                      className={`mt-0.5 font-mono font-semibold ${
+                        remoteStatus.tunnel.connected
+                          ? 'text-[#34D399]'
+                          : remoteStatus.tunnel.state === 'ERROR'
+                            ? 'text-[#FB7185]'
+                            : 'text-[#FBBF24]'
+                      }`}
+                    >
+                      {remoteStatus.tunnel.state}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Latensi Ping</p>
+                    <p className="mt-0.5 font-mono font-semibold text-[#F1F5F9]">
+                      {remoteStatus.tunnel.latencyMs !== null ? `${remoteStatus.tunnel.latencyMs} ms` : '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Perangkat Online</p>
+                    <p className="mt-0.5 font-mono font-semibold text-[#22D3EE]">
+                      {remoteStatus.onlineDeviceCount} / {remoteStatus.activeDeviceCount}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Reconnect</p>
+                    <p className="mt-0.5 font-mono font-semibold text-[#F1F5F9]">
+                      {remoteStatus.tunnel.reconnectCount}x
+                    </p>
+                  </div>
+                </div>
+
+                {remoteStatus.tunnel.remoteDashboardUrl && (
+                  <div className="rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#34D399]">URL Dashboard Remote</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyText(
+                            remoteStatus.tunnel.remoteDashboardUrl || '',
+                            'URL Dashboard Remote'
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-[#10B981]/45 bg-[#070B12] px-2 py-1 text-[11px] text-[#22D3EE]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>Salin URL</span>
+                      </button>
+                    </div>
+                    <p className="break-all font-mono text-[11px] text-[#F1F5F9]">
+                      {remoteStatus.tunnel.remoteDashboardUrl}
+                    </p>
+                  </div>
+                )}
+
+                {remoteStatus.tunnel.lastError && (
+                  <div className="rounded-lg border border-[#F43F5E]/40 bg-[#F43F5E]/10 p-2.5 text-[11px] text-[#FB7185]">
+                    Error tunnel terakhir: {remoteStatus.tunnel.lastError}
+                  </div>
+                )}
+
+                <form onSubmit={(e) => void handleSaveRemoteRelay(e, false)} className="space-y-3 rounded-xl border border-[#1E293B] bg-[#070B12] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#F1F5F9]">Konfigurasi Transport & Relay</span>
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-[#F1F5F9]">
+                      <input
+                        type="checkbox"
+                        checked={remoteEnabled}
+                        onChange={(e) => setRemoteEnabled(e.target.checked)}
+                        className="accent-[#10B981]"
+                      />
+                      <span>Aktifkan Remote Control</span>
+                    </label>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8] mb-1">Mode Transport</label>
+                      <select
+                        value={remoteMode}
+                        onChange={(e) => setRemoteMode(e.target.value as RemoteTransportMode)}
+                        className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#22D3EE]"
+                      >
+                        <option value="DISABLED">DISABLED</option>
+                        <option value="RELAY_TUNNEL">RELAY_TUNNEL (Gratis Rp0 Worker/Hub)</option>
+                        <option value="DIRECT_ORIGIN">DIRECT_ORIGIN (HTTPS Publik Langsung)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8] mb-1">Label Host</label>
+                      <input
+                        type="text"
+                        value={hostLabelInput}
+                        onChange={(e) => setHostLabelInput(e.target.value)}
+                        placeholder="HP Server Rumah"
+                        className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 text-[#F1F5F9]"
+                      />
+                    </div>
+                  </div>
+
+                  {remoteMode === 'RELAY_TUNNEL' && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] text-[#94A3B8] mb-1">
+                          URL Relay WebSocket / HTTPS Worker (misal: https://cuyara-relay.akun.workers.dev)
+                        </label>
+                        <input
+                          type="url"
+                          value={relayUrl}
+                          onChange={(e) => setRelayUrl(e.target.value)}
+                          placeholder="https://cuyara-relay.workers.dev"
+                          className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
+                        />
+                      </div>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <label className="block text-[11px] text-[#94A3B8] mb-1">Host ID Unik</label>
+                          <input
+                            type="text"
+                            value={hostIdInput}
+                            onChange={(e) => setHostIdInput(e.target.value)}
+                            placeholder="cuyara-host-..."
+                            className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-[#94A3B8] mb-1">
+                            Relay Secret ({remoteStatus.config.hasRelaySecret ? remoteStatus.config.relaySecretPreview : 'belum diisi'})
+                          </label>
+                          <input
+                            type="password"
+                            value={relaySecretInput}
+                            onChange={(e) => setRelaySecretInput(e.target.value)}
+                            placeholder="Isi jika mengganti secret..."
+                            className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {remoteMode === 'DIRECT_ORIGIN' && (
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8] mb-1">
+                        Public HTTPS Origin URL (Reverse Proxy / Domain Sendiri)
+                      </label>
+                      <input
+                        type="url"
+                        value={publicOriginUrl}
+                        onChange={(e) => setPublicOriginUrl(e.target.value)}
+                        placeholder="https://bot.domainanda.com"
+                        className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#94A3B8]">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={autoReconnectRelay}
+                        onChange={(e) => setAutoReconnectRelay(e.target.checked)}
+                        className="accent-[#10B981]"
+                      />
+                      <span>Auto-Reconnect Backoff</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allowLocalRelay}
+                        onChange={(e) => setAllowLocalRelay(e.target.checked)}
+                        className="accent-[#06B6D4]"
+                      />
+                      <span>Izinkan Relay Lokal/Staging (HTTP/LAN)</span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="rounded-lg bg-[#10B981] px-4 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
+                    >
+                      Simpan & Terapkan
+                    </button>
+                    {remoteMode === 'RELAY_TUNNEL' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={(e) => void handleSaveRemoteRelay(e, true)}
+                        className="rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-semibold text-[#22D3EE] hover:border-[#06B6D4]/50 disabled:opacity-45"
+                      >
+                        Regenerate Secret
+                      </button>
+                    )}
+                  </div>
+                </form>
+
+                {/* Collapsible Free Tier Guide */}
+                <div className="rounded-xl border border-[#1E293B] bg-[#070B12] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowRelayGuide((v) => !v)}
+                    className="flex w-full items-center justify-between px-4 py-3 text-left font-semibold text-[#F1F5F9] hover:bg-[#131D2E]/50"
+                  >
+                    <span>Panduan Relay Gratis Rp0 (Cloudflare Workers Free Tier)</span>
+                    {showRelayGuide ? (
+                      <ChevronUp className="h-4 w-4 text-[#94A3B8]" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-[#94A3B8]" />
+                    )}
+                  </button>
+                  {showRelayGuide && (
+                    <div className="border-t border-[#1E293B] p-4 space-y-2 text-[11px] text-[#94A3B8] leading-relaxed">
+                      <p>
+                        1. Deploy template resmi di folder <code className="font-mono text-[#22D3EE]">docs/remote-relay/cloudflare-worker-relay.mjs</code> menggunakan <code className="font-mono text-[#F1F5F9]">wrangler deploy</code> (akun Cloudflare Workers Free Plan).
+                      </p>
+                      <p>
+                        2. Set secret worker <code className="font-mono text-[#F1F5F9]">CUYARA_RELAY_SECRET</code> sama dengan Relay Secret di form atas, lalu salin URL <code className="font-mono text-[#22D3EE]">https://...workers.dev</code>.
+                      </p>
+                      <p className="text-[#FBBF24]">
+                        Catatan Kuota Gratis: Cloudflare Workers Free menyediakan hingga 100.000 permintaan/hari &amp; batas 10ms CPU/invocation tanpa kartu kredit (Rp0).
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Pairing QR & Trusted Devices */}
+              <div className="lg:col-span-6 space-y-4">
+                <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#F1F5F9] flex items-center gap-1.5">
+                      <QrCode className="h-4 w-4 text-[#10B981]" />
+                      <span>Pairing Perangkat Remote (QR + Kode 8 Karakter)</span>
+                    </span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-12">
+                    <input
+                      type="text"
+                      value={remotePairingLabel}
+                      onChange={(e) => setRemotePairingLabel(e.target.value)}
+                      placeholder="Label perangkat (HP B / PC)"
+                      className="sm:col-span-5 rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 text-[#F1F5F9]"
+                    />
+                    <select
+                      value={remotePairingScope}
+                      onChange={(e) => setRemotePairingScope(e.target.value as RemotePermissionScope)}
+                      className="sm:col-span-3 rounded-lg border border-[#1E293B] bg-[#0E1523] px-2 py-2 font-mono text-[11px] text-[#22D3EE]"
+                    >
+                      <option value="VIEW_ONLY">VIEW_ONLY</option>
+                      <option value="OPERATOR">OPERATOR</option>
+                      <option value="REMOTE_ADMIN">REMOTE_ADMIN</option>
+                    </select>
+                    <select
+                      value={remotePairingTtlMinutes}
+                      onChange={(e) => setRemotePairingTtlMinutes(Number(e.target.value))}
+                      className="sm:col-span-2 rounded-lg border border-[#1E293B] bg-[#0E1523] px-2 py-2 text-[#F1F5F9]"
+                    >
+                      <option value={5}>5m</option>
+                      <option value={10}>10m</option>
+                      <option value={15}>15m</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleCreateRemotePairing()}
+                      className="sm:col-span-2 rounded-lg bg-[#10B981] px-2.5 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
+                    >
+                      Buat QR
+                    </button>
+                  </div>
+
+                  {remoteStatus.pairings.length > 0 && (
+                    <div className="max-h-60 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#0E1523]">
+                      {remoteStatus.pairings.slice(0, 6).map((p) => (
+                        <div key={p.pairingId} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            {p.qrDataUrl && p.status === 'PENDING' && (
+                              <img
+                                src={p.qrDataUrl}
+                                alt={`QR pairing ${p.pairingCode}`}
+                                className="h-16 w-16 rounded border border-[#1E293B] bg-white p-0.5 shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono font-bold text-[#34D399] tracking-wider">
+                                  {p.pairingCode}
+                                </span>
+                                <span className="truncate font-semibold text-[#F1F5F9]">{p.deviceLabel}</span>
+                                <span className="rounded bg-[#131D2E] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]">
+                                  {p.scope}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-[#94A3B8]">
+                                Status: {p.status} · Berakhir {formatIndonesianTimeOnly(p.expiresAtMs)}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {p.status === 'PENDING' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void copyText(
+                                    p.claimUrl || p.pairingCode,
+                                    p.claimUrl ? 'Tautan pairing remote' : 'Kode pairing remote'
+                                  )
+                                }
+                                className="rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[10px] text-[#22D3EE]"
+                              >
+                                Salin Link
+                              </button>
+                            )}
+                            {p.status !== 'REVOKED' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleRevokeRemotePairing(p.pairingId)}
+                                className="rounded border border-[#FB7185]/40 px-2 py-1 text-[10px] text-[#FB7185]"
+                              >
+                                Cabut
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {rotatedTokenPreview && (
+                  <div className="rounded-xl border border-[#10B981]/45 bg-[#10B981]/10 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#34D399]">Token Baru Hasil Rotasi (Sekali Tampil)</span>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(rotatedTokenPreview, 'Token remote baru')}
+                        className="inline-flex items-center gap-1 rounded border border-[#10B981]/50 bg-[#070B12] px-2 py-1 text-[11px] text-[#22D3EE]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>Salin Token</span>
+                      </button>
+                    </div>
+                    <p className="break-all font-mono text-[11px] text-[#F1F5F9]">{rotatedTokenPreview}</p>
+                  </div>
+                )}
+
+                {/* Trusted Devices Registry */}
+                <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#F1F5F9] flex items-center gap-1.5">
+                      <Smartphone className="h-4 w-4 text-[#22D3EE]" />
+                      <span>Perangkat Remote Terpercaya ({remoteStatus.activeDeviceCount} aktif)</span>
+                    </span>
+                    {remoteStatus.activeDeviceCount > 0 && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleRevokeAllRemoteDevices()}
+                        className="text-[11px] font-semibold text-[#FB7185] hover:underline"
+                      >
+                        Cabut Semua
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-52 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#0E1523]">
+                    {remoteStatus.devices.length === 0 ? (
+                      <p className="p-3 text-[#94A3B8]">Belum ada perangkat remote terhubung.</p>
+                    ) : (
+                      remoteStatus.devices.map((d) => (
+                        <div key={d.deviceId} className="flex flex-wrap items-center justify-between gap-2 p-2.5 text-[11px]">
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-[#F1F5F9] truncate">{d.deviceName}</span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                  d.online
+                                    ? 'bg-[#10B981]/15 text-[#34D399]'
+                                    : d.active
+                                      ? 'bg-[#06B6D4]/15 text-[#22D3EE]'
+                                      : 'bg-[#F43F5E]/15 text-[#FB7185]'
+                                }`}
+                              >
+                                {d.online ? `ONLINE (${d.activeWsCount} WS)` : d.active ? 'TERDAFTAR' : d.revoked ? 'DICABUT' : 'KEDALUWARSA'}
+                              </span>
+                              <span className="rounded bg-[#131D2E] px-1.5 py-0.5 font-mono text-[10px] text-[#22D3EE]">
+                                {d.scope}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-[#94A3B8] truncate">
+                              {d.platform} · {d.browserHint} · {d.tokenPreview} v{d.tokenVersion}
+                              {d.lastIpHint ? ` · ${d.lastIpHint}` : ''}
+                            </p>
+                          </div>
+                          {d.active && (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleRotateRemoteDeviceToken(d.deviceId)}
+                                className="rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 text-[10px] text-[#22D3EE] hover:border-[#06B6D4]/50"
+                              >
+                                Putar Token
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleRevokeRemoteDevice(d.deviceId)}
+                                className="rounded border border-[#FB7185]/40 px-2 py-1 text-[10px] text-[#FB7185] hover:bg-[#FB7185]/10"
+                              >
+                                Cabut
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* Remote Audit Log */}
+                <div className="rounded-xl border border-[#1E293B] bg-[#070B12] p-4 space-y-2">
+                  <span className="font-semibold text-[#F1F5F9]">
+                    Audit Log Akses Remote ({remoteStatus.auditLogs.length})
+                  </span>
+                  <div className="max-h-36 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#0E1523]">
+                    {remoteStatus.auditLogs.length === 0 ? (
+                      <p className="p-2.5 text-[11px] text-[#94A3B8]">Belum ada aktivitas remote internet tercatat.</p>
+                    ) : (
+                      remoteStatus.auditLogs.slice(0, 20).map((a) => (
+                        <div key={a.id} className="flex items-center justify-between gap-2 p-2 text-[10px]">
+                          <div className="min-w-0">
+                            <p className="font-mono text-[#F1F5F9] truncate">
+                              [{a.method}] {a.path}
+                            </p>
+                            <p className="text-[#94A3B8] truncate">
+                              {a.deviceName} ({a.scope} · {a.transport}) · {a.detail}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono font-semibold ${
+                              a.allowed
+                                ? 'bg-[#10B981]/15 text-[#34D399]'
+                                : 'bg-[#F43F5E]/15 text-[#FB7185]'
+                            }`}
+                          >
+                            {a.statusCode}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
