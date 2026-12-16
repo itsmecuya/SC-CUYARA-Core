@@ -843,6 +843,10 @@ export async function startCuyaraServer(options?: {
 
     const wsOrigin = typeof request.headers.origin === 'string' ? request.headers.origin.trim() : '';
     const wsHost = typeof request.headers.host === 'string' ? request.headers.host.trim() : undefined;
+    const forwardedHostRaw =
+      !fromLanServer && (trustProxyRaw === '1' || trustProxyRaw === 'true') && typeof request.headers['x-forwarded-host'] === 'string'
+        ? request.headers['x-forwarded-host'].split(',')[0]?.trim()
+        : undefined;
     const tunnelHdr =
       typeof request.headers['x-cuyara-remote-tunnel-internal'] === 'string'
         ? request.headers['x-cuyara-remote-tunnel-internal'].trim()
@@ -856,7 +860,12 @@ export async function startCuyaraServer(options?: {
         crypto.timingSafeEqual(tunnelHdrBuf, tunnelSecBuf)
     );
 
-    if (!isVerifiedTunneledWs && wsOrigin && !isOriginAllowed(wsOrigin, wsHost)) {
+    if (
+      !isVerifiedTunneledWs &&
+      wsOrigin &&
+      !isOriginAllowed(wsOrigin, wsHost) &&
+      !(forwardedHostRaw && isOriginAllowed(wsOrigin, forwardedHostRaw))
+    ) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;

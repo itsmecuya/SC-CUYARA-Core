@@ -403,6 +403,12 @@ export class BoundedTaskQueue {
     return this.deferred;
   }
 
+  hasInFlightJob(jobKey: string | undefined | null): boolean {
+    const clean = jobKey ? String(jobKey).trim() : '';
+    if (!clean) return false;
+    return this.inflightJobPromises.has(clean);
+  }
+
   private notifyDrainIfIdle(): void {
     if (this.activeCount === 0 && this.priorityQueue.length === 0 && this.normalQueue.length === 0) {
       if (this.drainWaiters.size > 0) {

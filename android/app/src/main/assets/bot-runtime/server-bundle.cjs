@@ -264783,6 +264783,7 @@ var MessageMonitor = class {
     this.handledRevokeIds = /* @__PURE__ */ new Set();
     this.handledEditKeys = /* @__PURE__ */ new Set();
     this.forwardedPriorityIds = /* @__PURE__ */ new Set();
+    this.inFlightPriorityStoryLocks = /* @__PURE__ */ new Set();
     this.persistDirty = false;
     this.persistTimer = null;
     this.firstDirtyAtMs = 0;
@@ -265621,7 +265622,49 @@ ${newText}`
       );
     }
   }
-  async handlePriorityStory(sock, msg, alreadyForwardedMedia) {
+  normalizeMonitorStoryDestJid(destJid) {
+    if (!destJid || typeof destJid !== "string") return "";
+    const trimmed = destJid.trim();
+    if (!trimmed || !trimmed.includes("@")) return "";
+    try {
+      return jidNormalizedUser(trimmed).toLowerCase();
+    } catch {
+      return trimmed.toLowerCase();
+    }
+  }
+  sanitizeMonitorStoryText(raw) {
+    return sanitizeLogText(String(raw ?? "none")).replace(/\d{6,}/g, (m2) => maskPhoneNumber(m2, true)).replace(/[\r\n()]+/g, " ").trim().slice(0, 180) || "none";
+  }
+  isAmbiguousMonitorSendError(err2) {
+    const rec = err2 && typeof err2 === "object" ? err2 : {};
+    const statusNum = Number(rec.output?.statusCode ?? rec.statusCode ?? NaN);
+    if (statusNum === 400 || statusNum === 401 || statusNum === 403 || statusNum === 404 || statusNum === 410) {
+      return false;
+    }
+    if (rec.ambiguous === true) return true;
+    const codeStr = String(rec.code ?? "").toUpperCase();
+    if (codeStr === "ETIMEDOUT" || codeStr === "ESOCKETTIMEDOUT" || codeStr === "ERR_ACK_TIMEOUT" || codeStr === "UND_ERR_BODY_TIMEOUT" || statusNum === 408) {
+      return true;
+    }
+    const msg = (err2 instanceof Error ? err2.message : String(err2 ?? "")).toLowerCase();
+    return msg.includes("etimedout") || msg.includes("timed out") || msg.includes("ack timeout") || msg.includes("ack_timeout") || msg.includes("response lost") || msg.includes("receipt timeout") || msg.includes("ambiguous") || msg.includes("socket closed after write") || msg.includes("stream ended after send");
+  }
+  isPermanentMonitorSendError(err2) {
+    const rec = err2 && typeof err2 === "object" ? err2 : {};
+    const code = Number(rec.output?.statusCode ?? rec.statusCode ?? NaN);
+    if (code === 400 || code === 401 || code === 403 || code === 404 || code === 410) {
+      return true;
+    }
+    const msg = (err2 instanceof Error ? err2.message : String(err2 ?? "")).toLowerCase();
+    return msg.includes("400") || msg.includes("401") || msg.includes("403") || msg.includes("404") || msg.includes("forbidden") || msg.includes("unauthorized") || msg.includes("not-acceptable") || msg.includes("not registered") || msg.includes("invalid jid") || msg.includes("blocked");
+  }
+  formatPriorityStoryTrace(params) {
+    const rawBot = String(this.callbacks.botId || "default").trim() || "default";
+    const safeBot = rawBot.replace(/\d{6,}/g, (m2) => maskPhoneNumber(m2, true)).replace(/[^a-zA-Z0-9_.*-]/g, "_").slice(0, 48) || "default";
+    const safeMsgId = String(params.msgId || "unknown").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 96) || "unknown";
+    return `[${params.event}] ${this.sanitizeMonitorStoryText(params.detail)} (traceId=${params.traceId}, botId=${safeBot}, storyKey=${this.sanitizeMonitorStoryText(params.storyKey)}, msgId=${safeMsgId}, source=${this.sanitizeMonitorStoryText(params.source).replace(/\s+/g, "_")}, priority=true, priorityClass=priority, state=${params.state}, reason=${this.sanitizeMonitorStoryText(params.reason)}).`;
+  }
+  async handlePriorityStory(sock, msg, alreadyForwardedMedia, dispatchContext) {
     const config = this.configManager.get();
     const { isPriority, matchedDigits, resolvedPnJids } = await resolvePrioritySender(
       config,
@@ -265629,44 +265672,189 @@ ${newText}`
       sock,
       msg.participant
     );
-    if (!isPriority) return;
+    if (!isPriority) return { duplicateBlockedSameDest: false, forwarded: false };
     const prioFlags = this.callbacks.getPriorityFlags?.(matchedDigits);
     if (prioFlags && (!prioFlags.enabled || !prioFlags.forwardStory)) {
-      return;
+      return { duplicateBlockedSameDest: false, forwarded: false };
     }
     const msgId = msg.key.id || `prio_story_${Date.now()}`;
-    const dedupKey = `story:${msgId}`;
-    if (this.forwardedPriorityIds.has(dedupKey)) return;
+    const botId = this.callbacks.botId || dispatchContext?.botId || "default";
+    const traceId = dispatchContext?.traceId || alreadyForwardedMedia?.traceId || `st_${msgId.replace(/[^a-zA-Z0-9_-]/g, "").slice(-8) || "prio"}`;
+    const safeBot = botId.replace(/\d{6,}/g, (m2) => maskPhoneNumber(m2, true)).replace(/[^a-zA-Z0-9_.*-]/g, "_");
+    const safeMsgId = msgId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 96);
+    const storyKey = dispatchContext?.safeStoryKey || alreadyForwardedMedia?.safeStoryKey || `stkey:${safeBot}:${safeMsgId}`;
+    const source = dispatchContext?.source || "priority_monitor";
     const destJid = this.callbacks.resolveDestination ? this.callbacks.resolveDestination(sock, {
       pluginId: "priority-monitor",
       contactDigits: matchedDigits,
       category: "STORY",
       fallbackCategory: "PRIORITY"
     }) : resolveForwardDestinationJid(sock, config);
-    if (!destJid) return;
-    const crossBotKey = `prio:${destJid}:story:${msgId}`;
-    if (this.isCrossBotDeduped(crossBotKey)) return;
-    this.addBoundedSetEntry(this.forwardedPriorityIds, dedupKey, 2e3);
-    this.markCrossBotDeduped(crossBotKey);
-    const { senderName, senderDigits } = await this.resolveSenderDisplayAsync(
-      sock,
-      msg,
-      resolvedPnJids
+    if (!destJid) {
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    }
+    const normDest = this.normalizeMonitorStoryDestJid(destJid);
+    const downloaderForwardedDests = Array.from(
+      /* @__PURE__ */ new Set([
+        ...alreadyForwardedMedia?.forwardedDestJids ?? [],
+        ...dispatchContext?.forwardedDestJids ?? []
+      ])
     );
-    const numberLabel = this.formatNumberForForward(matchedDigits || senderDigits);
-    const timeLabel = formatReadableTime(extractEventTimestampMs(msg.messageTimestamp));
-    const summary = extractMessageSummary(msg.message);
-    const resolvedMediaKind = alreadyForwardedMedia?.kind ?? (summary.mediaKind === "IMAGE" || summary.mediaKind === "VIDEO" || summary.mediaKind === "AUDIO" ? summary.mediaKind : null);
-    const storyTypeLabel = resolvedMediaKind === "IMAGE" ? "FOTO" : resolvedMediaKind === "VIDEO" ? "VIDEO" : resolvedMediaKind === "AUDIO" ? "SOUND" : "TEKS";
-    const caption = this.formatPriorityForwardText({
-      displayName: senderName,
-      chatLabel: "Story WA",
-      timestampLabel: timeLabel,
-      numberLabel,
-      activityTag: `Story ${storyTypeLabel}${alreadyForwardedMedia?.fileName ? ` \xB7 ${alreadyForwardedMedia.fileName}` : ""}`,
-      bodyText: summary.text || alreadyForwardedMedia?.caption
+    const alreadyForwardedSameDest = downloaderForwardedDests.some((d) => {
+      if (!d) return false;
+      const nd = this.normalizeMonitorStoryDestJid(d);
+      return normDest && nd === normDest || areJidsSameUser(d, destJid);
     });
+    if (alreadyForwardedSameDest) {
+      this.logger.push(
+        "INFO",
+        "PRIORITY",
+        this.formatPriorityStoryTrace({
+          event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+          detail: "Story prioritas sudah diteruskan oleh story-downloader ke tujuan yang sama \u2014 pengiriman kedua diblokir",
+          traceId,
+          storyKey,
+          msgId,
+          source: "priority_monitor",
+          state: "SENT",
+          reason: "already_forwarded_same_destination"
+        })
+      );
+      return { duplicateBlockedSameDest: true, forwarded: false };
+    }
+    if (dispatchContext?.ambiguous || alreadyForwardedMedia?.ambiguous) {
+      this.logger.push(
+        "WARN",
+        "PRIORITY",
+        this.formatPriorityStoryTrace({
+          event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+          detail: "Pengiriman monitor prioritas diblokir karena status pengiriman sebelumnya ambigu",
+          traceId,
+          storyKey,
+          msgId,
+          source: "priority_monitor",
+          state: dispatchContext?.outcomeState || alreadyForwardedMedia?.outcomeState || "RETRYABLE_FAILURE",
+          reason: "ambiguous_previous_send_no_blind_retry"
+        })
+      );
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    }
+    const lockKey = `${botId}:${safeMsgId}:${normDest || destJid}`;
+    if (this.inFlightPriorityStoryLocks.has(lockKey)) {
+      this.logger.push(
+        "INFO",
+        "PRIORITY",
+        this.formatPriorityStoryTrace({
+          event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+          detail: "Lock monitor story prioritas sedang dipegang worker lain",
+          traceId,
+          storyKey,
+          msgId,
+          source: "priority_monitor",
+          state: "SENDING",
+          reason: "active_priority_forward_lock_held"
+        })
+      );
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    }
+    const dedupKey = `story:${safeMsgId}`;
+    const destDedupKey = `story:${normDest || destJid}:${safeMsgId}`;
+    const crossBotKey = `prio:${normDest || destJid}:story:${safeMsgId}`;
+    const crossBotLegacyKey = `prio:${destJid}:story:${safeMsgId}`;
+    const crossStoryKey = `story:${destJid}:${safeMsgId}`;
+    if (this.forwardedPriorityIds.has(dedupKey) || this.forwardedPriorityIds.has(destDedupKey) || this.isCrossBotDeduped(crossBotKey) || this.isCrossBotDeduped(crossBotLegacyKey) || this.isCrossBotDeduped(crossStoryKey)) {
+      this.logger.push(
+        "INFO",
+        "PRIORITY",
+        this.formatPriorityStoryTrace({
+          event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+          detail: "Story prioritas sudah pernah diteruskan ke tujuan yang sama (dedup cache)",
+          traceId,
+          storyKey,
+          msgId,
+          source: "priority_monitor",
+          state: "SENT",
+          reason: "priority_dedup_cache_hit"
+        })
+      );
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    }
+    const externalCheck = this.callbacks.isStoryDestAlreadyHandledOrLocked?.(msgId, destJid);
+    if (externalCheck?.blocked) {
+      this.logger.push(
+        "INFO",
+        "PRIORITY",
+        this.formatPriorityStoryTrace({
+          event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+          detail: "Story prioritas diblokir lifecycle ledger per-bot",
+          traceId,
+          storyKey,
+          msgId,
+          source: "priority_monitor",
+          state: externalCheck.state || "SENT",
+          reason: externalCheck.reason || "lifecycle_blocked"
+        })
+      );
+      return {
+        duplicateBlockedSameDest: externalCheck.state === "SENT",
+        forwarded: false
+      };
+    }
+    this.inFlightPriorityStoryLocks.add(lockKey);
+    this.logger.push(
+      "INFO",
+      "PRIORITY",
+      this.formatPriorityStoryTrace({
+        event: "STORY_FORWARD_LOCK_ACQUIRED",
+        detail: "Lock atomik forwarding story prioritas diperoleh",
+        traceId,
+        storyKey,
+        msgId,
+        source: "priority_monitor",
+        state: "SENDING",
+        reason: "atomic_priority_lock_acquired"
+      })
+    );
     try {
+      const { senderName, senderDigits } = await this.resolveSenderDisplayAsync(
+        sock,
+        msg,
+        resolvedPnJids
+      );
+      const safeSenderName = senderName.replace(/\d{6,}/g, "[redacted]");
+      const numberLabel = this.formatNumberForForward(matchedDigits || senderDigits);
+      const timeLabel = formatReadableTime(extractEventTimestampMs(msg.messageTimestamp));
+      const summary = extractMessageSummary(msg.message);
+      const resolvedMediaKind = alreadyForwardedMedia?.kind ?? (summary.mediaKind === "IMAGE" || summary.mediaKind === "VIDEO" || summary.mediaKind === "AUDIO" ? summary.mediaKind : null);
+      const storyTypeLabel = resolvedMediaKind === "IMAGE" ? "FOTO" : resolvedMediaKind === "VIDEO" ? "VIDEO" : resolvedMediaKind === "AUDIO" ? "SOUND" : "TEKS";
+      const caption = this.formatPriorityForwardText({
+        displayName: senderName,
+        chatLabel: "Story WA",
+        timestampLabel: timeLabel,
+        numberLabel,
+        activityTag: `Story ${storyTypeLabel}${alreadyForwardedMedia?.fileName ? ` \xB7 ${alreadyForwardedMedia.fileName}` : ""}`,
+        bodyText: summary.text || alreadyForwardedMedia?.caption
+      });
+      this.callbacks.recordStoryForwardOutcome?.({
+        msgId,
+        destJid,
+        state: "SENDING",
+        reason: "priority_monitor_sending"
+      });
+      this.logger.push(
+        "INFO",
+        "PRIORITY",
+        this.formatPriorityStoryTrace({
+          event: "STORY_FORWARD_STARTED",
+          detail: `Memulai forwarding story prioritas tipe=${storyTypeLabel}`,
+          traceId,
+          storyKey,
+          msgId,
+          source,
+          state: "SENDING",
+          reason: "dispatching_priority_story"
+        })
+      );
       let forwardedMedia = false;
       if (resolvedMediaKind) {
         const buf = alreadyForwardedMedia?.buffer && Buffer.isBuffer(alreadyForwardedMedia.buffer) && alreadyForwardedMedia.buffer.length > 0 ? alreadyForwardedMedia.buffer : await this.downloadBufferedMedia(sock, msg);
@@ -265700,7 +265888,7 @@ ${newText}`
           this.logger.push(
             "WARN",
             "PRIORITY",
-            `Media story prioritas (${storyTypeLabel}) dari "${senderName.replace(/\d{6,}/g, "[redacted]")}" gagal diunduh/kedaluwarsa; meneruskan ringkasan teks.`
+            `Media story prioritas (${storyTypeLabel}) dari "${safeSenderName}" gagal diunduh/kedaluwarsa; meneruskan ringkasan teks.`
           );
           await this.forwardPayload(sock, destJid, {
             text: `${caption}
@@ -265711,22 +265899,85 @@ ${newText}`
       } else {
         await this.forwardPayload(sock, destJid, { text: caption });
       }
+      this.addBoundedSetEntry(this.forwardedPriorityIds, dedupKey, 2e3);
+      this.addBoundedSetEntry(this.forwardedPriorityIds, destDedupKey, 2e3);
+      this.markCrossBotDeduped(crossBotKey);
+      this.markCrossBotDeduped(crossStoryKey);
+      this.callbacks.recordStoryForwardOutcome?.({
+        msgId,
+        destJid,
+        state: "SENT",
+        reason: "priority_monitor_sent"
+      });
       this.callbacks.patchStats((prev) => ({
         ...prev,
         priorityForwarded: (prev.priorityForwarded ?? 0) + 1
       }));
       this.logger.push(
+        "INFO",
+        "PRIORITY",
+        this.formatPriorityStoryTrace({
+          event: "STORY_FORWARD_SUCCESS",
+          detail: `Story prioritas tipe=${storyTypeLabel} diteruskan media=${String(forwardedMedia)}`,
+          traceId,
+          storyKey,
+          msgId,
+          source,
+          state: "SENT",
+          reason: "priority_story_sent"
+        })
+      );
+      this.logger.push(
         "SUCCESS",
         "PRIORITY",
-        `Story ${storyTypeLabel} dari kontak prioritas "${senderName.replace(/\d{6,}/g, "[redacted]")}" diteruskan ke tujuan aktif (media=${String(forwardedMedia)}).`
+        `Story ${storyTypeLabel} dari kontak prioritas "${safeSenderName}" diteruskan ke tujuan aktif (media=${String(forwardedMedia)}).`
       );
+      return { duplicateBlockedSameDest: false, forwarded: true };
     } catch (err2) {
-      const reason = err2 instanceof Error ? err2.message : "Unknown error";
+      const reason = sanitizeLogText(err2 instanceof Error ? err2.message : "Unknown error");
+      const ambiguous = this.isAmbiguousMonitorSendError(err2);
+      const permanent = this.isPermanentMonitorSendError(err2);
+      const nextState = permanent ? "PERMANENT_FAILURE" : "RETRYABLE_FAILURE";
+      this.callbacks.recordStoryForwardOutcome?.({
+        msgId,
+        destJid,
+        state: nextState,
+        reason: ambiguous ? "priority_monitor_ambiguous" : reason,
+        ambiguous
+      });
+      if (ambiguous) {
+        this.logger.push(
+          "WARN",
+          "PRIORITY",
+          this.formatPriorityStoryTrace({
+            event: "STORY_FORWARD_AMBIGUOUS",
+            detail: "Pengiriman story prioritas berakhir ambigu tanpa konfirmasi ACK \u2014 retry otomatis diblokir",
+            traceId,
+            storyKey,
+            msgId,
+            source,
+            state: nextState,
+            reason: "ambiguous_send_error"
+          })
+        );
+      }
       this.logger.push(
         "ERROR",
         "PRIORITY",
-        `Gagal meneruskan story kontak prioritas "${senderName.replace(/\d{6,}/g, "[redacted]")}": ${reason}`
+        this.formatPriorityStoryTrace({
+          event: "STORY_FORWARD_FAILED",
+          detail: `Gagal meneruskan story kontak prioritas "${this.sanitizeMonitorStoryText(msg.pushName)}"`,
+          traceId,
+          storyKey,
+          msgId,
+          source,
+          state: nextState,
+          reason
+        })
       );
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    } finally {
+      this.inFlightPriorityStoryLocks.delete(lockKey);
     }
   }
 };
@@ -330468,11 +330719,25 @@ function isDateFormatTemplate(template) {
       return _;
     });
     return tokens.length === 0 ? false : tokens.every(function(token) {
-      return DATE_FORMAT_TEMPLATE_TOKENS.indexOf(token) >= 0;
+      return DATE_FORMAT_TEMPLATE_ATOMIC_TOKENS.indexOf(token) >= 0 || // Date format tokens could be written next to each other without any separator.
+      // Example: `yyyymmdd` displays "20251216", `hhmm` displays "1330".
+      // In that case, every run of the same letter should be a valid date format token.
+      // Example: "yyyymmdd" → ["yyyy", "mm", "dd"].
+      //
+      // A token that has anything else than letters in it, such as "0" in "00e",
+      // is not split because it could only come from a numeric format.
+      //
+      // The "\1" part of the reg exp below is called a "backreference", and "\1*" basically means
+      // any number of occurences of the "([a-z])" capture group, so "([a-z])\1*" matches "y", "yy",
+      // "yyyy", etc, but it won't match "ym".
+      //
+      /^[a-z]+$/.test(token) && token.match(/([a-z])\1*/g).every(function(_) {
+        return DATE_FORMAT_TEMPLATE_ATOMIC_TOKENS.indexOf(_) >= 0;
+      });
     });
   }
 }
-var DATE_FORMAT_TEMPLATE_TOKENS = [
+var DATE_FORMAT_TEMPLATE_ATOMIC_TOKENS = [
   // Seconds.
   "s",
   // Seconds (min two digits). Example: "05".
@@ -337713,6 +337978,11 @@ var BoundedTaskQueue = class {
   getDeferredCount() {
     return this.deferred;
   }
+  hasInFlightJob(jobKey) {
+    const clean = jobKey ? String(jobKey).trim() : "";
+    if (!clean) return false;
+    return this.inflightJobPromises.has(clean);
+  }
   notifyDrainIfIdle() {
     if (this.activeCount === 0 && this.priorityQueue.length === 0 && this.normalQueue.length === 0) {
       if (this.drainWaiters.size > 0) {
@@ -339681,8 +339951,69 @@ function safeSenderLabel(pushName) {
   return raw.replace(/\d{6,}/g, "[redacted]") || "Kontak";
 }
 var MAX_DEFERRED_STORIES = 100;
+var MAX_LIFECYCLE_RECORDS = 5e3;
 function createStoryTraceId() {
   return `st_${import_node_crypto25.default.randomBytes(4).toString("hex")}`;
+}
+function sanitizeSafeBotId(botId) {
+  const clean = String(botId || "default").trim() || "default";
+  const masked = clean.replace(/\d{6,}/g, (digits) => maskPhoneNumber(digits, true));
+  return masked.replace(/[^a-zA-Z0-9_.*-]/g, "_").slice(0, 48) || "default";
+}
+function normalizeStoryMessageId(msgId) {
+  const raw = String(msgId ?? "").trim();
+  if (!raw) return "unknown";
+  return raw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 96) || "unknown";
+}
+function hashStorySenderIdentity(raw) {
+  const clean = String(raw ?? "").trim().toLowerCase();
+  if (!clean) return "unknown";
+  return import_node_crypto25.default.createHash("sha256").update(clean).digest("hex").slice(0, 8);
+}
+function buildCanonicalStoryKey(botId, msgId) {
+  const safeBot = (String(botId || "default").trim() || "default").replace(/[^a-zA-Z0-9_-]/g, "_");
+  const normId = normalizeStoryMessageId(msgId);
+  return `${safeBot}:${normId}`;
+}
+function buildSafeStoryKey(botId, msgId, senderIdentityHint) {
+  const safeBot = sanitizeSafeBotId(botId);
+  const normId = normalizeStoryMessageId(msgId);
+  const suffix = senderIdentityHint ? `:${hashStorySenderIdentity(senderIdentityHint)}` : "";
+  return `stkey:${safeBot}:${normId}${suffix}`;
+}
+function normalizeStoryDestJid(destJid) {
+  if (!destJid || typeof destJid !== "string") return "";
+  const trimmed = destJid.trim();
+  if (!trimmed || !trimmed.includes("@")) return "";
+  try {
+    return jidNormalizedUser(trimmed).toLowerCase();
+  } catch {
+    return trimmed.toLowerCase();
+  }
+}
+function sanitizeStoryLogReason(raw) {
+  const cleaned = sanitizeLogText(String(raw ?? "none")).replace(/\d{6,}/g, (m2) => maskPhoneNumber(m2, true)).replace(/[\r\n()]+/g, " ").trim();
+  return cleaned.slice(0, 180) || "none";
+}
+function formatStoryTraceLog(params) {
+  const safeBot = sanitizeSafeBotId(params.botId);
+  const safeKey = params.storyKey.replace(/\d{8,}/g, (m2) => maskPhoneNumber(m2, true));
+  const safeMsgId = normalizeStoryMessageId(params.msgId);
+  const priorityClass = typeof params.priority === "boolean" ? params.priority ? "priority" : "non_priority" : params.priority;
+  const priorityBool = priorityClass === "priority" ? "true" : priorityClass === "non_priority" ? "false" : "unknown";
+  const safeSource = sanitizeStoryLogReason(params.source).replace(/\s+/g, "_");
+  const safeReason = sanitizeStoryLogReason(params.reason);
+  const safeDetail = sanitizeStoryLogReason(params.detail);
+  const compatPrefix = params.extraTags && params.extraTags.length > 0 ? `${params.extraTags.map((t2) => `[${t2}]`).join(" ")} ` : "";
+  const extraParts = [];
+  if (params.extraFields) {
+    for (const [k2, v] of Object.entries(params.extraFields)) {
+      if (v === void 0) continue;
+      extraParts.push(`${k2}=${sanitizeStoryLogReason(String(v))}`);
+    }
+  }
+  const extraSuffix = extraParts.length > 0 ? `, ${extraParts.join(", ")}` : "";
+  return `[${params.event}] ${compatPrefix}${safeDetail} (traceId=${params.traceId}, botId=${safeBot}, storyKey=${safeKey}, msgId=${safeMsgId}, source=${safeSource}, priority=${priorityBool}, priorityClass=${priorityClass}, state=${params.state}, reason=${safeReason}${extraSuffix}).`;
 }
 function formatStoryErrorDetails(err2) {
   const rec = err2 && typeof err2 === "object" ? err2 : {};
@@ -339710,6 +340041,18 @@ function isPermanentStorySendError(err2) {
   if (!msg) return false;
   return msg.includes("400") || msg.includes("401") || msg.includes("403") || msg.includes("404") || msg.includes("forbidden") || msg.includes("unauthorized") || msg.includes("not-acceptable") || msg.includes("not registered") || msg.includes("invalid jid") || msg.includes("blocked");
 }
+function isAmbiguousStorySendError(err2) {
+  if (isPermanentStorySendError(err2)) return false;
+  const rec = err2 && typeof err2 === "object" ? err2 : {};
+  if (rec.ambiguous === true) return true;
+  const codeStr = String(rec.code ?? "").toUpperCase();
+  const statusNum = Number(rec.output?.statusCode ?? rec.statusCode ?? NaN);
+  if (codeStr === "ETIMEDOUT" || codeStr === "ESOCKETTIMEDOUT" || codeStr === "ERR_ACK_TIMEOUT" || codeStr === "UND_ERR_BODY_TIMEOUT" || statusNum === 408) {
+    return true;
+  }
+  const msg = (err2 instanceof Error ? err2.message : String(err2 ?? "")).toLowerCase();
+  return msg.includes("etimedout") || msg.includes("timed out") || msg.includes("ack timeout") || msg.includes("ack_timeout") || msg.includes("response lost") || msg.includes("receipt timeout") || msg.includes("ambiguous") || msg.includes("socket closed after write") || msg.includes("stream ended after send");
+}
 var StoryPriorityQueue = class {
   constructor(concurrency = 2, options) {
     this.inner = new BoundedTaskQueue({
@@ -339735,6 +340078,9 @@ var StoryPriorityQueue = class {
       normal: stats.normalPending,
       active: stats.active
     };
+  }
+  hasInFlightJob(jobKey) {
+    return this.inner.hasInFlightJob(jobKey);
   }
   getStats() {
     return this.inner.getStats();
@@ -339764,6 +340110,9 @@ var StoryAndMediaHandler = class {
     this.mediaIndexCache = null;
     this.seenStatusIds = /* @__PURE__ */ new Set();
     this.inFlightStatusIds = /* @__PURE__ */ new Set();
+    this.lifecycleRecords = /* @__PURE__ */ new Map();
+    this.activeProcessingLocks = /* @__PURE__ */ new Map();
+    this.activeForwardLocks = /* @__PURE__ */ new Map();
     this.seenCallIds = /* @__PURE__ */ new Set();
     this.deferredStories = /* @__PURE__ */ new Map();
     this.deferredFlushTimer = null;
@@ -339771,7 +340120,9 @@ var StoryAndMediaHandler = class {
     this.disposed = false;
     const resolvedRoot = import_node_path38.default.resolve(storageRootDir);
     import_node_fs41.default.mkdirSync(resolvedRoot, { recursive: true });
+    this.botId = (callbacks.botId || "default").replace(/[^a-zA-Z0-9_-]/g, "_") || "default";
     this.mediaIndexPath = resolveSafeSubpath(resolvedRoot, "media_index.json");
+    this.storyStatePath = resolveSafeSubpath(resolvedRoot, "story-forward-state.json");
     this.configManager = configManager;
     this.contactManager = contactManager;
     this.logger = logger;
@@ -339780,6 +340131,7 @@ var StoryAndMediaHandler = class {
     this.maxDeferredRetries = Math.max(1, Math.floor(callbacks.maxDeferredRetries ?? 6));
     this.forwardRetryDelayMs = Math.max(10, Math.floor(callbacks.forwardRetryDelayMs ?? 200));
     this.maxForwardAttempts = Math.max(1, Math.min(5, Math.floor(callbacks.maxForwardAttempts ?? 3)));
+    this.loadStoryLifecycleState();
     this.loadMediaIndex();
   }
   rebuildMediaLookup() {
@@ -339822,6 +340174,69 @@ var StoryAndMediaHandler = class {
     };
     return this.mediaIndexCache;
   }
+  loadStoryLifecycleState() {
+    if (!import_node_fs41.default.existsSync(this.storyStatePath)) return;
+    try {
+      const parsed = JSON.parse(import_node_fs41.default.readFileSync(this.storyStatePath, "utf8"));
+      if (!Array.isArray(parsed)) return;
+      for (const raw of parsed) {
+        if (!raw || typeof raw !== "object") continue;
+        const rec = raw;
+        const msgId = typeof rec.msgId === "string" ? normalizeStoryMessageId(rec.msgId) : "";
+        if (!msgId || msgId === "unknown") continue;
+        const canonicalKey = buildCanonicalStoryKey(this.botId, msgId);
+        const forwardedDestinations = Array.isArray(rec.forwardedDestinations) ? rec.forwardedDestinations.map((d) => normalizeStoryDestJid(d)).filter(Boolean) : [];
+        const ambiguousSend = Boolean(rec.ambiguousSend);
+        const state = rec.state === "SENT" ? "SENT" : rec.state === "PERMANENT_FAILURE" ? "PERMANENT_FAILURE" : rec.state === "RETRYABLE_FAILURE" ? "RETRYABLE_FAILURE" : "RECEIVED";
+        if (state === "SENT") {
+          this.seenStatusIds.add(msgId);
+        }
+        this.lifecycleRecords.set(canonicalKey, {
+          canonicalKey,
+          msgId,
+          botId: this.botId,
+          senderType: rec.senderType === "pn" || rec.senderType === "lid" ? rec.senderType : "unknown",
+          senderHash: typeof rec.senderHash === "string" ? rec.senderHash : "unknown",
+          state,
+          forwardedDestinations,
+          ambiguousSend,
+          lastReason: typeof rec.lastReason === "string" ? rec.lastReason : void 0,
+          updatedAtMs: typeof rec.updatedAtMs === "number" ? rec.updatedAtMs : Date.now(),
+          traceId: createStoryTraceId(),
+          knownLidJids: [],
+          knownPnDigits: "",
+          ambiguousDestinations: ambiguousSend ? new Set(forwardedDestinations) : /* @__PURE__ */ new Set()
+        });
+      }
+    } catch {
+    }
+  }
+  saveStoryLifecycleState() {
+    try {
+      const entries = [];
+      for (const rec of this.lifecycleRecords.values()) {
+        if (rec.state === "SENT" || rec.state === "PERMANENT_FAILURE" || rec.state === "RETRYABLE_FAILURE" || rec.ambiguousSend) {
+          entries.push({
+            canonicalKey: rec.canonicalKey,
+            msgId: rec.msgId,
+            botId: this.botId,
+            senderType: rec.senderType,
+            senderHash: rec.senderHash,
+            state: rec.state,
+            forwardedDestinations: [...rec.forwardedDestinations],
+            ambiguousSend: rec.ambiguousSend,
+            ...rec.lastReason ? { lastReason: rec.lastReason } : {},
+            updatedAtMs: rec.updatedAtMs
+          });
+        }
+      }
+      const trimmed = entries.sort((a, b) => b.updatedAtMs - a.updatedAtMs).slice(0, MAX_LIFECYCLE_RECORDS);
+      const tmpPath = `${this.storyStatePath}.${process.pid}.${Date.now()}.tmp`;
+      import_node_fs41.default.writeFileSync(tmpPath, JSON.stringify(trimmed, null, 2), "utf8");
+      import_node_fs41.default.renameSync(tmpPath, this.storyStatePath);
+    } catch {
+    }
+  }
   loadMediaIndex() {
     if (!import_node_fs41.default.existsSync(this.mediaIndexPath)) return;
     try {
@@ -339839,6 +340254,26 @@ var StoryAndMediaHandler = class {
             cleaned.push(item);
             if (item.forwardedToOwner) {
               this.seenStatusIds.add(item.id);
+              const cKey = buildCanonicalStoryKey(this.botId, item.id);
+              const existingRec = this.lifecycleRecords.get(cKey);
+              if (!existingRec || existingRec.state !== "SENT") {
+                this.lifecycleRecords.set(cKey, {
+                  canonicalKey: cKey,
+                  msgId: normalizeStoryMessageId(item.id),
+                  botId: this.botId,
+                  senderType: isPhoneNumberJid(item.senderJid) ? "pn" : isLidJid(item.senderJid) ? "lid" : "unknown",
+                  senderHash: hashStorySenderIdentity(item.senderJid),
+                  state: "SENT",
+                  forwardedDestinations: existingRec?.forwardedDestinations ?? [],
+                  ambiguousSend: false,
+                  lastReason: "restored_from_media_index",
+                  updatedAtMs: item.capturedAtMs || Date.now(),
+                  traceId: existingRec?.traceId || createStoryTraceId(),
+                  knownLidJids: existingRec?.knownLidJids ?? [],
+                  knownPnDigits: existingRec?.knownPnDigits ?? "",
+                  ambiguousDestinations: existingRec?.ambiguousDestinations ?? /* @__PURE__ */ new Set()
+                });
+              }
             }
           }
         }
@@ -339909,8 +340344,14 @@ var StoryAndMediaHandler = class {
     this.capturedMedia = [];
     this.rebuildMediaLookup();
     this.seenStatusIds.clear();
+    this.lifecycleRecords.clear();
+    this.activeProcessingLocks.clear();
+    this.activeForwardLocks.clear();
     if (import_node_fs41.default.existsSync(this.mediaIndexPath)) {
       import_node_fs41.default.unlinkSync(this.mediaIndexPath);
+    }
+    if (import_node_fs41.default.existsSync(this.storyStatePath)) {
+      import_node_fs41.default.unlinkSync(this.storyStatePath);
     }
   }
   isAllowedByFilter(candidateDigits) {
@@ -339968,6 +340409,90 @@ var StoryAndMediaHandler = class {
 
 ${cleanCaption}` : header;
   }
+  getSafeKeyForRecord(msgId, record) {
+    const hint = record?.knownPnDigits || record?.knownLidJids[0] || "";
+    return buildSafeStoryKey(this.botId, msgId, hint || void 0);
+  }
+  ensureLifecycleRecord(msgId, traceId, identityHint) {
+    const normId = normalizeStoryMessageId(msgId);
+    const cKey = buildCanonicalStoryKey(this.botId, normId);
+    let rec = this.lifecycleRecords.get(cKey);
+    if (!rec) {
+      rec = {
+        canonicalKey: cKey,
+        msgId: normId,
+        botId: this.botId,
+        senderType: "unknown",
+        senderHash: "unknown",
+        state: "RECEIVED",
+        forwardedDestinations: [],
+        ambiguousSend: false,
+        updatedAtMs: Date.now(),
+        traceId: traceId || createStoryTraceId(),
+        knownLidJids: [],
+        knownPnDigits: "",
+        ambiguousDestinations: /* @__PURE__ */ new Set()
+      };
+      this.lifecycleRecords.set(cKey, rec);
+      if (this.lifecycleRecords.size > MAX_LIFECYCLE_RECORDS * 2) {
+        const oldestKey = this.lifecycleRecords.keys().next().value;
+        if (oldestKey && oldestKey !== cKey) {
+          this.lifecycleRecords.delete(oldestKey);
+        }
+      }
+    }
+    if (traceId && !rec.traceId) {
+      rec.traceId = traceId;
+    }
+    if (identityHint?.pnDigits) {
+      rec.knownPnDigits = identityHint.pnDigits;
+      rec.senderType = "pn";
+      rec.senderHash = hashStorySenderIdentity(`pn:${identityHint.pnDigits}`);
+    } else if (identityHint?.lidJids && identityHint.lidJids.length > 0 && rec.senderType !== "pn") {
+      rec.senderType = "lid";
+      rec.senderHash = hashStorySenderIdentity(`lid:${identityHint.lidJids[0]}`);
+    }
+    if (identityHint?.lidJids) {
+      for (const lid of identityHint.lidJids) {
+        if (lid && !rec.knownLidJids.includes(lid)) {
+          rec.knownLidJids.push(lid);
+        }
+      }
+    }
+    return rec;
+  }
+  transitionLifecycleState(rec, nextState, reason, options) {
+    rec.state = nextState;
+    rec.updatedAtMs = Date.now();
+    if (reason) {
+      rec.lastReason = reason;
+    }
+    if (options?.destJid) {
+      const normDest = normalizeStoryDestJid(options.destJid);
+      if (normDest) {
+        if (nextState === "SENT" && !rec.forwardedDestinations.includes(normDest)) {
+          rec.forwardedDestinations.push(normDest);
+        }
+        if (options.ambiguous) {
+          rec.ambiguousDestinations.add(normDest);
+        }
+      }
+    }
+    if (options?.ambiguous) {
+      rec.ambiguousSend = true;
+    }
+    if (nextState === "SENT") {
+      this.seenStatusIds.add(rec.msgId);
+    }
+    if (options?.persist) {
+      this.saveStoryLifecycleState();
+    }
+  }
+  getStoryLifecycleState(msgId) {
+    if (!msgId) return null;
+    const cKey = buildCanonicalStoryKey(this.botId, msgId);
+    return this.lifecycleRecords.get(cKey)?.state ?? null;
+  }
   isStoryDedupedAcrossBots(destJid, msgId) {
     if (!this.callbacks.sharedForwardedDedup) return false;
     return this.callbacks.sharedForwardedDedup.has(`story:${destJid}:${msgId}`);
@@ -339985,9 +340510,9 @@ ${cleanCaption}` : header;
     const config = this.configManager.get();
     const extraParticipant = msg.participant;
     const identity = await resolveKeyIdentity(sock, msg.key, extraParticipant);
-    const pnDigits = extractJidDigits2(msg.key.participantAlt) || extractJidDigits2(msg.key.participant) || extractJidDigits2(extraParticipant) || identity.digits[0] || "";
+    const pnDigits = extractJidDigits2(msg.key.participantAlt) || extractJidDigits2(msg.key.remoteJidAlt) || extractJidDigits2(msg.key.participant) || extractJidDigits2(extraParticipant) || identity.digits[0] || "";
     const knownContact = this.contactManager.getAll().find(
-      (c) => pnDigits && c.phoneNumber === pnDigits || identity.pnJids.some((pn) => c.jid === pn) || msg.key.participantAlt && c.jid === msg.key.participantAlt
+      (c) => pnDigits && c.phoneNumber === pnDigits || identity.pnJids.some((pn) => c.jid === pn) || msg.key.participantAlt && c.jid === msg.key.participantAlt || msg.key.remoteJidAlt && c.jid === msg.key.remoteJidAlt
     );
     const displayName = sanitizeDisplayName(knownContact?.name) || sanitizeDisplayName(msg.pushName) || (pnDigits ? `+${pnDigits}` : "Kontak WhatsApp");
     const phoneLabel = pnDigits ? maskPhoneNumber(pnDigits, config.sensorNomor) : "";
@@ -339995,14 +340520,81 @@ ${cleanCaption}` : header;
   }
   hasPendingOrHandledStory(msgId) {
     if (!msgId) return false;
-    return this.seenStatusIds.has(msgId) || this.inFlightStatusIds.has(msgId) || this.deferredStories.has(msgId);
+    const cKey = buildCanonicalStoryKey(this.botId, msgId);
+    const rec = this.lifecycleRecords.get(cKey);
+    const terminalOrLocked = Boolean(
+      rec && (rec.state === "SENT" || rec.state === "PERMANENT_FAILURE" || rec.ambiguousSend || this.activeProcessingLocks.has(cKey))
+    );
+    return terminalOrLocked || this.seenStatusIds.has(msgId) || this.inFlightStatusIds.has(msgId) || this.deferredStories.has(msgId) || this.deferredStories.has(cKey);
+  }
+  shouldSkipOrBlockIncomingStory(msgId) {
+    if (!msgId) return { skip: false };
+    const cKey = buildCanonicalStoryKey(this.botId, msgId);
+    const rec = this.lifecycleRecords.get(cKey);
+    if (this.activeProcessingLocks.has(cKey) || this.inFlightStatusIds.has(msgId)) {
+      return { skip: true, reason: "in_flight", state: rec?.state ?? "PROCESSING" };
+    }
+    if (this.deferredStories.has(cKey) || this.deferredStories.has(msgId)) {
+      return { skip: true, reason: "already_deferred", state: rec?.state ?? "ELIGIBLE" };
+    }
+    if (rec?.state === "SENT" || this.seenStatusIds.has(msgId)) {
+      return { skip: true, reason: "already_sent", state: "SENT" };
+    }
+    if (rec?.ambiguousSend) {
+      return {
+        skip: true,
+        reason: "ambiguous_previous_send_no_blind_retry",
+        state: rec.state
+      };
+    }
+    if (rec?.state === "PERMANENT_FAILURE") {
+      return { skip: true, reason: "permanent_failure_recorded", state: "PERMANENT_FAILURE" };
+    }
+    return { skip: false, state: rec?.state };
+  }
+  isStoryDestAlreadyHandledOrLocked(msgId, destJid) {
+    if (!msgId || !destJid) return { blocked: false };
+    const cKey = buildCanonicalStoryKey(this.botId, msgId);
+    const normDest = normalizeStoryDestJid(destJid);
+    if (!normDest) return { blocked: false };
+    const rec = this.lifecycleRecords.get(cKey);
+    if (this.activeForwardLocks.has(`${cKey}::${normDest}`)) {
+      return { blocked: true, reason: "active_forward_lock_held", state: rec?.state ?? "SENDING" };
+    }
+    if (rec) {
+      if (rec.forwardedDestinations.includes(normDest) || rec.state === "SENT") {
+        return { blocked: true, reason: "already_sent_to_destination", state: "SENT" };
+      }
+      if (rec.ambiguousSend || rec.ambiguousDestinations.has(normDest)) {
+        return {
+          blocked: true,
+          reason: "ambiguous_previous_send_no_blind_retry",
+          state: rec.state
+        };
+      }
+    }
+    if (this.seenStatusIds.has(msgId)) {
+      return { blocked: true, reason: "already_seen", state: "SENT" };
+    }
+    return { blocked: false, state: rec?.state };
+  }
+  markExternalStoryForwardOutcome(params) {
+    const rec = this.ensureLifecycleRecord(params.msgId);
+    this.transitionLifecycleState(rec, params.state, params.reason, {
+      persist: params.state === "SENT" || params.state === "PERMANENT_FAILURE" || Boolean(params.ambiguous),
+      destJid: params.destJid,
+      ambiguous: params.ambiguous
+    });
   }
   async sendMediaToOwnerPrivateChat(sock, downloaded, senderDisplayName, phoneNumberLabel, uploadedAtMs, options) {
-    if (downloaded.item.forwardedToOwner) {
-      return true;
-    }
+    const effectiveMsgId = options?.rawMsgId || downloaded.item.id;
+    const cKey = buildCanonicalStoryKey(this.botId, effectiveMsgId);
+    const rec = this.ensureLifecycleRecord(effectiveMsgId, options?.traceId);
+    const traceId = options?.traceId || rec.traceId || createStoryTraceId();
+    const safeKey = this.getSafeKeyForRecord(effectiveMsgId, rec);
     const config = this.configManager.get();
-    const traceId = options?.traceId || createStoryTraceId();
+    const isPriority = Boolean(options?.isPriority);
+    const source = options?.source || "story_handler";
     const senderDigits = options?.pnDigits || (isPhoneNumberJid(downloaded.item.senderJid) ? normalizePhoneDigits((downloaded.item.senderJid.split("@")[0] ?? "").split(":")[0] ?? "") : "");
     const pluginId = downloaded.item.source === "VIEW_ONCE" ? "view-once" : "story-downloader";
     const destJid = this.callbacks.resolveDestination ? this.callbacks.resolveDestination(sock, {
@@ -340014,151 +340606,411 @@ ${cleanCaption}` : header;
     const isStory = downloaded.item.source === "STATUS_STORY";
     const logCat = isStory ? "STORY" : "VIEW_ONCE";
     if (!destJid || destJid === "status@broadcast" || !destJid.includes("@")) {
+      this.transitionLifecycleState(rec, "PERMANENT_FAILURE", "invalid_or_unavailable_destination", {
+        persist: isStory
+      });
       this.logger.push(
         "ERROR",
         logCat,
-        `${isStory ? "[STORY_FORWARD_FAILED] " : ""}Pengiriman media ${kind} gagal: tujuan penerusan tidak valid atau tidak tersedia (traceId=${traceId}, msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}, target=${destJid ?? "null"}).`
+        isStory ? formatStoryTraceLog({
+          event: "STORY_FORWARD_FAILED",
+          detail: `Pengiriman media ${kind} gagal tujuan penerusan tidak valid atau tidak tersedia`,
+          traceId,
+          botId: this.botId,
+          storyKey: safeKey,
+          msgId: downloaded.item.id,
+          source,
+          priority: isPriority,
+          state: "PERMANENT_FAILURE",
+          reason: "invalid_destination",
+          extraFields: { mode: config.forwardTargetMode }
+        }) : `Pengiriman media ${kind} gagal: tujuan penerusan tidak valid atau tidak tersedia (traceId=${traceId}, msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}).`
       );
-      return false;
+      return { sentOk: false, destJid: null, outcomeState: "PERMANENT_FAILURE", ambiguous: false };
     }
-    if (isStory && this.isStoryDedupedAcrossBots(destJid, downloaded.item.id)) {
-      downloaded.item.forwardedToOwner = true;
-      this.saveMediaIndex();
-      this.logger.push(
-        "INFO",
-        logCat,
-        `[STORY_DEDUP_SKIPPED] Pengiriman media ${kind} dilewati karena sudah diteruskan bot lain (traceId=${traceId}, msgId=${downloaded.item.id}).`
-      );
-      return true;
-    }
-    const destDomain = destJid.split("@")[1] ?? "unknown";
-    this.logger.push(
-      "INFO",
-      logCat,
-      `${isStory ? "[STORY_FORWARD_STARTED] " : ""}Forwarding media ${kind} dimulai (traceId=${traceId}, msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}, domain=@${destDomain}, buffer=${downloaded.item.sizeLabel}, mime=${downloaded.item.mimeType}).`
-    );
-    const lang = config.language;
-    const caption = this.buildForwardCaption(
-      senderDisplayName,
-      phoneNumberLabel,
-      kind,
-      downloaded.item.caption,
-      lang,
-      downloaded.item.source,
-      uploadedAtMs
-    );
-    let audioCaptionSent = false;
-    for (let attempt = 1; attempt <= this.maxForwardAttempts; attempt += 1) {
-      if (this.disposed || this.callbacks.isSocketActive && !this.callbacks.isSocketActive(sock)) {
+    const normDest = normalizeStoryDestJid(destJid);
+    if (isStory) {
+      if (downloaded.item.forwardedToOwner || rec.forwardedDestinations.includes(normDest) || rec.state === "SENT") {
+        this.logger.push(
+          "INFO",
+          logCat,
+          formatStoryTraceLog({
+            event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+            detail: `Pengiriman media ${kind} diblokir karena sudah berstatus SENT`,
+            traceId,
+            botId: this.botId,
+            storyKey: safeKey,
+            msgId: downloaded.item.id,
+            source,
+            priority: isPriority,
+            state: "SENT",
+            reason: "already_sent_to_destination",
+            extraTags: ["STORY_DEDUP_SKIPPED"]
+          })
+        );
+        return { sentOk: true, destJid, outcomeState: "SENT", ambiguous: false };
+      }
+      if (rec.ambiguousSend || rec.ambiguousDestinations.has(normDest)) {
         this.logger.push(
           "WARN",
           logCat,
-          `${isStory ? "[STORY_FORWARD_FAILED] " : ""}Pengiriman media ${kind} dihentikan karena runtime/socket tidak lagi aktif (traceId=${traceId}, msgId=${downloaded.item.id}, attempt=${attempt}).`
+          formatStoryTraceLog({
+            event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+            detail: `Retry otomatis diblokir karena status pengiriman sebelumnya ambigu`,
+            traceId,
+            botId: this.botId,
+            storyKey: safeKey,
+            msgId: downloaded.item.id,
+            source,
+            priority: isPriority,
+            state: rec.state,
+            reason: "ambiguous_previous_send_no_blind_retry"
+          })
         );
-        return false;
+        return { sentOk: false, destJid, outcomeState: rec.state, ambiguous: true };
       }
-      try {
-        let sentId;
-        const activeTrace = getActiveJobTraceContext();
-        if (activeTrace?.traceStore) {
-          activeTrace.stage = "STORY_FORWARD";
-          activeTrace.traceStore.appendEvent(activeTrace.traceId, {
-            eventType: "PROCESSING",
-            stage: "STORY_FORWARD",
-            attempt: activeTrace.attempt,
-            attemptId: activeTrace.attemptId,
-            message: `Mengirim media ${kind} (${downloaded.item.sizeLabel}) ke tujuan aktif (attempt=${attempt})`
-          });
+      if (this.isStoryDedupedAcrossBots(destJid, downloaded.item.id)) {
+        downloaded.item.forwardedToOwner = true;
+        this.saveMediaIndex();
+        this.transitionLifecycleState(rec, "SENT", "cross_bot_dedup_already_forwarded", {
+          persist: true,
+          destJid
+        });
+        this.logger.push(
+          "INFO",
+          logCat,
+          formatStoryTraceLog({
+            event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+            detail: `Pengiriman media ${kind} dilewati karena sudah diteruskan bot lain`,
+            traceId,
+            botId: this.botId,
+            storyKey: safeKey,
+            msgId: downloaded.item.id,
+            source,
+            priority: isPriority,
+            state: "SENT",
+            reason: "cross_bot_dedup",
+            extraTags: ["STORY_DEDUP_SKIPPED"]
+          })
+        );
+        return { sentOk: true, destJid, outcomeState: "SENT", ambiguous: false };
+      }
+    }
+    const fwdLockKey = `${cKey}::${normDest}`;
+    if (isStory) {
+      if (this.activeForwardLocks.has(fwdLockKey)) {
+        this.logger.push(
+          "INFO",
+          logCat,
+          formatStoryTraceLog({
+            event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+            detail: `Lock forwarding aktif sedang dipakai worker lain untuk media ${kind}`,
+            traceId,
+            botId: this.botId,
+            storyKey: safeKey,
+            msgId: downloaded.item.id,
+            source,
+            priority: isPriority,
+            state: "SENDING",
+            reason: "active_forward_lock_held",
+            extraTags: ["STORY_DEDUP_SKIPPED"]
+          })
+        );
+        return { sentOk: false, destJid, outcomeState: rec.state, ambiguous: false };
+      }
+      this.activeForwardLocks.set(fwdLockKey, traceId);
+      this.logger.push(
+        "INFO",
+        logCat,
+        formatStoryTraceLog({
+          event: "STORY_FORWARD_LOCK_ACQUIRED",
+          detail: `Lock atomik forwarding diperoleh untuk media ${kind}`,
+          traceId,
+          botId: this.botId,
+          storyKey: safeKey,
+          msgId: downloaded.item.id,
+          source,
+          priority: isPriority,
+          state: "SENDING",
+          reason: "atomic_lock_acquired"
+        })
+      );
+    }
+    try {
+      const destDomain = destJid.split("@")[1] ?? "unknown";
+      if (isStory) {
+        this.transitionLifecycleState(rec, "SENDING", "forward_started");
+      }
+      this.logger.push(
+        "INFO",
+        logCat,
+        isStory ? formatStoryTraceLog({
+          event: "STORY_FORWARD_STARTED",
+          detail: `Forwarding media ${kind} dimulai`,
+          traceId,
+          botId: this.botId,
+          storyKey: safeKey,
+          msgId: downloaded.item.id,
+          source,
+          priority: isPriority,
+          state: "SENDING",
+          reason: "dispatching_to_destination",
+          extraFields: {
+            mode: config.forwardTargetMode,
+            domain: `@${destDomain}`,
+            buffer: downloaded.item.sizeLabel,
+            mime: downloaded.item.mimeType
+          }
+        }) : `Forwarding media ${kind} dimulai (traceId=${traceId}, msgId=${downloaded.item.id}, mode=${config.forwardTargetMode}, domain=@${destDomain}, buffer=${downloaded.item.sizeLabel}, mime=${downloaded.item.mimeType}).`
+      );
+      const lang = config.language;
+      const caption = this.buildForwardCaption(
+        senderDisplayName,
+        phoneNumberLabel,
+        kind,
+        downloaded.item.caption,
+        lang,
+        downloaded.item.source,
+        uploadedAtMs
+      );
+      let audioCaptionSent = false;
+      for (let attempt = 1; attempt <= this.maxForwardAttempts; attempt += 1) {
+        if (this.disposed || this.callbacks.isSocketActive && !this.callbacks.isSocketActive(sock)) {
+          if (isStory) {
+            this.transitionLifecycleState(rec, "RETRYABLE_FAILURE", "socket_inactive_before_send", {
+              persist: true
+            });
+            this.logger.push(
+              "WARN",
+              logCat,
+              formatStoryTraceLog({
+                event: "STORY_FORWARD_FAILED",
+                detail: `Pengiriman media ${kind} dihentikan karena runtime/socket tidak aktif`,
+                traceId,
+                botId: this.botId,
+                storyKey: safeKey,
+                msgId: downloaded.item.id,
+                source,
+                priority: isPriority,
+                state: "RETRYABLE_FAILURE",
+                reason: "socket_inactive",
+                extraFields: { attempt }
+              })
+            );
+          } else {
+            this.logger.push(
+              "WARN",
+              logCat,
+              `Pengiriman media ${kind} dihentikan karena runtime/socket tidak lagi aktif (traceId=${traceId}, msgId=${downloaded.item.id}, attempt=${attempt}).`
+            );
+          }
+          return { sentOk: false, destJid, outcomeState: "RETRYABLE_FAILURE", ambiguous: false };
         }
-        if (kind === "IMAGE") {
-          const sent = await withScopedBaileysTempWorkspace(
-            { feature: "story-media-upload", botId: this.callbacks.botId },
-            async () => await sock.sendMessage(destJid, {
-              image: downloaded.buffer,
-              caption,
-              mimetype: downloaded.item.mimeType || "image/jpeg"
-            })
-          );
-          sentId = sent?.key?.id;
-          this.callbacks.rememberSentId(sentId);
-          this.callbacks.patchStats((prev) => ({
-            ...prev,
-            messagesOut: (prev.messagesOut ?? 0) + 1
-          }));
-        } else if (kind === "VIDEO") {
-          const sent = await withScopedBaileysTempWorkspace(
-            { feature: "story-media-upload", botId: this.callbacks.botId },
-            async () => await sock.sendMessage(destJid, {
-              video: downloaded.buffer,
-              caption,
-              mimetype: downloaded.item.mimeType || "video/mp4",
-              gifPlayback: Boolean(downloaded.gifPlayback)
-            })
-          );
-          sentId = sent?.key?.id;
-          this.callbacks.rememberSentId(sentId);
-          this.callbacks.patchStats((prev) => ({
-            ...prev,
-            messagesOut: (prev.messagesOut ?? 0) + 1
-          }));
-        } else {
-          if (isStory && !audioCaptionSent) {
-            const textSent = await sock.sendMessage(destJid, { text: caption });
-            audioCaptionSent = true;
-            this.callbacks.rememberSentId(textSent?.key?.id);
+        try {
+          let sentId;
+          const activeTrace = getActiveJobTraceContext();
+          if (activeTrace?.traceStore) {
+            activeTrace.stage = "STORY_FORWARD";
+            activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+              eventType: "PROCESSING",
+              stage: "STORY_FORWARD",
+              attempt: activeTrace.attempt,
+              attemptId: activeTrace.attemptId,
+              message: `Mengirim media ${kind} (${downloaded.item.sizeLabel}) ke tujuan aktif (attempt=${attempt})`
+            });
+          }
+          if (kind === "IMAGE") {
+            const sent = await withScopedBaileysTempWorkspace(
+              { feature: "story-media-upload", botId: this.callbacks.botId },
+              async () => await sock.sendMessage(destJid, {
+                image: downloaded.buffer,
+                caption,
+                mimetype: downloaded.item.mimeType || "image/jpeg"
+              })
+            );
+            sentId = sent?.key?.id;
+            this.callbacks.rememberSentId(sentId);
+            this.callbacks.patchStats((prev) => ({
+              ...prev,
+              messagesOut: (prev.messagesOut ?? 0) + 1
+            }));
+          } else if (kind === "VIDEO") {
+            const sent = await withScopedBaileysTempWorkspace(
+              { feature: "story-media-upload", botId: this.callbacks.botId },
+              async () => await sock.sendMessage(destJid, {
+                video: downloaded.buffer,
+                caption,
+                mimetype: downloaded.item.mimeType || "video/mp4",
+                gifPlayback: Boolean(downloaded.gifPlayback)
+              })
+            );
+            sentId = sent?.key?.id;
+            this.callbacks.rememberSentId(sentId);
+            this.callbacks.patchStats((prev) => ({
+              ...prev,
+              messagesOut: (prev.messagesOut ?? 0) + 1
+            }));
+          } else {
+            if (isStory && !audioCaptionSent) {
+              const textSent = await sock.sendMessage(destJid, { text: caption });
+              audioCaptionSent = true;
+              this.callbacks.rememberSentId(textSent?.key?.id);
+              this.callbacks.patchStats((prev) => ({
+                ...prev,
+                messagesOut: (prev.messagesOut ?? 0) + 1
+              }));
+            }
+            const sent = await withScopedBaileysTempWorkspace(
+              { feature: "story-media-upload", botId: this.callbacks.botId },
+              async () => await sock.sendMessage(destJid, {
+                audio: downloaded.buffer,
+                mimetype: downloaded.item.mimeType || "audio/ogg; codecs=opus",
+                ptt: Boolean(downloaded.ptt)
+              })
+            );
+            sentId = sent?.key?.id;
+            this.callbacks.rememberSentId(sentId);
             this.callbacks.patchStats((prev) => ({
               ...prev,
               messagesOut: (prev.messagesOut ?? 0) + 1
             }));
           }
-          const sent = await withScopedBaileysTempWorkspace(
-            { feature: "story-media-upload", botId: this.callbacks.botId },
-            async () => await sock.sendMessage(destJid, {
-              audio: downloaded.buffer,
-              mimetype: downloaded.item.mimeType || "audio/ogg; codecs=opus",
-              ptt: Boolean(downloaded.ptt)
-            })
-          );
-          sentId = sent?.key?.id;
-          this.callbacks.rememberSentId(sentId);
-          this.callbacks.patchStats((prev) => ({
-            ...prev,
-            messagesOut: (prev.messagesOut ?? 0) + 1
-          }));
-        }
-        if (isStory) {
-          this.markStoryDedupedAcrossBots(destJid, downloaded.item.id);
-        }
-        downloaded.item.forwardedToOwner = true;
-        this.saveMediaIndex();
-        this.logger.push(
-          "INFO",
-          logCat,
-          `${isStory ? "[STORY_FORWARD_SUCCESS] " : ""}Pengiriman media ${kind} ke tujuan aktif berhasil (traceId=${traceId}, msgId=${downloaded.item.id}, outMsgId=${sentId ?? "ok"}, attempt=${attempt}).`
-        );
-        return true;
-      } catch (err2) {
-        const { code, cause } = formatStoryErrorDetails(err2);
-        const permanent = isPermanentStorySendError(err2);
-        if (!permanent && attempt < this.maxForwardAttempts && !this.disposed) {
-          const waitMs = this.forwardRetryDelayMs * attempt;
+          if (isStory) {
+            this.markStoryDedupedAcrossBots(destJid, downloaded.item.id);
+            this.transitionLifecycleState(rec, "SENT", "forward_confirmed", {
+              persist: true,
+              destJid
+            });
+          }
+          downloaded.item.forwardedToOwner = true;
+          this.saveMediaIndex();
           this.logger.push(
-            "WARN",
+            "INFO",
             logCat,
-            `Pengiriman media ${kind} gagal sementara pada percobaan #${attempt}/${this.maxForwardAttempts} (traceId=${traceId}, msgId=${downloaded.item.id}, errorCode=${code}): ${cause} \u2014 mencoba ulang dalam ${waitMs}ms...`
+            isStory ? formatStoryTraceLog({
+              event: "STORY_FORWARD_SUCCESS",
+              detail: `Pengiriman media ${kind} ke tujuan aktif berhasil`,
+              traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId: downloaded.item.id,
+              source,
+              priority: isPriority,
+              state: "SENT",
+              reason: "sent_confirmed",
+              extraFields: { outMsgId: sentId ?? "ok", attempt }
+            }) : `Pengiriman media ${kind} ke tujuan aktif berhasil (traceId=${traceId}, msgId=${downloaded.item.id}, outMsgId=${sentId ?? "ok"}, attempt=${attempt}).`
           );
-          await new Promise((r2) => setTimeout(r2, waitMs));
-          continue;
+          return { sentOk: true, destJid, outcomeState: "SENT", ambiguous: false };
+        } catch (err2) {
+          const { code, cause } = formatStoryErrorDetails(err2);
+          const permanent = isPermanentStorySendError(err2);
+          const ambiguous = isStory && isAmbiguousStorySendError(err2);
+          if (ambiguous) {
+            this.transitionLifecycleState(rec, "RETRYABLE_FAILURE", `ambiguous_send:${code}`, {
+              persist: true,
+              destJid,
+              ambiguous: true
+            });
+            this.logger.push(
+              "WARN",
+              logCat,
+              formatStoryTraceLog({
+                event: "STORY_FORWARD_AMBIGUOUS",
+                detail: `Status pengiriman media ${kind} ambigu error=${cause} retry otomatis diblokir agar tidak ganda`,
+                traceId,
+                botId: this.botId,
+                storyKey: safeKey,
+                msgId: downloaded.item.id,
+                source,
+                priority: isPriority,
+                state: "RETRYABLE_FAILURE",
+                reason: `ambiguous_send_${code}`,
+                extraFields: { errorCode: code, attempt }
+              })
+            );
+            this.logger.push(
+              "ERROR",
+              logCat,
+              formatStoryTraceLog({
+                event: "STORY_FORWARD_FAILED",
+                detail: `Pengiriman media ${kind} berakhir ambigu tanpa konfirmasi ACK`,
+                traceId,
+                botId: this.botId,
+                storyKey: safeKey,
+                msgId: downloaded.item.id,
+                source,
+                priority: isPriority,
+                state: "RETRYABLE_FAILURE",
+                reason: `ambiguous_send_${code}`,
+                extraFields: { errorCode: code, attempt }
+              })
+            );
+            return { sentOk: false, destJid, outcomeState: "RETRYABLE_FAILURE", ambiguous: true };
+          }
+          if (!permanent && attempt < this.maxForwardAttempts && !this.disposed) {
+            const waitMs = this.forwardRetryDelayMs * attempt;
+            if (isStory) {
+              this.transitionLifecycleState(rec, "RETRYABLE_FAILURE", `transient_send:${code}`);
+              this.logger.push(
+                "WARN",
+                logCat,
+                formatStoryTraceLog({
+                  event: "STORY_RETRY_SCHEDULED",
+                  detail: `Pengiriman media ${kind} gagal sementara percobaan #${attempt}/${this.maxForwardAttempts} coba ulang ${waitMs}ms`,
+                  traceId,
+                  botId: this.botId,
+                  storyKey: safeKey,
+                  msgId: downloaded.item.id,
+                  source,
+                  priority: isPriority,
+                  state: "RETRYABLE_FAILURE",
+                  reason: `transient_forward_${code}`,
+                  extraFields: { attempt, maxAttempts: this.maxForwardAttempts, delayMs: waitMs, errorCode: code }
+                })
+              );
+            } else {
+              this.logger.push(
+                "WARN",
+                logCat,
+                `Pengiriman media ${kind} gagal sementara pada percobaan #${attempt}/${this.maxForwardAttempts} (traceId=${traceId}, msgId=${downloaded.item.id}, errorCode=${code}): ${cause} \u2014 mencoba ulang dalam ${waitMs}ms...`
+              );
+            }
+            await new Promise((r2) => setTimeout(r2, waitMs));
+            continue;
+          }
+          const failState = permanent ? "PERMANENT_FAILURE" : "RETRYABLE_FAILURE";
+          if (isStory) {
+            this.transitionLifecycleState(rec, failState, `${permanent ? "permanent" : "retry_exhausted"}:${code}`, {
+              persist: true
+            });
+          }
+          this.logger.push(
+            "ERROR",
+            logCat,
+            isStory ? formatStoryTraceLog({
+              event: "STORY_FORWARD_FAILED",
+              detail: `Pengiriman media ${kind} ke tujuan aktif gagal: ${cause}`,
+              traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId: downloaded.item.id,
+              source,
+              priority: isPriority,
+              state: failState,
+              reason: permanent ? `permanent_error_${code}` : `retry_exhausted_${code}`,
+              extraFields: { errorCode: code, attempt }
+            }) : `Pengiriman media ${kind} ke tujuan aktif gagal (traceId=${traceId}, msgId=${downloaded.item.id}, errorCode=${code}, attempt=${attempt}): ${cause}`
+          );
+          return { sentOk: false, destJid, outcomeState: failState, ambiguous: false };
         }
-        this.logger.push(
-          "ERROR",
-          logCat,
-          `${isStory ? "[STORY_FORWARD_FAILED] " : ""}Pengiriman media ${kind} ke tujuan aktif gagal (traceId=${traceId}, msgId=${downloaded.item.id}, errorCode=${code}, attempt=${attempt}): ${cause}`
-        );
-        return false;
+      }
+      return { sentOk: false, destJid, outcomeState: "RETRYABLE_FAILURE", ambiguous: false };
+    } finally {
+      if (isStory) {
+        this.activeForwardLocks.delete(fwdLockKey);
       }
     }
-    return false;
   }
   getDeferredStoriesCount() {
     return this.deferredStories.size;
@@ -340215,6 +341067,7 @@ ${cleanCaption}` : header;
       sock,
       msg,
       msgId,
+      canonicalKey,
       traceId,
       unwrapped,
       contentType,
@@ -340224,9 +341077,16 @@ ${cleanCaption}` : header;
       senderLabel,
       uploadedAtMs,
       receivedAtMs,
+      source,
       isDeferredResume
     } = params;
     const config = this.configManager.get();
+    const rec = this.ensureLifecycleRecord(msgId, traceId, {
+      pnDigits: senderInfo.pnDigits,
+      lidJids: senderInfo.allLidJids
+    });
+    const safeKey = this.getSafeKeyForRecord(msgId, rec);
+    const isPrioritySenderStatus = this.isPrioritySenderDigits(resolvedFilterDigits);
     const actionParts = [];
     let downloadMs = 0;
     let forwardMs = 0;
@@ -340234,11 +341094,33 @@ ${cleanCaption}` : header;
       this.logger.push(
         "INFO",
         "STORY",
-        `[STORY_ELIGIBILITY_CHECK] Pengunduhan & forward story tidak memenuhi konfigurasi fitur (traceId=${traceId}, msgId=${msgId}, eligible=false, reason=downloadMediaStatus_disabled, downloadMediaStatus=OFF).`
+        formatStoryTraceLog({
+          event: "STORY_ELIGIBILITY_REJECTED",
+          detail: "Pengunduhan & forward story tidak aktif karena downloadMediaStatus=OFF",
+          traceId,
+          botId: this.botId,
+          storyKey: safeKey,
+          msgId,
+          source,
+          priority: isPrioritySenderStatus,
+          state: rec.state,
+          reason: "downloadMediaStatus_disabled",
+          extraTags: ["STORY_ELIGIBILITY_CHECK"],
+          extraFields: { eligible: false, downloadMediaStatus: "OFF" }
+        })
       );
-      return { deferred: false, markAsSeen: true, downloadMs, forwardMs, actionParts, mediaResult: null };
+      return {
+        deferred: false,
+        markAsSeen: false,
+        downloadMs,
+        forwardMs,
+        actionParts,
+        forwardedDestJids: [...rec.forwardedDestinations],
+        outcomeState: rec.state,
+        ambiguous: rec.ambiguousSend,
+        mediaResult: null
+      };
     }
-    const isPrioritySenderStatus = this.isPrioritySenderDigits(resolvedFilterDigits);
     if (this.callbacks.shouldDeferStoryMedia) {
       const deferral = this.callbacks.shouldDeferStoryMedia({
         isPriority: isPrioritySenderStatus,
@@ -340247,7 +341129,7 @@ ${cleanCaption}` : header;
       if (deferral.defer) {
         if (!isDeferredResume) {
           this.callbacks.onStoryMediaDeferred?.();
-          if (!this.disposed && !this.deferredStories.has(msgId)) {
+          if (!this.disposed && !this.deferredStories.has(canonicalKey)) {
             if (this.deferredStories.size >= MAX_DEFERRED_STORIES) {
               const oldestKey = this.deferredStories.keys().next().value;
               if (oldestKey) {
@@ -340255,13 +341137,14 @@ ${cleanCaption}` : header;
                 this.logger.push(
                   "WARN",
                   "STORY",
-                  `[STORY_DEFERRED] Antrean story tertunda penuh (${MAX_DEFERRED_STORIES}); entri tertua (msgId=${oldestKey}) dibersihkan.`
+                  `[STORY_DEFERRED] Antrean story tertunda penuh (${MAX_DEFERRED_STORIES}); entri tertua dibersihkan.`
                 );
               }
             }
             const now = Date.now();
             const reasonLabel = deferral.reason || "proteksi termal/backpressure";
-            this.deferredStories.set(msgId, {
+            this.deferredStories.set(canonicalKey, {
+              canonicalKey,
               msgId,
               traceId,
               sock,
@@ -340274,6 +341157,7 @@ ${cleanCaption}` : header;
               senderLabel,
               uploadedAtMs,
               receivedAtMs,
+              source,
               attempts: 0,
               maxAttempts: this.maxDeferredRetries,
               deferredAtMs: now,
@@ -340284,7 +341168,24 @@ ${cleanCaption}` : header;
             this.logger.push(
               "WARN",
               "STORY",
-              `[STORY_DEFERRED] Unduhan media story non-prioritas ditunda sementara (traceId=${traceId}, msgId=${msgId}, priority=false, reason=${reasonLabel}, retryIn=${this.deferredRetryDelayMs}ms, attempt=0/${this.maxDeferredRetries}).`
+              `[STORY_DEFERRED] Unduhan media story non-prioritas ditunda sementara (traceId=${traceId}, botId=${sanitizeSafeBotId(this.botId)}, storyKey=${safeKey}, msgId=${msgId}, priority=false, reason=${sanitizeStoryLogReason(reasonLabel)}, retryIn=${this.deferredRetryDelayMs}ms, attempt=0/${this.maxDeferredRetries}).`
+            );
+            this.logger.push(
+              "INFO",
+              "STORY",
+              formatStoryTraceLog({
+                event: "STORY_RETRY_SCHEDULED",
+                detail: `Penjadwalan ulang story non-prioritas akibat backpressure/thermal`,
+                traceId,
+                botId: this.botId,
+                storyKey: safeKey,
+                msgId,
+                source,
+                priority: isPrioritySenderStatus,
+                state: "ELIGIBLE",
+                reason: reasonLabel,
+                extraFields: { retryInMs: this.deferredRetryDelayMs }
+              })
             );
           }
         }
@@ -340295,6 +341196,9 @@ ${cleanCaption}` : header;
           downloadMs,
           forwardMs,
           actionParts,
+          forwardedDestJids: [...rec.forwardedDestinations],
+          outcomeState: rec.state,
+          ambiguous: rec.ambiguousSend,
           mediaResult: null
         };
       }
@@ -340308,71 +341212,345 @@ ${cleanCaption}` : header;
           category: "STORY"
         }) : resolveForwardDestinationJid(sock, config);
         if (!destJid || destJid === "status@broadcast" || !destJid.includes("@")) {
+          this.transitionLifecycleState(rec, "PERMANENT_FAILURE", "invalid_destination", { persist: true });
           this.logger.push(
             "ERROR",
             "STORY",
-            `[STORY_FORWARD_FAILED] Pengiriman story teks gagal (traceId=${traceId}, msgId=${msgId}): tujuan penerusan tidak valid atau tidak tersedia (mode=${config.forwardTargetMode}, target=${destJid ?? "null"}).`
+            formatStoryTraceLog({
+              event: "STORY_FORWARD_FAILED",
+              detail: "Pengiriman story teks gagal: tujuan penerusan tidak valid atau tidak tersedia",
+              traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId,
+              source,
+              priority: isPrioritySenderStatus,
+              state: "PERMANENT_FAILURE",
+              reason: "invalid_destination",
+              extraFields: { mode: config.forwardTargetMode }
+            })
           );
-          return { deferred: false, markAsSeen: false, downloadMs, forwardMs, actionParts, mediaResult: null };
+          return {
+            deferred: false,
+            markAsSeen: false,
+            downloadMs,
+            forwardMs,
+            actionParts,
+            forwardedDestJids: [...rec.forwardedDestinations],
+            outcomeState: "PERMANENT_FAILURE",
+            ambiguous: false,
+            mediaResult: null
+          };
         }
-        if (this.isStoryDedupedAcrossBots(destJid, msgId)) {
+        const normDest = normalizeStoryDestJid(destJid);
+        if (rec.forwardedDestinations.includes(normDest) || rec.state === "SENT") {
           this.logger.push(
             "INFO",
             "STORY",
-            `[STORY_DEDUP_SKIPPED] Pengiriman story teks (traceId=${traceId}, msgId=${msgId}) dilewati karena sudah diteruskan bot lain.`
+            formatStoryTraceLog({
+              event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+              detail: "Pengiriman story teks diblokir karena sudah berstatus SENT",
+              traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId,
+              source,
+              priority: isPrioritySenderStatus,
+              state: "SENT",
+              reason: "already_sent_to_destination",
+              extraTags: ["STORY_DEDUP_SKIPPED"]
+            })
           );
-          return { deferred: false, markAsSeen: true, downloadMs, forwardMs, actionParts, mediaResult: null };
+          return {
+            deferred: false,
+            markAsSeen: true,
+            downloadMs,
+            forwardMs,
+            actionParts,
+            forwardedDestJids: [...rec.forwardedDestinations],
+            outcomeState: "SENT",
+            ambiguous: false,
+            mediaResult: null
+          };
         }
-        const textCaption = this.buildStoryForwardCaption({
-          displayName: senderInfo.displayName,
-          phoneNumberLabel: senderInfo.phoneLabel,
-          storyType: "TEKS",
-          uploadedAtMs,
-          bodyText: textBody
-        });
+        if (rec.ambiguousSend || rec.ambiguousDestinations.has(normDest)) {
+          this.logger.push(
+            "WARN",
+            "STORY",
+            formatStoryTraceLog({
+              event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+              detail: "Retry otomatis story teks diblokir karena status pengiriman sebelumnya ambigu",
+              traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId,
+              source,
+              priority: isPrioritySenderStatus,
+              state: rec.state,
+              reason: "ambiguous_previous_send_no_blind_retry"
+            })
+          );
+          return {
+            deferred: false,
+            markAsSeen: false,
+            downloadMs,
+            forwardMs,
+            actionParts,
+            forwardedDestJids: [...rec.forwardedDestinations],
+            outcomeState: rec.state,
+            ambiguous: true,
+            mediaResult: null
+          };
+        }
+        if (this.isStoryDedupedAcrossBots(destJid, msgId)) {
+          this.transitionLifecycleState(rec, "SENT", "cross_bot_dedup", { persist: true, destJid });
+          this.logger.push(
+            "INFO",
+            "STORY",
+            formatStoryTraceLog({
+              event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+              detail: "Pengiriman story teks dilewati karena sudah diteruskan bot lain",
+              traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId,
+              source,
+              priority: isPrioritySenderStatus,
+              state: "SENT",
+              reason: "cross_bot_dedup",
+              extraTags: ["STORY_DEDUP_SKIPPED"]
+            })
+          );
+          return {
+            deferred: false,
+            markAsSeen: true,
+            downloadMs,
+            forwardMs,
+            actionParts,
+            forwardedDestJids: [...rec.forwardedDestinations],
+            outcomeState: "SENT",
+            ambiguous: false,
+            mediaResult: null
+          };
+        }
+        const fwdLockKey = `${canonicalKey}::${normDest}`;
+        if (this.activeForwardLocks.has(fwdLockKey)) {
+          this.logger.push(
+            "INFO",
+            "STORY",
+            formatStoryTraceLog({
+              event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+              detail: "Lock forwarding story teks sedang aktif di worker lain",
+              traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId,
+              source,
+              priority: isPrioritySenderStatus,
+              state: "SENDING",
+              reason: "active_forward_lock_held",
+              extraTags: ["STORY_DEDUP_SKIPPED"]
+            })
+          );
+          return {
+            deferred: false,
+            markAsSeen: false,
+            downloadMs,
+            forwardMs,
+            actionParts,
+            forwardedDestJids: [...rec.forwardedDestinations],
+            outcomeState: rec.state,
+            ambiguous: rec.ambiguousSend,
+            mediaResult: null
+          };
+        }
+        this.activeForwardLocks.set(fwdLockKey, traceId);
         this.logger.push(
           "INFO",
           "STORY",
-          `[STORY_FORWARD_STARTED] Forwarding story teks dimulai (traceId=${traceId}, msgId=${msgId}, mode=${config.forwardTargetMode}).`
+          formatStoryTraceLog({
+            event: "STORY_FORWARD_LOCK_ACQUIRED",
+            detail: "Lock atomik forwarding story teks diperoleh",
+            traceId,
+            botId: this.botId,
+            storyKey: safeKey,
+            msgId,
+            source,
+            priority: isPrioritySenderStatus,
+            state: "SENDING",
+            reason: "atomic_lock_acquired"
+          })
         );
-        const fwdStart2 = Date.now();
         let textSentOk = false;
-        for (let attempt = 1; attempt <= this.maxForwardAttempts; attempt += 1) {
-          if (this.disposed || this.callbacks.isSocketActive && !this.callbacks.isSocketActive(sock)) {
-            break;
-          }
-          try {
-            const sent = await sock.sendMessage(destJid, { text: textCaption });
-            forwardMs = Date.now() - fwdStart2;
-            this.callbacks.rememberSentId(sent?.key?.id);
-            this.markStoryDedupedAcrossBots(destJid, msgId);
-            this.callbacks.patchStats((prev) => ({
-              ...prev,
-              messagesOut: (prev.messagesOut ?? 0) + 1
-            }));
-            this.logger.push(
-              "INFO",
-              "STORY",
-              `[STORY_FORWARD_SUCCESS] Pengiriman story teks ke tujuan aktif berhasil (traceId=${traceId}, msgId=${msgId}, outMsgId=${sent?.key?.id ?? "ok"}, forwardMs=${forwardMs}, attempt=${attempt}).`
-            );
-            actionParts.push("Teks Story");
-            textSentOk = true;
-            break;
-          } catch (err2) {
-            forwardMs = Date.now() - fwdStart2;
-            const { code, cause } = formatStoryErrorDetails(err2);
-            const permanent = isPermanentStorySendError(err2);
-            if (!permanent && attempt < this.maxForwardAttempts && !this.disposed) {
-              await new Promise((r2) => setTimeout(r2, this.forwardRetryDelayMs * attempt));
-              continue;
+        let textOutcomeState = "RETRYABLE_FAILURE";
+        let textAmbiguous = false;
+        try {
+          const textCaption = this.buildStoryForwardCaption({
+            displayName: senderInfo.displayName,
+            phoneNumberLabel: senderInfo.phoneLabel,
+            storyType: "TEKS",
+            uploadedAtMs,
+            bodyText: textBody
+          });
+          this.transitionLifecycleState(rec, "SENDING", "forward_text_started");
+          this.logger.push(
+            "INFO",
+            "STORY",
+            formatStoryTraceLog({
+              event: "STORY_FORWARD_STARTED",
+              detail: "Forwarding story teks dimulai",
+              traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId,
+              source,
+              priority: isPrioritySenderStatus,
+              state: "SENDING",
+              reason: "dispatching_text_story",
+              extraFields: { mode: config.forwardTargetMode }
+            })
+          );
+          const fwdStart2 = Date.now();
+          for (let attempt = 1; attempt <= this.maxForwardAttempts; attempt += 1) {
+            if (this.disposed || this.callbacks.isSocketActive && !this.callbacks.isSocketActive(sock)) {
+              this.transitionLifecycleState(rec, "RETRYABLE_FAILURE", "socket_inactive", { persist: true });
+              break;
             }
-            this.logger.push(
-              "ERROR",
-              "STORY",
-              `[STORY_FORWARD_FAILED] Pengiriman story teks gagal (traceId=${traceId}, msgId=${msgId}, errorCode=${code}, attempt=${attempt}): ${cause}`
-            );
-            break;
+            try {
+              const sent = await sock.sendMessage(destJid, { text: textCaption });
+              forwardMs = Date.now() - fwdStart2;
+              this.callbacks.rememberSentId(sent?.key?.id);
+              this.markStoryDedupedAcrossBots(destJid, msgId);
+              this.transitionLifecycleState(rec, "SENT", "text_sent_confirmed", {
+                persist: true,
+                destJid
+              });
+              this.callbacks.patchStats((prev) => ({
+                ...prev,
+                messagesOut: (prev.messagesOut ?? 0) + 1
+              }));
+              this.logger.push(
+                "INFO",
+                "STORY",
+                formatStoryTraceLog({
+                  event: "STORY_FORWARD_SUCCESS",
+                  detail: "Pengiriman story teks ke tujuan aktif berhasil",
+                  traceId,
+                  botId: this.botId,
+                  storyKey: safeKey,
+                  msgId,
+                  source,
+                  priority: isPrioritySenderStatus,
+                  state: "SENT",
+                  reason: "sent_confirmed",
+                  extraFields: { outMsgId: sent?.key?.id ?? "ok", forwardMs, attempt }
+                })
+              );
+              actionParts.push("Teks Story");
+              textSentOk = true;
+              textOutcomeState = "SENT";
+              break;
+            } catch (err2) {
+              forwardMs = Date.now() - fwdStart2;
+              const { code, cause } = formatStoryErrorDetails(err2);
+              const permanent = isPermanentStorySendError(err2);
+              const ambiguous = isAmbiguousStorySendError(err2);
+              if (ambiguous) {
+                textAmbiguous = true;
+                textOutcomeState = "RETRYABLE_FAILURE";
+                this.transitionLifecycleState(rec, "RETRYABLE_FAILURE", `ambiguous_send:${code}`, {
+                  persist: true,
+                  destJid,
+                  ambiguous: true
+                });
+                this.logger.push(
+                  "WARN",
+                  "STORY",
+                  formatStoryTraceLog({
+                    event: "STORY_FORWARD_AMBIGUOUS",
+                    detail: `Pengiriman story teks ambigu error=${cause} retry otomatis diblokir`,
+                    traceId,
+                    botId: this.botId,
+                    storyKey: safeKey,
+                    msgId,
+                    source,
+                    priority: isPrioritySenderStatus,
+                    state: "RETRYABLE_FAILURE",
+                    reason: `ambiguous_send_${code}`,
+                    extraFields: { errorCode: code, attempt }
+                  })
+                );
+                this.logger.push(
+                  "ERROR",
+                  "STORY",
+                  formatStoryTraceLog({
+                    event: "STORY_FORWARD_FAILED",
+                    detail: `Pengiriman story teks ambigu tanpa ACK: ${cause}`,
+                    traceId,
+                    botId: this.botId,
+                    storyKey: safeKey,
+                    msgId,
+                    source,
+                    priority: isPrioritySenderStatus,
+                    state: "RETRYABLE_FAILURE",
+                    reason: `ambiguous_send_${code}`,
+                    extraFields: { errorCode: code, attempt }
+                  })
+                );
+                break;
+              }
+              if (!permanent && attempt < this.maxForwardAttempts && !this.disposed) {
+                const waitMs = this.forwardRetryDelayMs * attempt;
+                this.transitionLifecycleState(rec, "RETRYABLE_FAILURE", `transient_text:${code}`);
+                this.logger.push(
+                  "WARN",
+                  "STORY",
+                  formatStoryTraceLog({
+                    event: "STORY_RETRY_SCHEDULED",
+                    detail: `Pengiriman story teks gagal sementara percobaan #${attempt}/${this.maxForwardAttempts}`,
+                    traceId,
+                    botId: this.botId,
+                    storyKey: safeKey,
+                    msgId,
+                    source,
+                    priority: isPrioritySenderStatus,
+                    state: "RETRYABLE_FAILURE",
+                    reason: `transient_forward_${code}`,
+                    extraFields: { attempt, delayMs: waitMs, errorCode: code }
+                  })
+                );
+                await new Promise((r2) => setTimeout(r2, waitMs));
+                continue;
+              }
+              textOutcomeState = permanent ? "PERMANENT_FAILURE" : "RETRYABLE_FAILURE";
+              this.transitionLifecycleState(
+                rec,
+                textOutcomeState,
+                `${permanent ? "permanent" : "retry_exhausted"}:${code}`,
+                { persist: true }
+              );
+              this.logger.push(
+                "ERROR",
+                "STORY",
+                formatStoryTraceLog({
+                  event: "STORY_FORWARD_FAILED",
+                  detail: `Pengiriman story teks gagal: ${cause}`,
+                  traceId,
+                  botId: this.botId,
+                  storyKey: safeKey,
+                  msgId,
+                  source,
+                  priority: isPrioritySenderStatus,
+                  state: textOutcomeState,
+                  reason: permanent ? `permanent_error_${code}` : `retry_exhausted_${code}`,
+                  extraFields: { errorCode: code, attempt }
+                })
+              );
+              break;
+            }
           }
+        } finally {
+          this.activeForwardLocks.delete(fwdLockKey);
         }
         return {
           deferred: false,
@@ -340380,15 +341558,40 @@ ${cleanCaption}` : header;
           downloadMs,
           forwardMs,
           actionParts,
+          forwardedDestJids: [...rec.forwardedDestinations],
+          outcomeState: textOutcomeState,
+          ambiguous: textAmbiguous,
           mediaResult: null
         };
       }
       this.logger.push(
         "INFO",
         "STORY",
-        `[STORY_ELIGIBILITY_CHECK] Story teks (traceId=${traceId}, msgId=${msgId}) kosong \u2014 dilewati.`
+        formatStoryTraceLog({
+          event: "STORY_ELIGIBILITY_REJECTED",
+          detail: "Story teks kosong dilewati",
+          traceId,
+          botId: this.botId,
+          storyKey: safeKey,
+          msgId,
+          source,
+          priority: isPrioritySenderStatus,
+          state: rec.state,
+          reason: "empty_text",
+          extraTags: ["STORY_ELIGIBILITY_CHECK"]
+        })
       );
-      return { deferred: false, markAsSeen: true, downloadMs, forwardMs, actionParts, mediaResult: null };
+      return {
+        deferred: false,
+        markAsSeen: false,
+        downloadMs,
+        forwardMs,
+        actionParts,
+        forwardedDestJids: [...rec.forwardedDestinations],
+        outcomeState: rec.state,
+        ambiguous: rec.ambiguousSend,
+        mediaResult: null
+      };
     }
     const dlStart = Date.now();
     const dlResult = await this.tryDownloadMedia(
@@ -340399,41 +341602,64 @@ ${cleanCaption}` : header;
       senderInfo.pnDigits ? `${senderInfo.pnDigits}@s.whatsapp.net` : participantJid,
       senderLabel,
       "STATUS_STORY",
-      traceId
+      traceId,
+      { isPriority: isPrioritySenderStatus, source, safeStoryKey: safeKey }
     );
     downloadMs = Date.now() - dlStart;
     if (!dlResult.outcome) {
+      const dlFailState = dlResult.nonMedia ? rec.state : dlResult.transientFailure ? "RETRYABLE_FAILURE" : "PERMANENT_FAILURE";
+      if (!dlResult.nonMedia) {
+        this.transitionLifecycleState(
+          rec,
+          dlFailState,
+          dlResult.transientFailure ? "download_transient_failure" : "download_permanent_failure",
+          { persist: true }
+        );
+      }
       return {
         deferred: false,
-        markAsSeen: !dlResult.transientFailure,
+        markAsSeen: false,
         downloadMs,
         forwardMs,
         actionParts,
+        forwardedDestJids: [...rec.forwardedDestinations],
+        outcomeState: dlFailState,
+        ambiguous: rec.ambiguousSend,
         mediaResult: null
       };
     }
+    this.transitionLifecycleState(rec, "DOWNLOADED", "media_downloaded");
     const downloaded = dlResult.outcome;
     this.callbacks.patchStats((prev) => ({
       ...prev,
       mediaDownloaded: prev.mediaDownloaded + 1
     }));
     const fwdStart = Date.now();
-    const sentOk = await this.sendMediaToOwnerPrivateChat(
+    const fwdOutcome = await this.sendMediaToOwnerPrivateChat(
       sock,
       downloaded,
       senderInfo.displayName,
       senderInfo.phoneLabel,
       uploadedAtMs,
-      { traceId, pnDigits: senderInfo.pnDigits || void 0 }
+      {
+        traceId,
+        pnDigits: senderInfo.pnDigits || void 0,
+        rawMsgId: msgId,
+        isPriority: isPrioritySenderStatus,
+        source
+      }
     );
     forwardMs = Date.now() - fwdStart;
-    actionParts.push(`Media (${downloaded.item.fileName}, forwarded=${String(sentOk)})`);
+    actionParts.push(`Media (${downloaded.item.fileName}, forwarded=${String(fwdOutcome.sentOk)})`);
     return {
       deferred: false,
-      markAsSeen: sentOk,
+      markAsSeen: fwdOutcome.sentOk,
       downloadMs,
       forwardMs,
       actionParts,
+      forwardedDestJids: [...rec.forwardedDestinations],
+      outcomeState: fwdOutcome.outcomeState,
+      ambiguous: fwdOutcome.ambiguous,
       mediaResult: {
         kind: downloaded.item.kind,
         caption: downloaded.item.caption,
@@ -340441,7 +341667,14 @@ ${cleanCaption}` : header;
         buffer: downloaded.buffer,
         mimeType: downloaded.item.mimeType,
         gifPlayback: downloaded.gifPlayback,
-        ptt: downloaded.ptt
+        ptt: downloaded.ptt,
+        forwardedDestJids: [...rec.forwardedDestinations],
+        traceId,
+        canonicalStoryKey: canonicalKey,
+        safeStoryKey: safeKey,
+        outcomeState: fwdOutcome.outcomeState,
+        ambiguous: fwdOutcome.ambiguous,
+        downloadMediaEnabled: true
       }
     };
   }
@@ -340456,42 +341689,84 @@ ${cleanCaption}` : header;
       const now = Date.now();
       const snapshot = Array.from(this.deferredStories.values());
       for (const entry of snapshot) {
-        if (this.disposed) break;
+        if (this.disposed || this.callbacks.isRuntimeStoppedOrDisposed?.()) {
+          this.deferredStories.delete(entry.canonicalKey);
+          continue;
+        }
         if (!options?.ignoreBackoff && entry.nextAttemptAtMs > now) {
           continue;
         }
-        if (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(entry.sock)) {
-          this.deferredStories.delete(entry.msgId);
-          this.logger.push(
-            "WARN",
-            "STORY",
-            `[STORY_DEFERRED] Story tertunda dibatalkan karena koneksi WhatsApp tidak lagi aktif (traceId=${entry.traceId}, msgId=${entry.msgId}).`
-          );
+        const latestActiveSock = this.callbacks.getActiveSocket?.() ?? null;
+        if (latestActiveSock) {
+          entry.sock = latestActiveSock;
+        } else if (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(entry.sock)) {
+          if (!this.callbacks.getActiveSocket) {
+            this.deferredStories.delete(entry.canonicalKey);
+            this.logger.push(
+              "WARN",
+              "STORY",
+              `[STORY_DEFERRED] Story tertunda dibatalkan karena koneksi WhatsApp tidak lagi aktif (traceId=${entry.traceId}, msgId=${entry.msgId}).`
+            );
+          } else {
+            entry.nextAttemptAtMs = Date.now() + this.deferredRetryDelayMs;
+            this.logger.push(
+              "WARN",
+              "STORY",
+              `[STORY_DEFERRED] Story tertunda menunggu socket terhubung kembali sebelum resume (traceId=${entry.traceId}, msgId=${entry.msgId}, retryIn=${this.deferredRetryDelayMs}ms).`
+            );
+          }
           continue;
         }
         const config = this.configManager.get();
+        const safeKey = buildSafeStoryKey(
+          this.botId,
+          entry.msgId,
+          entry.senderInfo.pnDigits || entry.senderInfo.allLidJids[0] || void 0
+        );
+        const isPriority = this.isPrioritySenderDigits(entry.resolvedFilterDigits);
         if (!config.downloadMediaStatus) {
-          this.deferredStories.delete(entry.msgId);
-          this.seenStatusIds.add(entry.msgId);
+          this.deferredStories.delete(entry.canonicalKey);
           this.logger.push(
             "INFO",
             "STORY",
-            `[STORY_ELIGIBILITY_CHECK] Story tertunda dibatalkan karena downloadMediaStatus=OFF (traceId=${entry.traceId}, msgId=${entry.msgId}).`
+            formatStoryTraceLog({
+              event: "STORY_ELIGIBILITY_REJECTED",
+              detail: "Story tertunda dibatalkan karena downloadMediaStatus=OFF",
+              traceId: entry.traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId: entry.msgId,
+              source: "deferred_resume",
+              priority: isPriority,
+              state: "ELIGIBLE",
+              reason: "downloadMediaStatus_disabled",
+              extraTags: ["STORY_ELIGIBILITY_CHECK"]
+            })
           );
           continue;
         }
         const filterCheck = this.isAllowedByFilter(entry.resolvedFilterDigits);
         if (!filterCheck.allowed) {
-          this.deferredStories.delete(entry.msgId);
-          this.seenStatusIds.add(entry.msgId);
+          this.deferredStories.delete(entry.canonicalKey);
           this.logger.push(
             "INFO",
             "STORY",
-            `[STORY_ELIGIBILITY_CHECK] Story tertunda dilewati karena perubahan filter (${filterCheck.reason}, traceId=${entry.traceId}, msgId=${entry.msgId}).`
+            formatStoryTraceLog({
+              event: "STORY_ELIGIBILITY_REJECTED",
+              detail: `Story tertunda dilewati karena perubahan filter (${filterCheck.reason})`,
+              traceId: entry.traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId: entry.msgId,
+              source: "deferred_resume",
+              priority: isPriority,
+              state: "ELIGIBLE",
+              reason: filterCheck.reason || "filter_rejected",
+              extraTags: ["STORY_ELIGIBILITY_CHECK"]
+            })
           );
           continue;
         }
-        const isPriority = this.isPrioritySenderDigits(entry.resolvedFilterDigits);
         if (this.callbacks.shouldDeferStoryMedia) {
           const deferral = this.callbacks.shouldDeferStoryMedia({
             isPriority,
@@ -340501,11 +341776,15 @@ ${cleanCaption}` : header;
             entry.attempts += 1;
             entry.lastReason = deferral.reason || "proteksi termal/backpressure";
             if (entry.attempts >= entry.maxAttempts) {
-              this.deferredStories.delete(entry.msgId);
+              this.deferredStories.delete(entry.canonicalKey);
+              const rec = this.ensureLifecycleRecord(entry.msgId, entry.traceId);
+              this.transitionLifecycleState(rec, "RETRYABLE_FAILURE", "deferred_max_retries_exceeded", {
+                persist: true
+              });
               this.logger.push(
                 "ERROR",
                 "STORY",
-                `[STORY_DOWNLOAD_FAILED] Story tertunda melebihi batas retry (${entry.attempts}/${entry.maxAttempts}, traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}) \u2014 dibersihkan.`
+                `[STORY_DOWNLOAD_FAILED] Story tertunda melebihi batas retry (${entry.attempts}/${entry.maxAttempts}, traceId=${entry.traceId}, botId=${sanitizeSafeBotId(this.botId)}, storyKey=${safeKey}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}) \u2014 dibersihkan.`
               );
             } else {
               const backoffMs = Math.min(
@@ -340516,18 +341795,31 @@ ${cleanCaption}` : header;
               this.logger.push(
                 "WARN",
                 "STORY",
-                `[STORY_DEFERRED] Story tertunda masih menunggu kondisi pulih (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+                `[STORY_DEFERRED] Story tertunda masih menunggu kondisi pulih (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
               );
             }
             continue;
           }
         }
-        this.deferredStories.delete(entry.msgId);
-        if (this.seenStatusIds.has(entry.msgId) || this.inFlightStatusIds.has(entry.msgId)) {
+        this.deferredStories.delete(entry.canonicalKey);
+        const dupGuard = this.shouldSkipOrBlockIncomingStory(entry.msgId);
+        if (dupGuard.skip) {
           this.logger.push(
             "INFO",
             "STORY",
-            `[STORY_DEDUP_SKIPPED] Resume story tertunda dilewati dedup (traceId=${entry.traceId}, msgId=${entry.msgId}).`
+            formatStoryTraceLog({
+              event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+              detail: "Resume story tertunda diblokir oleh guard dedup/lock",
+              traceId: entry.traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId: entry.msgId,
+              source: "deferred_resume",
+              priority: isPriority,
+              state: dupGuard.state ?? "SENT",
+              reason: dupGuard.reason || "already_handled_or_locked",
+              extraTags: ["STORY_DEDUP_SKIPPED"]
+            })
           );
           continue;
         }
@@ -340535,28 +341827,50 @@ ${cleanCaption}` : header;
         this.logger.push(
           "INFO",
           "STORY",
-          `[STORY_RESUMED] Story tertunda dilanjutkan kembali (traceId=${entry.traceId}, msgId=${entry.msgId}, trigger=${trigger}, deferredMs=${deferredDurationMs}, attempt=${entry.attempts + 1}).`
+          `[STORY_RESUMED] Story tertunda dilanjutkan kembali (traceId=${entry.traceId}, botId=${sanitizeSafeBotId(this.botId)}, storyKey=${safeKey}, msgId=${entry.msgId}, trigger=${trigger}, deferredMs=${deferredDurationMs}, attempt=${entry.attempts + 1}).`
         );
         resumedCount += 1;
         const runResumed = async (signal) => {
-          if (this.disposed || signal?.aborted) return;
-          if (this.seenStatusIds.has(entry.msgId) || this.inFlightStatusIds.has(entry.msgId)) {
+          if (this.disposed || signal?.aborted || this.callbacks.isRuntimeStoppedOrDisposed?.()) return;
+          const activeCheck = this.shouldSkipOrBlockIncomingStory(entry.msgId);
+          if (activeCheck.skip) {
             return;
           }
-          if (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(entry.sock)) {
-            this.logger.push(
-              "WARN",
-              "STORY",
-              `[STORY_DEFERRED] Resume story tertunda dibatalkan karena socket tidak lagi aktif (traceId=${entry.traceId}, msgId=${entry.msgId}).`
-            );
+          const currentSock = this.callbacks.getActiveSocket?.() ?? entry.sock;
+          if (this.callbacks.isSocketActive && !this.callbacks.isSocketActive(currentSock)) {
+            if (!this.disposed && !this.callbacks.isRuntimeStoppedOrDisposed?.() && this.callbacks.getActiveSocket) {
+              entry.nextAttemptAtMs = Date.now() + this.deferredRetryDelayMs;
+              this.deferredStories.set(entry.canonicalKey, entry);
+              this.scheduleDeferredFlush();
+            }
             return;
           }
+          this.activeProcessingLocks.set(entry.canonicalKey, entry.traceId);
           this.inFlightStatusIds.add(entry.msgId);
+          const rec = this.ensureLifecycleRecord(entry.msgId, entry.traceId);
+          this.transitionLifecycleState(rec, "PROCESSING", "deferred_resume_started");
+          this.logger.push(
+            "INFO",
+            "STORY",
+            formatStoryTraceLog({
+              event: "STORY_PROCESS_STARTED",
+              detail: "Eksekusi story tertunda dimulai",
+              traceId: entry.traceId,
+              botId: this.botId,
+              storyKey: safeKey,
+              msgId: entry.msgId,
+              source: "deferred_resume",
+              priority: isPriority,
+              state: "PROCESSING",
+              reason: `resumed_${trigger}`
+            })
+          );
           try {
             const outcome = await this.executeStoryMediaAndForward({
-              sock: entry.sock,
+              sock: currentSock,
               msg: entry.msg,
               msgId: entry.msgId,
+              canonicalKey: entry.canonicalKey,
               traceId: entry.traceId,
               unwrapped: entry.unwrapped,
               contentType: entry.contentType,
@@ -340566,6 +341880,7 @@ ${cleanCaption}` : header;
               senderLabel: entry.senderLabel,
               uploadedAtMs: entry.uploadedAtMs,
               receivedAtMs: entry.receivedAtMs,
+              source: "deferred_resume",
               isDeferredResume: true
             });
             if (outcome.deferred) {
@@ -340577,18 +341892,21 @@ ${cleanCaption}` : header;
                   this.deferredRetryDelayMs * Math.pow(2, entry.attempts - 1)
                 );
                 entry.nextAttemptAtMs = Date.now() + backoffMs;
-                this.deferredStories.set(entry.msgId, entry);
+                this.deferredStories.set(entry.canonicalKey, entry);
                 this.scheduleDeferredFlush();
                 this.logger.push(
                   "WARN",
                   "STORY",
-                  `[STORY_DEFERRED] Story tertunda kembali ditunda saat eksekusi (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
+                  `[STORY_DEFERRED] Story tertunda kembali ditunda saat eksekusi (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}, retryIn=${backoffMs}ms, attempt=${entry.attempts}/${entry.maxAttempts}).`
                 );
               } else {
+                this.transitionLifecycleState(rec, "RETRYABLE_FAILURE", "deferred_max_retries_exceeded", {
+                  persist: true
+                });
                 this.logger.push(
                   "ERROR",
                   "STORY",
-                  `[STORY_DOWNLOAD_FAILED] Story tertunda gagal dilanjutkan setelah batas retry (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${entry.lastReason}).`
+                  `[STORY_DOWNLOAD_FAILED] Story tertunda gagal dilanjutkan setelah batas retry (traceId=${entry.traceId}, msgId=${entry.msgId}, reason=${sanitizeStoryLogReason(entry.lastReason)}).`
                 );
               }
               return;
@@ -340605,6 +341923,7 @@ ${cleanCaption}` : header;
               this.seenStatusIds.add(entry.msgId);
             }
           } finally {
+            this.activeProcessingLocks.delete(entry.canonicalKey);
             this.inFlightStatusIds.delete(entry.msgId);
           }
         };
@@ -340636,11 +341955,29 @@ ${cleanCaption}` : header;
     const startedAtMs = Date.now();
     const queueDelayMs = options?.queueDelayMs ?? Math.max(0, startedAtMs - receivedAtMs);
     const traceId = options?.traceId || createStoryTraceId();
+    const source = options?.source || "direct_handler";
+    const rawMsgId = msg.key?.id || `status_${Date.now()}`;
+    const normMsgId = normalizeStoryMessageId(rawMsgId);
+    const canonicalKey = buildCanonicalStoryKey(this.botId, normMsgId);
+    const initialSenderHint = msg.key?.participantAlt || msg.key?.remoteJidAlt || msg.key?.participant || msg.participant || "";
+    const initialSafeKey = buildSafeStoryKey(this.botId, normMsgId, initialSenderHint || void 0);
     if (!options?.traceId) {
       this.logger.push(
         "INFO",
         "STORY",
-        `[STORY_RECEIVED] Event story diterima (traceId=${traceId}, msgId=${msg.key?.id ?? "unknown"}, source=direct_handler).`
+        formatStoryTraceLog({
+          event: "STORY_EVENT_RECEIVED",
+          detail: "Event story diterima di handler",
+          traceId,
+          botId: this.botId,
+          storyKey: initialSafeKey,
+          msgId: rawMsgId,
+          source,
+          priority: typeof options?.isPriorityHint === "boolean" ? options.isPriorityHint : "unknown",
+          state: "RECEIVED",
+          reason: "received_direct",
+          extraTags: ["STORY_RECEIVED"]
+        })
       );
     }
     if (!msg.message) {
@@ -340648,25 +341985,80 @@ ${cleanCaption}` : header;
       this.logger.push(
         "WARN",
         "STORY",
-        `[STORY_ELIGIBILITY_CHECK] Event status@broadcast diterima tanpa payload msg.message (traceId=${traceId}, msgId=${msg.key?.id ?? "unknown"}, stub=${String(stubType ?? "none")}, eligible=false, reason=missing_payload).`
+        formatStoryTraceLog({
+          event: "STORY_DECRYPTION_PENDING",
+          detail: `Event status@broadcast diterima tanpa payload msg.message stub=${String(stubType ?? "none")}`,
+          traceId,
+          botId: this.botId,
+          storyKey: initialSafeKey,
+          msgId: rawMsgId,
+          source,
+          priority: typeof options?.isPriorityHint === "boolean" ? options.isPriorityHint : "unknown",
+          state: "RECEIVED",
+          reason: "missing_payload",
+          extraTags: ["STORY_ELIGIBILITY_CHECK"],
+          extraFields: { eligible: false, stub: String(stubType ?? "none") }
+        })
       );
       return;
+    }
+    if (options?.decryptionRecovered) {
+      this.logger.push(
+        "INFO",
+        "STORY",
+        formatStoryTraceLog({
+          event: "STORY_DECRYPTION_READY",
+          detail: "Payload story berhasil didekripsi dan siap diproses",
+          traceId,
+          botId: this.botId,
+          storyKey: initialSafeKey,
+          msgId: rawMsgId,
+          source,
+          priority: typeof options?.isPriorityHint === "boolean" ? options.isPriorityHint : "unknown",
+          state: "RECEIVED",
+          reason: "decryption_ready"
+        })
+      );
     }
     if (msg.key?.fromMe) {
       this.logger.push(
         "INFO",
         "STORY",
-        `[STORY_ELIGIBILITY_CHECK] Status sendiri di status@broadcast dilewati (traceId=${traceId}, msgId=${msg.key?.id ?? "unknown"}, fromMe=true, eligible=false, reason=from_me).`
+        formatStoryTraceLog({
+          event: "STORY_ELIGIBILITY_REJECTED",
+          detail: "Status sendiri di status@broadcast dilewati",
+          traceId,
+          botId: this.botId,
+          storyKey: initialSafeKey,
+          msgId: rawMsgId,
+          source,
+          priority: "unknown",
+          state: "RECEIVED",
+          reason: "from_me",
+          extraTags: ["STORY_ELIGIBILITY_CHECK"],
+          extraFields: { eligible: false, fromMe: true }
+        })
       );
       return;
     }
-    const msgId = msg.key.id || `status_${Date.now()}`;
-    if (this.seenStatusIds.has(msgId) || this.inFlightStatusIds.has(msgId) || this.deferredStories.has(msgId)) {
-      const dedupReason = this.seenStatusIds.has(msgId) ? "already_seen" : this.inFlightStatusIds.has(msgId) ? "in_flight" : "already_deferred";
+    const dupGuard = this.shouldSkipOrBlockIncomingStory(rawMsgId);
+    if (dupGuard.skip) {
       this.logger.push(
         "INFO",
         "STORY",
-        `[STORY_DEDUP_SKIPPED] Status dilewati dedup (traceId=${traceId}, msgId=${msgId}, reason=${dedupReason}).`
+        formatStoryTraceLog({
+          event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+          detail: `Status diblokir dedup/lock sebelum diproses`,
+          traceId,
+          botId: this.botId,
+          storyKey: initialSafeKey,
+          msgId: rawMsgId,
+          source,
+          priority: typeof options?.isPriorityHint === "boolean" ? options.isPriorityHint : "unknown",
+          state: dupGuard.state ?? "SENT",
+          reason: dupGuard.reason || "already_handled_or_locked",
+          extraTags: ["STORY_DEDUP_SKIPPED"]
+        })
       );
       return;
     }
@@ -340676,7 +342068,20 @@ ${cleanCaption}` : header;
       this.logger.push(
         "WARN",
         "STORY",
-        `[STORY_ELIGIBILITY_CHECK] Status tidak dapat di-unwrap (traceId=${traceId}, msgId=${msgId}, tipeAwal=${getContentType(msg.message) ?? "unknown"}, eligible=false, reason=unwrap_failed).`
+        formatStoryTraceLog({
+          event: "STORY_ELIGIBILITY_REJECTED",
+          detail: `Status tidak dapat di-unwrap tipeAwal=${getContentType(msg.message) ?? "unknown"}`,
+          traceId,
+          botId: this.botId,
+          storyKey: initialSafeKey,
+          msgId: rawMsgId,
+          source,
+          priority: "unknown",
+          state: "RECEIVED",
+          reason: "unwrap_failed",
+          extraTags: ["STORY_ELIGIBILITY_CHECK"],
+          extraFields: { eligible: false }
+        })
       );
       return;
     }
@@ -340685,56 +342090,157 @@ ${cleanCaption}` : header;
       this.logger.push(
         "INFO",
         "STORY",
-        `[STORY_ELIGIBILITY_CHECK] Frame kontrol status@broadcast dilewati (traceId=${traceId}, msgId=${msgId}, tipe=${contentType ?? "unknown"}, eligible=false, reason=control_frame).`
+        formatStoryTraceLog({
+          event: "STORY_ELIGIBILITY_REJECTED",
+          detail: `Frame kontrol status@broadcast dilewati tipe=${contentType ?? "unknown"}`,
+          traceId,
+          botId: this.botId,
+          storyKey: initialSafeKey,
+          msgId: rawMsgId,
+          source,
+          priority: "unknown",
+          state: "RECEIVED",
+          reason: "control_frame",
+          extraTags: ["STORY_ELIGIBILITY_CHECK"],
+          extraFields: { eligible: false }
+        })
       );
       return;
     }
-    const extraParticipant = msg.participant || "";
-    const participantJid = msg.key.participantAlt || msg.key.participant || extraParticipant || "";
-    const config = this.configManager.get();
-    const senderLabel = safeSenderLabel(msg.pushName);
-    const uploadedAtMs = extractEventTimestampMs(msg.messageTimestamp);
-    const senderInfo = await this.resolveStorySenderInfo(sock, msg);
-    const rawParticipantDigits = Array.from(
-      new Set(
-        [msg.key.participantAlt, msg.key.participant, extraParticipant].filter((j2) => Boolean(j2) && isPhoneNumberJid(j2)).map((j2) => extractJidDigits2(j2)).filter(Boolean)
-      )
-    );
-    const resolvedFilterDigits = Array.from(
-      /* @__PURE__ */ new Set([...senderInfo.pnDigits ? [senderInfo.pnDigits] : [], ...rawParticipantDigits])
-    );
-    if (!participantJid && resolvedFilterDigits.length === 0) {
-      this.logger.push(
-        "WARN",
-        "STORY",
-        `[STORY_ELIGIBILITY_CHECK] Status (traceId=${traceId}, msgId=${msgId}, tipe=${contentType}) tidak memiliki participant JID yang valid \u2014 dilewati (eligible=false, reason=missing_participant).`
-      );
-      return;
-    }
-    this.inFlightStatusIds.add(msgId);
+    this.activeProcessingLocks.set(canonicalKey, traceId);
+    this.inFlightStatusIds.add(rawMsgId);
+    const rec = this.ensureLifecycleRecord(rawMsgId, traceId);
+    this.transitionLifecycleState(rec, "PROCESSING", "worker_processing_started");
     try {
+      const extraParticipant = msg.participant || "";
+      const participantJid = msg.key.participantAlt || msg.key.remoteJidAlt || msg.key.participant || extraParticipant || "";
+      const config = this.configManager.get();
+      const senderLabel = safeSenderLabel(msg.pushName);
+      const uploadedAtMs = extractEventTimestampMs(msg.messageTimestamp);
+      const senderInfo = await this.resolveStorySenderInfo(sock, msg);
+      const rawParticipantDigits = Array.from(
+        new Set(
+          [msg.key.participantAlt, msg.key.remoteJidAlt, msg.key.participant, extraParticipant].filter((j2) => Boolean(j2) && isPhoneNumberJid(j2)).map((j2) => extractJidDigits2(j2)).filter(Boolean)
+        )
+      );
+      const resolvedFilterDigits = Array.from(
+        /* @__PURE__ */ new Set([...senderInfo.pnDigits ? [senderInfo.pnDigits] : [], ...rawParticipantDigits])
+      );
+      this.ensureLifecycleRecord(rawMsgId, traceId, {
+        pnDigits: senderInfo.pnDigits || resolvedFilterDigits[0] || "",
+        lidJids: senderInfo.allLidJids
+      });
+      const safeKey = this.getSafeKeyForRecord(rawMsgId, rec);
       const isPrioritySenderStatus = this.isPrioritySenderDigits(resolvedFilterDigits);
-      const hasLid = isLidJid(msg.key.participant) || isLidJid(extraParticipant);
+      const hasLid = isLidJid(msg.key.participant) || isLidJid(msg.key.remoteJidAlt) || isLidJid(extraParticipant);
       const lidResolved = hasLid ? resolvedFilterDigits.length > 0 ? "ya" : "tidak" : "na";
       this.logger.push(
         "INFO",
         "STORY",
-        `Status terdeteksi (traceId=${traceId}, msgId=${msgId}, tipe=${contentType}, pengirim=${senderLabel}, priority=${String(isPrioritySenderStatus)}, autoDownload=${String(config.downloadMediaStatus)}, lid=${hasLid ? "ya" : "tidak"}, lidResolved=${lidResolved}, queueDelayMs=${queueDelayMs}).`
+        formatStoryTraceLog({
+          event: "STORY_ID_NORMALIZED",
+          detail: `Identitas story dinormalisasi senderHash=${rec.senderHash} senderType=${rec.senderType}`,
+          traceId,
+          botId: this.botId,
+          storyKey: safeKey,
+          msgId: rawMsgId,
+          source,
+          priority: isPrioritySenderStatus,
+          state: "PROCESSING",
+          reason: hasLid ? resolvedFilterDigits.length > 0 ? "lid_mapped_to_pn" : "lid_unmapped" : "pn_normalized",
+          extraFields: { lid: hasLid ? "ya" : "tidak", lidResolved }
+        })
       );
-      const filterCheck = this.isAllowedByFilter(resolvedFilterDigits);
-      if (!filterCheck.allowed) {
+      if (!participantJid && resolvedFilterDigits.length === 0) {
+        this.transitionLifecycleState(rec, "PERMANENT_FAILURE", "missing_participant", {
+          persist: true
+        });
         this.logger.push(
-          "INFO",
+          "WARN",
           "STORY",
-          `[STORY_ELIGIBILITY_CHECK] Status dari ${senderLabel} dilewati karena filter (${filterCheck.reason} \u2014 tidak memenuhi konfigurasi, traceId=${traceId}, msgId=${msgId}, eligible=false, priority=${String(isPrioritySenderStatus)}).`
+          formatStoryTraceLog({
+            event: "STORY_ELIGIBILITY_REJECTED",
+            detail: `Status tipe=${contentType} tidak memiliki participant JID yang valid`,
+            traceId,
+            botId: this.botId,
+            storyKey: safeKey,
+            msgId: rawMsgId,
+            source,
+            priority: false,
+            state: "PERMANENT_FAILURE",
+            reason: "missing_participant",
+            extraTags: ["STORY_ELIGIBILITY_CHECK"],
+            extraFields: { eligible: false }
+          })
         );
-        this.seenStatusIds.add(msgId);
         return;
       }
       this.logger.push(
         "INFO",
         "STORY",
-        `[STORY_ELIGIBILITY_CHECK] Story memenuhi konfigurasi downloader (traceId=${traceId}, msgId=${msgId}, eligible=true, priority=${String(isPrioritySenderStatus)}, downloadMediaStatus=${String(config.downloadMediaStatus)}, reason=${isPrioritySenderStatus ? "eligible_priority" : "eligible_non_priority"}).`
+        formatStoryTraceLog({
+          event: "STORY_PROCESS_STARTED",
+          detail: `Memulai pemrosesan story tipe=${contentType} pengirim=${senderLabel}`,
+          traceId,
+          botId: this.botId,
+          storyKey: safeKey,
+          msgId: rawMsgId,
+          source,
+          priority: isPrioritySenderStatus,
+          state: "PROCESSING",
+          reason: "processing_started",
+          extraFields: { queueDelayMs, autoDownload: config.downloadMediaStatus }
+        })
+      );
+      this.logger.push(
+        "INFO",
+        "STORY",
+        `Status terdeteksi (traceId=${traceId}, msgId=${rawMsgId}, tipe=${contentType}, pengirim=${senderLabel}, priority=${String(isPrioritySenderStatus)}, autoDownload=${String(config.downloadMediaStatus)}, lid=${hasLid ? "ya" : "tidak"}, lidResolved=${lidResolved}, queueDelayMs=${queueDelayMs}).`
+      );
+      const filterCheck = this.isAllowedByFilter(resolvedFilterDigits);
+      if (!filterCheck.allowed) {
+        this.transitionLifecycleState(rec, "PERMANENT_FAILURE", filterCheck.reason || "filter_rejected", {
+          persist: false
+        });
+        this.seenStatusIds.add(rawMsgId);
+        this.logger.push(
+          "INFO",
+          "STORY",
+          formatStoryTraceLog({
+            event: "STORY_ELIGIBILITY_REJECTED",
+            detail: `Status dari ${senderLabel} dilewati karena filter (${filterCheck.reason} \u2014 tidak memenuhi konfigurasi)`,
+            traceId,
+            botId: this.botId,
+            storyKey: safeKey,
+            msgId: rawMsgId,
+            source,
+            priority: isPrioritySenderStatus,
+            state: "PERMANENT_FAILURE",
+            reason: filterCheck.reason || "filter_rejected",
+            extraTags: ["STORY_ELIGIBILITY_CHECK"],
+            extraFields: { eligible: false }
+          })
+        );
+        return;
+      }
+      this.transitionLifecycleState(rec, "ELIGIBLE", "eligibility_allowed");
+      this.logger.push(
+        "INFO",
+        "STORY",
+        formatStoryTraceLog({
+          event: "STORY_ELIGIBILITY_ALLOWED",
+          detail: "Story memenuhi konfigurasi downloader",
+          traceId,
+          botId: this.botId,
+          storyKey: safeKey,
+          msgId: rawMsgId,
+          source,
+          priority: isPrioritySenderStatus,
+          state: "ELIGIBLE",
+          reason: isPrioritySenderStatus ? "eligible_priority" : "eligible_non_priority",
+          extraTags: ["STORY_ELIGIBILITY_CHECK"],
+          extraFields: { eligible: true, downloadMediaStatus: config.downloadMediaStatus }
+        })
       );
       const actionParts = [];
       const runReadAndLike = async () => {
@@ -340796,7 +342302,8 @@ ${cleanCaption}` : header;
         this.executeStoryMediaAndForward({
           sock,
           msg,
-          msgId,
+          msgId: rawMsgId,
+          canonicalKey,
           traceId,
           unwrapped,
           contentType,
@@ -340805,13 +342312,36 @@ ${cleanCaption}` : header;
           resolvedFilterDigits,
           senderLabel,
           uploadedAtMs,
-          receivedAtMs
+          receivedAtMs,
+          source
         })
       ]);
       const combinedActionParts = [...actionParts, ...mediaOutcome.actionParts];
       if (this.callbacks.onPriorityStory) {
         try {
-          await this.callbacks.onPriorityStory(sock, msg, mediaOutcome.mediaResult);
+          const dispatchCtx = {
+            traceId,
+            botId: this.botId,
+            canonicalStoryKey: canonicalKey,
+            safeStoryKey: safeKey,
+            source,
+            downloadMediaEnabled: Boolean(config.downloadMediaStatus),
+            forwardedDestJids: mediaOutcome.forwardedDestJids,
+            outcomeState: mediaOutcome.outcomeState,
+            ambiguous: mediaOutcome.ambiguous
+          };
+          const prioRes = await this.callbacks.onPriorityStory(
+            sock,
+            msg,
+            mediaOutcome.mediaResult,
+            dispatchCtx
+          );
+          if (isPrioritySenderStatus && mediaOutcome.markAsSeen && prioRes && prioRes.duplicateBlockedSameDest) {
+            this.callbacks.patchStats((prev) => ({
+              ...prev,
+              priorityForwarded: (prev.priorityForwarded ?? 0) + 1
+            }));
+          }
         } catch (err2) {
           const reason = err2 instanceof Error ? err2.message : "Unknown priority story error";
           this.logger.push("ERROR", "PRIORITY", `Forward story prioritas gagal: ${reason}`);
@@ -340826,10 +342356,11 @@ ${cleanCaption}` : header;
         );
       }
       if (!mediaOutcome.deferred && mediaOutcome.markAsSeen) {
-        this.seenStatusIds.add(msgId);
+        this.seenStatusIds.add(rawMsgId);
       }
     } finally {
-      this.inFlightStatusIds.delete(msgId);
+      this.activeProcessingLocks.delete(canonicalKey);
+      this.inFlightStatusIds.delete(rawMsgId);
     }
   }
   async handlePossibleViewOnce(sock, msg) {
@@ -340870,7 +342401,7 @@ ${cleanCaption}` : header;
         ...prev,
         viewOnceCaptured: prev.viewOnceCaptured + 1
       }));
-      const forwardedOk = await this.sendMediaToOwnerPrivateChat(
+      const fwdRes = await this.sendMediaToOwnerPrivateChat(
         sock,
         downloaded,
         senderLabel,
@@ -340880,7 +342411,7 @@ ${cleanCaption}` : header;
       this.logger.push(
         "INFO",
         "VIEW_ONCE",
-        `View Once diekstrak dari ${senderLabel}: ${downloaded.item.fileName} (forwarded=${String(forwardedOk)}).`
+        `View Once diekstrak dari ${senderLabel}: ${downloaded.item.fileName} (forwarded=${String(fwdRes.sentOk)}).`
       );
     } else {
       this.logger.push(
@@ -340978,10 +342509,13 @@ ${cleanCaption}` : header;
       }
     }
   }
-  async tryDownloadMedia(sock, msg, unwrapped, contentType, senderJid, senderLabel, source, traceId) {
+  async tryDownloadMedia(sock, msg, unwrapped, contentType, senderJid, senderLabel, source, traceId, obsMeta) {
     const isStory = source === "STATUS_STORY";
     const logCat = isStory ? "STORY" : "VIEW_ONCE";
     const effectiveTraceId = traceId || createStoryTraceId();
+    const obsSource = obsMeta?.source || "story_handler";
+    const obsPriority = Boolean(obsMeta?.isPriority);
+    const obsStoryKey = obsMeta?.safeStoryKey || buildSafeStoryKey(this.botId, msg.key?.id ?? "unknown");
     let kind = null;
     let mimeType = "";
     let caption;
@@ -341006,7 +342540,7 @@ ${cleanCaption}` : header;
         logCat,
         `Status/pesan tipe "${contentType}" bukan media foto/video/audio (traceId=${effectiveTraceId}) \u2014 dilewati tanpa error.`
       );
-      return { outcome: null, transientFailure: false };
+      return { outcome: null, transientFailure: false, nonMedia: true };
     }
     const msgId = (msg.key.id || `${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, "_");
     const existing = this.mediaByIdMap.get(msgId);
@@ -341021,7 +342555,19 @@ ${cleanCaption}` : header;
           this.logger.push(
             "INFO",
             logCat,
-            `${isStory ? "[STORY_DOWNLOAD_SUCCESS] " : ""}Media ditemukan di penyimpanan lokal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, fromCache=true).`
+            isStory ? formatStoryTraceLog({
+              event: "STORY_DOWNLOAD_SUCCESS",
+              detail: `Media ditemukan di penyimpanan lokal tipe=${kind} fromCache=true`,
+              traceId: effectiveTraceId,
+              botId: this.botId,
+              storyKey: obsStoryKey,
+              msgId,
+              source: obsSource,
+              priority: obsPriority,
+              state: "DOWNLOADED",
+              reason: "cache_hit",
+              extraFields: { tipe: kind, fromCache: true }
+            }) : `Media ditemukan di penyimpanan lokal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, fromCache=true).`
           );
           return {
             outcome: { item: existing, buffer: buf, ptt, gifPlayback },
@@ -341064,13 +342610,45 @@ ${cleanCaption}` : header;
         );
         if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
           if (attempt < maxAttempts) {
-            await new Promise((r2) => setTimeout(r2, 180 * attempt));
+            const waitMs = 180 * attempt;
+            if (isStory) {
+              this.logger.push(
+                "WARN",
+                logCat,
+                formatStoryTraceLog({
+                  event: "STORY_RETRY_SCHEDULED",
+                  detail: `Buffer unduhan kosong percobaan #${attempt}/${maxAttempts} coba ulang ${waitMs}ms`,
+                  traceId: effectiveTraceId,
+                  botId: this.botId,
+                  storyKey: obsStoryKey,
+                  msgId,
+                  source: obsSource,
+                  priority: obsPriority,
+                  state: "RETRYABLE_FAILURE",
+                  reason: "empty_download_buffer",
+                  extraFields: { attempt, delayMs: waitMs }
+                })
+              );
+            }
+            await new Promise((r2) => setTimeout(r2, waitMs));
             continue;
           }
           this.logger.push(
             "WARN",
             logCat,
-            `${isStory ? "[STORY_DOWNLOAD_FAILED] " : ""}Unduhan media gagal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}): buffer kosong setelah dekripsi.`
+            isStory ? formatStoryTraceLog({
+              event: "STORY_DOWNLOAD_FAILED",
+              detail: `Unduhan media gagal buffer kosong setelah dekripsi tipe=${kind}`,
+              traceId: effectiveTraceId,
+              botId: this.botId,
+              storyKey: obsStoryKey,
+              msgId,
+              source: obsSource,
+              priority: obsPriority,
+              state: "RETRYABLE_FAILURE",
+              reason: "empty_buffer",
+              extraFields: { tipe: kind }
+            }) : `Unduhan media gagal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}): buffer kosong setelah dekripsi.`
           );
           return { outcome: null, transientFailure: true };
         }
@@ -341109,25 +342687,76 @@ ${cleanCaption}` : header;
         this.logger.push(
           "INFO",
           logCat,
-          `${isStory ? "[STORY_DOWNLOAD_SUCCESS] " : ""}Unduhan media berhasil (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, ukuran=${sizeLabel}, mime=${mimeType}, file=${fileName}${attempt > 1 ? `, retryAttempt=${attempt}` : ""}).`
+          isStory ? formatStoryTraceLog({
+            event: "STORY_DOWNLOAD_SUCCESS",
+            detail: `Unduhan media berhasil tipe=${kind} ukuran=${sizeLabel} mime=${mimeType} file=${fileName}`,
+            traceId: effectiveTraceId,
+            botId: this.botId,
+            storyKey: obsStoryKey,
+            msgId,
+            source: obsSource,
+            priority: obsPriority,
+            state: "DOWNLOADED",
+            reason: "download_ok",
+            extraFields: {
+              tipe: kind,
+              ukuran: sizeLabel,
+              mime: mimeType,
+              file: fileName,
+              retryAttempt: attempt > 1 ? attempt : void 0
+            }
+          }) : `Unduhan media berhasil (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, ukuran=${sizeLabel}, mime=${mimeType}, file=${fileName}${attempt > 1 ? `, retryAttempt=${attempt}` : ""}).`
         );
         return { outcome: { item, buffer, ptt, gifPlayback }, transientFailure: false };
       } catch (err2) {
         const { code, cause } = formatStoryErrorDetails(err2);
         const isTransient = isTransientMediaDownloadError(err2);
         if (attempt < maxAttempts && isTransient) {
+          const waitMs = 180 * attempt;
           this.logger.push(
             "WARN",
             logCat,
             `Unduhan media percobaan #${attempt} gagal sementara (attempt=${attempt}/${maxAttempts}, traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause} \u2014 mencoba ulang...`
           );
-          await new Promise((r2) => setTimeout(r2, 180 * attempt));
+          if (isStory) {
+            this.logger.push(
+              "INFO",
+              logCat,
+              formatStoryTraceLog({
+                event: "STORY_RETRY_SCHEDULED",
+                detail: `Retry unduhan media dijadwalkan percobaan #${attempt + 1}/${maxAttempts}`,
+                traceId: effectiveTraceId,
+                botId: this.botId,
+                storyKey: obsStoryKey,
+                msgId,
+                source: obsSource,
+                priority: obsPriority,
+                state: "RETRYABLE_FAILURE",
+                reason: `transient_download_${code}`,
+                extraFields: { attempt, delayMs: waitMs, errorCode: code }
+              })
+            );
+          }
+          await new Promise((r2) => setTimeout(r2, waitMs));
           continue;
         }
+        const failState = isTransient ? "RETRYABLE_FAILURE" : "PERMANENT_FAILURE";
         this.logger.push(
           "ERROR",
           logCat,
-          `${isStory ? "[STORY_DOWNLOAD_FAILED] " : ""}Unduhan media gagal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause}`
+          isStory ? formatStoryTraceLog({
+            event: "STORY_DOWNLOAD_FAILED",
+            detail: `Unduhan media gagal tipe=${kind} errorCode=${code}: ${cause}`,
+            traceId: effectiveTraceId,
+            botId: this.botId,
+            storyKey: obsStoryKey,
+            msgId,
+            source: obsSource,
+            priority: obsPriority,
+            state: failState,
+            reason: isTransient ? `transient_download_${code}` : `permanent_download_${code}`,
+            extraFields: { tipe: kind, errorCode: code }
+          }) : `Unduhan media gagal (traceId=${effectiveTraceId}, msgId=${msgId}, tipe=${kind}, errorCode=${code}): ${cause}`
         );
         return { outcome: null, transientFailure: isTransient };
       }
@@ -341549,6 +343178,8 @@ var WhatsAppBotRuntime = class {
     this.runtimeState = "STOPPED";
     this.messageListenerAttached = false;
     this.operationalReadyAtMs = null;
+    this.pendingDecryptionStories = /* @__PURE__ */ new Map();
+    this.boundSocketEpochs = /* @__PURE__ */ new WeakMap();
     this.runtimeInstanceId = String(process.env.CUYARA_RUNTIME_INSTANCE_ID ?? "").trim() || void 0;
     this.openingInFlight = null;
     this.networkRecoveryInFlight = null;
@@ -341890,7 +343521,9 @@ var WhatsAppBotRuntime = class {
           contentPreview: entry.contentPreview,
           contentType: entry.contentType,
           deletedAtMs: entry.deletedAtMs
-        })
+        }),
+        isStoryDestAlreadyHandledOrLocked: (msgId, destJid) => this.storyHandler.isStoryDestAlreadyHandledOrLocked(msgId, destJid),
+        recordStoryForwardOutcome: (params) => this.storyHandler.markExternalStoryForwardOutcome(params)
       }
     );
     this.stickerPlugin = new StickerPlugin(
@@ -341942,6 +343575,8 @@ var WhatsAppBotRuntime = class {
           this.deferredStoryDownloads += 1;
         },
         isSocketActive: (sock) => !this.runtimeShuttingDown && !this.stoppedByUser && this.activeSocket === sock && this.connectionState === "CONNECTED",
+        getActiveSocket: () => !this.runtimeShuttingDown && !this.stoppedByUser && this.connectionState === "CONNECTED" ? this.activeSocket : null,
+        isRuntimeStoppedOrDisposed: () => this.runtimeShuttingDown || this.stoppedByUser,
         enqueueDeferredResume: (msgId, task) => this.storyQueue.enqueue(({ signal }) => task(signal), false, {
           jobKey: `story-resume:${this.botId}:${msgId}`,
           traceStore: this.incidentTraceStore,
@@ -341956,7 +343591,12 @@ var WhatsAppBotRuntime = class {
           const resolved = this.forwardingRouter.resolveDestination(sock, ctx);
           return resolved.jid;
         },
-        onPriorityStory: (sock, msg, alreadyForwardedMedia) => this.messageMonitor.handlePriorityStory(sock, msg, alreadyForwardedMedia)
+        onPriorityStory: (sock, msg, alreadyForwardedMedia, dispatchContext) => this.messageMonitor.handlePriorityStory(
+          sock,
+          msg,
+          alreadyForwardedMedia,
+          dispatchContext
+        )
       }
     );
     this.commandHandler = new CommandHandler({
@@ -345917,7 +347557,42 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     }
     return { sock, epoch };
   }
+  inspectStoryPayloadReadiness(message) {
+    if (!message) {
+      return { ready: false, reason: "missing_payload" };
+    }
+    const deep = unwrapMessageContainers(message) ?? message;
+    const unwrapped = extractMessageContent(deep) ?? deep;
+    const contentType = unwrapped ? getContentType(unwrapped) : void 0;
+    if (!contentType) {
+      const hasSenderKeyOnly = Boolean(
+        unwrapped?.senderKeyDistributionMessage
+      );
+      return {
+        ready: false,
+        reason: hasSenderKeyOnly ? "sender_key_distribution_pending" : "missing_content_type"
+      };
+    }
+    return { ready: true, reason: "payload_ready" };
+  }
+  rememberPendingDecryptionStory(msgId, traceId, isPriority) {
+    const normId = normalizeStoryMessageId(msgId);
+    if (!normId || normId === "unknown") return;
+    if (!this.pendingDecryptionStories.has(normId) && this.pendingDecryptionStories.size >= 500) {
+      const oldestKey = this.pendingDecryptionStories.keys().next().value;
+      if (oldestKey) this.pendingDecryptionStories.delete(oldestKey);
+    }
+    this.pendingDecryptionStories.set(normId, {
+      traceId,
+      isPriority,
+      createdAtMs: Date.now()
+    });
+  }
   bindSocketEventHandlers(sock, epoch, intent, saveCreds) {
+    if (this.boundSocketEpochs.get(sock) !== void 0) {
+      this.disposeSocketListeners(sock);
+    }
+    this.boundSocketEpochs.set(sock, epoch);
     wrapBaileysSocketMediaTemp(sock, { botId: this.botId });
     this.activeSocket = sock;
     this.credsOwnerEpoch = epoch;
@@ -345992,7 +347667,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
       });
     });
     sock.ev.on("messages.upsert", (upsert) => {
-      if (epoch !== this.socketEpoch) return;
+      if (this.boundSocketEpochs.get(sock) !== epoch || epoch !== this.socketEpoch) return;
       try {
         if (!upsert || upsert.type !== "notify" && upsert.type !== "append") return;
         const rawMessages = Array.isArray(upsert.messages) ? upsert.messages : [];
@@ -346004,18 +347679,77 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         for (const msg of rawMessages) {
           if (!msg || !msg.key) continue;
           if (msg.key.remoteJid === "status@broadcast") {
+            const rawMsgId = msg.key.id ?? "";
+            const normId = rawMsgId ? normalizeStoryMessageId(rawMsgId) : "";
             const prio = isPrioritySender(
               cfg,
               msg.key,
               msg.participant
             );
-            const traceId = createStoryTraceId();
+            const pendingEntry = normId ? this.pendingDecryptionStories.get(normId) : void 0;
+            const traceId = pendingEntry?.traceId || createStoryTraceId();
+            const safeStoryKey = buildSafeStoryKey(
+              this.botId,
+              rawMsgId || "unknown",
+              msg.key.participantAlt || msg.key.remoteJidAlt || msg.key.participant || void 0
+            );
+            const upsertSource = `messages.upsert:${upsert.type}`;
             this.logger.push(
               "INFO",
               "STORY",
-              `[STORY_RECEIVED] Event story diterima (traceId=${traceId}, msgId=${msg.key.id ?? "unknown"}, source=messages.upsert:${upsert.type}, priority=${String(prio.isPriority)}).`
+              formatStoryTraceLog({
+                event: "STORY_EVENT_RECEIVED",
+                detail: "Event story diterima dari listener messages.upsert",
+                traceId,
+                botId: this.botId,
+                storyKey: safeStoryKey,
+                msgId: rawMsgId || "unknown",
+                source: upsertSource,
+                priority: prio.isPriority,
+                state: "RECEIVED",
+                reason: "upsert_event_received",
+                extraTags: ["STORY_RECEIVED"]
+              })
             );
-            statusMsgs.push({ msg, isPriority: prio.isPriority, traceId });
+            const readiness = this.inspectStoryPayloadReadiness(msg.message);
+            if (!readiness.ready) {
+              if (normId) {
+                this.rememberPendingDecryptionStory(normId, traceId, prio.isPriority);
+              }
+              const stubType = msg.messageStubType;
+              this.logger.push(
+                "WARN",
+                "STORY",
+                formatStoryTraceLog({
+                  event: "STORY_DECRYPTION_PENDING",
+                  detail: `Payload story belum terdekripsi (stub=${String(stubType ?? "none")}) \u2014 menunggu messages.update atau upsert berikutnya tanpa mengunci antrean`,
+                  traceId,
+                  botId: this.botId,
+                  storyKey: safeStoryKey,
+                  msgId: rawMsgId || "unknown",
+                  source: upsertSource,
+                  priority: prio.isPriority,
+                  state: "RECEIVED",
+                  reason: readiness.reason,
+                  extraTags: ["STORY_ELIGIBILITY_CHECK"],
+                  extraFields: { eligible: false, stub: String(stubType ?? "none") }
+                })
+              );
+              continue;
+            }
+            let decryptionRecovered = false;
+            if (pendingEntry && normId) {
+              this.pendingDecryptionStories.delete(normId);
+              decryptionRecovered = true;
+            }
+            statusMsgs.push({
+              msg,
+              isPriority: prio.isPriority,
+              traceId,
+              decryptionRecovered,
+              source: upsertSource,
+              safeStoryKey
+            });
           } else {
             nonStatusMsgs.push(msg);
           }
@@ -346023,20 +347757,82 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         statusMsgs.sort((a, b) => Number(b.isPriority) - Number(a.isPriority));
         for (const item of statusMsgs) {
           const itemMsgId = item.msg.key?.id ?? "";
-          if (itemMsgId && this.storyHandler.hasPendingOrHandledStory(itemMsgId)) {
+          const normId = itemMsgId ? normalizeStoryMessageId(itemMsgId) : "";
+          const storyJobKey = normId ? `story:${this.botId}:${normId}` : void 0;
+          const skipCheck = itemMsgId ? this.storyHandler.shouldSkipOrBlockIncomingStory(itemMsgId) : { skip: false };
+          const alreadyInQueue = storyJobKey ? this.storyQueue.hasInFlightJob(storyJobKey) : false;
+          if (skipCheck.skip || alreadyInQueue) {
+            const blockReason = skipCheck.reason || "already_queued_in_story_queue";
             this.logger.push(
               "INFO",
               "STORY",
-              `[STORY_DEDUP_SKIPPED] Story dilewati sebelum masuk antrean (traceId=${item.traceId}, msgId=${itemMsgId}, reason=already_pending_or_handled).`
+              formatStoryTraceLog({
+                event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+                detail: "Story dilewati sebelum masuk antrean karena duplikat/lock aktif",
+                traceId: item.traceId,
+                botId: this.botId,
+                storyKey: item.safeStoryKey,
+                msgId: itemMsgId || "unknown",
+                source: item.source,
+                priority: item.isPriority,
+                state: skipCheck.state ?? "PROCESSING",
+                reason: blockReason,
+                extraTags: ["STORY_DEDUP_SKIPPED"]
+              })
+            );
+            this.logger.push(
+              "INFO",
+              "STORY",
+              formatStoryTraceLog({
+                event: "STORY_QUEUE_REJECTED",
+                detail: "Story ditolak oleh guard pra-antrean",
+                traceId: item.traceId,
+                botId: this.botId,
+                storyKey: item.safeStoryKey,
+                msgId: itemMsgId || "unknown",
+                source: item.source,
+                priority: item.isPriority,
+                state: skipCheck.state ?? "PROCESSING",
+                reason: blockReason
+              })
             );
             continue;
           }
-          const storyJobKey = itemMsgId ? `story:${this.botId}:${itemMsgId}` : void 0;
+          if (item.decryptionRecovered) {
+            this.logger.push(
+              "INFO",
+              "STORY",
+              formatStoryTraceLog({
+                event: "STORY_DECRYPTION_READY",
+                detail: "Story yang sebelumnya tertunda dekripsi kini memiliki payload valid",
+                traceId: item.traceId,
+                botId: this.botId,
+                storyKey: item.safeStoryKey,
+                msgId: itemMsgId || "unknown",
+                source: item.source,
+                priority: item.isPriority,
+                state: "RECEIVED",
+                reason: "upsert_decryption_ready"
+              })
+            );
+          }
           const qPending = this.storyQueue.getPendingCount();
           this.logger.push(
             "INFO",
             "STORY",
-            `[STORY_QUEUE_ADMITTED] Event story diterima & masuk antrean (traceId=${item.traceId}, msgId=${itemMsgId || "unknown"}, source=messages.upsert:${upsert.type}, priority=${String(item.isPriority)}, queuePending=${qPending.priority + qPending.normal}).`
+            formatStoryTraceLog({
+              event: "STORY_QUEUE_ADMITTED",
+              detail: "Event story diterima & masuk antrean pemrosesan",
+              traceId: item.traceId,
+              botId: this.botId,
+              storyKey: item.safeStoryKey,
+              msgId: itemMsgId || "unknown",
+              source: item.source,
+              priority: item.isPriority,
+              state: "RECEIVED",
+              reason: item.isPriority ? "queue_admitted_priority" : "queue_admitted_normal",
+              extraFields: { queuePending: qPending.priority + qPending.normal }
+            })
           );
           void this.storyQueue.enqueue(
             ({ queueDelayMs, signal }) => {
@@ -346046,7 +347842,10 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
               return this.handleIncomingMessage(sock, item.msg, {
                 receivedAtMs,
                 queueDelayMs,
-                traceId: item.traceId
+                traceId: item.traceId,
+                source: item.source,
+                decryptionRecovered: false,
+                isPriorityHint: item.isPriority
               });
             },
             item.isPriority,
@@ -346103,7 +347902,7 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
     });
     this.messageListenerAttached = true;
     sock.ev.on("messages.update", (updates) => {
-      if (epoch !== this.socketEpoch) return;
+      if (this.boundSocketEpochs.get(sock) !== epoch || epoch !== this.socketEpoch) return;
       void Promise.resolve(this.messageMonitor.handleMessagesUpdate(sock, updates)).catch((err2) => {
         const reason = sanitizeLogText(
           err2 instanceof Error ? err2.message : "messages.update handler error"
@@ -346121,22 +347920,115 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
           if (inspectProtocolOrEdit(updatedMessage, item.key) !== null) continue;
           const msgId = item.key.id ?? "";
           if (this.commandHandler.isBotOwnMessageId(msgId)) continue;
-          const traceId = createStoryTraceId();
-          const participantHint = item.update?.participant || item.key.participantAlt || item.key.participant;
+          const normId = msgId ? normalizeStoryMessageId(msgId) : "";
+          const pendingEntry = normId ? this.pendingDecryptionStories.get(normId) : void 0;
+          const traceId = pendingEntry?.traceId || createStoryTraceId();
+          const participantHint = item.update?.participant || item.key.participantAlt || item.key.remoteJidAlt || item.key.participant;
           const prio = isPrioritySender(cfg, item.key, participantHint);
+          const safeStoryKey = buildSafeStoryKey(
+            this.botId,
+            msgId || "unknown",
+            participantHint || void 0
+          );
           this.logger.push(
             "INFO",
             "STORY",
-            `[STORY_RECEIVED] Event story update diterima (traceId=${traceId}, msgId=${msgId || "unknown"}, source=messages.update, priority=${String(prio.isPriority)}).`
+            formatStoryTraceLog({
+              event: "STORY_EVENT_RECEIVED",
+              detail: "Event story update diterima dari listener messages.update",
+              traceId,
+              botId: this.botId,
+              storyKey: safeStoryKey,
+              msgId: msgId || "unknown",
+              source: "messages.update",
+              priority: prio.isPriority,
+              state: "RECEIVED",
+              reason: "update_event_received",
+              extraTags: ["STORY_RECEIVED"]
+            })
           );
-          if (msgId && this.storyHandler.hasPendingOrHandledStory(msgId)) {
+          const readiness = this.inspectStoryPayloadReadiness(updatedMessage);
+          if (!readiness.ready) {
+            if (normId) {
+              this.rememberPendingDecryptionStory(normId, traceId, prio.isPriority);
+            }
             this.logger.push(
-              "INFO",
+              "WARN",
               "STORY",
-              `[STORY_DEDUP_SKIPPED] Story update dilewati sebelum masuk antrean (traceId=${traceId}, msgId=${msgId}, reason=already_pending_or_handled).`
+              formatStoryTraceLog({
+                event: "STORY_DECRYPTION_PENDING",
+                detail: "Payload story update belum terdekripsi \u2014 tetap menunggu event terdekripsi",
+                traceId,
+                botId: this.botId,
+                storyKey: safeStoryKey,
+                msgId: msgId || "unknown",
+                source: "messages.update",
+                priority: prio.isPriority,
+                state: "RECEIVED",
+                reason: readiness.reason
+              })
             );
             continue;
           }
+          if (pendingEntry && normId) {
+            this.pendingDecryptionStories.delete(normId);
+          }
+          const storyJobKey = normId ? `story:${this.botId}:${normId}` : void 0;
+          const skipCheck = msgId ? this.storyHandler.shouldSkipOrBlockIncomingStory(msgId) : { skip: false };
+          const alreadyInQueue = storyJobKey ? this.storyQueue.hasInFlightJob(storyJobKey) : false;
+          if (skipCheck.skip || alreadyInQueue) {
+            const blockReason = skipCheck.reason || "already_queued_in_story_queue";
+            this.logger.push(
+              "INFO",
+              "STORY",
+              formatStoryTraceLog({
+                event: "STORY_FORWARD_DUPLICATE_BLOCKED",
+                detail: "Story update dilewati sebelum masuk antrean karena duplikat/lock aktif",
+                traceId,
+                botId: this.botId,
+                storyKey: safeStoryKey,
+                msgId: msgId || "unknown",
+                source: "messages.update",
+                priority: prio.isPriority,
+                state: skipCheck.state ?? "PROCESSING",
+                reason: blockReason,
+                extraTags: ["STORY_DEDUP_SKIPPED"]
+              })
+            );
+            this.logger.push(
+              "INFO",
+              "STORY",
+              formatStoryTraceLog({
+                event: "STORY_QUEUE_REJECTED",
+                detail: "Story update ditolak oleh guard pra-antrean",
+                traceId,
+                botId: this.botId,
+                storyKey: safeStoryKey,
+                msgId: msgId || "unknown",
+                source: "messages.update",
+                priority: prio.isPriority,
+                state: skipCheck.state ?? "PROCESSING",
+                reason: blockReason
+              })
+            );
+            continue;
+          }
+          this.logger.push(
+            "INFO",
+            "STORY",
+            formatStoryTraceLog({
+              event: "STORY_DECRYPTION_READY",
+              detail: "Payload story update terdekripsi dan siap diproses",
+              traceId,
+              botId: this.botId,
+              storyKey: safeStoryKey,
+              msgId: msgId || "unknown",
+              source: "messages.update",
+              priority: prio.isPriority,
+              state: "RECEIVED",
+              reason: pendingEntry ? "pending_stub_resolved_via_update" : "update_payload_ready"
+            })
+          );
           const reconstructedMsg = {
             key: item.key,
             message: updatedMessage,
@@ -346144,12 +348036,23 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
             pushName: item.update?.pushName,
             participant: item.update?.participant
           };
-          const storyJobKey = msgId ? `story:${this.botId}:${msgId}` : void 0;
           const qPending = this.storyQueue.getPendingCount();
           this.logger.push(
             "INFO",
             "STORY",
-            `[STORY_QUEUE_ADMITTED] Event story diterima & masuk antrean (traceId=${traceId}, msgId=${msgId || "unknown"}, source=messages.update, priority=${String(prio.isPriority)}, queuePending=${qPending.priority + qPending.normal}).`
+            formatStoryTraceLog({
+              event: "STORY_QUEUE_ADMITTED",
+              detail: "Event story update diterima dan masuk antrean pemrosesan",
+              traceId,
+              botId: this.botId,
+              storyKey: safeStoryKey,
+              msgId: msgId || "unknown",
+              source: "messages.update",
+              priority: prio.isPriority,
+              state: "RECEIVED",
+              reason: prio.isPriority ? "queue_admitted_priority" : "queue_admitted_normal",
+              extraFields: { queuePending: qPending.priority + qPending.normal }
+            })
           );
           void this.storyQueue.enqueue(
             ({ queueDelayMs, signal }) => {
@@ -346159,7 +348062,10 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
               return this.handleIncomingMessage(sock, reconstructedMsg, {
                 receivedAtMs,
                 queueDelayMs,
-                traceId
+                traceId,
+                source: "messages.update",
+                decryptionRecovered: false,
+                isPriorityHint: prio.isPriority
               });
             },
             prio.isPriority,
@@ -346570,6 +348476,9 @@ Buat JSON workflow dengan name, description, summary, trigger, conditionLogic (A
         );
       });
       void this.flushPendingWhatsAppQueue().catch(() => void 0);
+      if (this.storyHandler.getDeferredStoriesCount() > 0) {
+        void this.storyHandler.resumeDeferredStories("socket_reconnected", { ignoreBackoff: true }).catch(() => void 0);
+      }
       const spikeAlert = this.opsToolkit.checkDisconnectSpike(Date.now());
       if (spikeAlert) {
         void this.sendOwnerSystemAlert(
@@ -358980,13 +360889,14 @@ async function startCuyaraServer(options) {
     }
     const wsOrigin = typeof request.headers.origin === "string" ? request.headers.origin.trim() : "";
     const wsHost = typeof request.headers.host === "string" ? request.headers.host.trim() : void 0;
+    const forwardedHostRaw = !fromLanServer && (trustProxyRaw === "1" || trustProxyRaw === "true") && typeof request.headers["x-forwarded-host"] === "string" ? request.headers["x-forwarded-host"].split(",")[0]?.trim() : void 0;
     const tunnelHdr = typeof request.headers["x-cuyara-remote-tunnel-internal"] === "string" ? request.headers["x-cuyara-remote-tunnel-internal"].trim() : "";
     const tunnelHdrBuf = Buffer.from(tunnelHdr, "utf8");
     const tunnelSecBuf = Buffer.from(internalRemoteTunnelSecret, "utf8");
     const isVerifiedTunneledWs = Boolean(
       tunnelHdr && isLoopbackIp(request.socket?.remoteAddress) && tunnelHdrBuf.length === tunnelSecBuf.length && import_node_crypto30.default.timingSafeEqual(tunnelHdrBuf, tunnelSecBuf)
     );
-    if (!isVerifiedTunneledWs && wsOrigin && !isOriginAllowed(wsOrigin, wsHost)) {
+    if (!isVerifiedTunneledWs && wsOrigin && !isOriginAllowed(wsOrigin, wsHost) && !(forwardedHostRaw && isOriginAllowed(wsOrigin, forwardedHostRaw))) {
       socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;

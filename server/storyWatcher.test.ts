@@ -428,7 +428,7 @@ test('StoryPriorityQueue preempts queued normal stories, retries transient downl
     assert.equal(stats.priorityForwarded, 1);
 
     const ownerForwards = sentMessages.filter((m) => m.jid === '628111111111@s.whatsapp.net');
-    assert.equal(ownerForwards.length, 2);
+    assert.equal(ownerForwards.length, 1);
 
     const logText = logger.getAll().map((l) => l.message).join('\n');
     assert.match(logText, /percobaan #1 gagal sementara/i);

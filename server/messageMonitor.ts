@@ -31,7 +31,7 @@ import {
   resolveBaileysTargetJid,
   resolveGroupMetadataSafe,
 } from './groupIdentity.ts';
-import { maskPhoneNumber, normalizePhoneDigits, type StructuredBotLogger } from './logger.ts';
+import { maskPhoneNumber, normalizePhoneDigits, sanitizeLogText, type StructuredBotLogger } from './logger.ts';
 import {
   isBaileysMediaPayload,
   withScopedBaileysTempWorkspace,
@@ -639,6 +639,17 @@ export interface MessageMonitorCallbacks {
     hasMedia: boolean;
     deletedAtMs: number;
   }) => void;
+  isStoryDestAlreadyHandledOrLocked?: (
+    msgId: string,
+    destJid: string
+  ) => { blocked: boolean; reason?: string; state?: string };
+  recordStoryForwardOutcome?: (params: {
+    msgId: string;
+    destJid?: string;
+    state: 'SENDING' | 'SENT' | 'RETRYABLE_FAILURE' | 'PERMANENT_FAILURE';
+    reason?: string;
+    ambiguous?: boolean;
+  }) => void;
 }
 
 function sanitizeDisplayCandidate(raw: string | null | undefined): string {
@@ -662,6 +673,7 @@ export class MessageMonitor {
   private readonly handledRevokeIds = new Set<string>();
   private readonly handledEditKeys = new Set<string>();
   private readonly forwardedPriorityIds = new Set<string>();
+  private readonly inFlightPriorityStoryLocks = new Set<string>();
   private persistDirty = false;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private firstDirtyAtMs = 0;
@@ -1775,6 +1787,107 @@ export class MessageMonitor {
     }
   }
 
+  private normalizeMonitorStoryDestJid(destJid: string | null | undefined): string {
+    if (!destJid || typeof destJid !== 'string') return '';
+    const trimmed = destJid.trim();
+    if (!trimmed || !trimmed.includes('@')) return '';
+    try {
+      return jidNormalizedUser(trimmed).toLowerCase();
+    } catch {
+      return trimmed.toLowerCase();
+    }
+  }
+
+  private sanitizeMonitorStoryText(raw: unknown): string {
+    return sanitizeLogText(String(raw ?? 'none'))
+      .replace(/\d{6,}/g, (m) => maskPhoneNumber(m, true))
+      .replace(/[\r\n()]+/g, ' ')
+      .trim()
+      .slice(0, 180) || 'none';
+  }
+
+  private isAmbiguousMonitorSendError(err: unknown): boolean {
+    const rec = (err && typeof err === 'object' ? err : {}) as {
+      code?: unknown;
+      statusCode?: unknown;
+      ambiguous?: unknown;
+      output?: { statusCode?: unknown };
+    };
+    const statusNum = Number(rec.output?.statusCode ?? rec.statusCode ?? NaN);
+    if (statusNum === 400 || statusNum === 401 || statusNum === 403 || statusNum === 404 || statusNum === 410) {
+      return false;
+    }
+    if (rec.ambiguous === true) return true;
+    const codeStr = String(rec.code ?? '').toUpperCase();
+    if (
+      codeStr === 'ETIMEDOUT' ||
+      codeStr === 'ESOCKETTIMEDOUT' ||
+      codeStr === 'ERR_ACK_TIMEOUT' ||
+      codeStr === 'UND_ERR_BODY_TIMEOUT' ||
+      statusNum === 408
+    ) {
+      return true;
+    }
+    const msg = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
+    return (
+      msg.includes('etimedout') ||
+      msg.includes('timed out') ||
+      msg.includes('ack timeout') ||
+      msg.includes('ack_timeout') ||
+      msg.includes('response lost') ||
+      msg.includes('receipt timeout') ||
+      msg.includes('ambiguous') ||
+      msg.includes('socket closed after write') ||
+      msg.includes('stream ended after send')
+    );
+  }
+
+  private isPermanentMonitorSendError(err: unknown): boolean {
+    const rec = (err && typeof err === 'object' ? err : {}) as {
+      statusCode?: unknown;
+      output?: { statusCode?: unknown };
+    };
+    const code = Number(rec.output?.statusCode ?? rec.statusCode ?? NaN);
+    if (code === 400 || code === 401 || code === 403 || code === 404 || code === 410) {
+      return true;
+    }
+    const msg = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
+    return (
+      msg.includes('400') ||
+      msg.includes('401') ||
+      msg.includes('403') ||
+      msg.includes('404') ||
+      msg.includes('forbidden') ||
+      msg.includes('unauthorized') ||
+      msg.includes('not-acceptable') ||
+      msg.includes('not registered') ||
+      msg.includes('invalid jid') ||
+      msg.includes('blocked')
+    );
+  }
+
+  private formatPriorityStoryTrace(params: {
+    event:
+      | 'STORY_FORWARD_LOCK_ACQUIRED'
+      | 'STORY_FORWARD_DUPLICATE_BLOCKED'
+      | 'STORY_FORWARD_STARTED'
+      | 'STORY_FORWARD_SUCCESS'
+      | 'STORY_FORWARD_FAILED'
+      | 'STORY_FORWARD_AMBIGUOUS';
+    detail: string;
+    traceId: string;
+    storyKey: string;
+    msgId: string;
+    source: string;
+    state: string;
+    reason: string;
+  }): string {
+    const rawBot = String(this.callbacks.botId || 'default').trim() || 'default';
+    const safeBot = rawBot.replace(/\d{6,}/g, (m) => maskPhoneNumber(m, true)).replace(/[^a-zA-Z0-9_.*-]/g, '_').slice(0, 48) || 'default';
+    const safeMsgId = String(params.msgId || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96) || 'unknown';
+    return `[${params.event}] ${this.sanitizeMonitorStoryText(params.detail)} (traceId=${params.traceId}, botId=${safeBot}, storyKey=${this.sanitizeMonitorStoryText(params.storyKey)}, msgId=${safeMsgId}, source=${this.sanitizeMonitorStoryText(params.source).replace(/\s+/g, '_')}, priority=true, priorityClass=priority, state=${params.state}, reason=${this.sanitizeMonitorStoryText(params.reason)}).`;
+  }
+
   async handlePriorityStory(
     sock: WASocket,
     msg: WAMessage,
@@ -1786,8 +1899,26 @@ export class MessageMonitor {
       mimeType?: string;
       gifPlayback?: boolean;
       ptt?: boolean;
-    } | null
-  ): Promise<void> {
+      forwardedDestJids?: string[];
+      traceId?: string;
+      canonicalStoryKey?: string;
+      safeStoryKey?: string;
+      outcomeState?: string;
+      ambiguous?: boolean;
+      downloadMediaEnabled?: boolean;
+    } | null,
+    dispatchContext?: {
+      traceId?: string;
+      botId?: string;
+      canonicalStoryKey?: string;
+      safeStoryKey?: string;
+      source?: string;
+      downloadMediaEnabled?: boolean;
+      forwardedDestJids?: string[];
+      outcomeState?: string;
+      ambiguous?: boolean;
+    }
+  ): Promise<{ duplicateBlockedSameDest?: boolean; forwarded?: boolean }> {
     const config = this.configManager.get();
     const { isPriority, matchedDigits, resolvedPnJids } = await resolvePrioritySender(
       config,
@@ -1795,16 +1926,26 @@ export class MessageMonitor {
       sock,
       (msg as { participant?: string }).participant
     );
-    if (!isPriority) return;
+    if (!isPriority) return { duplicateBlockedSameDest: false, forwarded: false };
 
     const prioFlags = this.callbacks.getPriorityFlags?.(matchedDigits);
     if (prioFlags && (!prioFlags.enabled || !prioFlags.forwardStory)) {
-      return;
+      return { duplicateBlockedSameDest: false, forwarded: false };
     }
 
     const msgId = msg.key.id || `prio_story_${Date.now()}`;
-    const dedupKey = `story:${msgId}`;
-    if (this.forwardedPriorityIds.has(dedupKey)) return;
+    const botId = this.callbacks.botId || dispatchContext?.botId || 'default';
+    const traceId =
+      dispatchContext?.traceId ||
+      alreadyForwardedMedia?.traceId ||
+      `st_${msgId.replace(/[^a-zA-Z0-9_-]/g, '').slice(-8) || 'prio'}`;
+    const safeBot = botId.replace(/\d{6,}/g, (m) => maskPhoneNumber(m, true)).replace(/[^a-zA-Z0-9_.*-]/g, '_');
+    const safeMsgId = msgId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96);
+    const storyKey =
+      dispatchContext?.safeStoryKey ||
+      alreadyForwardedMedia?.safeStoryKey ||
+      `stkey:${safeBot}:${safeMsgId}`;
+    const source = dispatchContext?.source || 'priority_monitor';
 
     const destJid = this.callbacks.resolveDestination
       ? this.callbacks.resolveDestination(sock, {
@@ -1814,55 +1955,209 @@ export class MessageMonitor {
           fallbackCategory: 'PRIORITY',
         })
       : resolveForwardDestinationJid(sock, config);
-    if (!destJid) return;
+    if (!destJid) {
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    }
 
-    const crossBotKey = `prio:${destJid}:story:${msgId}`;
-    if (this.isCrossBotDeduped(crossBotKey)) return;
-
-    this.addBoundedSetEntry(this.forwardedPriorityIds, dedupKey, 2000);
-    this.markCrossBotDeduped(crossBotKey);
-
-    const { senderName, senderDigits } = await this.resolveSenderDisplayAsync(
-      sock,
-      msg,
-      resolvedPnJids
+    const normDest = this.normalizeMonitorStoryDestJid(destJid);
+    const downloaderForwardedDests = Array.from(
+      new Set([
+        ...(alreadyForwardedMedia?.forwardedDestJids ?? []),
+        ...(dispatchContext?.forwardedDestJids ?? []),
+      ])
     );
-    const numberLabel = this.formatNumberForForward(matchedDigits || senderDigits);
-    const timeLabel = formatReadableTime(extractEventTimestampMs(msg.messageTimestamp));
-    const summary = extractMessageSummary(msg.message);
-
-    const resolvedMediaKind =
-      alreadyForwardedMedia?.kind ??
-      (summary.mediaKind === 'IMAGE' ||
-      summary.mediaKind === 'VIDEO' ||
-      summary.mediaKind === 'AUDIO'
-        ? summary.mediaKind
-        : null);
-    const storyTypeLabel =
-      resolvedMediaKind === 'IMAGE'
-        ? 'FOTO'
-        : resolvedMediaKind === 'VIDEO'
-        ? 'VIDEO'
-        : resolvedMediaKind === 'AUDIO'
-        ? 'SOUND'
-        : 'TEKS';
-
-    const caption = this.formatPriorityForwardText({
-      displayName: senderName,
-      chatLabel: 'Story WA',
-      timestampLabel: timeLabel,
-      numberLabel,
-      activityTag: `Story ${storyTypeLabel}${
-        alreadyForwardedMedia?.fileName ? ` · ${alreadyForwardedMedia.fileName}` : ''
-      }`,
-      bodyText: summary.text || alreadyForwardedMedia?.caption,
+    const alreadyForwardedSameDest = downloaderForwardedDests.some((d) => {
+      if (!d) return false;
+      const nd = this.normalizeMonitorStoryDestJid(d);
+      return (normDest && nd === normDest) || areJidsSameUser(d, destJid);
     });
+    if (alreadyForwardedSameDest) {
+      this.logger.push(
+        'INFO',
+        'PRIORITY',
+        this.formatPriorityStoryTrace({
+          event: 'STORY_FORWARD_DUPLICATE_BLOCKED',
+          detail: 'Story prioritas sudah diteruskan oleh story-downloader ke tujuan yang sama — pengiriman kedua diblokir',
+          traceId,
+          storyKey,
+          msgId,
+          source: 'priority_monitor',
+          state: 'SENT',
+          reason: 'already_forwarded_same_destination',
+        })
+      );
+      return { duplicateBlockedSameDest: true, forwarded: false };
+    }
+
+    if (dispatchContext?.ambiguous || alreadyForwardedMedia?.ambiguous) {
+      this.logger.push(
+        'WARN',
+        'PRIORITY',
+        this.formatPriorityStoryTrace({
+          event: 'STORY_FORWARD_DUPLICATE_BLOCKED',
+          detail: 'Pengiriman monitor prioritas diblokir karena status pengiriman sebelumnya ambigu',
+          traceId,
+          storyKey,
+          msgId,
+          source: 'priority_monitor',
+          state: dispatchContext?.outcomeState || alreadyForwardedMedia?.outcomeState || 'RETRYABLE_FAILURE',
+          reason: 'ambiguous_previous_send_no_blind_retry',
+        })
+      );
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    }
+
+    const lockKey = `${botId}:${safeMsgId}:${normDest || destJid}`;
+    if (this.inFlightPriorityStoryLocks.has(lockKey)) {
+      this.logger.push(
+        'INFO',
+        'PRIORITY',
+        this.formatPriorityStoryTrace({
+          event: 'STORY_FORWARD_DUPLICATE_BLOCKED',
+          detail: 'Lock monitor story prioritas sedang dipegang worker lain',
+          traceId,
+          storyKey,
+          msgId,
+          source: 'priority_monitor',
+          state: 'SENDING',
+          reason: 'active_priority_forward_lock_held',
+        })
+      );
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    }
+
+    const dedupKey = `story:${safeMsgId}`;
+    const destDedupKey = `story:${normDest || destJid}:${safeMsgId}`;
+    const crossBotKey = `prio:${normDest || destJid}:story:${safeMsgId}`;
+    const crossBotLegacyKey = `prio:${destJid}:story:${safeMsgId}`;
+    const crossStoryKey = `story:${destJid}:${safeMsgId}`;
+    if (
+      this.forwardedPriorityIds.has(dedupKey) ||
+      this.forwardedPriorityIds.has(destDedupKey) ||
+      this.isCrossBotDeduped(crossBotKey) ||
+      this.isCrossBotDeduped(crossBotLegacyKey) ||
+      this.isCrossBotDeduped(crossStoryKey)
+    ) {
+      this.logger.push(
+        'INFO',
+        'PRIORITY',
+        this.formatPriorityStoryTrace({
+          event: 'STORY_FORWARD_DUPLICATE_BLOCKED',
+          detail: 'Story prioritas sudah pernah diteruskan ke tujuan yang sama (dedup cache)',
+          traceId,
+          storyKey,
+          msgId,
+          source: 'priority_monitor',
+          state: 'SENT',
+          reason: 'priority_dedup_cache_hit',
+        })
+      );
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    }
+
+    const externalCheck = this.callbacks.isStoryDestAlreadyHandledOrLocked?.(msgId, destJid);
+    if (externalCheck?.blocked) {
+      this.logger.push(
+        'INFO',
+        'PRIORITY',
+        this.formatPriorityStoryTrace({
+          event: 'STORY_FORWARD_DUPLICATE_BLOCKED',
+          detail: 'Story prioritas diblokir lifecycle ledger per-bot',
+          traceId,
+          storyKey,
+          msgId,
+          source: 'priority_monitor',
+          state: externalCheck.state || 'SENT',
+          reason: externalCheck.reason || 'lifecycle_blocked',
+        })
+      );
+      return {
+        duplicateBlockedSameDest: externalCheck.state === 'SENT',
+        forwarded: false,
+      };
+    }
+
+    this.inFlightPriorityStoryLocks.add(lockKey);
+    this.logger.push(
+      'INFO',
+      'PRIORITY',
+      this.formatPriorityStoryTrace({
+        event: 'STORY_FORWARD_LOCK_ACQUIRED',
+        detail: 'Lock atomik forwarding story prioritas diperoleh',
+        traceId,
+        storyKey,
+        msgId,
+        source: 'priority_monitor',
+        state: 'SENDING',
+        reason: 'atomic_priority_lock_acquired',
+      })
+    );
 
     try {
+      const { senderName, senderDigits } = await this.resolveSenderDisplayAsync(
+        sock,
+        msg,
+        resolvedPnJids
+      );
+      const safeSenderName = senderName.replace(/\d{6,}/g, '[redacted]');
+      const numberLabel = this.formatNumberForForward(matchedDigits || senderDigits);
+      const timeLabel = formatReadableTime(extractEventTimestampMs(msg.messageTimestamp));
+      const summary = extractMessageSummary(msg.message);
+
+      const resolvedMediaKind =
+        alreadyForwardedMedia?.kind ??
+        (summary.mediaKind === 'IMAGE' ||
+        summary.mediaKind === 'VIDEO' ||
+        summary.mediaKind === 'AUDIO'
+          ? summary.mediaKind
+          : null);
+      const storyTypeLabel =
+        resolvedMediaKind === 'IMAGE'
+          ? 'FOTO'
+          : resolvedMediaKind === 'VIDEO'
+          ? 'VIDEO'
+          : resolvedMediaKind === 'AUDIO'
+          ? 'SOUND'
+          : 'TEKS';
+
+      const caption = this.formatPriorityForwardText({
+        displayName: senderName,
+        chatLabel: 'Story WA',
+        timestampLabel: timeLabel,
+        numberLabel,
+        activityTag: `Story ${storyTypeLabel}${
+          alreadyForwardedMedia?.fileName ? ` · ${alreadyForwardedMedia.fileName}` : ''
+        }`,
+        bodyText: summary.text || alreadyForwardedMedia?.caption,
+      });
+
+      this.callbacks.recordStoryForwardOutcome?.({
+        msgId,
+        destJid,
+        state: 'SENDING',
+        reason: 'priority_monitor_sending',
+      });
+      this.logger.push(
+        'INFO',
+        'PRIORITY',
+        this.formatPriorityStoryTrace({
+          event: 'STORY_FORWARD_STARTED',
+          detail: `Memulai forwarding story prioritas tipe=${storyTypeLabel}`,
+          traceId,
+          storyKey,
+          msgId,
+          source,
+          state: 'SENDING',
+          reason: 'dispatching_priority_story',
+        })
+      );
+
       let forwardedMedia = false;
       if (resolvedMediaKind) {
         const buf =
-          alreadyForwardedMedia?.buffer && Buffer.isBuffer(alreadyForwardedMedia.buffer) && alreadyForwardedMedia.buffer.length > 0
+          alreadyForwardedMedia?.buffer &&
+          Buffer.isBuffer(alreadyForwardedMedia.buffer) &&
+          alreadyForwardedMedia.buffer.length > 0
             ? alreadyForwardedMedia.buffer
             : await this.downloadBufferedMedia(sock, msg);
         if (buf) {
@@ -1902,7 +2197,7 @@ export class MessageMonitor {
           this.logger.push(
             'WARN',
             'PRIORITY',
-            `Media story prioritas (${storyTypeLabel}) dari "${senderName.replace(/\d{6,}/g, '[redacted]')}" gagal diunduh/kedaluwarsa; meneruskan ringkasan teks.`
+            `Media story prioritas (${storyTypeLabel}) dari "${safeSenderName}" gagal diunduh/kedaluwarsa; meneruskan ringkasan teks.`
           );
           await this.forwardPayload(sock, destJid, {
             text: `${caption}\n\n[Catatan: Media story tidak dapat diunduh atau sudah kedaluwarsa dari server WhatsApp.]`,
@@ -1912,22 +2207,86 @@ export class MessageMonitor {
         await this.forwardPayload(sock, destJid, { text: caption });
       }
 
+      this.addBoundedSetEntry(this.forwardedPriorityIds, dedupKey, 2000);
+      this.addBoundedSetEntry(this.forwardedPriorityIds, destDedupKey, 2000);
+      this.markCrossBotDeduped(crossBotKey);
+      this.markCrossBotDeduped(crossStoryKey);
+      this.callbacks.recordStoryForwardOutcome?.({
+        msgId,
+        destJid,
+        state: 'SENT',
+        reason: 'priority_monitor_sent',
+      });
+
       this.callbacks.patchStats((prev) => ({
         ...prev,
         priorityForwarded: (prev.priorityForwarded ?? 0) + 1,
       }));
       this.logger.push(
+        'INFO',
+        'PRIORITY',
+        this.formatPriorityStoryTrace({
+          event: 'STORY_FORWARD_SUCCESS',
+          detail: `Story prioritas tipe=${storyTypeLabel} diteruskan media=${String(forwardedMedia)}`,
+          traceId,
+          storyKey,
+          msgId,
+          source,
+          state: 'SENT',
+          reason: 'priority_story_sent',
+        })
+      );
+      this.logger.push(
         'SUCCESS',
         'PRIORITY',
-        `Story ${storyTypeLabel} dari kontak prioritas "${senderName.replace(/\d{6,}/g, '[redacted]')}" diteruskan ke tujuan aktif (media=${String(forwardedMedia)}).`
+        `Story ${storyTypeLabel} dari kontak prioritas "${safeSenderName}" diteruskan ke tujuan aktif (media=${String(forwardedMedia)}).`
       );
+      return { duplicateBlockedSameDest: false, forwarded: true };
     } catch (err) {
-      const reason = err instanceof Error ? err.message : 'Unknown error';
+      const reason = sanitizeLogText(err instanceof Error ? err.message : 'Unknown error');
+      const ambiguous = this.isAmbiguousMonitorSendError(err);
+      const permanent = this.isPermanentMonitorSendError(err);
+      const nextState = permanent ? 'PERMANENT_FAILURE' : 'RETRYABLE_FAILURE';
+      this.callbacks.recordStoryForwardOutcome?.({
+        msgId,
+        destJid,
+        state: nextState,
+        reason: ambiguous ? 'priority_monitor_ambiguous' : reason,
+        ambiguous,
+      });
+      if (ambiguous) {
+        this.logger.push(
+          'WARN',
+          'PRIORITY',
+          this.formatPriorityStoryTrace({
+            event: 'STORY_FORWARD_AMBIGUOUS',
+            detail: 'Pengiriman story prioritas berakhir ambigu tanpa konfirmasi ACK — retry otomatis diblokir',
+            traceId,
+            storyKey,
+            msgId,
+            source,
+            state: nextState,
+            reason: 'ambiguous_send_error',
+          })
+        );
+      }
       this.logger.push(
         'ERROR',
         'PRIORITY',
-        `Gagal meneruskan story kontak prioritas "${senderName.replace(/\d{6,}/g, '[redacted]')}": ${reason}`
+        this.formatPriorityStoryTrace({
+          event: 'STORY_FORWARD_FAILED',
+          detail: `Gagal meneruskan story kontak prioritas "${this.sanitizeMonitorStoryText(msg.pushName)}"`,
+          traceId,
+          storyKey,
+          msgId,
+          source,
+          state: nextState,
+          reason,
+        })
       );
+      return { duplicateBlockedSameDest: false, forwarded: false };
+    } finally {
+      this.inFlightPriorityStoryLocks.delete(lockKey);
     }
   }
 }

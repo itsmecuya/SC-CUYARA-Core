@@ -511,8 +511,8 @@ test('R2-4. Download & forward retries recover without duplicate audio captions 
       onSendMessage: async (_jid, payload) => {
         sendAttempt += 1;
         if (failMode === 'TRANSIENT_AUDIO_SEND' && payload.audio && sendAttempt === 2) {
-          const err = new Error('ETIMEDOUT sending story audio') as Error & { code?: string };
-          err.code = 'ETIMEDOUT';
+          const err = new Error('ECONNRESET transient audio stream hiccup') as Error & { code?: string };
+          err.code = 'ECONNRESET';
           throw err;
         }
         if (failMode === 'EXHAUST_FWD') {
