@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildAuthenticatedMediaUrl,
   getApiUrl,
   getAuthHeaders,
   getBackendBaseUrl,
   getLocalEmbeddedUnavailableError,
   getLocalRuntimeStatus,
+  getRemoteBasePathPrefix,
   getWsUrl,
   isLocalEmbeddedAndroidMode,
   isLocalEmbeddedRuntimeReady,
+  isRemoteBrowserClient,
+  isRemoteRelayUrlPath,
   setBackendBaseUrl,
+  setRemoteToken,
 } from './apiBase';
 
 function withMockWindow(
@@ -120,3 +125,43 @@ test('browser preview mode without Android system bridge stays ready using same-
     assert.equal(getWsUrl('/ws/bot?botId=default'), 'ws://localhost:3000/ws/bot?botId=default');
   });
 });
+
+test('Regression: remote browser on Vercel /remote/{hostId}/ routes HTTP, media & WSS through Vercel proxy and never workers.dev', () => {
+  withMockWindow(null, 'https://itsmecuya.vercel.app/remote/hp-pixel-01/', () => {
+    try {
+      setRemoteToken('cyr_remote_test_token_123456');
+      assert.equal(isRemoteRelayUrlPath(), true);
+      assert.equal(isRemoteBrowserClient(), true);
+      assert.equal(getRemoteBasePathPrefix(), '/remote/hp-pixel-01');
+      assert.equal(getBackendBaseUrl(), '');
+
+      const apiUrl = getApiUrl('/api/remote/pairings/claim');
+      assert.equal(apiUrl, '/remote/hp-pixel-01/api/remote/pairings/claim');
+      assert.equal(apiUrl.includes('workers.dev'), false);
+
+      const mediaUrl = buildAuthenticatedMediaUrl('/api/bot/media/item-1', { botId: 'default' });
+      assert.ok(mediaUrl.startsWith('/remote/hp-pixel-01/api/bot/media/item-1?'));
+      assert.equal(mediaUrl.includes('workers.dev'), false);
+
+      const wsUrl = getWsUrl('/ws/bot?botId=default');
+      assert.equal(
+        wsUrl,
+        'wss://itsmecuya.vercel.app/remote/hp-pixel-01/ws/bot?botId=default&rt=cyr_remote_test_token_123456'
+      );
+      assert.equal(wsUrl.includes('workers.dev'), false);
+
+      const headers = getAuthHeaders();
+      assert.equal(headers['x-cuyara-remote-token'], 'cyr_remote_test_token_123456');
+      assert.equal(headers['x-cuyara-remote-transport'], 'REMOTE_TUNNEL');
+
+      assert.throws(
+        () => setBackendBaseUrl('https://cuyara-remote-relay.kontakcuya.workers.dev'),
+        /workers\.dev/
+      );
+      assert.equal(getBackendBaseUrl(), '');
+    } finally {
+      setRemoteToken(null);
+    }
+  });
+});
+

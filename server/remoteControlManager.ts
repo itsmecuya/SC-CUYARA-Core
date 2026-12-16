@@ -27,6 +27,7 @@ const MAX_DEVICE_TTL_HOURS = 24 * 30; // 30 days
 const MAX_DEVICES = 40;
 const MAX_PAIRINGS = 30;
 const MAX_AUDIT_LOGS = 120;
+export const CANONICAL_REMOTE_PROXY_ORIGIN = 'https://itsmecuya.vercel.app';
 
 interface StoredRemoteRelayConfig {
   mode: RemoteTransportMode;
@@ -185,6 +186,73 @@ function isMetadataOrMulticastIp(rawHost: string): boolean {
   return false;
 }
 
+export function isWorkersDevHostname(rawHostname: string): boolean {
+  const host = String(rawHostname ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\.+|\.+$/g, '')
+    .replace(/^\[|\]$/g, '');
+  return host === 'workers.dev' || host.endsWith('.workers.dev');
+}
+
+export function isWorkersDevUrl(rawUrl: string | null | undefined): boolean {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return isWorkersDevHostname(parsed.hostname);
+  } catch {
+    return /(?:^|[/.])workers\.dev(?:[:/?#]|$)/i.test(trimmed);
+  }
+}
+
+export function isLoopbackOrPrivateHostname(rawHostname: string): boolean {
+  const host = String(rawHostname ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  );
+}
+
+export function sanitizeRemoteTextForBrowser(rawText: string | null | undefined): string | null {
+  if (!rawText) return null;
+  const cleaned = sanitizeLogText(rawText)
+    .replace(/(?:https?|wss?):\/\/[^\s"'<>]*workers\.dev[^\s"'<>]*/gi, '[REMOTE_RELAY_ENDPOINT]')
+    .replace(/\b(?:[a-z0-9-]+\.)*workers\.dev\b/gi, '[REMOTE_RELAY_ENDPOINT]');
+  return cleaned.slice(0, 240);
+}
+
+export function normalizePublicProxyBaseOrigin(rawOrigin: string | null | undefined): string | null {
+  const trimmed = String(rawOrigin ?? '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (isWorkersDevHostname(parsed.hostname)) return null;
+    const basePath =
+      parsed.pathname === '/'
+        ? ''
+        : parsed.pathname.replace(/\/remote\/[^/]+\/?$/i, '').replace(/\/+$/, '');
+    return `${parsed.protocol}//${parsed.host}${basePath}`;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveCanonicalRemoteProxyOrigin(): string {
+  const envOrigin = normalizePublicProxyBaseOrigin(process.env.CUYARA_REMOTE_PUBLIC_ORIGIN);
+  return envOrigin || CANONICAL_REMOTE_PROXY_ORIGIN;
+}
+
 export function validateRemoteRelayOrOriginUrl(
   rawUrl: string,
   options?: ValidateRemoteUrlOptions
@@ -315,7 +383,10 @@ export class RemoteControlManager {
           mode: normalizeRemoteMode(cfg.mode),
           enabled: Boolean(cfg.enabled),
           relayUrl: typeof cfg.relayUrl === 'string' ? cfg.relayUrl.trim() : '',
-          publicOriginUrl: typeof cfg.publicOriginUrl === 'string' ? cfg.publicOriginUrl.trim() : '',
+          publicOriginUrl:
+            typeof cfg.publicOriginUrl === 'string' && !isWorkersDevUrl(cfg.publicOriginUrl)
+              ? cfg.publicOriginUrl.trim()
+              : '',
           hostId:
             typeof cfg.hostId === 'string' && /^[a-z0-9-]{4,48}$/i.test(cfg.hostId.trim())
               ? cfg.hostId.trim().toLowerCase()
@@ -419,22 +490,60 @@ export class RemoteControlManager {
 
   buildRemoteDashboardBaseUrl(): string | null {
     const cfg = this.state.config;
-    if (!cfg.enabled) return null;
+    if (!cfg.enabled || cfg.mode === 'DISABLED') return null;
     if (cfg.mode === 'DIRECT_ORIGIN') {
-      return cfg.publicOriginUrl ? `${cfg.publicOriginUrl.replace(/\/+$/, '')}/` : null;
+      if (!cfg.publicOriginUrl || isWorkersDevUrl(cfg.publicOriginUrl)) return null;
+      return `${cfg.publicOriginUrl.replace(/\/+$/, '')}/`;
     }
     if (cfg.mode === 'RELAY_TUNNEL' && cfg.relayUrl) {
-      try {
-        const u = new URL(cfg.relayUrl);
-        const httpProto =
-          u.protocol === 'wss:' ? 'https:' : u.protocol === 'ws:' ? 'http:' : u.protocol;
-        const basePath = u.pathname === '/' ? '' : u.pathname.replace(/\/ws\/relay-host\/?$/, '').replace(/\/+$/, '');
-        return `${httpProto}//${u.host}${basePath}/remote/${encodeURIComponent(cfg.hostId)}/`;
-      } catch {
-        return null;
+      const explicitProxyBase = normalizePublicProxyBaseOrigin(cfg.publicOriginUrl);
+      if (explicitProxyBase) {
+        return `${explicitProxyBase}/remote/${encodeURIComponent(cfg.hostId)}/`;
       }
+      const envProxyBase = normalizePublicProxyBaseOrigin(process.env.CUYARA_REMOTE_PUBLIC_ORIGIN);
+      if (envProxyBase) {
+        return `${envProxyBase}/remote/${encodeURIComponent(cfg.hostId)}/`;
+      }
+      try {
+        const relayParsed = new URL(cfg.relayUrl);
+        if (isLoopbackOrPrivateHostname(relayParsed.hostname)) {
+          const httpProto =
+            relayParsed.protocol === 'wss:'
+              ? 'https:'
+              : relayParsed.protocol === 'ws:'
+                ? 'http:'
+                : relayParsed.protocol;
+          const basePath =
+            relayParsed.pathname === '/'
+              ? ''
+              : relayParsed.pathname.replace(/\/ws\/relay-host\/?$/, '').replace(/\/+$/, '');
+          return `${httpProto}//${relayParsed.host}${basePath}/remote/${encodeURIComponent(cfg.hostId)}/`;
+        }
+      } catch {
+        // Fall through to canonical Vercel proxy origin
+      }
+      return `${CANONICAL_REMOTE_PROXY_ORIGIN}/remote/${encodeURIComponent(cfg.hostId)}/`;
     }
     return null;
+  }
+
+  getAllowedPublicProxyOrigins(): Set<string> {
+    const origins = new Set<string>();
+    const canonical = resolveCanonicalRemoteProxyOrigin();
+    try {
+      origins.add(new URL(canonical).origin);
+    } catch {
+      origins.add(CANONICAL_REMOTE_PROXY_ORIGIN);
+    }
+    const cfgOrigin = this.state.config.publicOriginUrl;
+    if (cfgOrigin && !isWorkersDevUrl(cfgOrigin)) {
+      try {
+        origins.add(new URL(cfgOrigin).origin);
+      } catch {
+        // Ignore malformed optional origin
+      }
+    }
+    return origins;
   }
 
   getInternalRelayConfig(): {
@@ -450,14 +559,17 @@ export class RemoteControlManager {
     return { ...this.state.config };
   }
 
-  getPublicRelayConfig(): RemoteRelayConfigPublic {
+  getPublicRelayConfig(options?: { redactRelayUrl?: boolean }): RemoteRelayConfigPublic {
     const cfg = this.state.config;
     const sec = cfg.relaySecret || '';
+    const redact = Boolean(options?.redactRelayUrl);
+    const safeOrigin =
+      cfg.publicOriginUrl && !isWorkersDevUrl(cfg.publicOriginUrl) ? cfg.publicOriginUrl : '';
     return {
       mode: cfg.mode,
       enabled: cfg.enabled,
-      relayUrl: cfg.relayUrl,
-      publicOriginUrl: cfg.publicOriginUrl,
+      relayUrl: redact ? '' : cfg.relayUrl,
+      publicOriginUrl: safeOrigin,
       hostId: cfg.hostId,
       hostLabel: cfg.hostLabel,
       hasRelaySecret: sec.length >= 16,
@@ -511,11 +623,26 @@ export class RemoteControlManager {
       const parsed = validateRemoteRelayOrOriginUrl(nextOriginUrl, {
         allowLocalNetwork: input.allowLocalRelay,
       });
+      if (isWorkersDevHostname(parsed.hostname)) {
+        throw new Error(
+          'Public Origin URL untuk browser tidak boleh menggunakan domain workers.dev.'
+        );
+      }
       nextOriginUrl = parsed.toString().replace(/\/+$/, '');
     } else if (nextOriginUrl) {
-      validateRemoteRelayOrOriginUrl(nextOriginUrl, {
+      const parsed = validateRemoteRelayOrOriginUrl(nextOriginUrl, {
         allowLocalNetwork: input.allowLocalRelay,
       });
+      if (isWorkersDevHostname(parsed.hostname)) {
+        throw new Error(
+          'Public Proxy Origin untuk browser tidak boleh mengarah ke domain workers.dev. Gunakan https://itsmecuya.vercel.app atau kosongkan untuk memakai proxy Vercel bawaan.'
+        );
+      }
+      const cleanBasePath =
+        parsed.pathname === '/'
+          ? ''
+          : parsed.pathname.replace(/\/remote\/[^/]+\/?$/i, '').replace(/\/+$/, '');
+      nextOriginUrl = `${parsed.protocol}//${parsed.host}${cleanBasePath}`;
     }
 
     let nextHostId = cur.hostId;
@@ -569,9 +696,16 @@ export class RemoteControlManager {
     this.tunnelStatus.remoteDashboardUrl = this.buildRemoteDashboardBaseUrl();
   }
 
-  getTunnelStatus(): RemoteTunnelStatusInfo {
+  getTunnelStatus(options?: { redactRelayUrl?: boolean }): RemoteTunnelStatusInfo {
     this.syncTunnelConfigSnapshot();
-    return { ...this.tunnelStatus };
+    const redact = Boolean(options?.redactRelayUrl);
+    return {
+      ...this.tunnelStatus,
+      relayUrl: redact ? '' : this.tunnelStatus.relayUrl,
+      lastError: redact
+        ? sanitizeRemoteTextForBrowser(this.tunnelStatus.lastError)
+        : this.tunnelStatus.lastError,
+    };
   }
 
   private toPublicDevice(dev: StoredTrustedRemoteDevice): TrustedRemoteDeviceInfo {
@@ -1039,16 +1173,26 @@ export class RemoteControlManager {
   getStatusSnapshot(options?: {
     ownerLockConfigured?: boolean;
     maskPairingCodes?: boolean;
+    redactRelayUrl?: boolean;
   }): RemoteControlStatusSnapshot {
     const devices = this.listDevices();
+    const redact = Boolean(options?.redactRelayUrl);
+    const auditLogs = this.listAuditLogs(60).map((entry) =>
+      redact
+        ? {
+            ...entry,
+            detail: sanitizeRemoteTextForBrowser(entry.detail) ?? entry.detail,
+          }
+        : entry
+    );
     return {
-      config: this.getPublicRelayConfig(),
-      tunnel: this.getTunnelStatus(),
+      config: this.getPublicRelayConfig({ redactRelayUrl: redact }),
+      tunnel: this.getTunnelStatus({ redactRelayUrl: redact }),
       activeDeviceCount: devices.filter((d) => d.active).length,
       onlineDeviceCount: devices.filter((d) => d.online).length,
       devices,
       pairings: this.listPairings(Boolean(options?.maskPairingCodes)),
-      auditLogs: this.listAuditLogs(60),
+      auditLogs,
       ownerLockConfigured: Boolean(options?.ownerLockConfigured),
       keystoreAvailable: this.cryptoBox.isAvailable(),
     };

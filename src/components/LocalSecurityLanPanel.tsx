@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  CANONICAL_REMOTE_PROXY_ORIGIN,
   clearOwnerSecurityTokens,
+  isRemoteBrowserClient,
   setOwnerReauthToken,
   setOwnerToken,
   type LanDashboardStatusPayload,
@@ -401,10 +403,11 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
     setErrorMsg(null);
     setNoticeMsg(null);
     try {
+      const isRemoteClient = isRemoteBrowserClient();
       const res = await controlApiClient.updateRemoteRelayConfig({
         mode: remoteMode,
         enabled: remoteEnabled,
-        relayUrl: relayUrl.trim(),
+        relayUrl: isRemoteClient && !relayUrl.trim() ? undefined : relayUrl.trim(),
         publicOriginUrl: publicOriginUrl.trim(),
         hostId: hostIdInput.trim(),
         hostLabel: hostLabelInput.trim() || 'CUYARA Host',
@@ -1243,9 +1246,13 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                       Host: <strong className="text-[#F1F5F9]">{remoteStatus.config.hostLabel}</strong>{' '}
                       (<code className="font-mono text-[#22D3EE]">{remoteStatus.config.hostId}</code>)
                     </span>
-                    {remoteStatus.tunnel.relayUrl && (
+                    {!isRemoteBrowserClient() && remoteStatus.tunnel.relayUrl ? (
                       <span className="truncate max-w-full font-mono text-[10px] text-[#94A3B8]">
-                        Relay: {remoteStatus.tunnel.relayUrl}
+                        Tunnel Host: {remoteStatus.tunnel.relayUrl}
+                      </span>
+                    ) : (
+                      <span className="truncate max-w-full font-mono text-[10px] text-[#94A3B8]">
+                        Proxy Browser: {remoteStatus.config.publicOriginUrl || CANONICAL_REMOTE_PROXY_ORIGIN}
                       </span>
                     )}
                   </div>
@@ -1302,7 +1309,9 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                 {remoteStatus.tunnel.remoteDashboardUrl && (
                   <div className="rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 p-3 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#34D399]">URL Dashboard Remote</span>
+                      <span className="font-semibold text-[#34D399]">
+                        URL Dashboard Remote (Browser via Proxy Vercel)
+                      </span>
                       <button
                         type="button"
                         onClick={() =>
@@ -1375,15 +1384,33 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
 
                   {remoteMode === 'RELAY_TUNNEL' && (
                     <>
+                      {isRemoteBrowserClient() ? (
+                        <div className="rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-[11px] text-[#94A3B8]">
+                          Tunnel outbound Host Android ke Cloudflare Worker dikelola langsung dari perangkat HP Host. Browser selalu terhubung lewat proxy Vercel ({CANONICAL_REMOTE_PROXY_ORIGIN}).
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-[11px] text-[#94A3B8] mb-1">
+                            URL Relay Outbound Host Android (Cloudflare Worker — hanya koneksi dari HP Host)
+                          </label>
+                          <input
+                            type="url"
+                            value={relayUrl}
+                            onChange={(e) => setRelayUrl(e.target.value)}
+                            placeholder="https://cuyara-remote-relay.akun.workers.dev"
+                            className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
+                          />
+                        </div>
+                      )}
                       <div>
                         <label className="block text-[11px] text-[#94A3B8] mb-1">
-                          URL Relay WebSocket / HTTPS Worker (misal: https://cuyara-relay.akun.workers.dev)
+                          Public Proxy Origin Browser (Opsional · default kanonis {CANONICAL_REMOTE_PROXY_ORIGIN})
                         </label>
                         <input
                           type="url"
-                          value={relayUrl}
-                          onChange={(e) => setRelayUrl(e.target.value)}
-                          placeholder="https://cuyara-relay.workers.dev"
+                          value={publicOriginUrl}
+                          onChange={(e) => setPublicOriginUrl(e.target.value)}
+                          placeholder={CANONICAL_REMOTE_PROXY_ORIGIN}
                           className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
                         />
                       </div>
@@ -1491,7 +1518,10 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                         1. Deploy template resmi di folder <code className="font-mono text-[#22D3EE]">docs/remote-relay/cloudflare-worker-relay.mjs</code> menggunakan <code className="font-mono text-[#F1F5F9]">wrangler deploy</code> (akun Cloudflare Workers Free Plan).
                       </p>
                       <p>
-                        2. Set secret worker <code className="font-mono text-[#F1F5F9]">CUYARA_RELAY_SECRET</code> sama dengan Relay Secret di form atas, lalu salin URL <code className="font-mono text-[#22D3EE]">https://...workers.dev</code>.
+                        2. Set secret worker <code className="font-mono text-[#F1F5F9]">CUYARA_RELAY_SECRET</code> sama dengan Relay Secret di form atas, lalu isi URL Relay Outbound Host di HP Host Android.
+                      </p>
+                      <p>
+                        3. Akses browser/controller, link share, dan QR pairing otomatis melewati reverse proxy Vercel <code className="font-mono text-[#10B981]">{CANONICAL_REMOTE_PROXY_ORIGIN}/remote/&#123;hostId&#125;/</code> sehingga browser tidak pernah menghubungi domain <code className="font-mono text-[#F1F5F9]">*.workers.dev</code> secara langsung.
                       </p>
                       <p className="text-[#FBBF24]">
                         Catatan Kuota Gratis: Cloudflare Workers Free menyediakan hingga 100.000 permintaan/hari &amp; batas 10ms CPU/invocation tanpa kartu kredit (Rp0).

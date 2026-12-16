@@ -134,6 +134,27 @@ const remoteTokenInvalidListeners = new Set<(message?: string) => void>();
 const mediaTicketListeners = new Set<(ticket: string) => void>();
 const localRuntimeStatusListeners = new Set<(status: LocalRuntimeStatusPayload | null) => void>();
 
+export const CANONICAL_REMOTE_PROXY_ORIGIN = 'https://itsmecuya.vercel.app';
+
+export function isWorkersDevHostname(rawHostname: string): boolean {
+  const host = String(rawHostname ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\.+|\.+$/g, '')
+    .replace(/^\[|\]$/g, '');
+  return host === 'workers.dev' || host.endsWith('.workers.dev');
+}
+
+export function isWorkersDevUrl(rawUrl: string | null | undefined): boolean {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) return false;
+  try {
+    return isWorkersDevHostname(new URL(trimmed).hostname);
+  } catch {
+    return /(?:^|[/.])workers\.dev(?:[:/?#]|$)/i.test(trimmed);
+  }
+}
+
 export function getRemoteBasePathPrefix(): string {
   if (typeof window === 'undefined') return '';
   const match = /^\/remote\/([^/]+)(?:\/|$)/.exec(window.location.pathname || '');
@@ -455,10 +476,18 @@ export function normalizeBackendUrl(raw: string): string {
       );
     }
   }
+  if (isWorkersDevHostname(parsed.hostname)) {
+    throw new Error(
+      `Browser tidak boleh terhubung langsung ke domain workers.dev. Gunakan proxy Vercel ${CANONICAL_REMOTE_PROXY_ORIGIN}/remote/{hostId}/.`
+    );
+  }
   return `${parsed.origin}${parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '')}`;
 }
 
 function readInitialBackendBaseUrl(): string {
+  if (isRemoteRelayUrlPath()) {
+    return '';
+  }
   const localRuntimeUrl = getLocalRuntimeUrl();
   if (localRuntimeUrl) {
     try {
@@ -494,6 +523,10 @@ function readInitialBackendBaseUrl(): string {
 }
 
 export function getBackendBaseUrl(): string {
+  if (isRemoteRelayUrlPath()) {
+    inMemoryBackendBaseUrl = '';
+    return '';
+  }
   const localUrl = getLocalRuntimeUrl();
   if (localUrl) {
     inMemoryBackendBaseUrl = localUrl;
@@ -530,7 +563,11 @@ export function getApiUrl(pathOrUrl: string): string {
   const base = getBackendBaseUrl();
   if (!base) {
     const remotePrefix = getRemoteBasePathPrefix();
-    if (remotePrefix && !normalizedPath.startsWith(`${remotePrefix}/`)) {
+    if (
+      remotePrefix &&
+      normalizedPath !== remotePrefix &&
+      !normalizedPath.startsWith(`${remotePrefix}/`)
+    ) {
       return `${remotePrefix}${normalizedPath}`;
     }
     return pathOrUrl;
@@ -567,7 +604,7 @@ export function getWsUrl(pathAndQuery: string): string {
   }
   const remotePrefix = getRemoteBasePathPrefix();
   const prefixedPath =
-    remotePrefix && !finalPath.startsWith(`${remotePrefix}/`)
+    remotePrefix && finalPath !== remotePrefix && !finalPath.startsWith(`${remotePrefix}/`)
       ? `${remotePrefix}${finalPath}`
       : finalPath;
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';

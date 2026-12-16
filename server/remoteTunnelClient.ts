@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { WebSocket } from 'ws';
-import type { RemoteControlManager } from './remoteControlManager.ts';
+import { sanitizeRemoteTextForBrowser, type RemoteControlManager } from './remoteControlManager.ts';
 import { sanitizeLogText } from './logger.ts';
 
 const INITIAL_BACKOFF_MS = 1_500;
@@ -324,6 +324,7 @@ export class RemoteTunnelClient {
       this.socket = null;
       try {
         staleSocket.removeAllListeners();
+        staleSocket.on('error', () => {});
         if (staleSocket.readyState === WebSocket.OPEN) {
           staleSocket.close(1000, 'CLIENT_STOP');
         } else {
@@ -694,9 +695,10 @@ export class RemoteTunnelClient {
       }
 
       if (!this.stopped) {
+        const safeReasonForTelemetry = sanitizeRemoteTextForBrowser(reasonText) || reasonText;
         this.onTelemetryEvent?.({
           eventType: 'REMOTE_TUNNEL_DISCONNECTED',
-          message: `Tunnel remote terputus (${reasonText})${this.networkOnline ? ', menjadwalkan reconnect.' : ' (offline).'}`,
+          message: `Tunnel remote terputus (${safeReasonForTelemetry})${this.networkOnline ? ', menjadwalkan reconnect.' : ' (offline).'}`,
           severity: 'WARN',
           outcome: 'INFO',
         });

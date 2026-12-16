@@ -2069,6 +2069,7 @@ export function createBotApiRouter(
       remoteControl.getStatusSnapshot({
         ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
         maskPairingCodes: Boolean(req.isLanClient || req.isRemoteClient),
+        redactRelayUrl: Boolean(req.isRemoteClient),
       })
     );
   });
@@ -2082,10 +2083,15 @@ export function createBotApiRouter(
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const allowLocalRelay = Boolean(body.allowLocalRelay);
+      const rawRelayUrl = typeof body.relayUrl === 'string' ? body.relayUrl : undefined;
+      const effectiveRelayUrl =
+        req.isRemoteClient && (!rawRelayUrl || !rawRelayUrl.trim())
+          ? undefined
+          : rawRelayUrl;
       const updatedConfig = remoteControl.updateRelayConfig({
         mode: body.mode !== undefined ? normalizeRemoteMode(body.mode) : undefined,
         enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
-        relayUrl: typeof body.relayUrl === 'string' ? body.relayUrl : undefined,
+        relayUrl: effectiveRelayUrl,
         publicOriginUrl:
           typeof body.publicOriginUrl === 'string' ? body.publicOriginUrl : undefined,
         hostId: typeof body.hostId === 'string' ? body.hostId : undefined,
@@ -2113,6 +2119,7 @@ export function createBotApiRouter(
         status: remoteControl.getStatusSnapshot({
           ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
           maskPairingCodes: Boolean(req.isLanClient || req.isRemoteClient),
+          redactRelayUrl: Boolean(req.isRemoteClient),
         }),
       });
     } catch (err) {
@@ -2135,7 +2142,9 @@ export function createBotApiRouter(
     );
     res.json({
       ok: true,
-      tunnel: remoteControl.getTunnelStatus(),
+      tunnel: remoteControl.getTunnelStatus({
+        redactRelayUrl: Boolean(req.isRemoteClient),
+      }),
     });
   });
 
@@ -2184,6 +2193,7 @@ export function createBotApiRouter(
         status: remoteControl.getStatusSnapshot({
           ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
           maskPairingCodes: Boolean(req.isLanClient || req.isRemoteClient),
+          redactRelayUrl: Boolean(req.isRemoteClient),
         }),
       });
     } catch (err) {
@@ -3025,7 +3035,10 @@ export function createBotApiRouter(
           res.json({
             ok: true,
             reconnectedBots: [info.botId || scopedBotId],
-            tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
+            tunnelStatus:
+              remoteControl?.getTunnelStatus({
+                redactRelayUrl: Boolean(req.isRemoteClient),
+              }) ?? null,
             message: `Penyambungan ulang untuk "${info.botId || scopedBotId}" dan tunnel remote selesai dipicu.`,
           });
           return;
@@ -3034,7 +3047,10 @@ export function createBotApiRouter(
         res.json({
           ok: true,
           reconnectedBots: result.reconnectedIds,
-          tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
+          tunnelStatus:
+            remoteControl?.getTunnelStatus({
+              redactRelayUrl: Boolean(req.isRemoteClient),
+            }) ?? null,
           message: `Pemulihan koneksi selesai (${result.reconnectedIds.length} reconnect, ${result.healthyIds.length} sehat).`,
         });
         return;
@@ -3044,7 +3060,10 @@ export function createBotApiRouter(
       res.json({
         ok: true,
         reconnectedBots: outcome === 'RECONNECTED' ? [rt.getBotId()] : [],
-        tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
+        tunnelStatus:
+          remoteControl?.getTunnelStatus({
+            redactRelayUrl: Boolean(req.isRemoteClient),
+          }) ?? null,
         message: `Status pemulihan WhatsApp: ${outcome}.`,
       });
     } catch (err) {
@@ -3079,7 +3098,10 @@ export function createBotApiRouter(
         res.json({
           ok: true,
           ...result,
-          tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
+          tunnelStatus:
+            remoteControl?.getTunnelStatus({
+              redactRelayUrl: Boolean(req.isRemoteClient),
+            }) ?? null,
         });
         return;
       }
@@ -3094,7 +3116,10 @@ export function createBotApiRouter(
         healthyIds: outcome === 'HEALTHY' ? [rt.getBotId()] : [],
         offlineWaitIds: outcome === 'OFFLINE_WAIT' ? [rt.getBotId()] : [],
         skippedIds: outcome === 'SKIPPED' ? [rt.getBotId()] : [],
-        tunnelStatus: remoteControl?.getTunnelStatus() ?? null,
+        tunnelStatus:
+          remoteControl?.getTunnelStatus({
+            redactRelayUrl: Boolean(req.isRemoteClient),
+          }) ?? null,
       });
     } catch (err) {
       sendRouteError(res, err, 500, 'Failed to apply device network state update.');

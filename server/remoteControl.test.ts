@@ -10,6 +10,7 @@ import {
   RemoteControlManager,
   validateRemoteRelayOrOriginUrl,
 } from './remoteControlManager.ts';
+import { toRelayWsUrl } from './remoteTunnelClient.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -141,7 +142,14 @@ test('RemoteControlManager: encrypted disk persistence, pairing QR/anti-replay, 
     });
     assert.match(pairing.pairingCode, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     assert.ok(pairing.qrDataUrl?.startsWith('data:image/png;base64,'));
-    assert.ok(pairing.claimUrl?.includes('https://relay.cuyara.workers.dev/remote/hp-rumah-test/?rt_pair='));
+    assert.ok(
+      pairing.claimUrl?.startsWith('https://itsmecuya.vercel.app/remote/hp-rumah-test/?rt_pair=')
+    );
+    assert.equal(pairing.claimUrl?.includes('workers.dev'), false);
+    assert.equal(
+      mgr.getTunnelStatus().remoteDashboardUrl,
+      'https://itsmecuya.vercel.app/remote/hp-rumah-test/'
+    );
 
     // Mask pairing code for non-host inspection
     const masked = mgr.listPairings(true);
@@ -1610,4 +1618,250 @@ test('Remote RBAC & Security Refinement: cross-device token rotation, HOST_ONLY 
     relayHttp.close();
   }
 });
+
+test('Regression: browser/controller URLs use Vercel proxy while Host outbound tunnel remains on Cloudflare Worker and API never leaks workers.dev', async () => {
+  const dir = makeTempDir('cuyara-rc-vercel-proxy-');
+  const localRpcToken = crypto.randomBytes(16).toString('hex');
+  const masterKey = crypto.randomBytes(32).toString('base64');
+
+  await withEnv(
+    {
+      CUYARA_ANDROID_LOCAL_RUNTIME: '1',
+      CUYARA_LOCAL_OWNER_SECURITY: '1',
+      CUYARA_REQUIRE_AUTH: 'true',
+      CUYARA_LOCAL_RPC_TOKEN: localRpcToken,
+      CUYARA_KEYSTORE_MASTER_KEY: masterKey,
+    },
+    async () => {
+      const mgr = new RemoteControlManager(dir);
+      mgr.updateRelayConfig({
+        mode: 'RELAY_TUNNEL',
+        enabled: true,
+        relayUrl: 'https://cuyara-remote-relay.kontakcuya.workers.dev',
+        hostId: 'hp-pixel-01',
+        hostLabel: 'HP Pixel Prod',
+      });
+
+      // 1. Host outbound tunnel STILL connects directly to Cloudflare Worker (never Vercel)
+      const internalCfg = mgr.getInternalRelayConfig();
+      assert.equal(internalCfg.relayUrl, 'https://cuyara-remote-relay.kontakcuya.workers.dev');
+      assert.equal(
+        toRelayWsUrl(internalCfg.relayUrl, internalCfg.hostId),
+        'wss://cuyara-remote-relay.kontakcuya.workers.dev/ws/relay-host?hostId=hp-pixel-01'
+      );
+
+      // 2. All browser/controller URLs & QR point exclusively to Vercel canonical proxy
+      const tunnelSnap = mgr.getTunnelStatus();
+      assert.equal(
+        tunnelSnap.remoteDashboardUrl,
+        'https://itsmecuya.vercel.app/remote/hp-pixel-01/'
+      );
+      const pairing = await mgr.createPairingChallenge({
+        deviceLabel: 'Browser Controller',
+        scope: 'REMOTE_ADMIN',
+      });
+      assert.equal(
+        pairing.claimUrl,
+        `https://itsmecuya.vercel.app/remote/hp-pixel-01/?rt_pair=${encodeURIComponent(pairing.pairingCode)}`
+      );
+      assert.ok(pairing.qrDataUrl?.startsWith('data:image/png;base64,'));
+      assert.equal(pairing.claimUrl?.includes('workers.dev'), false);
+
+      // 3. Reject attempts to set workers.dev as publicOriginUrl for browsers
+      assert.throws(
+        () =>
+          mgr.updateRelayConfig({
+            publicOriginUrl: 'https://cuyara-remote-relay.kontakcuya.workers.dev',
+          }),
+        /workers\.dev/
+      );
+
+      // 4. Redacted view for remote browsers strips workers.dev from config, tunnel, and lastError
+      mgr.updateTunnelTelemetry({
+        lastError:
+          'connect ECONNREFUSED wss://cuyara-remote-relay.kontakcuya.workers.dev/ws/relay-host',
+      });
+      const browserView = mgr.getStatusSnapshot({
+        redactRelayUrl: true,
+        maskPairingCodes: true,
+      });
+      assert.equal(browserView.config.relayUrl, '');
+      assert.equal(browserView.tunnel.relayUrl, '');
+      assert.equal(
+        browserView.tunnel.remoteDashboardUrl,
+        'https://itsmecuya.vercel.app/remote/hp-pixel-01/'
+      );
+      assert.equal(JSON.stringify(browserView).includes('workers.dev'), false);
+
+      // 5. Live HTTP endpoint & CORS checks via startCuyaraServer
+      const hostDir = makeTempDir('cuyara-rc-vercel-srv-');
+      const hostServer = await startCuyaraServer({
+        port: 0,
+        host: '127.0.0.1',
+        storageDir: hostDir,
+        skipViteMiddleware: true,
+      });
+      const hostBase = `http://127.0.0.1:${hostServer.port}`;
+      const localHeaders = {
+        'Content-Type': 'application/json',
+        'x-cuyara-local-token': localRpcToken,
+      };
+      try {
+        const bootRes = await fetch(`${hostBase}/api/auth/bootstrap-admin`, {
+          method: 'POST',
+          headers: localHeaders,
+          body: JSON.stringify({
+            username: 'ownervercel',
+            displayName: 'Owner Vercel',
+            password: 'MasterPassword#2026',
+            pin: '246810',
+          }),
+        });
+        assert.equal(bootRes.status, 200);
+        const bootJson = (await bootRes.json()) as {
+          token: string;
+          ownerToken: string;
+          reauthToken: string;
+        };
+        const hostAdminHeaders = {
+          ...localHeaders,
+          Authorization: `Bearer ${bootJson.token}`,
+          'x-cuyara-owner-token': bootJson.ownerToken,
+          'x-cuyara-owner-reauth': bootJson.reauthToken,
+        };
+
+        const cfgRes = await fetch(`${hostBase}/api/remote/relay/config`, {
+          method: 'POST',
+          headers: hostAdminHeaders,
+          body: JSON.stringify({
+            mode: 'RELAY_TUNNEL',
+            enabled: true,
+            relayUrl: 'https://cuyara-remote-relay.kontakcuya.workers.dev',
+            hostId: 'hp-srv-01',
+          }),
+        });
+        assert.equal(cfgRes.status, 200);
+        const cfgJson = (await cfgRes.json()) as {
+          status: { tunnel: { remoteDashboardUrl: string | null } };
+        };
+        assert.equal(
+          cfgJson.status.tunnel.remoteDashboardUrl,
+          'https://itsmecuya.vercel.app/remote/hp-srv-01/'
+        );
+
+        // Public /api/remote/health never leaks workers.dev
+        const healthRes = await fetch(`${hostBase}/api/remote/health`);
+        assert.equal(healthRes.status, 200);
+        const healthText = await healthRes.text();
+        assert.equal(healthText.includes('workers.dev'), false);
+        assert.equal(
+          (JSON.parse(healthText) as { remoteDashboardUrl: string }).remoteDashboardUrl,
+          'https://itsmecuya.vercel.app/remote/hp-srv-01/'
+        );
+
+        // Issue & claim REMOTE_ADMIN pairing, then verify remote client never sees workers.dev in API responses
+        const pairRes = await fetch(`${hostBase}/api/remote/pairings`, {
+          method: 'POST',
+          headers: hostAdminHeaders,
+          body: JSON.stringify({
+            deviceLabel: 'Vercel Remote Admin',
+            scope: 'REMOTE_ADMIN',
+          }),
+        });
+        assert.equal(pairRes.status, 200);
+        const pairJson = (await pairRes.json()) as {
+          pairing: { pairingCode: string; claimUrl: string };
+        };
+        assert.equal(
+          pairJson.pairing.claimUrl.startsWith(
+            'https://itsmecuya.vercel.app/remote/hp-srv-01/?rt_pair='
+          ),
+          true
+        );
+
+        const claimRes = await fetch(`${hostBase}/api/remote/pairings/claim`, {
+          method: 'POST',
+          headers: hostAdminHeaders,
+          body: JSON.stringify({
+            pairingCode: pairJson.pairing.pairingCode,
+            deviceName: 'Chrome Vercel',
+          }),
+        });
+        assert.equal(claimRes.status, 200);
+        const claimJson = (await claimRes.json()) as { token: string };
+
+        const remoteAdminHeaders = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${bootJson.token}`,
+          'x-cuyara-owner-token': bootJson.ownerToken,
+          'x-cuyara-owner-reauth': bootJson.reauthToken,
+          'x-cuyara-remote-token': claimJson.token,
+        };
+
+        const remoteStatusRes = await fetch(`${hostBase}/api/remote/status`, {
+          headers: remoteAdminHeaders,
+        });
+        assert.equal(remoteStatusRes.status, 200);
+        const remoteStatusText = await remoteStatusRes.text();
+        assert.equal(remoteStatusText.includes('workers.dev'), false);
+        const remoteStatusParsed = JSON.parse(remoteStatusText) as {
+          config: { relayUrl: string };
+          tunnel: { relayUrl: string; remoteDashboardUrl: string | null };
+        };
+        assert.equal(remoteStatusParsed.config.relayUrl, '');
+        assert.equal(remoteStatusParsed.tunnel.relayUrl, '');
+        assert.equal(
+          remoteStatusParsed.tunnel.remoteDashboardUrl,
+          'https://itsmecuya.vercel.app/remote/hp-srv-01/'
+        );
+
+        const recoverRes = await fetch(`${hostBase}/api/bot/recover-connection`, {
+          method: 'POST',
+          headers: remoteAdminHeaders,
+          body: JSON.stringify({}),
+        });
+        assert.equal(recoverRes.status, 200);
+        const recoverText = await recoverRes.text();
+        assert.equal(recoverText.includes('workers.dev'), false);
+
+        // Remote admin saving config with empty relayUrl MUST preserve Host's outbound Worker relayUrl
+        const remoteSaveRes = await fetch(`${hostBase}/api/remote/relay/config`, {
+          method: 'POST',
+          headers: remoteAdminHeaders,
+          body: JSON.stringify({
+            mode: 'RELAY_TUNNEL',
+            enabled: true,
+            relayUrl: '',
+            hostLabel: 'HP Prod Updated',
+          }),
+        });
+        assert.equal(remoteSaveRes.status, 200);
+        assert.equal(
+          hostServer.remoteControl.getInternalRelayConfig().relayUrl,
+          'https://cuyara-remote-relay.kontakcuya.workers.dev'
+        );
+
+        // CORS allows canonical Vercel origin and rejects workers.dev origin
+        const vercelCorsRes = await fetch(`${hostBase}/api/remote/health`, {
+          method: 'OPTIONS',
+          headers: { Origin: 'https://itsmecuya.vercel.app' },
+        });
+        assert.equal(vercelCorsRes.status, 204);
+        assert.equal(
+          vercelCorsRes.headers.get('access-control-allow-origin'),
+          'https://itsmecuya.vercel.app'
+        );
+
+        const workerCorsRes = await fetch(`${hostBase}/api/remote/health`, {
+          method: 'OPTIONS',
+          headers: { Origin: 'https://cuyara-remote-relay.kontakcuya.workers.dev' },
+        });
+        assert.equal(workerCorsRes.status, 403);
+      } finally {
+        await hostServer.close();
+      }
+    }
+  );
+});
+
 

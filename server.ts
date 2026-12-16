@@ -16,7 +16,11 @@ import {
   type LanDashboardStatusSnapshot,
 } from './server/localSecurityManager.ts';
 import { BotAccessDeniedError, MultiBotManager } from './server/multiBotManager.ts';
-import { RemoteControlManager } from './server/remoteControlManager.ts';
+import {
+  isWorkersDevUrl,
+  RemoteControlManager,
+  resolveCanonicalRemoteProxyOrigin,
+} from './server/remoteControlManager.ts';
 import { RemoteRelayHub } from './server/remoteRelayHub.ts';
 import { RemoteTunnelClient } from './server/remoteTunnelClient.ts';
 import {
@@ -73,6 +77,15 @@ function parseAllowedOrigins(): Set<string> {
   }
   // Android APK WebViewAssetLoader origin
   origins.add('https://appassets.androidplatform.net');
+  // Canonical Vercel reverse proxy origin for Remote Control Internet
+  const canonicalRemoteOrigin = resolveCanonicalRemoteProxyOrigin();
+  if (!isWorkersDevUrl(canonicalRemoteOrigin)) {
+    try {
+      origins.add(new URL(canonicalRemoteOrigin).origin);
+    } catch {
+      // Ignore malformed optional override
+    }
+  }
   return origins;
 }
 
@@ -177,13 +190,16 @@ export async function startCuyaraServer(options?: {
   const allowedOrigins = parseAllowedOrigins();
   const isOriginAllowed = (origin: string, hostHeader: string | undefined): boolean => {
     if (!origin) return false;
+    if (isWorkersDevUrl(origin)) return false;
     const sameOriginHttp = hostHeader ? `http://${hostHeader}` : '';
     const sameOriginHttps = hostHeader ? `https://${hostHeader}` : '';
     const isLoopbackOrigin = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin);
+    const dynamicRemoteOrigins = remoteControl.getAllowedPublicProxyOrigins();
     return (
       origin === sameOriginHttp ||
       origin === sameOriginHttps ||
       allowedOrigins.has(origin) ||
+      dynamicRemoteOrigins.has(origin) ||
       ((!isProd || isAndroidLocal) && isLoopbackOrigin)
     );
   };
