@@ -1,3 +1,11 @@
+import {
+  formatAttemptId,
+  generateJobId,
+  generateTraceId,
+  runWithJobTraceContext,
+  type IncidentTraceStore,
+  type JobTraceContext,
+} from './incidentDiagnostics.ts';
 import type { BatteryMode, ThermalState } from './types.ts';
 
 export type RuntimeLatencyCategory =
@@ -113,6 +121,7 @@ export interface TaskQueueStats {
   normalPending: number;
   completed: number;
   failed: number;
+  nonTimeoutFailed: number;
   dropped: number;
   timedOut: number;
   cancelled: number;
@@ -253,6 +262,9 @@ export interface BoundedQueueTaskMeta {
   queueDelayMs: number;
   signal: AbortSignal;
   attempt: number;
+  traceId?: string;
+  jobId?: string;
+  attemptId: string;
 }
 
 export interface BoundedEnqueueOptions {
@@ -264,7 +276,17 @@ export interface BoundedEnqueueOptions {
   jobKey?: string;
   maxRetries?: number;
   retryDelayMs?: number;
+  maxJitterMs?: number;
   shouldRetry?: (err: unknown) => boolean;
+  traceStore?: IncidentTraceStore;
+  traceId?: string;
+  jobId?: string;
+  botId?: string;
+  botLabel?: string;
+  jobType?: string;
+  stage?: string;
+  failureSource?: string;
+  receivedAtMs?: number;
 }
 
 interface QueuedEntry {
@@ -273,6 +295,29 @@ interface QueuedEntry {
   run: () => void;
   onDrop: () => void;
   onCancel: (reason: string) => void;
+}
+
+function abortableSleep(waitMs: number, signal?: AbortSignal): Promise<void> {
+  if (waitMs <= 0 || signal?.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    const onAbort = () => finish();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    timer = setTimeout(finish, waitMs);
+  });
 }
 
 export class BoundedTaskQueue {
@@ -416,16 +461,36 @@ export class BoundedTaskQueue {
     options?: BoundedEnqueueOptions
   ): Promise<T | null> {
     const isPriority = Boolean(options?.priority);
+    const traceStore = options?.traceStore;
+    const traceBotId = options?.botId?.trim() || 'default';
+    const traceBotLabel = options?.botLabel?.trim() || traceBotId;
+    const traceJobType = options?.jobType?.trim() || this.name.toUpperCase();
+    const traceStage = options?.stage?.trim() || 'EXECUTION';
+    const cleanJobKey = options?.jobKey ? String(options.jobKey).trim() : '';
+
     if (options?.signal?.aborted) {
       this.cancelled += 1;
+      if (traceStore && options.traceId) {
+        traceStore.cancelTrace(options.traceId, `Tugas antrean ${this.name} dibatalkan sebelum masuk antrean.`, {
+          stage: 'QUEUE_ENQUEUE',
+          subsystem: traceJobType,
+          failureSource: options?.failureSource || this.name,
+        });
+      }
       return Promise.resolve(null);
     }
     if (this.nonEssentialPaused && options?.isNonEssential && !isPriority) {
       this.deferred += 1;
+      if (traceStore && options.traceId) {
+        traceStore.cancelTrace(options.traceId, `Tugas non-esensial ${this.name} ditunda oleh backpressure.`, {
+          stage: 'BACKPRESSURE',
+          subsystem: traceJobType,
+          failureSource: 'backpressure',
+        });
+      }
       return Promise.resolve(null);
     }
 
-    const cleanJobKey = options?.jobKey ? String(options.jobKey).trim() : '';
     if (cleanJobKey) {
       const existingPromise = this.inflightJobPromises.get(cleanJobKey);
       if (existingPromise) {
@@ -445,22 +510,56 @@ export class BoundedTaskQueue {
         evicted?.onDrop();
       } else {
         this.dropped += 1;
+        const fullErr = new Error(
+          `Antrean ${this.name} sedang penuh (${this.maxQueueSize} tugas menunggu). Coba lagi sebentar.`
+        );
+        if (traceStore && options?.traceId) {
+          traceStore.failTrace(options.traceId, fullErr, {
+            stage: 'QUEUE_ENQUEUE',
+            subsystem: traceJobType,
+            failureSource: this.name,
+            queueFull: true,
+          });
+        }
         if (options?.dropWhenFull !== false) {
           return Promise.resolve(null);
         }
-        return Promise.reject(
-          new Error(`Antrean ${this.name} sedang penuh (${this.maxQueueSize} tugas menunggu). Coba lagi sebentar.`)
-        );
+        return Promise.reject(fullErr);
       }
     }
 
     const enqueuedAtMs = Date.now();
+    const traceId = options?.traceId?.trim() || (traceStore ? generateTraceId('trc') : undefined);
+    const jobId = options?.jobId?.trim() || (traceId ? generateJobId('job') : undefined);
+    if (traceStore && traceId) {
+      traceStore.createTrace({
+        traceId,
+        jobId,
+        jobKey: cleanJobKey || null,
+        botId: traceBotId,
+        botLabel: traceBotLabel,
+        jobType: traceJobType,
+        queueName: this.name,
+        stage: 'QUEUED',
+        receivedAtMs: options?.receivedAtMs ?? enqueuedAtMs,
+        message: `${traceJobType} diterima (${this.name}).`,
+      });
+      traceStore.appendEvent(traceId, {
+        eventType: 'QUEUED',
+        stage: 'QUEUED',
+        queueName: this.name,
+        message: `Masuk antrean ${this.name} (priority=${String(isPriority)}, pending=${totalPending}).`,
+        timestampMs: enqueuedAtMs,
+      });
+    }
+
     const effectiveTimeoutMs =
       typeof options?.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
         ? Math.floor(options.timeoutMs)
         : this.defaultTimeoutMs;
     const maxRetries = Math.min(3, Math.max(0, Math.floor(options?.maxRetries ?? 0)));
     const retryDelayMs = Math.max(20, Math.floor(options?.retryDelayMs ?? 120));
+    const maxJitterMs = Math.min(250, Math.max(0, Math.floor(options?.maxJitterMs ?? 40)));
 
     let cleaned = false;
     const cleanupKey = () => {
@@ -482,6 +581,37 @@ export class BoundedTaskQueue {
         this.queueDelayCount += 1;
         if (queueDelayMs > this.maxQueueDelayMs) {
           this.maxQueueDelayMs = queueDelayMs;
+        }
+
+        const effectiveJobId = jobId || `${this.name}_job`;
+        let currentAttemptNum = 1;
+        let currentAttemptId = formatAttemptId(effectiveJobId, 1);
+        const traceCtx: JobTraceContext | null = traceId
+          ? {
+              traceId,
+              jobId: effectiveJobId,
+              attemptId: currentAttemptId,
+              attempt: 1,
+              jobKey: cleanJobKey || null,
+              botId: traceBotId,
+              botLabel: traceBotLabel,
+              jobType: traceJobType,
+              stage: traceStage,
+              traceStore,
+            }
+          : null;
+
+        if (traceStore && traceId) {
+          traceStore.appendEvent(traceId, {
+            eventType: 'STARTED',
+            stage: traceStage,
+            attempt: 1,
+            attemptId: currentAttemptId,
+            durationMs: queueDelayMs,
+            queueName: this.name,
+            message: `Mulai dieksekusi di ${this.name} (queueWait=${queueDelayMs}ms).`,
+            timestampMs: startedAtMs,
+          });
         }
 
         const controller = new AbortController();
@@ -549,12 +679,21 @@ export class BoundedTaskQueue {
           options?.signal?.removeEventListener('abort', onExternalAbort);
           controller.signal.removeEventListener('abort', onControllerAbort);
           this.activeControllers.delete(controller);
-          this.recordExecSample(Date.now() - startedAtMs);
+          const finishedAtMs = Date.now();
+          this.recordExecSample(finishedAtMs - startedAtMs);
           cleanupKey();
           this.activeCount = Math.max(0, this.activeCount - 1);
 
           if (outcome === 'OK') {
             this.completed += 1;
+            if (traceStore && traceId) {
+              traceStore.completeTrace(traceId, {
+                stage: traceCtx?.stage || traceStage,
+                attempt: currentAttemptNum,
+                attemptId: currentAttemptId,
+                finishedAtMs,
+              });
+            }
             this.pump();
             resolve(payload as T);
             return;
@@ -563,7 +702,7 @@ export class BoundedTaskQueue {
           const msg =
             payload instanceof Error ? payload.message : String(payload ?? 'Queue task error');
           this.lastFailureReason = msg.slice(0, 180);
-          this.lastFailureAtMs = Date.now();
+          this.lastFailureAtMs = finishedAtMs;
           if (outcome === 'TIMEOUT') {
             this.timedOut += 1;
             this.failed += 1;
@@ -571,6 +710,27 @@ export class BoundedTaskQueue {
             this.cancelled += 1;
           } else {
             this.failed += 1;
+          }
+          if (traceStore && traceId) {
+            if (outcome === 'CANCEL') {
+              traceStore.cancelTrace(traceId, msg, {
+                stage: traceCtx?.stage || traceStage,
+                subsystem: traceJobType,
+                failureSource: options?.failureSource || this.name,
+                attempt: currentAttemptNum,
+                attemptId: currentAttemptId,
+                finishedAtMs,
+              });
+            } else {
+              traceStore.failTrace(traceId, payload, {
+                stage: traceCtx?.stage || traceStage,
+                subsystem: traceJobType,
+                failureSource: options?.failureSource || this.name,
+                attempt: currentAttemptNum,
+                attemptId: currentAttemptId,
+                finishedAtMs,
+              });
+            }
           }
           this.pump();
           if (outcome === 'CANCEL') {
@@ -585,14 +745,26 @@ export class BoundedTaskQueue {
         const runAttempt = async (attempt: number): Promise<void> => {
           while (true) {
             if (settled || controller.signal.aborted) return;
+            const attemptStartMs = Date.now();
+            currentAttemptNum = attempt + 1;
+            currentAttemptId = formatAttemptId(effectiveJobId, currentAttemptNum);
+            if (traceCtx) {
+              traceCtx.attempt = currentAttemptNum;
+              traceCtx.attemptId = currentAttemptId;
+            }
+            const meta: BoundedQueueTaskMeta = {
+              enqueuedAtMs,
+              startedAtMs,
+              queueDelayMs,
+              signal: controller.signal,
+              attempt,
+              ...(traceId ? { traceId, jobId: effectiveJobId } : {}),
+              attemptId: currentAttemptId,
+            };
             try {
-              const val = await task({
-                enqueuedAtMs,
-                startedAtMs,
-                queueDelayMs,
-                signal: controller.signal,
-                attempt,
-              });
+              const val = traceCtx
+                ? await runWithJobTraceContext(traceCtx, () => task(meta))
+                : await task(meta);
               finish('OK', val);
               return;
             } catch (err) {
@@ -605,8 +777,22 @@ export class BoundedTaskQueue {
                 return;
               }
               this.retried += 1;
-              const waitMs = Math.min(2000, retryDelayMs * Math.pow(2, attempt));
-              await new Promise<void>((r) => setTimeout(r, waitMs));
+              const baseWaitMs = Math.min(2000, retryDelayMs * Math.pow(2, attempt));
+              const jitterMs = maxJitterMs > 0 ? Math.floor(Math.random() * maxJitterMs) : 0;
+              const waitMs = Math.min(2200, baseWaitMs + jitterMs);
+              if (traceStore && traceId) {
+                traceStore.recordRetryAttempt(traceId, {
+                  attempt: currentAttemptNum,
+                  attemptId: currentAttemptId,
+                  startedAtMs: attemptStartMs,
+                  failedAtMs: Date.now(),
+                  delayMs: waitMs,
+                  stage: traceCtx?.stage || traceStage,
+                  failureSource: options?.failureSource || this.name,
+                  error: err,
+                });
+              }
+              await abortableSleep(waitMs, controller.signal);
               attempt += 1;
             }
           }
@@ -619,6 +805,13 @@ export class BoundedTaskQueue {
         if (options?.signal?.aborted) {
           cleanupKey();
           this.cancelled += 1;
+          if (traceStore && traceId) {
+            traceStore.cancelTrace(traceId, `Tugas antrean ${this.name} dibatalkan (AbortSignal).`, {
+              stage: 'QUEUE_WAIT',
+              subsystem: traceJobType,
+              failureSource: options?.failureSource || this.name,
+            });
+          }
           resolve(null);
           return;
         }
@@ -640,6 +833,13 @@ export class BoundedTaskQueue {
         onDrop: () => {
           removedFromQueue = true;
           cleanupKey();
+          if (traceStore && traceId) {
+            traceStore.cancelTrace(traceId, `Tugas antrean ${this.name} digeser oleh tugas prioritas karena penuh.`, {
+              stage: 'QUEUE_WAIT',
+              subsystem: traceJobType,
+              failureSource: this.name,
+            });
+          }
           resolve(null);
         },
         onCancel: (reason: string) => {
@@ -647,6 +847,13 @@ export class BoundedTaskQueue {
           removedFromQueue = true;
           this.cancelled += 1;
           cleanupKey();
+          if (traceStore && traceId) {
+            traceStore.cancelTrace(traceId, reason || `Tugas ${this.name} dibatalkan.`, {
+              stage: 'QUEUE_WAIT',
+              subsystem: traceJobType,
+              failureSource: options?.failureSource || this.name,
+            });
+          }
           const err = new Error(reason || `Tugas ${this.name} dibatalkan.`);
           err.name = 'AbortError';
           reject(err);
@@ -768,6 +975,7 @@ export class BoundedTaskQueue {
       normalPending: this.normalQueue.length,
       completed: this.completed,
       failed: this.failed,
+      nonTimeoutFailed: Math.max(0, this.failed - this.timedOut),
       dropped: this.dropped,
       timedOut: this.timedOut,
       cancelled: this.cancelled,

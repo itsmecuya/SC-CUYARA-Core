@@ -55,9 +55,13 @@ export function sanitizeDiagnosticMessage(raw: unknown, maxLen = 280): string {
 
   const firstPass = sanitizeLogText(rawText)
     .replace(/\b(bearer)\s+\S+/gi, '$1 [REDACTED]')
-    .replace(/(pin|password|secret|token|apikey|api_key|bearer|cookie|session)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
+    .replace(/(pin|password|secret|token|apikey|api_key|bearer|cookie|session|pairingcode|qrcode|qr_code)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
     .replace(/\bAIza[0-9A-Za-z_-]{16,}\b/g, '[REDACTED_KEY]')
     .replace(/\bsk-[0-9A-Za-z_-]{12,}\b/g, '[REDACTED_KEY]')
+    .replace(/\b[0-9A-Za-z._-]{4,40}(?::\d+)?@(?:s\.whatsapp\.net|lid|g\.us|c\.us|newsletter)\b/gi, '[REDACTED_JID]')
+    .replace(/(?<![A-Za-z0-9_#.-])(?:\+?62|08)(?:[\s-]?\d){7,13}\b/g, '[REDACTED_PHONE]')
+    .replace(/(?<![A-Za-z0-9_#.-])\+\d{1,3}[\s-]?\d{2,4}(?:[\s-]?\d{2,5}){2,3}\b/g, '[REDACTED_PHONE]')
+    .replace(/\b[0-9]+@[A-Za-z0-9+/=]{20,},[A-Za-z0-9+/=]{20,},[A-Za-z0-9+/=]{16,}(?:,[A-Za-z0-9+/=]+)?\b/g, '[REDACTED_QR]')
     .replace(/\s+/g, ' ')
     .trim();
 

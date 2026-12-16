@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveSafeSubpath } from './configManager.ts';
-import { sanitizeLogText } from './logger.ts';
+import { sanitizeDiagnosticMessage } from './runtimeLifecycle.ts';
 import type {
   CoreTelemetryEvent,
   CoreTelemetrySnapshot,
@@ -16,7 +16,7 @@ function sanitizeMetadataValue(value: unknown, depth = 0): unknown {
   if (depth > 3) return '[depth_limit]';
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') {
-    return sanitizeLogText(value).slice(0, 400);
+    return sanitizeDiagnosticMessage(value, 400);
   }
   if (typeof value === 'number' || typeof value === 'boolean') {
     return value;
@@ -135,7 +135,7 @@ export class CoreTelemetryBus {
     dedupKey?: string;
   }): CoreTelemetryEvent | null {
     const now = Date.now();
-    const cleanMsg = sanitizeLogText(String(input.message ?? '')).slice(0, 500);
+    const cleanMsg = sanitizeDiagnosticMessage(String(input.message ?? ''), 500);
     const dedup =
       input.dedupKey ??
       `${input.source}:${input.eventType}:${input.botId ?? ''}:${cleanMsg.slice(0, 96)}`;

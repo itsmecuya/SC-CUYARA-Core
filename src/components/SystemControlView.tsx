@@ -6,9 +6,15 @@ import type {
   BatteryMode,
   BotLanguage,
   BotRuntimeInfo,
+  CoreErrorCategory,
   CoreTelemetryEvent,
   CoreTelemetrySnapshot,
+  IncidentOverviewSnapshot,
+  JobTraceFinalStatus,
+  JobTraceQuerySnapshot,
+  JobTraceRecord,
   PluginRegistrySnapshot,
+  RuntimeHealthDiagnosisStatus,
   RuntimeIntelligenceSnapshot,
   RuntimeRecoveryAction,
   SecurityAuditLog,
@@ -38,12 +44,15 @@ import { EncryptedConfigMigrationPanel } from './EncryptedConfigMigrationPanel';
 import { LocalSecurityLanPanel } from './LocalSecurityLanPanel';
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   BatteryCharging,
   CheckCircle2,
+  Clock,
   Cpu,
   Download,
   FolderLock,
+  GitCommitHorizontal,
   LifeBuoy,
   RefreshCw,
   Settings,
@@ -53,6 +62,7 @@ import {
   Trash2,
   Upload,
   Webhook,
+  X,
   XCircle,
 } from 'lucide-react';
 import type { BotLogEntry } from '../core/autoReadStoryTypes';
@@ -157,6 +167,13 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
   const [telemetrySnap, setTelemetrySnap] = useState<CoreTelemetrySnapshot | null>(null);
   const [telemetrySourceFilter, setTelemetrySourceFilter] = useState<TelemetryEventSource | 'ALL'>('ALL');
   const [telemetrySeverityFilter, setTelemetrySeverityFilter] = useState<TelemetryEventSeverity | 'ALL'>('ALL');
+  const [incidentOverview, setIncidentOverview] = useState<IncidentOverviewSnapshot | null>(null);
+  const [traceSnapshot, setTraceSnapshot] = useState<JobTraceQuerySnapshot | null>(null);
+  const [traceStatusFilter, setTraceStatusFilter] = useState<JobTraceFinalStatus | 'ALL'>('ALL');
+  const [traceErrorCategoryFilter, setTraceErrorCategoryFilter] = useState<CoreErrorCategory | 'ALL'>('ALL');
+  const [selectedTraceDetail, setSelectedTraceDetail] = useState<JobTraceRecord | null>(null);
+  const [traceDetailLoading, setTraceDetailLoading] = useState(false);
+  const [traceErrorMsg, setTraceErrorMsg] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -185,8 +202,9 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
     pollInFlightRef.current = true;
     setLoading(true);
     setErrorMsg(null);
+    setTraceErrorMsg(null);
     try {
-      const [mon, ana, sec, baks, wh, intelRes, telRes] = await Promise.all([
+      const [mon, ana, sec, baks, wh, intelRes, telRes, incRes, tracesRes] = await Promise.all([
         controlApiClient.getSystemMonitor(),
         controlApiClient.getAnalytics(),
         controlApiClient.getSecurityLogs(),
@@ -200,6 +218,19 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
             limit: 60,
           })
           .catch(() => null),
+        controlApiClient.getIncidentOverview({ limit: 15 }).catch(() => null),
+        controlApiClient
+          .getJobTraces({
+            status: traceStatusFilter,
+            errorCategory: traceErrorCategoryFilter,
+            limit: 30,
+          })
+          .catch((err) => {
+            setTraceErrorMsg(
+              err instanceof Error ? err.message : 'Gagal memuat riwayat job trace.'
+            );
+            return null;
+          }),
       ]);
       setMonitor(mon);
       setAnalytics(ana);
@@ -208,13 +239,36 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
       setWebhooks(wh);
       if (intelRes) setIntelligence(intelRes);
       if (telRes) setTelemetrySnap(telRes);
+      if (incRes) setIncidentOverview(incRes);
+      if (tracesRes) setTraceSnapshot(tracesRes);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat monitor sistem.');
     } finally {
       pollInFlightRef.current = false;
       setLoading(false);
     }
-  }, [isMock, telemetrySourceFilter, telemetrySeverityFilter]);
+  }, [
+    isMock,
+    telemetrySourceFilter,
+    telemetrySeverityFilter,
+    traceStatusFilter,
+    traceErrorCategoryFilter,
+  ]);
+
+  const handleOpenTraceDetail = useCallback(async (seed: JobTraceRecord) => {
+    setSelectedTraceDetail(seed);
+    setTraceDetailLoading(true);
+    try {
+      const detail = await controlApiClient.getJobTraceDetail(seed.traceId);
+      if (detail?.trace) {
+        setSelectedTraceDetail(detail.trace);
+      }
+    } catch {
+      // Keep cached trace detail if refresh fails
+    } finally {
+      setTraceDetailLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     void loadAll();
@@ -1061,6 +1115,22 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                     >
                       Score {intelligence.healthScore}/100 ({intelligence.healthGrade})
                     </span>
+                    {intelligence.diagnosis && (
+                      <span
+                        className={`rounded border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                          intelligence.diagnosis.status === 'HEALTHY'
+                            ? 'border-[#10B981]/45 bg-[#10B981]/12 text-[#34D399]'
+                            : intelligence.diagnosis.status === 'RECOVERING' ||
+                                intelligence.diagnosis.status === 'HIGH_LOAD'
+                              ? 'border-[#22D3EE]/45 bg-[#06B6D4]/12 text-[#22D3EE]'
+                              : intelligence.diagnosis.status === 'DEGRADED'
+                                ? 'border-[#F59E0B]/50 bg-[#F59E0B]/12 text-[#FBBF24]'
+                                : 'border-[#F43F5E]/50 bg-[#F43F5E]/15 text-[#FB7185]'
+                        }`}
+                      >
+                        Diagnosis: {intelligence.diagnosis.status}
+                      </span>
+                    )}
                     {intelligence.crashLoopProtection.locked && (
                       <span className="rounded border border-[#F43F5E]/50 bg-[#F43F5E]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FB7185]">
                         CRASH-LOOP LOCKED
@@ -1068,7 +1138,7 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                     )}
                   </div>
                   <p className="mt-1 text-[11px] text-[#94A3B8]">
-                    Monitor event-loop lag, tekanan memori, backoff eksponensial, isolasi crash per akun, dan laporan diagnostik tersanitasi.
+                    Monitor event-loop lag, tekanan memori, backoff eksponensial, isolasi crash per akun, diagnosis runtime kontekstual, dan laporan diagnostik tersanitasi.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1160,6 +1230,42 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                 </div>
               </div>
 
+              {intelligence.diagnosis && (
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-display text-xs font-bold text-[#F1F5F9]">
+                        Operational Diagnosis:
+                      </span>
+                      <span className="font-mono text-xs text-[#22D3EE]">
+                        {intelligence.diagnosis.summary}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10px] text-[#94A3B8] tabular-nums">
+                      API avg {intelligence.apiLatency.avgMs}ms · p95 {intelligence.apiLatency.p95Ms}ms
+                      {intelligence.diagnosis.previousStatus
+                        ? ` · Prev: ${intelligence.diagnosis.previousStatus}`
+                        : ''}
+                      {intelligence.diagnosis.changedAtMs
+                        ? ` (${formatIndonesianTimeOnly(intelligence.diagnosis.changedAtMs)})`
+                        : ''}
+                    </span>
+                  </div>
+                  {intelligence.diagnosis.reasons.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {intelligence.diagnosis.reasons.map((reason, rIdx) => (
+                        <span
+                          key={rIdx}
+                          className="rounded border border-[#1E293B] bg-[#0E1523] px-2 py-0.5 text-[11px] text-[#CBD5E1]"
+                        >
+                          {reason}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {intelligence.queueSummary && (
                 <div className="space-y-3 rounded-lg border border-[#1E293B] bg-[#070B12] p-4 font-mono">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E293B] pb-2">
@@ -1169,8 +1275,10 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
                     <span className="text-[10px] text-[#94A3B8] tabular-nums">
                       Sockets {intelligence.queueSummary.activeSockets} · Listeners{' '}
                       {intelligence.queueSummary.attachedListeners} · Success{' '}
-                      {intelligence.queueSummary.successRatePercent}% · Failure{' '}
-                      {intelligence.queueSummary.failureRatePercent}%
+                      {intelligence.queueSummary.successRatePercent}% · Non-TO Fail{' '}
+                      {intelligence.queueSummary.failureExcludingTimeoutRatePercent ??
+                        intelligence.queueSummary.failureRatePercent}% · Timeout{' '}
+                      {intelligence.queueSummary.timeoutRatePercent}%
                     </span>
                   </div>
 
@@ -1395,6 +1503,201 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
               )}
             </section>
           )}
+
+          {/* Incident Overview & End-to-End Job Trace Explorer */}
+          <section className="rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] pb-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <GitCommitHorizontal className="h-4 w-4 text-[#22D3EE]" />
+                  <h3 className="font-display text-sm font-bold text-[#F1F5F9]">
+                    Incident Overview &amp; End-to-End Job Traces
+                  </h3>
+                  {incidentOverview && (
+                    <span
+                      className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        incidentOverview.recentFailedCount > 0
+                          ? 'border-[#F43F5E]/45 bg-[#F43F5E]/12 text-[#FB7185]'
+                          : 'border-[#10B981]/45 bg-[#10B981]/12 text-[#34D399]'
+                      }`}
+                    >
+                      {incidentOverview.recentFailedCount} failed / {incidentOverview.totalTrackedTraces} tracked
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-[11px] text-[#94A3B8]">
+                  Pelacakan traceId, jobId, retry history, klasifikasi error berbasis bukti, dan timeline eksekusi terisolasi per akun.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Filter status job trace"
+                  value={traceStatusFilter}
+                  onChange={(e) => setTraceStatusFilter(e.target.value as JobTraceFinalStatus | 'ALL')}
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
+                >
+                  <option value="ALL">ALL STATUS</option>
+                  <option value="FAILED">FAILED</option>
+                  <option value="RETRYING">RETRYING</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="COMPLETED">COMPLETED</option>
+                  <option value="CANCELLED">CANCELLED</option>
+                </select>
+                <select
+                  aria-label="Filter kategori error"
+                  value={traceErrorCategoryFilter}
+                  onChange={(e) =>
+                    setTraceErrorCategoryFilter(e.target.value as CoreErrorCategory | 'ALL')
+                  }
+                  className="rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[11px] text-[#F1F5F9]"
+                >
+                  <option value="ALL">ALL ERROR CLASSES</option>
+                  <option value="NETWORK_ERROR">NETWORK_ERROR</option>
+                  <option value="WHATSAPP_DISCONNECTED">WHATSAPP_DISCONNECTED</option>
+                  <option value="BAILEYS_ERROR">BAILEYS_ERROR</option>
+                  <option value="TEMP_STORAGE_ERROR">TEMP_STORAGE_ERROR</option>
+                  <option value="MEDIA_PROCESSING_ERROR">MEDIA_PROCESSING_ERROR</option>
+                  <option value="TIMEOUT">TIMEOUT</option>
+                  <option value="ABORTED">ABORTED</option>
+                  <option value="RESOURCE_LIMIT">RESOURCE_LIMIT</option>
+                  <option value="AUTHORIZATION_ERROR">AUTHORIZATION_ERROR</option>
+                  <option value="PLUGIN_ERROR">PLUGIN_ERROR</option>
+                  <option value="UNKNOWN_ERROR">UNKNOWN_ERROR</option>
+                </select>
+              </div>
+            </div>
+
+            {incidentOverview && (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 font-mono">
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Tracked / Active</p>
+                  <p className="mt-1 text-sm font-bold text-[#F1F5F9] tabular-nums">
+                    {incidentOverview.totalTrackedTraces} / {incidentOverview.activeCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Total Failures</p>
+                  <p className="mt-1 text-sm font-bold text-[#FB7185] tabular-nums">
+                    {incidentOverview.recentFailedCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Transient Retryable</p>
+                  <p className="mt-1 text-sm font-bold text-[#FBBF24] tabular-nums">
+                    {incidentOverview.retryableFailedCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Permanent Error</p>
+                  <p className="mt-1 text-sm font-bold text-[#F43F5E] tabular-nums">
+                    {incidentOverview.permanentFailedCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3">
+                  <p className="text-[10px] text-[#94A3B8]">Owner Action Req</p>
+                  <p className="mt-1 text-sm font-bold text-[#22D3EE] tabular-nums">
+                    {incidentOverview.ownerActionRequiredCount}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {incidentOverview && Object.keys(incidentOverview.countsByCategory).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {Object.entries(incidentOverview.countsByCategory).map(([cat, count]) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() =>
+                      setTraceErrorCategoryFilter(
+                        traceErrorCategoryFilter === cat
+                          ? 'ALL'
+                          : (cat as CoreErrorCategory)
+                      )
+                    }
+                    className={`rounded border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                      traceErrorCategoryFilter === cat
+                        ? 'border-[#22D3EE] bg-[#06B6D4]/20 text-[#22D3EE]'
+                        : 'border-[#F43F5E]/35 bg-[#F43F5E]/10 text-[#FB7185] hover:border-[#F43F5E]'
+                    }`}
+                  >
+                    {cat}: {count}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {traceErrorMsg && (
+              <div className="flex items-center gap-2 rounded-lg border border-[#F43F5E]/45 bg-[#F43F5E]/10 px-3 py-2 text-[11px] text-[#FB7185]">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <span>{traceErrorMsg}</span>
+              </div>
+            )}
+
+            <div className="max-h-72 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
+              {loading && !traceSnapshot ? (
+                <p className="p-4 font-mono text-[11px] text-[#94A3B8]">
+                  Memuat job trace dan klasifikasi insiden...
+                </p>
+              ) : !traceSnapshot || traceSnapshot.traces.length === 0 ? (
+                <p className="p-4 text-[11px] text-[#94A3B8]">
+                  Belum ada job trace yang cocok dengan filter aktif.
+                </p>
+              ) : (
+                traceSnapshot.traces.map((tr) => (
+                  <button
+                    key={tr.traceId}
+                    type="button"
+                    onClick={() => void handleOpenTraceDetail(tr)}
+                    className="w-full px-3.5 py-2.5 text-left transition-colors hover:bg-[#131D2E]/80"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                            tr.finalStatus === 'COMPLETED'
+                              ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                              : tr.finalStatus === 'FAILED'
+                                ? 'border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FB7185]'
+                                : tr.finalStatus === 'CANCELLED'
+                                  ? 'border-[#64748B]/45 bg-[#64748B]/10 text-[#CBD5E1]'
+                                  : 'border-[#F59E0B]/45 bg-[#F59E0B]/10 text-[#FBBF24]'
+                          }`}
+                        >
+                          {tr.finalStatus}
+                        </span>
+                        <span className="font-semibold text-[#F1F5F9]">{tr.jobType}</span>
+                        <span className="text-[#22D3EE]">{tr.botId}</span>
+                        <span className="text-[#94A3B8]">{tr.traceId}</span>
+                        {tr.retryCount > 0 && (
+                          <span className="rounded border border-[#F59E0B]/45 px-1 text-[10px] text-[#FBBF24]">
+                            retry x{tr.retryCount}
+                          </span>
+                        )}
+                        {tr.errorClassification && (
+                          <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/10 px-1.5 py-0.5 text-[10px] text-[#FB7185]">
+                            {tr.errorClassification.category} · {tr.errorClassification.disposition}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[10px] text-[#94A3B8] tabular-nums">
+                        {tr.durationMs !== null ? `${tr.durationMs}ms · ` : ''}
+                        {formatIndonesianTimeOnly(tr.startedAtMs)}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-[11px] text-[#94A3B8]">
+                      Stage: <span className="font-mono text-[#CBD5E1]">{tr.stage}</span>
+                      {tr.errorClassification?.sanitizedMessage
+                        ? ` — ${tr.errorClassification.sanitizedMessage}`
+                        : tr.timeline[tr.timeline.length - 1]?.message
+                          ? ` — ${tr.timeline[tr.timeline.length - 1].message}`
+                          : ''}
+                    </p>
+                  </button>
+                ))
+              )}
+            </div>
+          </section>
 
           {/* Unified Telemetry Event Bus Stream */}
           {telemetrySnap && (
@@ -1818,6 +2121,199 @@ export const SystemControlView: React.FC<SystemControlViewProps> = ({
         onCancel={() => setConfirmRestoreOpen(false)}
         onConfirm={() => void executeRestoreBackup()}
       />
+
+      {/* Interactive Job Trace Detail Modal */}
+      {selectedTraceDetail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Job Trace Detail"
+        >
+          <div className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-[#1E293B] bg-[#0E1523] p-5 space-y-4 text-xs shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[#1E293B] pb-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                      selectedTraceDetail.finalStatus === 'COMPLETED'
+                        ? 'border-[#10B981]/45 bg-[#10B981]/12 text-[#34D399]'
+                        : selectedTraceDetail.finalStatus === 'FAILED'
+                          ? 'border-[#F43F5E]/45 bg-[#F43F5E]/12 text-[#FB7185]'
+                          : selectedTraceDetail.finalStatus === 'CANCELLED'
+                            ? 'border-[#64748B]/45 bg-[#64748B]/12 text-[#CBD5E1]'
+                            : 'border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24]'
+                    }`}
+                  >
+                    {selectedTraceDetail.finalStatus}
+                  </span>
+                  <h4 className="font-display text-base font-bold text-[#F1F5F9]">
+                    {selectedTraceDetail.jobType}
+                  </h4>
+                  {traceDetailLoading && (
+                    <span className="font-mono text-[10px] text-[#22D3EE]">Syncing...</span>
+                  )}
+                </div>
+                <p className="font-mono text-[11px] text-[#94A3B8] break-all">
+                  traceId: <span className="text-[#F1F5F9]">{selectedTraceDetail.traceId}</span> ·
+                  jobId: <span className="text-[#F1F5F9]">{selectedTraceDetail.jobId}</span> · bot:{' '}
+                  <span className="text-[#22D3EE]">{selectedTraceDetail.botId}</span>
+                  {selectedTraceDetail.jobKey ? ` · key: ${selectedTraceDetail.jobKey}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup detail trace"
+                onClick={() => setSelectedTraceDetail(null)}
+                className="rounded-lg border border-[#1E293B] bg-[#070B12] p-1.5 text-[#94A3B8] hover:text-[#F1F5F9]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 font-mono">
+              <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                <p className="text-[10px] text-[#94A3B8]">Mulai</p>
+                <p className="mt-0.5 text-[11px] text-[#F1F5F9] tabular-nums">
+                  {formatIndonesianDateTime(selectedTraceDetail.startedAtMs, {
+                    includeSeconds: true,
+                  })}
+                </p>
+              </div>
+              <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                <p className="text-[10px] text-[#94A3B8]">Durasi Total</p>
+                <p className="mt-0.5 text-[11px] text-[#22D3EE] tabular-nums">
+                  {selectedTraceDetail.durationMs !== null
+                    ? `${selectedTraceDetail.durationMs} ms`
+                    : 'Running'}
+                </p>
+              </div>
+              <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                <p className="text-[10px] text-[#94A3B8]">Retry / Stage</p>
+                <p className="mt-0.5 text-[11px] text-[#F1F5F9] truncate">
+                  x{selectedTraceDetail.retryCount} · {selectedTraceDetail.stage}
+                </p>
+              </div>
+              <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                <p className="text-[10px] text-[#94A3B8]">Failure Source</p>
+                <p className="mt-0.5 text-[11px] text-[#F1F5F9] truncate">
+                  {selectedTraceDetail.failureSource || '-'}
+                </p>
+              </div>
+            </div>
+
+            {selectedTraceDetail.errorClassification && (
+              <div className="rounded-lg border border-[#F43F5E]/40 bg-[#F43F5E]/8 p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold text-[#FB7185]">
+                    {selectedTraceDetail.errorClassification.category} (
+                    {selectedTraceDetail.errorClassification.disposition})
+                  </span>
+                  <span className="font-mono text-[10px] text-[#94A3B8]">
+                    {selectedTraceDetail.errorClassification.originalErrorName}
+                    {selectedTraceDetail.errorClassification.errorCode
+                      ? ` · code=${selectedTraceDetail.errorClassification.errorCode}`
+                      : ''}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#F1F5F9] break-words">
+                  {selectedTraceDetail.errorClassification.sanitizedMessage}
+                </p>
+                {selectedTraceDetail.errorClassification.evidence.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {selectedTraceDetail.errorClassification.evidence.map((ev, idx) => (
+                      <span
+                        key={idx}
+                        className="rounded border border-[#1E293B] bg-[#070B12] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]"
+                      >
+                        {ev}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(Object.keys(selectedTraceDetail.stageDurationsMs).length > 0 ||
+              selectedTraceDetail.tempWorkspaces.length > 0) && (
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(selectedTraceDetail.stageDurationsMs).map(([st, ms]) => (
+                  <span
+                    key={st}
+                    className="rounded border border-[#1E293B] bg-[#070B12] px-2 py-1 font-mono text-[10px] text-[#94A3B8] tabular-nums"
+                  >
+                    {st}: <strong className="text-[#F1F5F9]">{ms}ms</strong>
+                  </span>
+                ))}
+                {selectedTraceDetail.tempWorkspaces.map((ws) => (
+                  <span
+                    key={ws}
+                    className="rounded border border-[#06B6D4]/40 bg-[#06B6D4]/10 px-2 py-1 font-mono text-[10px] text-[#22D3EE]"
+                  >
+                    tmp: {ws}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {selectedTraceDetail.retryHistory.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="font-semibold text-[#F1F5F9]">Retry Attempts</p>
+                <div className="divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
+                  {selectedTraceDetail.retryHistory.map((r) => (
+                    <div key={r.attemptId} className="px-3 py-2 font-mono text-[11px] space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#FBBF24]">
+                          {r.attemptId} · {r.errorCategory} · backoff {r.delayMs}ms
+                        </span>
+                        <span className="text-[10px] text-[#94A3B8]">
+                          {formatIndonesianTimeOnly(r.failedAtMs)}
+                        </span>
+                      </div>
+                      <p className="text-[#94A3B8] break-words">{r.sanitizedMessage}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-[#22D3EE]" />
+                <p className="font-semibold text-[#F1F5F9]">
+                  Incident &amp; Execution Timeline ({selectedTraceDetail.timeline.length})
+                </p>
+              </div>
+              <div className="max-h-60 overflow-y-auto divide-y divide-[#1E293B] rounded-lg border border-[#1E293B] bg-[#070B12]">
+                {selectedTraceDetail.timeline.map((ev, idx) => (
+                  <div
+                    key={`${ev.eventType}-${ev.timestampMs}-${idx}`}
+                    className="flex items-start justify-between gap-3 px-3 py-2 text-[11px]"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                        <span className="font-bold text-[#34D399]">{ev.eventType}</span>
+                        <span className="text-[#22D3EE]">{ev.stage}</span>
+                        {ev.attemptId && <span className="text-[#94A3B8]">{ev.attemptId}</span>}
+                        {typeof ev.durationMs === 'number' && (
+                          <span className="text-[#FBBF24] tabular-nums">{ev.durationMs}ms</span>
+                        )}
+                        {ev.errorCategory && (
+                          <span className="text-[#FB7185]">{ev.errorCategory}</span>
+                        )}
+                      </div>
+                      <p className="text-[#CBD5E1] break-words">{ev.message}</p>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10px] text-[#94A3B8] tabular-nums">
+                      {formatIndonesianTimeOnly(ev.timestampMs)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

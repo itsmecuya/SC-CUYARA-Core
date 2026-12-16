@@ -827,6 +827,7 @@ export interface TaskQueueStatsSnapshot {
   normalPending: number;
   completed: number;
   failed: number;
+  nonTimeoutFailed?: number;
   dropped: number;
   timedOut: number;
   cancelled: number;
@@ -851,10 +852,11 @@ export interface RuntimeQueueAccountStats {
   active: number;
   completed: number;
   failed: number;
+  nonTimeoutFailed?: number;
+  dropped: number;
   timedOut: number;
   cancelled: number;
   retried: number;
-  dropped: number;
   deduplicated: number;
   oldestPendingAgeMs: number;
   avgWaitMs: number;
@@ -888,6 +890,7 @@ export interface RuntimeQueueSummary {
   activeTotal: number;
   completedTotal: number;
   failedTotal: number;
+  nonTimeoutFailedTotal?: number;
   timedOutTotal: number;
   cancelledTotal: number;
   retriedTotal: number;
@@ -899,6 +902,7 @@ export interface RuntimeQueueSummary {
   p95ExecMs: number;
   successRatePercent: number;
   failureRatePercent: number;
+  failureExcludingTimeoutRatePercent?: number;
   timeoutRatePercent: number;
   retryRatePercent: number;
   activeSockets: number;
@@ -916,6 +920,7 @@ export interface RuntimeIntelligenceSnapshot {
   bootReason: string;
   healthScore: number;
   healthGrade: 'OPTIMAL' | 'DEGRADED' | 'CRITICAL';
+  diagnosis?: RuntimeHealthDiagnosis;
   deductions: RuntimeHealthDeduction[];
   recommendations: RuntimeHealthRecommendation[];
   resources: RuntimeResourceMetrics;
@@ -2399,7 +2404,12 @@ export interface MultiAccountAutomationItem {
   lastActivityAtMs: number | null;
   isolationScopeNote: string;
   healthScore?: number;
+  diagnosisStatus?: RuntimeHealthDiagnosisStatus;
   crashLoopLocked?: boolean;
+  lastConnectedAtMs?: number | null;
+  lastDisconnectedAtMs?: number | null;
+  reconnectAttempts?: number;
+  recoveryStatus?: string;
   connectionHistoryCount?: number;
   recentConnections?: ConnectionHistoryEvent[];
   effectivePolicy?: {
@@ -2413,6 +2423,7 @@ export interface MultiAccountAutomationItem {
     active: number;
     completed: number;
     failed: number;
+    nonTimeoutFailed?: number;
     timedOut: number;
     retried: number;
     backlogged: boolean;
@@ -2679,6 +2690,137 @@ export interface RemoteControlStatusSnapshot {
   keystoreAvailable: boolean;
 }
 
+export type RuntimeHealthDiagnosisStatus =
+  | 'HEALTHY'
+  | 'DEGRADED'
+  | 'HIGH_LOAD'
+  | 'CRITICAL'
+  | 'RECOVERING';
+
+export interface RuntimeHealthDiagnosis {
+  status: RuntimeHealthDiagnosisStatus;
+  previousStatus: RuntimeHealthDiagnosisStatus | null;
+  changedAtMs: number;
+  reasons: string[];
+  summary: string;
+  activeAlertsCount: number;
+}
+
+export type CoreErrorCategory =
+  | 'NETWORK_ERROR'
+  | 'WHATSAPP_DISCONNECTED'
+  | 'BAILEYS_ERROR'
+  | 'TEMP_STORAGE_ERROR'
+  | 'MEDIA_PROCESSING_ERROR'
+  | 'TIMEOUT'
+  | 'ABORTED'
+  | 'RESOURCE_LIMIT'
+  | 'AUTHORIZATION_ERROR'
+  | 'PLUGIN_ERROR'
+  | 'UNKNOWN_ERROR';
+
+export type CoreErrorDisposition =
+  | 'TRANSIENT_RETRYABLE'
+  | 'PERMANENT'
+  | 'INTENTIONAL_CANCEL'
+  | 'OWNER_ACTION_REQUIRED';
+
+export interface ClassifiedErrorInfo {
+  category: CoreErrorCategory;
+  disposition: CoreErrorDisposition;
+  retryable: boolean;
+  permanent: boolean;
+  intentionalCancel: boolean;
+  ownerActionRequired: boolean;
+  stage: string;
+  failureSource: string;
+  originalErrorName: string;
+  errorCode: string | null;
+  sanitizedMessage: string;
+  evidence: string[];
+}
+
+export type JobTimelineEventType =
+  | 'RECEIVED'
+  | 'QUEUED'
+  | 'STARTED'
+  | 'PROCESSING'
+  | 'RETRYING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export type JobTraceFinalStatus = 'ACTIVE' | 'RETRYING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+
+export interface JobTraceTimelineEvent {
+  id: string;
+  timestampMs: number;
+  traceId: string;
+  jobId: string;
+  attemptId?: string;
+  attempt?: number;
+  botId: string;
+  eventType: JobTimelineEventType;
+  stage: string;
+  durationMs: number | null;
+  errorCategory?: CoreErrorCategory;
+  failureSource?: string;
+  message: string;
+}
+
+export interface JobTraceRetryAttempt {
+  attempt: number;
+  attemptId: string;
+  startedAtMs: number;
+  failedAtMs: number;
+  delayMs: number;
+  stage: string;
+  errorCategory: CoreErrorCategory;
+  failureSource: string;
+  sanitizedMessage: string;
+}
+
+export interface JobTraceRecord {
+  traceId: string;
+  jobId: string;
+  jobKey: string | null;
+  botId: string;
+  botLabel: string;
+  jobType: string;
+  queueName: string | null;
+  stage: string;
+  startedAtMs: number;
+  finishedAtMs: number | null;
+  durationMs: number | null;
+  retryCount: number;
+  finalStatus: JobTraceFinalStatus;
+  failureSource: string | null;
+  errorClassification: ClassifiedErrorInfo | null;
+  stageDurationsMs: Record<string, number>;
+  retryHistory: JobTraceRetryAttempt[];
+  tempWorkspaces: string[];
+  timeline: JobTraceTimelineEvent[];
+}
+
+export interface JobTraceQuerySnapshot {
+  traces: JobTraceRecord[];
+  totalStored: number;
+  updatedAtMs: number;
+}
+
+export interface IncidentOverviewSnapshot {
+  totalTrackedTraces: number;
+  recentFailedCount: number;
+  activeCount: number;
+  retryableFailedCount: number;
+  permanentFailedCount: number;
+  ownerActionRequiredCount: number;
+  countsByCategory: Record<string, number>;
+  countsByBot: Record<string, number>;
+  recentFailures: JobTraceRecord[];
+  updatedAtMs: number;
+}
+
 export interface SystemOpsSummarySnapshot {
   capturedAtMs: number;
   lifecycleState: string;
@@ -2697,6 +2839,5 @@ export interface SystemOpsSummarySnapshot {
   eventLoopLagMs: number;
   healthScore: number;
   healthGrade: 'OPTIMAL' | 'DEGRADED' | 'CRITICAL';
+  diagnosis?: RuntimeHealthDiagnosis;
 }
-
-

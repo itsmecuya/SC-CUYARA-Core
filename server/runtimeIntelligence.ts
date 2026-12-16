@@ -15,6 +15,8 @@ import type {
   RuntimeBackpressurePolicy,
   RuntimeCrashLoopStatus,
   RuntimeHealthDeduction,
+  RuntimeHealthDiagnosis,
+  RuntimeHealthDiagnosisStatus,
   RuntimeHealthRecommendation,
   RuntimeIncidentCause,
   RuntimeIncidentRecord,
@@ -228,6 +230,9 @@ export class RuntimeIntelligenceService {
   private apiSlowCount = 0;
   private apiErrorCount = 0;
   private apiLastRecordedAtMs: number | null = null;
+  private currentDiagnosisStatus: RuntimeHealthDiagnosisStatus | null = null;
+  private previousDiagnosisStatus: RuntimeHealthDiagnosisStatus | null = null;
+  private diagnosisChangedAtMs = 0;
   private readonly resourceOverrideForTests?: () => Partial<RuntimeResourceMetrics>;
 
   constructor(
@@ -259,6 +264,7 @@ export class RuntimeIntelligenceService {
 
     this.prevCpuUsage = process.cpuUsage();
     this.prevCpuSampleAtMs = Date.now();
+    this.diagnosisChangedAtMs = this.bootTimeMs;
     this.state = this.loadState();
 
     this.startEventLoopSampler();
@@ -477,6 +483,10 @@ export class RuntimeIntelligenceService {
     const completedTotal = perAccount.reduce((s, a) => s + a.completed, 0);
     const failedTotal = perAccount.reduce((s, a) => s + a.failed, 0);
     const timedOutTotal = perAccount.reduce((s, a) => s + a.timedOut, 0);
+    const nonTimeoutFailedTotal = perAccount.reduce(
+      (s, a) => s + (a.nonTimeoutFailed ?? Math.max(0, a.failed - a.timedOut)),
+      0
+    );
     const cancelledTotal = perAccount.reduce((s, a) => s + a.cancelled, 0);
     const retriedTotal = perAccount.reduce((s, a) => s + a.retried, 0);
     const droppedTotal = perAccount.reduce((s, a) => s + a.dropped, 0);
@@ -491,6 +501,8 @@ export class RuntimeIntelligenceService {
     const settledTotal = completedTotal + failedTotal;
     const successRatePercent = settledTotal > 0 ? round1((completedTotal / settledTotal) * 100) : 100;
     const failureRatePercent = settledTotal > 0 ? round1((failedTotal / settledTotal) * 100) : 0;
+    const failureExcludingTimeoutRatePercent =
+      settledTotal > 0 ? round1((nonTimeoutFailedTotal / settledTotal) * 100) : 0;
     const timeoutRatePercent = settledTotal > 0 ? round1((timedOutTotal / settledTotal) * 100) : 0;
     const retryRatePercent = settledTotal > 0 ? round1((retriedTotal / settledTotal) * 100) : 0;
     const activeSockets = perAccount.reduce((s, a) => s + a.activeSockets, 0);
@@ -498,7 +510,12 @@ export class RuntimeIntelligenceService {
 
     const backloggedQueues: RuntimeQueueSummary['backloggedQueues'] = [];
     for (const acc of perAccount) {
-      const queues = [acc.queues.story, acc.queues.media, acc.queues.background, acc.queues.aiReply];
+      const queues = [
+        acc.queues?.story,
+        acc.queues?.media,
+        acc.queues?.background,
+        acc.queues?.aiReply,
+      ].filter((q): q is NonNullable<typeof q> => Boolean(q));
       for (const q of queues) {
         if (q.backlogged) {
           backloggedQueues.push({
@@ -557,6 +574,7 @@ export class RuntimeIntelligenceService {
       activeTotal,
       completedTotal,
       failedTotal,
+      nonTimeoutFailedTotal,
       timedOutTotal,
       cancelledTotal,
       retriedTotal,
@@ -568,6 +586,7 @@ export class RuntimeIntelligenceService {
       p95ExecMs,
       successRatePercent,
       failureRatePercent,
+      failureExcludingTimeoutRatePercent,
       timeoutRatePercent,
       retryRatePercent,
       activeSockets,
@@ -1429,6 +1448,23 @@ export class RuntimeIntelligenceService {
       };
     }
 
+    const diagnosis = this.evaluateRuntimeDiagnosis({
+      nowMs,
+      healthScore,
+      lifecycleState: life.lifecycleState,
+      resources,
+      apiLatency,
+      queueSummary,
+      backpressure,
+      waTotalAccounts: accounts.length,
+      waReconnectingAccounts,
+      waOfflineAccounts,
+      waErrorAccounts,
+      pluginsErrored,
+      thermalState,
+      deductions,
+    });
+
     return {
       capturedAtMs: nowMs,
       uptimeMs: Math.max(0, nowMs - this.bootTimeMs),
@@ -1437,6 +1473,7 @@ export class RuntimeIntelligenceService {
       bootReason: this.bootReason,
       healthScore,
       healthGrade,
+      diagnosis,
       deductions,
       recommendations,
       resources,
@@ -1461,19 +1498,156 @@ export class RuntimeIntelligenceService {
     };
   }
 
+  private evaluateRuntimeDiagnosis(input: {
+    nowMs: number;
+    healthScore: number;
+    lifecycleState: 'STARTING' | 'READY' | 'RECOVERING' | 'RESTARTING' | 'ERROR';
+    resources: RuntimeResourceMetrics;
+    apiLatency: RuntimeApiLatencySummary;
+    queueSummary: RuntimeQueueSummary;
+    backpressure: RuntimeBackpressurePolicy;
+    waTotalAccounts: number;
+    waReconnectingAccounts: number;
+    waOfflineAccounts: number;
+    waErrorAccounts: number;
+    pluginsErrored: number;
+    thermalState: ThermalState;
+    deductions: RuntimeHealthDeduction[];
+  }): RuntimeHealthDiagnosis {
+    const reasons: string[] = [];
+    const osFreeRatio =
+      input.resources.osTotalRamMb > 0 ? input.resources.osFreeRamMb / input.resources.osTotalRamMb : 1;
+    const heapRatio =
+      input.resources.heapTotalMb > 0 ? input.resources.heapUsedMb / input.resources.heapTotalMb : 0;
+
+    const isCritical =
+      input.lifecycleState === 'ERROR' ||
+      this.state.locked ||
+      input.backpressure.level === 'CRITICAL' ||
+      (input.waTotalAccounts > 0 &&
+        input.waErrorAccounts >= input.waTotalAccounts &&
+        input.waReconnectingAccounts === 0) ||
+      (osFreeRatio < 0.08 && input.resources.eventLoopLagMs > 250) ||
+      input.healthScore < 50;
+
+    const recentRecoveryWindow =
+      this.state.lastRecoveryAtMs !== null &&
+      input.nowMs - this.state.lastRecoveryAtMs <= 30_000 &&
+      this.currentDiagnosisStatus !== null &&
+      this.currentDiagnosisStatus !== 'HEALTHY';
+
+    const isRecovering =
+      !isCritical &&
+      (input.lifecycleState === 'RECOVERING' ||
+        input.lifecycleState === 'RESTARTING' ||
+        input.waReconnectingAccounts > 0 ||
+        (recentRecoveryWindow && input.waErrorAccounts === 0));
+
+    const isHighLoad =
+      !isCritical &&
+      !isRecovering &&
+      (input.backpressure.level === 'HIGH' ||
+        input.backpressure.level === 'ELEVATED' ||
+        input.queueSummary.backloggedQueues.length > 0 ||
+        input.resources.eventLoopLagMs > 120 ||
+        input.resources.cpuPercent > 75 ||
+        heapRatio > 0.78 ||
+        input.queueSummary.queuedTotal + input.queueSummary.activeTotal >= 12);
+
+    const nonTimeoutFailCount =
+      input.queueSummary.nonTimeoutFailedTotal ??
+      Math.max(0, input.queueSummary.failedTotal - input.queueSummary.timedOutTotal);
+    const nonTimeoutFailRate = input.queueSummary.failureExcludingTimeoutRatePercent ?? 0;
+
+    const isDegraded =
+      !isCritical &&
+      !isRecovering &&
+      !isHighLoad &&
+      (input.waErrorAccounts > 0 ||
+        input.waOfflineAccounts > 0 ||
+        input.pluginsErrored > 0 ||
+        (input.queueSummary.timeoutRatePercent >= 15 && input.queueSummary.timedOutTotal >= 2) ||
+        (nonTimeoutFailRate >= 20 && nonTimeoutFailCount >= 2) ||
+        input.apiLatency.p95Ms > 1500 ||
+        input.thermalState === 'HIGH' ||
+        input.thermalState === 'CRITICAL' ||
+        input.healthScore < 85);
+
+    let nextStatus: RuntimeHealthDiagnosisStatus = 'HEALTHY';
+    if (isCritical) nextStatus = 'CRITICAL';
+    else if (isRecovering) nextStatus = 'RECOVERING';
+    else if (isHighLoad) nextStatus = 'HIGH_LOAD';
+    else if (isDegraded) nextStatus = 'DEGRADED';
+
+    for (const d of input.deductions) {
+      reasons.push(d.reasonId);
+    }
+    if (isRecovering && reasons.length === 0) {
+      reasons.push(
+        `Pemulihan runtime aktif (${input.waReconnectingAccounts} akun reconnecting, lifecycle=${input.lifecycleState}).`
+      );
+    }
+    if (isHighLoad && input.backpressure.active && !reasons.some((r) => r.includes('Backpressure'))) {
+      reasons.push(`Backpressure ${input.backpressure.level}: ${input.backpressure.reason}`);
+    }
+    if (reasons.length === 0) {
+      reasons.push(
+        `Memori (${input.resources.osRamUsedPercent}% RAM), event loop (${input.resources.eventLoopLagMs}ms), antrean (${input.queueSummary.queuedTotal} queued), dan koneksi WhatsApp beroperasi normal.`
+      );
+    }
+
+    if (this.currentDiagnosisStatus !== nextStatus) {
+      if (this.currentDiagnosisStatus !== null) {
+        this.previousDiagnosisStatus = this.currentDiagnosisStatus;
+        this.diagnosisChangedAtMs = input.nowMs;
+        this.hooks.telemetryBus?.emit({
+          source: 'WATCHDOG',
+          category: 'RUNTIME',
+          eventType: `DIAGNOSIS_${nextStatus}`,
+          severity: nextStatus === 'CRITICAL' ? 'ERROR' : nextStatus === 'HEALTHY' ? 'INFO' : 'WARN',
+          outcome: nextStatus === 'HEALTHY' ? 'SUCCESS' : 'INFO',
+          message: `Status kesehatan runtime berubah ${this.previousDiagnosisStatus} -> ${nextStatus}: ${reasons[0]}`,
+          metadata: {
+            previousStatus: this.previousDiagnosisStatus,
+            nextStatus,
+            healthScore: input.healthScore,
+            reasons: reasons.slice(0, 4),
+          },
+        });
+      }
+      this.currentDiagnosisStatus = nextStatus;
+    }
+
+    const summary =
+      nextStatus === 'HEALTHY'
+        ? 'Seluruh subsistem inti berjalan optimal'
+        : reasons[0] || `Runtime berada dalam status ${nextStatus}`;
+
+    return {
+      status: nextStatus,
+      previousStatus: this.previousDiagnosisStatus,
+      changedAtMs: this.diagnosisChangedAtMs,
+      reasons: reasons.slice(0, 8),
+      summary,
+      activeAlertsCount: nextStatus === 'HEALTHY' ? 0 : reasons.length,
+    };
+  }
+
   buildSanitizedDiagnosticReport(): RuntimeIntelligenceDiagnosticReport {
     const snapshot = this.getSnapshot();
     const qs = snapshot.queueSummary;
     const bp = snapshot.backpressure;
+    const diag = snapshot.diagnosis;
     const notes: string[] = [
-      `Health Score: ${snapshot.healthScore}/100 (${snapshot.healthGrade})`,
+      `Health Score: ${snapshot.healthScore}/100 (${snapshot.healthGrade}) · Diagnosis: ${diag?.status ?? 'HEALTHY'}`,
+      ...(diag?.reasons?.length ? [`Diagnosis Reasons: ${diag.reasons.slice(0, 3).join(' | ')}`] : []),
       `Runtime: ${snapshot.lifecycleState} · uptime ${Math.floor(snapshot.uptimeMs / 1000)}s · boot=${snapshot.bootReason}`,
       `CPU ${snapshot.resources.cpuPercent}% (${snapshot.resources.cpuCores} cores) · RSS ${snapshot.resources.memoryRssMb} MB · Free RAM ${snapshot.resources.osFreeRamMb}/${snapshot.resources.osTotalRamMb} MB · EventLoopLag ${snapshot.resources.eventLoopLagMs}ms`,
       `WhatsApp accounts: ${snapshot.subsystems.waConnectedAccounts}/${snapshot.subsystems.waTotalAccounts} connected, ${snapshot.subsystems.waErrorAccounts} error`,
       `Plugins: ${snapshot.subsystems.pluginsEnabled}/${snapshot.subsystems.pluginsTotal} enabled, ${snapshot.subsystems.pluginsErrored} error`,
       `Crash-Loop Protection: ${snapshot.crashLoopProtection.locked ? 'LOCKED' : 'ARMED'} (${snapshot.crashLoopProtection.attemptsInWindow}/${snapshot.crashLoopProtection.maxAttemptsInWindow} failures in window)`,
       qs
-        ? `Queues: queued=${qs.queuedTotal}, active=${qs.activeTotal}, completed=${qs.completedTotal}, failed=${qs.failedTotal}, timedOut=${qs.timedOutTotal}, retried=${qs.retriedTotal}, p95Exec=${qs.p95ExecMs}ms, sockets=${qs.activeSockets}, listeners=${qs.attachedListeners}`
+        ? `Queues: queued=${qs.queuedTotal}, active=${qs.activeTotal}, completed=${qs.completedTotal}, failed=${qs.failedTotal}, nonTimeoutFailed=${qs.nonTimeoutFailedTotal ?? 0}, timedOut=${qs.timedOutTotal}, retried=${qs.retriedTotal}, p95Exec=${qs.p95ExecMs}ms, sockets=${qs.activeSockets}, listeners=${qs.attachedListeners}`
         : 'Queues: unavailable',
       bp
         ? `Backpressure: ${bp.level} (active=${bp.active}, pauseNonEssential=${bp.pauseNonEssential}, caps=story:${bp.concurrencyCaps.story}/media:${bp.concurrencyCaps.media}/bg:${bp.concurrencyCaps.background}/ai:${bp.concurrencyCaps.aiReply})`

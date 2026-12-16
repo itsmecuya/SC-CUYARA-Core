@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { getActiveJobTraceContext } from './incidentDiagnostics.ts';
 
 export const CUYARA_TEMP_WORKSPACE_PREFIX = 'cuyara-';
 
@@ -753,9 +754,10 @@ export function safeCleanupTempWorkspace(
 }
 
 export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempWorkspace {
+  const activeTrace = getActiveJobTraceContext();
   const feature = options?.feature || 'media';
-  const botId = options?.botId;
-  const jobId = options?.jobId || crypto.randomUUID().slice(0, 12);
+  const botId = options?.botId ?? activeTrace?.botId;
+  const jobId = options?.jobId || activeTrace?.jobId || crypto.randomUUID().slice(0, 12);
   const rootDir = ensureTempRoot({
     tempRoot: options?.tempRoot,
     feature,
@@ -819,6 +821,18 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
     // Ignore realpath failure
   }
 
+  const workspaceName = path.basename(resolvedWorkspacePath);
+  if (activeTrace?.traceStore) {
+    activeTrace.traceStore.attachTempWorkspace(activeTrace.traceId, workspaceName);
+    activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+      eventType: 'PROCESSING',
+      stage: `TEMP_WORKSPACE:${feature}`,
+      message: `Temp workspace dibuat (${workspaceName})`,
+      attempt: activeTrace.attempt,
+      attemptId: activeTrace.attemptId,
+    });
+  }
+
   emitTempEvent(
     {
       event: 'TEMP_WORKSPACE_CREATED',
@@ -826,7 +840,7 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
       botId,
       jobId,
       tempRoot: rootDir,
-      workspaceName: path.basename(resolvedWorkspacePath),
+      workspaceName,
       success: true,
     },
     options?.observer

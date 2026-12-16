@@ -18,6 +18,7 @@ import {
   parseStaticManifestObjectLiteral,
   PluginTrustStore,
 } from './pluginTrust.ts';
+import { getActiveJobTraceContext } from './incidentDiagnostics.ts';
 import { withTempWorkspace } from './tempDirectoryManager.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
 import type {
@@ -2526,6 +2527,18 @@ export class OpenPluginHost {
       };
     }
 
+    const activeTrace = getActiveJobTraceContext();
+    if (activeTrace) {
+      activeTrace.stage = `PLUGIN_COMMAND:${entry.pluginId}`;
+      activeTrace.traceStore?.appendEvent(activeTrace.traceId, {
+        eventType: 'PROCESSING',
+        stage: `PLUGIN_COMMAND:${entry.pluginId}`,
+        attempt: activeTrace.attempt,
+        attemptId: activeTrace.attemptId,
+        message: `Menjalankan command plugin #${cmdName} (${entry.pluginId})`,
+      });
+    }
+
     const timeoutMs = this.getExecutionTimeoutMs(rec);
     const startedAtMs = Date.now();
     try {
@@ -2562,6 +2575,15 @@ export class OpenPluginHost {
       );
       this.savePersisted();
       this.logger.push('ERROR', 'PLUGIN', `Plugin "${entry.pluginId}" error (#${cmdName}): ${errMsg}`);
+      if (activeTrace?.traceStore) {
+        activeTrace.traceStore.failTrace(activeTrace.traceId, err, {
+          stage: `PLUGIN_COMMAND:${entry.pluginId}`,
+          subsystem: 'PLUGIN',
+          failureSource: `plugin:${entry.pluginId}`,
+          attempt: activeTrace.attempt,
+          attemptId: activeTrace.attemptId,
+        });
+      }
       this.emitPluginTelemetry(
         'ERROR',
         isTimeout ? 'PLUGIN_COMMAND_TIMEOUT' : 'PLUGIN_COMMAND_ERROR',
@@ -2581,6 +2603,7 @@ export class OpenPluginHost {
   async dispatchHook(eventName: string, payload: Record<string, unknown>): Promise<void> {
     const clean = String(eventName || '').trim().toLowerCase();
     const listeners = this.externalHooks.get(clean) ?? [];
+    const activeTrace = getActiveJobTraceContext();
     for (const item of listeners) {
       const rec = this.records.get(item.pluginId);
       if (!rec || !rec.enabled || rec.status !== 'ACTIVE') continue;
@@ -2605,6 +2628,18 @@ export class OpenPluginHost {
           this.pushHistory(item.pluginId, 'TIMEOUT', `Timeout hook "${eventName}" (${durationMs}ms): ${errMsg}`);
         }
         this.logger.push('ERROR', 'PLUGIN', `Hook "${eventName}" di plugin "${item.pluginId}" error: ${errMsg}`);
+        if (activeTrace?.traceStore) {
+          activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+            eventType: 'PROCESSING',
+            stage: `PLUGIN_HOOK:${item.pluginId}`,
+            attempt: activeTrace.attempt,
+            attemptId: activeTrace.attemptId,
+            durationMs,
+            errorCategory: isTimeout ? 'TIMEOUT' : 'PLUGIN_ERROR',
+            failureSource: `plugin:${item.pluginId}`,
+            message: `Hook "${eventName}" di plugin "${item.pluginId}" error: ${errMsg}`,
+          });
+        }
         this.emitPluginTelemetry(
           'WARN',
           isTimeout ? 'PLUGIN_HOOK_TIMEOUT' : 'PLUGIN_HOOK_ERROR',

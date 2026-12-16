@@ -37,6 +37,7 @@ import {
   extractEventTimestampMs,
   formatIndonesianDateTime,
 } from './timeFormat.ts';
+import { getActiveJobTraceContext } from './incidentDiagnostics.ts';
 import {
   BoundedTaskQueue,
   type BoundedEnqueueOptions,
@@ -685,6 +686,17 @@ export class StoryAndMediaHandler {
 
     try {
       let sentId: string | undefined | null;
+      const activeTrace = getActiveJobTraceContext();
+      if (activeTrace?.traceStore) {
+        activeTrace.stage = 'STORY_FORWARD';
+        activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+          eventType: 'PROCESSING',
+          stage: 'STORY_FORWARD',
+          attempt: activeTrace.attempt,
+          attemptId: activeTrace.attemptId,
+          message: `Mengirim media ${kind} (${downloaded.item.sizeLabel}) ke tujuan aktif`,
+        });
+      }
       prepareBaileysMediaTempEnvironment('story-media-upload', { botId: this.callbacks.botId });
       if (kind === 'IMAGE') {
         const sent = await sock.sendMessage(destJid, {
@@ -1317,6 +1329,18 @@ export class StoryAndMediaHandler {
       typeof sock?.updateMediaMessage === 'function'
         ? (m: WAMessage) => sock.updateMediaMessage(m)
         : undefined;
+
+    const activeTrace = getActiveJobTraceContext();
+    if (activeTrace?.traceStore) {
+      activeTrace.stage = `${source}_DOWNLOAD`;
+      activeTrace.traceStore.appendEvent(activeTrace.traceId, {
+        eventType: 'PROCESSING',
+        stage: `${source}_DOWNLOAD`,
+        attempt: activeTrace.attempt,
+        attemptId: activeTrace.attemptId,
+        message: `Mengunduh media ${kind} (${mimeType})`,
+      });
+    }
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {

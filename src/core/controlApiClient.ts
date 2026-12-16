@@ -155,6 +155,11 @@ import type {
   RuntimeIntelligenceDiagnosticReport,
   RuntimeIntelligenceRecoveryResult,
   RuntimeRecoveryAction,
+  CoreErrorCategory,
+  IncidentOverviewSnapshot,
+  JobTraceFinalStatus,
+  JobTraceQuerySnapshot,
+  JobTraceRecord,
   ModerationIntelPolicy,
   ModerationRiskLevel,
   ModerationRiskSignal,
@@ -1480,6 +1485,37 @@ export const controlApiClient = {
     if (filter?.limit) params.set('limit', String(filter.limit));
     const q = params.toString();
     return apiJson<CoreTelemetrySnapshot>(`/api/system/telemetry${q ? `?${q}` : ''}`);
+  },
+  getJobTraces: (filter?: {
+    botId?: string;
+    status?: JobTraceFinalStatus | 'ALL';
+    errorCategory?: CoreErrorCategory | 'ALL';
+    jobType?: string;
+    failedOnly?: boolean;
+    limit?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (filter?.botId) params.set('botId', filter.botId);
+    if (filter?.status && filter.status !== 'ALL') params.set('status', filter.status);
+    if (filter?.errorCategory && filter.errorCategory !== 'ALL') {
+      params.set('errorCategory', filter.errorCategory);
+    }
+    if (filter?.jobType) params.set('jobType', filter.jobType);
+    if (filter?.failedOnly) params.set('failedOnly', '1');
+    if (filter?.limit) params.set('limit', String(filter.limit));
+    const q = params.toString();
+    return apiJson<JobTraceQuerySnapshot>(`/api/system/traces${q ? `?${q}` : ''}`);
+  },
+  getJobTraceDetail: (traceId: string) =>
+    apiJson<{ trace: JobTraceRecord }>(`/api/system/traces/${encodeURIComponent(traceId)}`),
+  getIncidentOverview: (filter?: { botId?: string; limit?: number }) => {
+    const params = new URLSearchParams();
+    if (filter?.botId) params.set('botId', filter.botId);
+    if (filter?.limit) params.set('limit', String(filter.limit));
+    const q = params.toString();
+    return apiJson<IncidentOverviewSnapshot>(
+      `/api/system/incidents/overview${q ? `?${q}` : ''}`
+    );
   },
   getWhatsAppPrivacyStatus: () => apiJson<WhatsAppPrivacyStatusSnapshot>('/api/bot/privacy'),
   updateWhatsAppPrivacySettings: (patch: Partial<WhatsAppPrivacySettings>) =>

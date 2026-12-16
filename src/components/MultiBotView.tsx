@@ -550,6 +550,22 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                         <Activity className="h-3 w-3" />
                         <span>{healthScore}/100</span>
                       </span>
+                      {intelAcc?.diagnosisStatus && (
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            intelAcc.diagnosisStatus === 'HEALTHY'
+                              ? 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]'
+                              : intelAcc.diagnosisStatus === 'RECOVERING' ||
+                                  intelAcc.diagnosisStatus === 'HIGH_LOAD'
+                                ? 'border-[#22D3EE]/45 bg-[#06B6D4]/10 text-[#22D3EE]'
+                                : intelAcc.diagnosisStatus === 'DEGRADED'
+                                  ? 'border-[#F59E0B]/45 bg-[#F59E0B]/10 text-[#FBBF24]'
+                                  : 'border-[#F43F5E]/50 bg-[#F43F5E]/15 text-[#FB7185]'
+                          }`}
+                        >
+                          {intelAcc.diagnosisStatus}
+                        </span>
+                      )}
                       {intelAcc?.crashLoopLocked && (
                         <span className="rounded border border-[#F43F5E]/50 bg-[#F43F5E]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FB7185]">
                           CRASH-LOOP LOCKED
@@ -646,8 +662,10 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                       <strong className="text-[#22D3EE] tabular-nums">
                         {intelAcc.queueStats.queued} queued / {intelAcc.queueStats.active} active
                       </strong>{' '}
-                      · ok {intelAcc.queueStats.completed} · fail {intelAcc.queueStats.failed} · to{' '}
-                      {intelAcc.queueStats.timedOut} · rty {intelAcc.queueStats.retried}
+                      · ok {intelAcc.queueStats.completed} · fail{' '}
+                      {intelAcc.queueStats.nonTimeoutFailed ??
+                        Math.max(0, intelAcc.queueStats.failed - intelAcc.queueStats.timedOut)}{' '}
+                      · to {intelAcc.queueStats.timedOut} · rty {intelAcc.queueStats.retried}
                     </span>
                     <span className="text-[#94A3B8] tabular-nums">
                       exec {intelAcc.queueStats.avgExecMs}/{intelAcc.queueStats.p95ExecMs}ms · sock{' '}
@@ -666,16 +684,22 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                 <div className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5">
                   <p className="text-[#94A3B8]">Last Connected</p>
                   <p className="font-mono text-[#F1F5F9] tabular-nums">
-                    {bot.info.lastSuccessfulConnectionAtMs
-                      ? formatIndonesianDateTime(bot.info.lastSuccessfulConnectionAtMs, { includeSeconds: true })
+                    {(bot.info.lastSuccessfulConnectionAtMs ?? intelAcc?.lastConnectedAtMs)
+                      ? formatIndonesianDateTime(
+                          (bot.info.lastSuccessfulConnectionAtMs ?? intelAcc?.lastConnectedAtMs)!,
+                          { includeSeconds: true }
+                        )
                       : 'Belum pernah tersambung'}
                   </p>
                 </div>
                 <div className="rounded border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5">
                   <p className="text-[#94A3B8]">Last Disconnected</p>
                   <p className="font-mono text-[#F1F5F9] tabular-nums">
-                    {bot.info.lastDisconnectedAtMs
-                      ? formatIndonesianDateTime(bot.info.lastDisconnectedAtMs, { includeSeconds: true })
+                    {(bot.info.lastDisconnectedAtMs ?? intelAcc?.lastDisconnectedAtMs)
+                      ? formatIndonesianDateTime(
+                          (bot.info.lastDisconnectedAtMs ?? intelAcc?.lastDisconnectedAtMs)!,
+                          { includeSeconds: true }
+                        )
                       : 'Belum ada putus koneksi'}
                   </p>
                   {bot.info.lastDisconnectReason && (
@@ -686,11 +710,19 @@ export const MultiBotView: React.FC<MultiBotViewProps> = ({
                 </div>
               </div>
 
-              {((bot.info.reconnectAttempts ?? 0) > 0 || bot.info.nextRetryAtMs || bot.info.lastRecoveredAtMs) && (
+              {((bot.info.reconnectAttempts ?? intelAcc?.reconnectAttempts ?? 0) > 0 ||
+                bot.info.nextRetryAtMs ||
+                bot.info.lastRecoveredAtMs ||
+                (intelAcc?.recoveryStatus && intelAcc.recoveryStatus !== 'IDLE')) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 font-mono text-[10px] text-[#94A3B8]">
                   <span>
-                    Recovery: <strong className="text-[#22D3EE]">{bot.info.reconnectRecoveryStatus}</strong>
-                    {(bot.info.reconnectAttempts ?? 0) > 0 ? ` · Attempt #${bot.info.reconnectAttempts}` : ''}
+                    Recovery:{' '}
+                    <strong className="text-[#22D3EE]">
+                      {bot.info.reconnectRecoveryStatus ?? intelAcc?.recoveryStatus ?? 'IDLE'}
+                    </strong>
+                    {(bot.info.reconnectAttempts ?? intelAcc?.reconnectAttempts ?? 0) > 0
+                      ? ` · Attempt #${bot.info.reconnectAttempts ?? intelAcc?.reconnectAttempts}`
+                      : ''}
                     {bot.info.lastRecoveryCause ? ` · Cause: ${bot.info.lastRecoveryCause}` : ''}
                   </span>
                   {bot.info.nextRetryAtMs ? (

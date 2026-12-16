@@ -16,6 +16,7 @@ import {
   LocalOwnerSecurityManager,
   type LanDashboardController,
 } from './localSecurityManager.ts';
+import { IncidentTraceStore } from './incidentDiagnostics.ts';
 import { RuntimeIntelligenceService, classifyIncidentCause } from './runtimeIntelligence.ts';
 import {
   registerTempFallbackRoot,
@@ -82,6 +83,7 @@ export class MultiBotManager {
   private readonly userAuthManager: UserAuthManager;
   private readonly localOwnerSecurity: LocalOwnerSecurityManager;
   private readonly telemetryBus: CoreTelemetryBus;
+  private readonly incidentTraceStore: IncidentTraceStore;
   private readonly runtimeIntelligence: RuntimeIntelligenceService;
   private lanDashboardController: LanDashboardController | null = null;
   private readonly tenantScopes = new Map<string, TenantScope>();
@@ -111,6 +113,9 @@ export class MultiBotManager {
     this.deviceContextPath = resolveSafeSubpath(this.storageRootDir, 'device-context.json');
 
     this.telemetryBus = new CoreTelemetryBus(this.storageRootDir);
+    this.incidentTraceStore = new IncidentTraceStore(this.storageRootDir, {
+      telemetryBus: this.telemetryBus,
+    });
     this.userAuthManager = new UserAuthManager(this.storageRootDir);
     this.localOwnerSecurity = new LocalOwnerSecurityManager(this.storageRootDir);
     this.sharedLogger = new StructuredBotLogger(200, { botId: 'global', botLabel: 'CUYARA Hub' });
@@ -463,6 +468,7 @@ export class MultiBotManager {
       sharedRootDir: tenant.rootDir,
       getDeviceLocationLabel: () => this.deviceContext.locationLabel,
       telemetryBus: this.telemetryBus,
+      sharedIncidentTraceStore: this.incidentTraceStore,
       getSanitizedDiagnosticReport: () => this.runtimeIntelligence.buildSanitizedDiagnosticReport(),
     });
 
@@ -505,6 +511,10 @@ export class MultiBotManager {
 
   getStorageRootDir(): string {
     return this.storageRootDir;
+  }
+
+  getIncidentTraceStore(): IncidentTraceStore {
+    return this.incidentTraceStore;
   }
 
   private loadDeviceContext(): DeviceContextState {
@@ -820,6 +830,8 @@ export class MultiBotManager {
       sharedRootDir: tenant.rootDir,
       getDeviceLocationLabel: () => this.deviceContext.locationLabel,
       telemetryBus: this.telemetryBus,
+      sharedIncidentTraceStore: this.incidentTraceStore,
+      getSanitizedDiagnosticReport: () => this.runtimeIntelligence.buildSanitizedDiagnosticReport(),
     });
 
     runtime.setLocalSecurityProviders({
@@ -1154,6 +1166,20 @@ export class MultiBotManager {
         isolationScopeNote: `Sesi, aturan grup, & workflow terisolasi khusus bot "${rec.id}". Izin admin grup dievaluasi terpisah per grup.`,
         healthScore: accountScore,
         crashLoopLocked: Boolean(accIsolation?.locked),
+        diagnosisStatus:
+          accIsolation?.locked
+            ? 'CRITICAL'
+            : info.connectionState === 'ERROR' || info.connectionState === 'LOGGED_OUT'
+              ? 'DEGRADED'
+              : info.connectionState === 'RECONNECTING' || info.connectionState === 'NETWORK_OFFLINE'
+                ? 'RECOVERING'
+                : rt.getRuntimeQueueSnapshot().backlogged
+                  ? 'HIGH_LOAD'
+                  : 'HEALTHY',
+        lastConnectedAtMs: info.lastSuccessfulConnectionAtMs ?? info.connectedSinceMs ?? null,
+        lastDisconnectedAtMs: info.lastDisconnectedAtMs ?? null,
+        reconnectAttempts: info.reconnectAttempts ?? 0,
+        recoveryStatus: info.reconnectRecoveryStatus ?? undefined,
         connectionHistoryCount: connHistory.length,
         recentConnections: connHistory.slice(0, 6),
         effectivePolicy: {
@@ -1433,5 +1459,6 @@ export class MultiBotManager {
     }
     this.runtimeUnsubs.clear();
     await Promise.all(Array.from(this.runtimes.values()).map((rt) => rt.shutdown()));
+    this.incidentTraceStore.dispose();
   }
 }

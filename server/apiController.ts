@@ -46,7 +46,9 @@ import type {
   AutomationWorkflow,
   AutoReadStoryConfig,
   BankAccountEntry,
+  BotRuntimeInfo,
   ContactFilterGroup,
+  CoreErrorCategory,
   DynamicQrisProvider,
   EwalletAccountEntry,
   ForwardTargetEndpoint,
@@ -54,6 +56,7 @@ import type {
   GroupFeatureSuiteConfig,
   GroupProtectionSettings,
   ImageHostingProviderId,
+  JobTraceFinalStatus,
   LanPermissionScope,
   MediaFilterKind,
   MediaFilterSource,
@@ -65,6 +68,8 @@ import type {
   PostStoryPayload,
   PriorityContactEntry,
   PrivateForwardMediaFilter,
+  RuntimeIntelligenceSnapshot,
+  RuntimeQueueSummary,
   ServerAutoResponderRule,
   ServerScheduledTask,
   StickerAudioAspectRatio,
@@ -79,6 +84,7 @@ import type {
   TrustedRemoteDeviceInfo,
   WhatsAppPrivacySettings,
 } from './types.ts';
+import type { IncidentTraceStore } from './incidentDiagnostics.ts';
 import { PairingCodeInProgressError, type WhatsAppBotRuntime } from './whatsappRuntime.ts';
 
 interface AuthenticatedRequest extends Request {
@@ -1389,6 +1395,144 @@ export function createBotApiRouter(
 
   const getDefaultRuntime = (): WhatsAppBotRuntime =>
     manager ? manager.getDefaultRuntime() : (runtimeOrManager as WhatsAppBotRuntime);
+
+  const resolveIncidentTraceStore = (): IncidentTraceStore =>
+    manager
+      ? manager.getIncidentTraceStore()
+      : (runtimeOrManager as WhatsAppBotRuntime).getIncidentTraceStore();
+
+  const resolveDiagnosticScope = (
+    req: AuthenticatedRequest
+  ): {
+    restricted: boolean;
+    allowedBotIds: Set<string> | null;
+    scopedBotId: string;
+  } => {
+    const rawBotId = typeof req.query.botId === 'string' ? req.query.botId.trim() : '';
+    const scopedBotId = assertLanBotScope(req, rawBotId);
+    if (scopedBotId && manager && req.authUser) {
+      manager.assertBotOwnership(scopedBotId, req.authUser.id);
+    }
+    const scopedTokenBotId =
+      req.lanDashboardToken?.botId?.trim() || req.remoteDevice?.botId?.trim() || '';
+    const isNonAdminUser = Boolean(
+      userAuth?.isAuthEnforced() && req.authUser && req.authUser.role !== 'ADMIN'
+    );
+    if (scopedTokenBotId) {
+      return {
+        restricted: true,
+        allowedBotIds: new Set([scopedTokenBotId]),
+        scopedBotId: scopedBotId || scopedTokenBotId,
+      };
+    }
+    if (isNonAdminUser && manager && req.authUser) {
+      const owned = new Set(manager.getSnapshotForUser(req.authUser.id).bots.map((b) => b.id));
+      return {
+        restricted: true,
+        allowedBotIds: owned,
+        scopedBotId,
+      };
+    }
+    return {
+      restricted: false,
+      allowedBotIds: null,
+      scopedBotId,
+    };
+  };
+
+  const scopeIntelligenceSnapshot = (
+    snapshot: RuntimeIntelligenceSnapshot,
+    allowedBotIds: Set<string> | null
+  ): RuntimeIntelligenceSnapshot => {
+    if (!allowedBotIds) return snapshot;
+    const accountIsolation: RuntimeIntelligenceSnapshot['accountIsolation'] = {};
+    for (const [k, v] of Object.entries(snapshot.accountIsolation)) {
+      if (allowedBotIds.has(k)) {
+        accountIsolation[k] = v;
+      }
+    }
+    const incidents = snapshot.incidents.filter((inc) =>
+      Boolean(inc.botId) && allowedBotIds.has(inc.botId!)
+    );
+    let queueSummary: RuntimeQueueSummary | undefined = snapshot.queueSummary;
+    if (snapshot.queueSummary) {
+      const perAccount = snapshot.queueSummary.perAccount.filter((a) =>
+        allowedBotIds.has(a.botId)
+      );
+      const queuedTotal = perAccount.reduce((s, a) => s + a.queued, 0);
+      const activeTotal = perAccount.reduce((s, a) => s + a.active, 0);
+      const completedTotal = perAccount.reduce((s, a) => s + a.completed, 0);
+      const failedTotal = perAccount.reduce((s, a) => s + a.failed, 0);
+      const nonTimeoutFailedTotal = perAccount.reduce(
+        (s, a) => s + (a.nonTimeoutFailed ?? Math.max(0, a.failed - a.timedOut)),
+        0
+      );
+      const timedOutTotal = perAccount.reduce((s, a) => s + a.timedOut, 0);
+      const cancelledTotal = perAccount.reduce((s, a) => s + a.cancelled, 0);
+      const retriedTotal = perAccount.reduce((s, a) => s + a.retried, 0);
+      const droppedTotal = perAccount.reduce((s, a) => s + a.dropped, 0);
+      const deduplicatedTotal = perAccount.reduce((s, a) => s + a.deduplicated, 0);
+      const oldestPendingAgeMs = perAccount.reduce(
+        (m, a) => Math.max(m, a.oldestPendingAgeMs),
+        0
+      );
+      const avgWaitMs =
+        perAccount.length > 0
+          ? Math.round(perAccount.reduce((s, a) => s + a.avgWaitMs, 0) / perAccount.length)
+          : 0;
+      const avgExecMs =
+        perAccount.length > 0
+          ? Math.round(perAccount.reduce((s, a) => s + a.avgExecMs, 0) / perAccount.length)
+          : 0;
+      const p95ExecMs = perAccount.reduce((m, a) => Math.max(m, a.p95ExecMs), 0);
+      const settledTotal = completedTotal + failedTotal;
+      const round1 = (v: number) => Math.round(v * 10) / 10;
+      queueSummary = {
+        ...snapshot.queueSummary,
+        queuedTotal,
+        activeTotal,
+        completedTotal,
+        failedTotal,
+        nonTimeoutFailedTotal,
+        timedOutTotal,
+        cancelledTotal,
+        retriedTotal,
+        droppedTotal,
+        deduplicatedTotal,
+        oldestPendingAgeMs,
+        avgWaitMs,
+        avgExecMs,
+        p95ExecMs,
+        successRatePercent:
+          settledTotal > 0 ? round1((completedTotal / settledTotal) * 100) : 100,
+        failureRatePercent:
+          settledTotal > 0 ? round1((failedTotal / settledTotal) * 100) : 0,
+        failureExcludingTimeoutRatePercent:
+          settledTotal > 0 ? round1((nonTimeoutFailedTotal / settledTotal) * 100) : 0,
+        timeoutRatePercent:
+          settledTotal > 0 ? round1((timedOutTotal / settledTotal) * 100) : 0,
+        retryRatePercent:
+          settledTotal + retriedTotal > 0
+            ? round1((retriedTotal / (settledTotal + retriedTotal)) * 100)
+            : 0,
+        activeSockets: perAccount.reduce((s, a) => s + (a.activeSockets ?? 0), 0),
+        attachedListeners: perAccount.reduce((s, a) => s + (a.attachedListeners ?? 0), 0),
+        backloggedQueues: snapshot.queueSummary.backloggedQueues.filter((b) =>
+          allowedBotIds.has(b.botId)
+        ),
+        bottlenecks: snapshot.queueSummary.bottlenecks.filter(
+          (b) => Boolean(b.botId) && allowedBotIds.has(b.botId!)
+        ),
+        perAccount,
+      };
+    }
+    return {
+      ...snapshot,
+      accountIsolation,
+      incidents,
+      queueSummary,
+    };
+  };
 
   router.get('/health', (_req: Request, res: Response) => {
     const life = getLifecycleStatus();
@@ -5781,13 +5925,22 @@ export function createBotApiRouter(
     res.json(resolveRuntime(req).getSystemMonitorSnapshot());
   });
 
-  // --- Runtime Intelligence & Self-Healing ---
-  router.get('/system/intelligence', (_req: AuthenticatedRequest, res: Response) => {
+  // --- Runtime Intelligence, Incident Tracing & Self-Healing ---
+  router.get('/system/intelligence', (req: AuthenticatedRequest, res: Response) => {
     if (!runtimeIntelligence) {
       res.status(404).json({ error: 'Runtime Intelligence hanya tersedia pada host Multi-Bot Core.' });
       return;
     }
-    res.json(runtimeIntelligence.getSnapshot());
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const effectiveSet =
+        scope.scopedBotId && !scope.allowedBotIds
+          ? new Set([scope.scopedBotId])
+          : scope.allowedBotIds;
+      res.json(scopeIntelligenceSnapshot(runtimeIntelligence.getSnapshot(), effectiveSet));
+    } catch (err) {
+      sendRouteError(res, err, 403, 'Akses diagnostik runtime ditolak.');
+    }
   });
 
   router.get('/system/intelligence/report', (req: AuthenticatedRequest, res: Response) => {
@@ -5795,17 +5948,109 @@ export function createBotApiRouter(
       res.status(404).json({ error: 'Runtime Intelligence hanya tersedia pada host Multi-Bot Core.' });
       return;
     }
-    const report = runtimeIntelligence.buildSanitizedDiagnosticReport();
-    if (req.query.download === '1' || req.query.download === 'true') {
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="cuyara-core-diagnostics-${Date.now()}.json"`
-      );
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.send(JSON.stringify(report, null, 2));
-      return;
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const report = runtimeIntelligence.buildSanitizedDiagnosticReport();
+      const effectiveSet =
+        scope.scopedBotId && !scope.allowedBotIds
+          ? new Set([scope.scopedBotId])
+          : scope.allowedBotIds;
+      const scopedReport = effectiveSet
+        ? {
+            ...report,
+            snapshot: scopeIntelligenceSnapshot(report.snapshot, effectiveSet),
+          }
+        : report;
+      if (req.query.download === '1' || req.query.download === 'true') {
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="cuyara-core-diagnostics-${Date.now()}.json"`
+        );
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.send(JSON.stringify(scopedReport, null, 2));
+        return;
+      }
+      res.json(scopedReport);
+    } catch (err) {
+      sendRouteError(res, err, 403, 'Akses laporan diagnostik ditolak.');
     }
-    res.json(report);
+  });
+
+  router.get('/system/traces', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const traceStore = resolveIncidentTraceStore();
+      const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+      const mappedStatus =
+        statusRaw === 'RUNNING' ? 'ACTIVE' : statusRaw;
+      const allowedStatuses = new Set(['ALL', 'ACTIVE', 'RETRYING', 'COMPLETED', 'FAILED', 'CANCELLED']);
+      const status = (allowedStatuses.has(mappedStatus) ? mappedStatus : 'ALL') as
+        | JobTraceFinalStatus
+        | 'ALL';
+      const errorCategoryRaw =
+        typeof req.query.errorCategory === 'string'
+          ? req.query.errorCategory.trim().toUpperCase()
+          : 'ALL';
+      const jobType = typeof req.query.jobType === 'string' ? req.query.jobType.trim() : '';
+      const failedOnly =
+        req.query.failedOnly === '1' || req.query.failedOnly === 'true';
+      const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+
+      const snapshot = traceStore.queryTraces({
+        botId: scope.scopedBotId || undefined,
+        allowedBotIds: scope.allowedBotIds ?? undefined,
+        status,
+        errorCategory: (errorCategoryRaw || 'ALL') as CoreErrorCategory | 'ALL',
+        jobType: jobType || undefined,
+        failedOnly,
+        limit: Number.isFinite(limitRaw) ? limitRaw : undefined,
+      });
+      res.json(snapshot);
+    } catch (err) {
+      sendRouteError(res, err, 403, 'Akses job trace ditolak.');
+    }
+  });
+
+  router.get('/system/traces/:traceId', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const traceStore = resolveIncidentTraceStore();
+      const traceId = String(req.params.traceId ?? '').trim();
+      const trace = traceStore.getTraceById(traceId);
+      if (!trace) {
+        res.status(404).json({ error: 'Job trace tidak ditemukan.' });
+        return;
+      }
+      if (scope.allowedBotIds && !scope.allowedBotIds.has(trace.botId)) {
+        throw new BotAccessDeniedError(
+          `Token atau akun ini tidak memiliki akses ke trace milik bot "${trace.botId}".`
+        );
+      }
+      if (scope.scopedBotId && trace.botId !== scope.scopedBotId) {
+        throw new BotAccessDeniedError(
+          `Trace ini milik bot "${trace.botId}", bukan "${scope.scopedBotId}".`
+        );
+      }
+      res.json({ trace });
+    } catch (err) {
+      sendRouteError(res, err, 403, 'Akses detail job trace ditolak.');
+    }
+  });
+
+  router.get('/system/incidents/overview', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const traceStore = resolveIncidentTraceStore();
+      const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+      const overview = traceStore.getIncidentOverview({
+        botId: scope.scopedBotId || undefined,
+        allowedBotIds: scope.allowedBotIds ?? undefined,
+        limit: Number.isFinite(limitRaw) ? limitRaw : undefined,
+      });
+      res.json(overview);
+    } catch (err) {
+      sendRouteError(res, err, 403, 'Akses ringkasan insiden ditolak.');
+    }
   });
 
   router.get('/system/telemetry', (req: AuthenticatedRequest, res: Response) => {
@@ -5815,27 +6060,7 @@ export function createBotApiRouter(
       return;
     }
     try {
-      const rawBotId = typeof req.query.botId === 'string' ? req.query.botId.trim() : '';
-      const scopedBotId = assertLanBotScope(req, rawBotId);
-      if (scopedBotId && req.authUser) {
-        manager.assertBotOwnership(scopedBotId, req.authUser.id);
-      }
-
-      const scopedBotTokenId = req.lanDashboardToken?.botId || req.remoteDevice?.botId;
-      const restrictToOwnedBots =
-        Boolean(scopedBotTokenId) ||
-        Boolean(req.authUser && req.authUser.role !== 'ADMIN');
-      let allowedBotIds: Set<string> | null = null;
-      if (restrictToOwnedBots) {
-        if (scopedBotTokenId) {
-          allowedBotIds = new Set([scopedBotTokenId]);
-        } else if (req.authUser) {
-          allowedBotIds = new Set(
-            manager.getSnapshotForUser(req.authUser.id).bots.map((b) => b.id)
-          );
-        }
-      }
-
+      const scope = resolveDiagnosticScope(req);
       const sourceRaw = typeof req.query.source === 'string' ? req.query.source.trim().toUpperCase() : '';
       const severityRaw = typeof req.query.severity === 'string' ? req.query.severity.trim().toUpperCase() : '';
       const correlationId = typeof req.query.correlationId === 'string' ? req.query.correlationId.trim() : undefined;
@@ -5843,14 +6068,14 @@ export function createBotApiRouter(
       const queryResult = bus.query({
         source: (sourceRaw && sourceRaw !== 'ALL' ? sourceRaw : undefined) as import('./types.ts').TelemetryEventSource | undefined,
         severity: (severityRaw && severityRaw !== 'ALL' ? severityRaw : undefined) as import('./types.ts').TelemetryEventSeverity | undefined,
-        botId: scopedBotId || undefined,
+        botId: scope.scopedBotId || undefined,
         correlationId: correlationId || undefined,
         limit: Number.isFinite(limitRaw) ? limitRaw : undefined,
       });
 
-      if (allowedBotIds) {
+      if (scope.allowedBotIds) {
         const filteredEvents = queryResult.events.filter(
-          (evt) => Boolean(evt.botId) && allowedBotIds!.has(evt.botId!)
+          (evt) => Boolean(evt.botId) && scope.allowedBotIds!.has(evt.botId!)
         );
         res.json({
           ...queryResult,
@@ -5913,35 +6138,48 @@ export function createBotApiRouter(
     res.json({ ok: true, snapshot: runtimeIntelligence.manualOverrideCrashLoop(note, botId) });
   });
 
-  router.get('/system/ops-summary', (_req: AuthenticatedRequest, res: Response) => {
-    const life = getLifecycleStatus();
-    const runtimesList = manager ? manager.listRuntimes() : [runtimeOrManager as WhatsAppBotRuntime];
-    const waConnectedCount = runtimesList.filter((rt) => rt.getInfo().connectionState === 'CONNECTED').length;
-    const intelSnap = runtimeIntelligence?.getSnapshot() ?? null;
-    const lanSnap = lanDashboard?.getStatus() ?? null;
-    const remoteSnap = remoteControl?.getStatusSnapshot() ?? null;
-    const memRssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+  router.get('/system/ops-summary', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const scope = resolveDiagnosticScope(req);
+      const life = getLifecycleStatus();
+      const allRuntimes = manager ? manager.listRuntimes() : [runtimeOrManager as WhatsAppBotRuntime];
+      const scopedSet =
+        scope.scopedBotId && !scope.allowedBotIds
+          ? new Set([scope.scopedBotId])
+          : scope.allowedBotIds;
+      const runtimesList = scopedSet
+        ? allRuntimes.filter((rt) => scopedSet.has(rt.getInfo().botId || 'default'))
+        : allRuntimes;
+      const waConnectedCount = runtimesList.filter((rt) => rt.getInfo().connectionState === 'CONNECTED').length;
+      const intelSnap = runtimeIntelligence?.getSnapshot() ?? null;
+      const lanSnap = lanDashboard?.getStatus() ?? null;
+      const remoteSnap = remoteControl?.getStatusSnapshot() ?? null;
+      const memRssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
 
-    const summary: SystemOpsSummarySnapshot = {
-      capturedAtMs: Date.now(),
-      lifecycleState: life.lifecycleState,
-      uptimeMs: Math.max(0, Date.now() - SERVER_BOOT_TIME_MS),
-      waConnectedCount,
-      waTotalCount: runtimesList.length,
-      remoteMode: remoteSnap?.config.mode ?? 'DISABLED',
-      remoteTunnelState: remoteSnap?.tunnel.state ?? 'DISABLED',
-      remoteOnlineDevices: remoteSnap?.onlineDeviceCount ?? 0,
-      remoteActiveDevices: remoteSnap?.activeDeviceCount ?? 0,
-      lanRunning: Boolean(lanSnap?.running),
-      lanActiveTokens: lanSnap?.activeTokenCount ?? 0,
-      memoryRssMb: intelSnap?.resources.memoryRssMb ?? memRssMb,
-      osRamUsedPercent: intelSnap?.resources.osRamUsedPercent ?? 0,
-      cpuPercent: intelSnap?.resources.cpuPercent ?? 0,
-      eventLoopLagMs: intelSnap?.resources.eventLoopLagMs ?? 0,
-      healthScore: intelSnap?.healthScore ?? (life.ready ? 100 : 50),
-      healthGrade: intelSnap?.healthGrade ?? (life.ready ? 'OPTIMAL' : 'DEGRADED'),
-    };
-    res.json(summary);
+      const summary: SystemOpsSummarySnapshot = {
+        capturedAtMs: Date.now(),
+        lifecycleState: life.lifecycleState,
+        uptimeMs: Math.max(0, Date.now() - SERVER_BOOT_TIME_MS),
+        waConnectedCount,
+        waTotalCount: runtimesList.length,
+        remoteMode: remoteSnap?.config.mode ?? 'DISABLED',
+        remoteTunnelState: remoteSnap?.tunnel.state ?? 'DISABLED',
+        remoteOnlineDevices: remoteSnap?.onlineDeviceCount ?? 0,
+        remoteActiveDevices: remoteSnap?.activeDeviceCount ?? 0,
+        lanRunning: Boolean(lanSnap?.running),
+        lanActiveTokens: lanSnap?.activeTokenCount ?? 0,
+        memoryRssMb: intelSnap?.resources.memoryRssMb ?? memRssMb,
+        osRamUsedPercent: intelSnap?.resources.osRamUsedPercent ?? 0,
+        cpuPercent: intelSnap?.resources.cpuPercent ?? 0,
+        eventLoopLagMs: intelSnap?.resources.eventLoopLagMs ?? 0,
+        healthScore: intelSnap?.healthScore ?? (life.ready ? 100 : 50),
+        healthGrade: intelSnap?.healthGrade ?? (life.ready ? 'OPTIMAL' : 'DEGRADED'),
+        ...(intelSnap?.diagnosis ? { diagnosis: intelSnap.diagnosis } : {}),
+      };
+      res.json(summary);
+    } catch (err) {
+      sendRouteError(res, err, 403, 'Akses ringkasan operasi sistem ditolak.');
+    }
   });
 
   // --- CUYARA Plugins Store ---

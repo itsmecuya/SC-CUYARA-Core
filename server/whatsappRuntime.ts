@@ -99,6 +99,13 @@ import {
   StructuredBotLogger,
   validateWhatsAppPairingPhone,
 } from './logger.ts';
+import {
+  formatAttemptId,
+  generateJobId,
+  generateTraceId,
+  IncidentTraceStore,
+  runWithJobTraceContext,
+} from './incidentDiagnostics.ts';
 import type {
   LanDashboardController,
   LocalOwnerSecurityManager,
@@ -290,6 +297,7 @@ export interface WhatsAppBotRuntimeOptions {
   sharedRootDir?: string;
   getDeviceLocationLabel?: () => string;
   telemetryBus?: CoreTelemetryBus;
+  sharedIncidentTraceStore?: IncidentTraceStore;
   getSanitizedDiagnosticReport?: () => RuntimeIntelligenceDiagnosticReport | null;
   socketHealthProbe?: (sock: WASocket) => Promise<boolean>;
   networkConnectivityProbe?: () => Promise<boolean>;
@@ -789,6 +797,8 @@ export class WhatsAppBotRuntime {
   private lastError: string | null = null;
   private lastUpdatedAtMs = Date.now();
   private readonly telemetryBus?: CoreTelemetryBus;
+  private readonly incidentTraceStore: IncidentTraceStore;
+  private readonly ownsIncidentTraceStore: boolean;
   private readonly getSanitizedDiagnosticReport?: () => RuntimeIntelligenceDiagnosticReport | null;
   private readonly connectionHistory: ConnectionHistoryEvent[] = [];
   private lastRecordedHistoryState: BotConnectionState | null = null;
@@ -822,6 +832,15 @@ export class WhatsAppBotRuntime {
     this.telemetryBus = options?.telemetryBus;
     this.getSanitizedDiagnosticReport = options?.getSanitizedDiagnosticReport;
     this.storageRootDir = path.resolve(storageRootDir);
+    if (options?.sharedIncidentTraceStore) {
+      this.incidentTraceStore = options.sharedIncidentTraceStore;
+      this.ownsIncidentTraceStore = false;
+    } else {
+      this.incidentTraceStore = new IncidentTraceStore(this.storageRootDir, {
+        telemetryBus: this.telemetryBus,
+      });
+      this.ownsIncidentTraceStore = true;
+    }
     registerTempFallbackRoot(this.storageRootDir);
     this.configManager = new ConfigManager(this.storageRootDir, options?.initialDefaults);
     const authNs =
@@ -1439,6 +1458,10 @@ export class WhatsAppBotRuntime {
     };
   }
 
+  getIncidentTraceStore(): IncidentTraceStore {
+    return this.incidentTraceStore;
+  }
+
   getRuntimeQueueSnapshot(): RuntimeQueueAccountStats {
     const story = this.storyQueue.getStats();
     const media = this.mediaCommandQueue.getStats();
@@ -1462,6 +1485,7 @@ export class WhatsAppBotRuntime {
       active: all.reduce((sum, q) => sum + q.active, 0),
       completed,
       failed: all.reduce((sum, q) => sum + q.failed, 0),
+      nonTimeoutFailed: all.reduce((sum, q) => sum + q.nonTimeoutFailed, 0),
       timedOut: all.reduce((sum, q) => sum + q.timedOut, 0),
       cancelled: all.reduce((sum, q) => sum + q.cancelled, 0),
       retried: all.reduce((sum, q) => sum + q.retried, 0),
@@ -3657,6 +3681,10 @@ export class WhatsAppBotRuntime {
           const phoneDigits = p.phoneNumber ? extractJidDigits(p.phoneNumber) : '';
           if (phoneDigits) admins.add(phoneDigits);
         }
+      }
+      if (this.groupAdminCache.size >= 500 && !this.groupAdminCache.has(cacheKey)) {
+        const oldestKey = this.groupAdminCache.keys().next().value;
+        if (oldestKey) this.groupAdminCache.delete(oldestKey);
       }
       this.groupAdminCache.set(cacheKey, { admins, fetchedAtMs: now });
     }
@@ -5939,6 +5967,9 @@ export class WhatsAppBotRuntime {
     await this.flushPendingCredsSave();
     await this.authManager.flushWrites();
     await this.openPluginHost.shutdown();
+    if (this.ownsIncidentTraceStore) {
+      this.incidentTraceStore.dispose();
+    }
     this.statusListeners.clear();
     this.qrListeners.clear();
   }
@@ -6273,7 +6304,7 @@ export class WhatsAppBotRuntime {
         statusMsgs.sort((a, b) => Number(b.isPriority) - Number(a.isPriority));
 
         for (const item of statusMsgs) {
-          const storyJobKey = item.msg.key?.id ? `story:${this.socketEpoch}:${item.msg.key.id}` : undefined;
+          const storyJobKey = item.msg.key?.id ? `story:${this.botId}:${item.msg.key.id}` : undefined;
           void this.storyQueue
             .enqueue(
               ({ queueDelayMs, signal }) => {
@@ -6283,7 +6314,16 @@ export class WhatsAppBotRuntime {
                 return this.handleIncomingMessage(sock, item.msg, { receivedAtMs, queueDelayMs });
               },
               item.isPriority,
-              { jobKey: storyJobKey }
+              {
+                jobKey: storyJobKey,
+                traceStore: this.incidentTraceStore,
+                botId: this.botId,
+                botLabel: this.botLabel,
+                jobType: 'STORY_PROCESS',
+                stage: 'STORY_HANDLER',
+                failureSource: 'storyHandler',
+                receivedAtMs,
+              }
             )
             .catch((err) => {
               const reason = sanitizeLogText(
@@ -6941,7 +6981,14 @@ export class WhatsAppBotRuntime {
               });
           }, {
             isNonEssential: true,
-            jobKey: msg.key?.id ? `bg-story:${this.socketEpoch}:${msg.key.id}` : undefined,
+            jobKey: msg.key?.id ? `bg-story:${this.botId}:${msg.key.id}` : undefined,
+            traceStore: this.incidentTraceStore,
+            botId: this.botId,
+            botLabel: this.botLabel,
+            jobType: 'BACKGROUND_STORY_HOOK',
+            stage: 'AUTOMATION_HOOK',
+            failureSource: 'automationEngine',
+            receivedAtMs,
           })
           .catch(() => {
             // Non-fatal background story hook failure
@@ -7037,7 +7084,14 @@ export class WhatsAppBotRuntime {
             {
               priority: isViewOnce,
               isNonEssential: !hasPriorityTargets && !isViewOnce,
-              jobKey: msg.key?.id ? `bg-media:${this.socketEpoch}:${msg.key.id}` : undefined,
+              jobKey: msg.key?.id ? `bg-media:${this.botId}:${msg.key.id}` : undefined,
+              traceStore: this.incidentTraceStore,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: 'BACKGROUND_MEDIA',
+              stage: isViewOnce ? 'VIEW_ONCE_EXTRACT' : 'MESSAGE_FORWARDING',
+              failureSource: isViewOnce ? 'storyHandler' : 'messageMonitor',
+              receivedAtMs,
             }
           )
           .catch((err) => {
@@ -7432,7 +7486,14 @@ export class WhatsAppBotRuntime {
             {
               priority: access.isOwner,
               dropWhenFull: true,
-              jobKey: msg.key?.id ? `media:${this.socketEpoch}:${msg.key.id}` : undefined,
+              jobKey: msg.key?.id ? `media:${this.botId}:${msg.key.id}` : undefined,
+              traceStore: this.incidentTraceStore,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: 'COMMAND_MEDIA',
+              stage: `STICKER:${cmdName}`,
+              failureSource: 'stickerPlugin',
+              receivedAtMs,
             }
           )
           .then((res) => {
@@ -7606,7 +7667,14 @@ export class WhatsAppBotRuntime {
             {
               priority: access.isOwner,
               dropWhenFull: true,
-              jobKey: msg.key?.id ? `media:${this.socketEpoch}:${msg.key.id}` : undefined,
+              jobKey: msg.key?.id ? `media:${this.botId}:${msg.key.id}` : undefined,
+              traceStore: this.incidentTraceStore,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: 'COMMAND_MEDIA',
+              stage: `QR_PDF:${cmdName}`,
+              failureSource: 'qrPdfPlugin',
+              receivedAtMs,
             }
           )
           .catch((err) => {
@@ -7737,7 +7805,14 @@ export class WhatsAppBotRuntime {
               {
                 priority: access.isOwner,
                 dropWhenFull: true,
-                jobKey: msg.key?.id ? `ai-cmd:${this.socketEpoch}:${msg.key.id}` : undefined,
+                jobKey: msg.key?.id ? `ai-cmd:${this.botId}:${msg.key.id}` : undefined,
+                traceStore: this.incidentTraceStore,
+                botId: this.botId,
+                botLabel: this.botLabel,
+                jobType: 'COMMAND_AI',
+                stage: `AI_COMMAND:${cmdName}`,
+                failureSource: 'commandHandler',
+                receivedAtMs,
               }
             )
             .catch((err) => {
@@ -7758,14 +7833,79 @@ export class WhatsAppBotRuntime {
           'auto.typing',
           isGroup ? remoteJid : undefined
         );
-        const res = await this.withPresenceGuard(sock, remoteJid, 'composing', useTypingCmd, () =>
-          this.commandHandler.execute(trimmed, 'WHATSAPP', access.isOwner, {
-            remoteJid,
-            targetGroupJid: isGroup ? remoteJid : undefined,
-            senderName,
-            quotedText,
-          })
-        );
+        const cmdTraceId = generateTraceId('cmd');
+        const cmdJobId = generateJobId('cmd');
+        const isExtPluginCmd = this.openPluginHost.hasRegisteredCommand(parsed.name);
+        this.incidentTraceStore.createTrace({
+          traceId: cmdTraceId,
+          jobId: cmdJobId,
+          jobKey: msg.key?.id ? `cmd:${this.botId}:${msg.key.id}` : null,
+          botId: this.botId,
+          botLabel: this.botLabel,
+          jobType: isExtPluginCmd ? 'PLUGIN_COMMAND' : 'COMMAND_LIGHT',
+          stage: `COMMAND:${parsed.name}`,
+          receivedAtMs,
+          message: `Menjalankan perintah ${parsed.prefix}${parsed.name}`,
+        });
+        this.incidentTraceStore.appendEvent(cmdTraceId, {
+          eventType: 'STARTED',
+          stage: `COMMAND:${parsed.name}`,
+          attempt: 1,
+          attemptId: formatAttemptId(cmdJobId, 1),
+          durationMs: Math.max(0, Date.now() - receivedAtMs),
+          message: `Eksekusi perintah ${parsed.prefix}${parsed.name}`,
+        });
+
+        let res: { ok: boolean; output: string };
+        try {
+          res = await runWithJobTraceContext(
+            {
+              traceId: cmdTraceId,
+              jobId: cmdJobId,
+              attempt: 1,
+              attemptId: formatAttemptId(cmdJobId, 1),
+              jobKey: msg.key?.id ? `cmd:${this.botId}:${msg.key.id}` : null,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: isExtPluginCmd ? 'PLUGIN_COMMAND' : 'COMMAND_LIGHT',
+              stage: `COMMAND:${parsed.name}`,
+              traceStore: this.incidentTraceStore,
+            },
+            () =>
+              this.withPresenceGuard(sock, remoteJid, 'composing', useTypingCmd, () =>
+                this.commandHandler.execute(trimmed, 'WHATSAPP', access.isOwner, {
+                  remoteJid,
+                  targetGroupJid: isGroup ? remoteJid : undefined,
+                  senderName,
+                  quotedText,
+                })
+              )
+          );
+          if (!res.ok && isExtPluginCmd) {
+            this.incidentTraceStore.failTrace(cmdTraceId, new Error(res.output || 'Plugin command error'), {
+              stage: `PLUGIN_COMMAND:${parsed.name}`,
+              subsystem: 'PLUGIN',
+              failureSource: `plugin:${parsed.name}`,
+              attempt: 1,
+              attemptId: formatAttemptId(cmdJobId, 1),
+            });
+          } else {
+            this.incidentTraceStore.completeTrace(cmdTraceId, {
+              stage: `COMMAND:${parsed.name}`,
+              attempt: 1,
+              attemptId: formatAttemptId(cmdJobId, 1),
+            });
+          }
+        } catch (cmdErr) {
+          this.incidentTraceStore.failTrace(cmdTraceId, cmdErr, {
+            stage: `COMMAND:${parsed.name}`,
+            subsystem: isExtPluginCmd ? 'PLUGIN' : 'COMMAND_LIGHT',
+            failureSource: isExtPluginCmd ? `plugin:${parsed.name}` : 'commandHandler',
+            attempt: 1,
+            attemptId: formatAttemptId(cmdJobId, 1),
+          });
+          throw cmdErr;
+        }
         if (res.output && remoteJid) {
           try {
             const sent = await sock.sendMessage(remoteJid, { text: res.output }, { quoted: msg });
@@ -7912,7 +8052,14 @@ export class WhatsAppBotRuntime {
                 isPriority: prioMsg.isPriority,
               });
             }, {
-              jobKey: msg.key?.id ? `bg-kw:${this.socketEpoch}:${msg.key.id}` : undefined,
+              jobKey: msg.key?.id ? `bg-kw:${this.botId}:${msg.key.id}` : undefined,
+              traceStore: this.incidentTraceStore,
+              botId: this.botId,
+              botLabel: this.botLabel,
+              jobType: 'BACKGROUND_KEYWORD_ALERT',
+              stage: 'KEYWORD_ALERT',
+              failureSource: 'keywordAlerts',
+              receivedAtMs,
             })
             .catch((err) => {
               const reason = sanitizeLogText(
@@ -8089,11 +8236,19 @@ export class WhatsAppBotRuntime {
                         'AI',
                         `Smart Auto-Reply Gemini gagal membalas ${senderName} (tidak ada balasan palsu dikirim): ${reason}`
                       );
+                      throw err;
                     }
                   },
                   {
                     dropWhenFull: true,
-                    jobKey: incomingMsgId ? `ai-reply:${this.socketEpoch}:${incomingMsgId}` : undefined,
+                    jobKey: incomingMsgId ? `ai-reply:${this.botId}:${incomingMsgId}` : undefined,
+                    traceStore: this.incidentTraceStore,
+                    botId: this.botId,
+                    botLabel: this.botLabel,
+                    jobType: 'AI_AUTO_REPLY',
+                    stage: 'AI_GENERATION',
+                    failureSource: 'geminiAutoReply',
+                    receivedAtMs,
                   }
                 )
                 .catch(() => {
@@ -8209,7 +8364,14 @@ export class WhatsAppBotRuntime {
           }
         }, {
           isNonEssential: true,
-          jobKey: msg.key?.id ? `bg-auto:${this.socketEpoch}:${msg.key.id}` : undefined,
+          jobKey: msg.key?.id ? `bg-auto:${this.botId}:${msg.key.id}` : undefined,
+          traceStore: this.incidentTraceStore,
+          botId: this.botId,
+          botLabel: this.botLabel,
+          jobType: 'BACKGROUND_AUTOMATION',
+          stage: 'AUTOMATION_PIPELINE',
+          failureSource: 'automationEngine',
+          receivedAtMs,
         })
         .catch(() => {
           // Isolated background error
