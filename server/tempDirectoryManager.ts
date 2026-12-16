@@ -419,8 +419,14 @@ export function validateWritableDirectory(
     try {
       const uid = typeof process.getuid === 'function' ? process.getuid() : null;
       if (!stat || uid === null || stat.uid === uid) {
+        // Least privilege means stripping group/other bits ONLY; NEVER grant owner +w
+        // to an existing directory that intentionally lacks owner write permission (e.g. 0555/0500).
+        if (stat && (stat.mode & 0o200) === 0) {
+          return;
+        }
         if (!stat || (stat.mode & 0o077) !== 0) {
-          fs.chmodSync(dir, 0o700);
+          const tightenedMode = stat ? (stat.mode & 0o700) : 0o700;
+          fs.chmodSync(dir, tightenedMode || 0o700);
         }
       }
     } catch {
@@ -628,14 +634,17 @@ export function ensureTempRoot(options?: ResolveTempRootOptions): string {
     validatedRoot = resolved;
   }
 
-  if (options?.syncProcessEnv !== false) {
+  const shouldSyncProcessEnv =
+    options?.syncProcessEnv !== undefined ? options.syncProcessEnv : !explicitTempRoot;
+
+  if (shouldSyncProcessEnv) {
     process.env.TMPDIR = validatedRoot;
     process.env.TEMP = validatedRoot;
     process.env.TMP = validatedRoot;
     installOsTmpdirBridge();
   }
 
-  if (lastResolvedTempRoot !== validatedRoot) {
+  if (!explicitTempRoot && lastResolvedTempRoot !== validatedRoot) {
     lastResolvedTempRoot = validatedRoot;
     emitTempEvent({
       event: 'TEMP_ROOT_RESOLVED',
@@ -906,7 +915,7 @@ export function createTempWorkspace(options?: CreateTempWorkspaceOptions): TempW
           strictEnvTempDir: options?.strictEnvTempDir,
           ignoreEnvOverride: options?.ignoreEnvOverride,
         });
-        if (fallbackRoot !== rootDir) {
+        if (fallbackRoot !== rootDir || errno === 'ENOENT') {
           rootDir = fallbackRoot;
           workspacePath = createInRoot(rootDir);
           recovered = true;

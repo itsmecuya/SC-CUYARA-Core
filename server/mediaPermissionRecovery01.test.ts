@@ -611,3 +611,70 @@ test('Real FS 5: Permission denied (EACCES) on primary temp dir & missing direct
     fs.rmSync(sandbox, { recursive: true, force: true });
   }
 });
+
+test('Real FS 6: Read-only 0555 directory never gets owner +w escalated and explicit tempRoot preserves ambient TMPDIR', () => {
+  const prevEnv = snapshotEnv();
+  const prevHome = process.env.HOME;
+  const sandbox = fs.mkdtempSync(path.join('/tmp', 'cuyara-mpr-ro-preserve-'));
+  const readOnlyDir = path.join(sandbox, 'readonly_0555');
+  const ambientPrimary = path.join(sandbox, 'ambient_primary');
+  const explicitTemp = path.join(sandbox, 'explicit_scoped_tmp');
+  const privateHome = path.join(sandbox, 'private_home');
+  fs.mkdirSync(readOnlyDir, { recursive: true, mode: 0o555 });
+  fs.chmodSync(readOnlyDir, 0o555);
+  fs.mkdirSync(ambientPrimary, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(privateHome, { recursive: true, mode: 0o700 });
+
+  const isRootUser = typeof process.geteuid === 'function' && process.geteuid() === 0;
+
+  try {
+    // 1. validateWritableDirectory must NEVER add owner +w bit to a read-only 0555 directory
+    if (isRootUser) {
+      validateWritableDirectory(readOnlyDir, { feature: 'ro-non-escalation-root' });
+    } else {
+      assert.throws(
+        () => validateWritableDirectory(readOnlyDir, { feature: 'ro-non-escalation' }),
+        (err: unknown) =>
+          err instanceof TempDirectoryError &&
+          (err.code === 'ERR_TEMP_PERMISSION_DENIED' || err.code === 'ERR_TEMP_NOT_WRITABLE')
+      );
+    }
+    const modeAfter = fs.statSync(readOnlyDir).mode & 0o777;
+    assert.equal(modeAfter & 0o200, 0, `Expected owner write bit 0 on read-only dir, got mode ${modeAfter.toString(8)}`);
+
+    // 2. Explicit options.tempRoot must NOT clobber ambient TMPDIR
+    process.env.CUYARA_ANDROID_LOCAL_RUNTIME = '1';
+    delete process.env.CUYARA_TEMP_DIR;
+    process.env.BOT_STORAGE_DIR = path.join(sandbox, 'bot_data');
+    process.env.TMPDIR = ambientPrimary;
+    process.env.TEMP = ambientPrimary;
+    process.env.TMP = ambientPrimary;
+
+    const createdExplicit = ensureTempRoot({ tempRoot: explicitTemp, feature: 'explicit-scoped' });
+    assert.equal(createdExplicit, explicitTemp);
+    assert.equal(process.env.TMPDIR, ambientPrimary);
+
+    // 3. On Android when primary TMPDIR & BOT_STORAGE_DIR are unusable/unset, fallback uses HOME/.cuyara-tmp (never /tmp)
+    delete process.env.BOT_STORAGE_DIR;
+    process.env.HOME = privateHome;
+    process.env.TMPDIR = '/storage/emulated/0/blocked';
+    process.env.TEMP = '/tmp';
+    process.env.TMP = '/data/local/tmp';
+    const androidHomeFallback = ensureTempRoot({ feature: 'android-no-tmp-home-fallback' });
+    assert.equal(androidHomeFallback, path.join(privateHome, '.cuyara-tmp'));
+    assert.notEqual(androidHomeFallback, '/tmp');
+  } finally {
+    try {
+      fs.chmodSync(readOnlyDir, 0o700);
+    } catch {
+      // Ignore
+    }
+    if (prevHome === undefined) {
+      delete process.env.HOME;
+    } else {
+      process.env.HOME = prevHome;
+    }
+    restoreEnv(prevEnv);
+    fs.rmSync(sandbox, { recursive: true, force: true });
+  }
+});
