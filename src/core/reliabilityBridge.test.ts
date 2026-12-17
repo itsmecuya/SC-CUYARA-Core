@@ -90,28 +90,75 @@ test('detectOemDiagnosticProfile identifies Xiaomi/Redmi, OPPO, Samsung, and Gen
   assert.equal(generic.requiresAggressiveOemAction, false);
 });
 
-test('preview reliability adapter transitions through all required permissions and switches OEM preview profile', () => {
+test('preview reliability adapter never fabricates permissions on Settings click and transitions cleanly via simulator', () => {
   const adapter = createSystemReliabilityBridge();
   assert.equal(adapter.isNativeAndroid, false);
 
   const initial = createDefaultPreviewStatus();
   assert.equal(initial.allRequiredReady, false);
+  assert.equal(initial.checkStates.autostart, 'INACTIVE');
+  assert.equal(initial.checkStates.notifications, 'UNVERIFIABLE');
+  assert.equal(initial.checkStates.batteryOptimization, 'UNVERIFIABLE');
+  assert.equal(initial.checkStates.autoRevoke, 'UNVERIFIABLE');
 
   const redmiPreview = adapter.setPreviewManufacturer?.('Xiaomi Redmi');
   assert.equal(redmiPreview?.oemProfileKey, 'xiaomi');
   assert.match(redmiPreview?.recommendedAutoStartIntent ?? '', /com\.miui\.securitycenter/);
 
+  // Clicking Settings buttons in Web Preview MUST NOT fabricate active permissions.
   adapter.requestNotifications();
   adapter.requestDisableBatteryOptimization();
+  adapter.openAutostartSettings();
+  adapter.openOemBatterySettings();
   adapter.openAppPermissionsSettings();
+
+  const afterSettingsClicks = adapter.getStatus();
+  assert.equal(afterSettingsClicks.notificationsEnabled, false);
+  assert.equal(afterSettingsClicks.batteryOptimizationIgnored, false);
+  assert.equal(afterSettingsClicks.autoRevokeWhitelisted, false);
+  assert.equal(afterSettingsClicks.allRequiredReady, false);
+
+  // Confirming Autostart manually alone is still 1/3 -> setup cannot complete yet.
+  adapter.confirmAutostartEnabled(true);
   const notCompletedYet = adapter.completeSetup();
+  assert.equal(notCompletedYet.checkStates.autostart, 'ACTIVE');
   assert.equal(notCompletedYet.setupCompleted, false);
 
-  adapter.confirmAutostartEnabled(true);
+  // Using Browser Preview Web Simulator advances the native-only checks to 3/3 + recommended check.
+  adapter.simulatePreviewCheck?.({
+    notificationsEnabled: true,
+    batteryOptimizationIgnored: true,
+    autoRevokeWhitelisted: true,
+  });
   const completed = adapter.completeSetup();
   assert.equal(completed.allRequiredReady, true);
   assert.equal(completed.autoRevokeWhitelisted, true);
   assert.equal(completed.setupCompleted, true);
+
+  const reset = adapter.resetPreviewSimulation?.();
+  assert.equal(reset?.allRequiredReady, false);
+  assert.equal(reset?.setupCompleted, false);
+  assert.equal(reset?.checkStates.autostart, 'INACTIVE');
+  assert.equal(reset?.checkStates.notifications, 'UNVERIFIABLE');
+});
+
+test('normalizeReliabilityStatus forces Auto-Revoke to UNVERIFIABLE on Android API < 30', () => {
+  const legacyAndroid = normalizeReliabilityStatus(
+    {
+      isNativeAndroid: true,
+      androidSdk: 28,
+      notificationsEnabled: true,
+      batteryOptimizationIgnored: true,
+      autoRevokeWhitelisted: true,
+      autostartConfirmedByUser: true,
+    },
+    true
+  );
+
+  assert.equal(legacyAndroid.autoRevokeSupportedByApi, false);
+  assert.equal(legacyAndroid.autoRevokeWhitelisted, false);
+  assert.equal(legacyAndroid.checkStates.autoRevoke, 'UNVERIFIABLE');
+  assert.equal(legacyAndroid.allRequiredReady, true);
 });
 
 test('student alarm adapter handles web fallback and delegates cleanly to native Android bridge when present', () => {

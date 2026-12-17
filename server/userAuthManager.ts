@@ -104,6 +104,7 @@ export class UserAuthManager {
   private readonly signingSecret: Buffer;
   private readonly revokedSids = new Map<string, number>();
   private users: StoredUserRecord[] = [];
+  private usersFileLoadError = false;
   private policy: AuthPolicyFile;
   private hostIdResolver: (() => string) | null = null;
 
@@ -195,12 +196,19 @@ export class UserAuthManager {
 
   private loadUsers(): StoredUserRecord[] {
     if (!fs.existsSync(this.usersFilePath)) {
+      this.usersFileLoadError = false;
       return [];
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(this.usersFilePath, 'utf8')) as Partial<UsersFile>;
-      return Array.isArray(parsed.users) ? parsed.users : [];
+      if (!parsed || !Array.isArray(parsed.users)) {
+        this.usersFileLoadError = true;
+        return [];
+      }
+      this.usersFileLoadError = false;
+      return parsed.users;
     } catch {
+      this.usersFileLoadError = true;
       return [];
     }
   }
@@ -269,6 +277,9 @@ export class UserAuthManager {
   }
 
   isAuthEnforced(): boolean {
+    if (this.usersFileLoadError) {
+      return true;
+    }
     if (this.users.length > 0) {
       return true;
     }
@@ -383,6 +394,11 @@ export class UserAuthManager {
     user: PublicUserAccount;
     token: string;
   } {
+    if (this.usersFileLoadError || (fs.existsSync(this.usersFilePath) && this.users.length === 0)) {
+      throw new Error(
+        'Berkas akun pengguna (users.json) ada tetapi tidak dapat dibaca. Pembuatan ulang Admin ditolak (fail-closed).'
+      );
+    }
     if (this.users.length > 0) {
       throw new Error('Akun Admin utama sudah pernah dibuat. Silakan login.');
     }

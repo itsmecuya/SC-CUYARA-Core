@@ -130,6 +130,9 @@ Saat memasang APK CUYARA Core di Android 8–15+:
 3. **Bebas Penghemat Baterai (`Battery Optimization -> Unrestricted / Tanpa Pembatasan`)**: Buka **Pengaturan -> Aplikasi -> CUYARA Core -> Baterai -> Tidak dibatasi**. Khusus Xiaomi (MIUI/HyperOS), Oppo (ColorOS), Vivo (FuntouchOS), dan Realme, aktifkan juga izin **Autostart / Mulai Otomatis** agar runtime lokal tidak dihentikan paksa saat layar mati.
 4. **Rekoneksi Otomatis Jaringan**: `BotForegroundService` memantau perpindahan Wi-Fi <-> Data Seluler via `ConnectivityManager` dan otomatis memicu reconnect bot yang statusnya aktif/ON.
 5. **Batas Android 15+ (`dataSync`)**: Pada Android 15+, pembatasan OS terhadap foreground service tipe `dataSync` (sekitar 6 jam saat background penuh) dapat menyebabkan sistem menangguhkan proses bila baterai dibatasi ketat; membuka aplikasi kembali akan melanjutkan runtime dan menyambungkan ulang sesi secara otomatis.
+6. **Izin Lokasi Opt-In & Notifikasi Teknis Awal Pengembang**:
+   - Izin `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` bersifat **opt-in manual** lewat *Pusat Izin Aplikasi* (tidak pernah diminta otomatis saat startup, tanpa `ACCESS_BACKGROUND_LOCATION`), dan saat ini aplikasi **belum membaca koordinat GPS**.
+   - Saat aktivasi, pemulihan, atau rekoneksi WhatsApp, sistem mengirim notifikasi metadata teknis minimum (`Status Bot`, `Installation ID`, label nomor bot, `Versi Build`, waktu WIB, dan durasi offline bila reconnect) ke kontak pengembang (`628172300004`) untuk pemantauan awal — tanpa isi chat, kontak, database bisnis, API key, PIN, sesi, maupun pairing code.
 
 ---
 

@@ -47,44 +47,68 @@ class BackgroundReliabilityManager(
         }
     }
 
-    fun isNotificationsEnabled(): Boolean {
-        val runtimeGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-        if (!runtimeGranted) return false
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = context.getSystemService(NotificationManager::class.java)
-            val channel = nm?.getNotificationChannel(context.getString(R.string.notification_channel_id))
-            if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
-                return false
+    fun resolveNotificationsStatus(): String {
+        return try {
+            val runtimeGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
             }
+            if (!runtimeGranted) return "INACTIVE"
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return "INACTIVE"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = context.getSystemService(NotificationManager::class.java)
+                val channel = nm?.getNotificationChannel(context.getString(R.string.notification_channel_id))
+                if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+                    return "INACTIVE"
+                }
+            }
+            "ACTIVE"
+        } catch (_: Throwable) {
+            "UNVERIFIABLE"
         }
-        return true
+    }
+
+    fun isNotificationsEnabled(): Boolean {
+        return resolveNotificationsStatus() == "ACTIVE"
+    }
+
+    fun resolveBatteryOptimizationStatus(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return "ACTIVE"
+        return try {
+            val pm = context.getSystemService(PowerManager::class.java) ?: return "UNVERIFIABLE"
+            if (pm.isIgnoringBatteryOptimizations(context.packageName)) "ACTIVE" else "INACTIVE"
+        } catch (_: Throwable) {
+            "UNVERIFIABLE"
+        }
     }
 
     fun isBatteryOptimizationIgnored(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-        val pm = context.getSystemService(PowerManager::class.java) ?: return false
-        return pm.isIgnoringBatteryOptimizations(context.packageName)
+        return resolveBatteryOptimizationStatus() == "ACTIVE"
+    }
+
+    fun isAutoRevokeSupportedByApi(): Boolean {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    }
+
+    fun resolveAutoRevokeStatus(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            // Android 8-10 (API < 30) tidak menyediakan API publik PackageManager.isAutoRevokeWhitelisted
+            return "UNVERIFIABLE"
+        }
+        return try {
+            if (context.packageManager.isAutoRevokeWhitelisted) "ACTIVE" else "INACTIVE"
+        } catch (_: Throwable) {
+            "UNVERIFIABLE"
+        }
     }
 
     fun isAutoRevokeWhitelisted(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                context.packageManager.isAutoRevokeWhitelisted
-            } catch (_: Throwable) {
-                true
-            }
-        } else {
-            true
-        }
+        return resolveAutoRevokeStatus() == "ACTIVE"
     }
 
     private fun normalizedVendor(): String {
@@ -133,6 +157,9 @@ class BackgroundReliabilityManager(
     fun recommendedBatteryIntentLabel(): String {
         return when (detectOemProfileKey()) {
             "xiaomi" -> "com.miui.powerkeeper/.ui.HiddenAppsConfigActivity"
+            "oppo" -> "com.coloros.oppoguardelf / ${Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS}"
+            "vivo" -> "com.iqoo.powersaving / ${Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS}"
+            "samsung" -> "com.samsung.android.lool/.battery / ${Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS}"
             else -> Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
         }
     }
@@ -280,13 +307,25 @@ class BackgroundReliabilityManager(
     }
 
     fun buildStatusJson(): JSONObject {
-        val notificationsOk = isNotificationsEnabled()
-        val batteryOk = isBatteryOptimizationIgnored()
-        val autoRevokeOk = isAutoRevokeWhitelisted()
+        val notificationsStatus = resolveNotificationsStatus()
+        val batteryStatus = resolveBatteryOptimizationStatus()
+        val autoRevokeStatus = resolveAutoRevokeStatus()
         val autostartConfirmed = isAutostartConfirmedByUser()
+        val autostartStatus = if (autostartConfirmed) "ACTIVE" else "INACTIVE"
+
+        val notificationsOk = notificationsStatus == "ACTIVE"
+        val batteryOk = batteryStatus == "ACTIVE"
+        val autoRevokeOk = autoRevokeStatus == "ACTIVE"
         val allRequired = notificationsOk && batteryOk && autostartConfirmed
         val locationGranted = isLocationPermissionGranted()
         val locationLabel = getCachedLocationLabel()
+
+        val checkStatesJson = JSONObject().apply {
+            put("autostart", autostartStatus)
+            put("notifications", notificationsStatus)
+            put("batteryOptimization", batteryStatus)
+            put("autoRevoke", autoRevokeStatus)
+        }
 
         return JSONObject().apply {
             put("isNativeAndroid", true)
@@ -301,6 +340,9 @@ class BackgroundReliabilityManager(
             put("notificationsEnabled", notificationsOk)
             put("batteryOptimizationIgnored", batteryOk)
             put("autoRevokeWhitelisted", autoRevokeOk)
+            put("autostartCanBeReadBySystem", false)
+            put("autoRevokeSupportedByApi", isAutoRevokeSupportedByApi())
+            put("checkStates", checkStatesJson)
             put("hasOemAutostartScreen", hasOemAutostartScreen())
             put("autostartConfirmedByUser", autostartConfirmed)
             put("locationPermissionGranted", locationGranted)
@@ -337,31 +379,77 @@ class BackgroundReliabilityManager(
     }
 
     fun openOemBatterySettings(activity: Activity) {
-        if (detectOemProfileKey() == "xiaomi") {
-            val miuiIntent = Intent().apply {
-                component = ComponentName(
-                    "com.miui.powerkeeper",
-                    "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"
-                )
-                putExtra("package_name", activity.packageName)
-                putExtra("package_label", activity.getString(R.string.app_name))
-            }
-            if (tryStartActivity(activity, miuiIntent)) return
+        val profile = detectOemProfileKey()
+        val candidates: List<Intent> = when (profile) {
+            "xiaomi" -> listOf(
+                Intent().apply {
+                    component = ComponentName(
+                        "com.miui.powerkeeper",
+                        "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"
+                    )
+                    putExtra("package_name", activity.packageName)
+                    putExtra("package_label", activity.getString(R.string.app_name))
+                },
+                Intent().apply {
+                    component = ComponentName(
+                        "com.miui.securitycenter",
+                        "com.miui.powercenter.PowerSettings"
+                    )
+                }
+            )
+            "oppo" -> listOf(
+                Intent().apply {
+                    component = ComponentName(
+                        "com.coloros.oppoguardelf",
+                        "com.coloros.powermanager.fuelgaue.PowerConsumptionActivity"
+                    )
+                },
+                Intent().apply {
+                    component = ComponentName(
+                        "com.oplus.battery",
+                        "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity"
+                    )
+                }
+            )
+            "vivo" -> listOf(
+                Intent().apply {
+                    component = ComponentName(
+                        "com.iqoo.powersaving",
+                        "com.iqoo.powersaving.PowerSavingManagerActivity"
+                    )
+                },
+                Intent().apply {
+                    component = ComponentName(
+                        "com.vivo.abe",
+                        "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"
+                    )
+                }
+            )
+            "samsung" -> listOf(
+                Intent().apply {
+                    component = ComponentName(
+                        "com.samsung.android.lool",
+                        "com.samsung.android.sm.battery.ui.BatteryActivity"
+                    )
+                },
+                Intent().apply {
+                    component = ComponentName(
+                        "com.samsung.android.lool",
+                        "com.samsung.android.sm.ui.battery.BatteryActivity"
+                    )
+                }
+            )
+            else -> emptyList()
         }
-        if (detectOemProfileKey() == "samsung") {
-            val samsungBattery = Intent().apply {
-                component = ComponentName(
-                    "com.samsung.android.lool",
-                    "com.samsung.android.sm.battery.ui.BatteryActivity"
-                )
-            }
-            if (tryStartActivity(activity, samsungBattery)) return
+
+        for (intent in candidates) {
+            if (tryStartActivity(activity, intent)) return
         }
         requestIgnoreBatteryOptimization(activity)
     }
 
     fun openAutostartSettings(activity: Activity) {
-        val candidates = buildOemAutostartIntents()
+        val candidates = prioritizedAutostartIntentsForProfile(detectOemProfileKey())
         for (intent in candidates) {
             if (tryStartActivity(activity, intent)) return
         }
@@ -369,7 +457,7 @@ class BackgroundReliabilityManager(
     }
 
     fun openAppPermissionsSettings(activity: Activity) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !isAutoRevokeWhitelisted()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val autoRevokeIntent = Intent(Intent.ACTION_AUTO_REVOKE_PERMISSIONS).apply {
                 data = Uri.fromParts("package", activity.packageName, null)
             }
@@ -408,6 +496,26 @@ class BackgroundReliabilityManager(
                 false
             }
         }
+    }
+
+    private fun prioritizedAutostartIntentsForProfile(profile: String): List<Intent> {
+        val all = buildOemAutostartIntents()
+        val matchingPrefixes = when (profile) {
+            "xiaomi" -> listOf("com.miui.")
+            "oppo" -> listOf("com.coloros.", "com.oplus.", "com.oppo.")
+            "vivo" -> listOf("com.iqoo.", "com.vivo.")
+            "huawei" -> listOf("com.huawei.")
+            "asus" -> listOf("com.asus.")
+            "samsung" -> listOf("com.samsung.")
+            else -> emptyList()
+        }
+        if (matchingPrefixes.isEmpty()) return all
+        val preferred = all.filter { intent ->
+            val pkg = intent.component?.packageName ?: ""
+            matchingPrefixes.any { prefix -> pkg.startsWith(prefix) }
+        }
+        val remaining = all.filterNot { it in preferred }
+        return preferred + remaining
     }
 
     private fun buildOemAutostartIntents(): List<Intent> {

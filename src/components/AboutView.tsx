@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   MapPin,
   User,
@@ -12,6 +12,8 @@ import {
   ExternalLink,
   CheckCircle2,
   SlidersHorizontal,
+  Info,
+  RefreshCw,
 } from 'lucide-react';
 import type { BotLanguage } from '../core/autoReadStoryTypes';
 import {
@@ -19,6 +21,7 @@ import {
   createSystemReliabilityBridge,
   detectOemDiagnosticProfile,
   type BackgroundReliabilityStatus,
+  type ReliabilityCheckVerification,
   type SystemReliabilityAdapter,
 } from '../core/reliabilityBridge';
 import {
@@ -64,6 +67,62 @@ export const AboutView: React.FC<AboutViewProps> = ({
   );
 
   const guideSteps = isId ? oemProfile.guideStepsId : oemProfile.guideStepsEn;
+  const [diagnosticNotice, setDiagnosticNotice] = useState<{
+    title: string;
+    detail: string;
+  } | null>(null);
+
+  const getDiagnosticBadge = (
+    state: ReliabilityCheckVerification
+  ): { label: string; className: string } => {
+    if (state === 'ACTIVE') {
+      return {
+        label: isId ? 'AKTIF' : 'ACTIVE',
+        className: 'border border-[#10B981]/40 bg-[#10B981]/15 text-[#34D399]',
+      };
+    }
+    if (state === 'INACTIVE') {
+      return {
+        label: isId ? 'BELUM AKTIF' : 'INACTIVE',
+        className: 'border border-[#F43F5E]/40 bg-[#F43F5E]/15 text-[#FB7185]',
+      };
+    }
+    return {
+      label: isId ? 'TIDAK DAPAT DIVERIFIKASI' : 'CANNOT VERIFY',
+      className: 'border border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#FBBF24]',
+    };
+  };
+
+  const triggerDiagnosticSetting = (
+    action: () => BackgroundReliabilityStatus,
+    settingLabel: string,
+    targetIntent: string
+  ) => {
+    action();
+    if (activeStatus.isNativeAndroid) {
+      setDiagnosticNotice({
+        title: isId ? `Membuka ${settingLabel}` : `Opening ${settingLabel}`,
+        detail: isId
+          ? `Intent ${targetIntent} diluncurkan. Status diperiksa ulang otomatis saat kembali.`
+          : `Launched ${targetIntent}. Status will re-check automatically on return.`,
+      });
+    } else {
+      setDiagnosticNotice({
+        title: isId
+          ? `Pengujian ${settingLabel} Membutuhkan Perangkat Android`
+          : `${settingLabel} Requires Native Android Device`,
+        detail: isId
+          ? `Browser Preview tidak dapat membuka Settings sistem (${targetIntent}) atau mengubah izin Android secara otomatis.`
+          : `Browser Preview cannot launch OS Settings (${targetIntent}) or grant native permissions automatically.`,
+      });
+    }
+  };
+
+  const checkStates = activeStatus.checkStates;
+  const autostartBadge = getDiagnosticBadge(checkStates.autostart);
+  const batteryBadge = getDiagnosticBadge(checkStates.batteryOptimization);
+  const notificationsBadge = getDiagnosticBadge(checkStates.notifications);
+  const autoRevokeBadge = getDiagnosticBadge(checkStates.autoRevoke);
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -270,6 +329,27 @@ export const AboutView: React.FC<AboutViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                activeAdapter.refreshStatus?.();
+                setDiagnosticNotice({
+                  title: isId ? 'Status Diperiksa Ulang' : 'Status Refreshed',
+                  detail: activeStatus.isNativeAndroid
+                    ? isId
+                      ? 'Membaca status izin latar belakang terbaru dari Android.'
+                      : 'Re-queried live background permission state from Android.'
+                    : isId
+                    ? 'Status Web Simulator disegarkan tanpa memalsukan izin native.'
+                    : 'Web Simulator status refreshed without fabricating permissions.',
+                });
+              }}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-1.5 text-xs font-semibold text-[#22D3EE] hover:border-[#06B6D4]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isId ? 'Periksa Ulang' : 'Refresh'}</span>
+            </button>
+
             {onOpenBackgroundSetup && (
               <button
                 type="button"
@@ -282,6 +362,19 @@ export const AboutView: React.FC<AboutViewProps> = ({
             )}
           </div>
         </div>
+
+        {diagnosticNotice && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-3 text-xs text-[#FDE68A]"
+          >
+            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="space-y-0.5">
+              <p className="font-semibold">{diagnosticNotice.title}</p>
+              <p className="text-[11px] opacity-90">{diagnosticNotice.detail}</p>
+            </div>
+          </div>
+        )}
 
         {/* Detected Device & Intent Summary */}
         <div className="grid grid-cols-1 gap-4 rounded-xl border border-[#1E293B] bg-[#070B12] p-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -322,40 +415,41 @@ export const AboutView: React.FC<AboutViewProps> = ({
           {/* 1. OEM Auto-Start */}
           <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Power className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
                   <h3 className="text-sm font-semibold text-[#F1F5F9]">
                     {isId ? 'OEM Auto-Start / Mulai Otomatis' : 'OEM Auto-Start / Background Launch'}
                   </h3>
                 </div>
-                <span
-                  className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                    activeStatus.autostartConfirmedByUser
-                      ? 'bg-[#10B981]/15 text-[#34D399]'
-                      : 'bg-[#F59E0B]/15 text-[#FBBF24]'
-                  }`}
-                >
-                  {activeStatus.autostartConfirmedByUser
-                    ? isId
-                      ? 'DIKONFIRMASI'
-                      : 'CONFIRMED'
-                    : isId
-                    ? 'PERLU DICEK'
-                    : 'ACTION NEEDED'}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded bg-[#F43F5E]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FB7185]">
+                    {isId ? 'WAJIB' : 'REQUIRED'}
+                  </span>
+                  <span
+                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${autostartBadge.className}`}
+                  >
+                    {autostartBadge.label}
+                  </span>
+                </div>
               </div>
               <p className="text-xs leading-relaxed text-[#94A3B8]">
                 {isId
-                  ? 'Menggunakan Intent khusus pabrikan (mis. com.miui.securitycenter pada Xiaomi/Redmi) dengan fallback ke Detail Aplikasi.'
-                  : 'Launches manufacturer-specific Intent (e.g., com.miui.securitycenter on Xiaomi/Redmi) with App Info fallback.'}
+                  ? 'Menggunakan Intent khusus pabrikan (mis. com.miui.securitycenter pada Xiaomi/Redmi) dengan fallback ke Detail Aplikasi. Status Autostart tidak dapat dibaca universal oleh OS.'
+                  : 'Launches manufacturer-specific Intent with App Info fallback. Autostart cannot be universally read by Android.'}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => activeAdapter.openAutostartSettings()}
+                onClick={() =>
+                  triggerDiagnosticSetting(
+                    () => activeAdapter.openAutostartSettings(),
+                    isId ? 'Autostart OEM' : 'OEM Autostart',
+                    activeStatus.recommendedAutoStartIntent || oemProfile.autoStartIntent
+                  )
+                }
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#10B981]/50 bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#34D399]"
               >
                 <span>{isId ? 'Buka Setelan Auto-Start' : 'Open Auto-Start Settings'}</span>
@@ -368,17 +462,17 @@ export const AboutView: React.FC<AboutViewProps> = ({
                   activeAdapter.confirmAutostartEnabled(!activeStatus.autostartConfirmedByUser)
                 }
                 className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                  activeStatus.autostartConfirmedByUser
+                  checkStates.autostart === 'ACTIVE'
                     ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#34D399]'
                     : 'border-[#1E293B] bg-[#0E1523] text-[#94A3B8] hover:text-[#F1F5F9]'
                 }`}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
-                  {activeStatus.autostartConfirmedByUser
+                  {checkStates.autostart === 'ACTIVE'
                     ? isId
-                      ? 'Sudah Diaktifkan'
-                      : 'Marked Active'
+                      ? 'Sudah Diaktifkan (Manual)'
+                      : 'Confirmed Active'
                     : isId
                     ? 'Konfirmasi Aktif'
                     : 'Confirm Active'}
@@ -390,28 +484,23 @@ export const AboutView: React.FC<AboutViewProps> = ({
           {/* 2. Battery Optimization & OEM PowerKeeper */}
           <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <BatteryCharging className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
                   <h3 className="text-sm font-semibold text-[#F1F5F9]">
                     {isId ? 'Pembatasan Baterai & PowerKeeper' : 'Battery Optimization & OEM Saver'}
                   </h3>
                 </div>
-                <span
-                  className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                    activeStatus.batteryOptimizationIgnored
-                      ? 'bg-[#10B981]/15 text-[#34D399]'
-                      : 'bg-[#F43F5E]/15 text-[#FB7185]'
-                  }`}
-                >
-                  {activeStatus.batteryOptimizationIgnored
-                    ? isId
-                      ? 'TANPA BATASAN'
-                      : 'UNRESTRICTED'
-                    : isId
-                    ? 'DIBATASI'
-                    : 'RESTRICTED'}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded bg-[#F43F5E]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FB7185]">
+                    {isId ? 'WAJIB' : 'REQUIRED'}
+                  </span>
+                  <span
+                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${batteryBadge.className}`}
+                  >
+                    {batteryBadge.label}
+                  </span>
+                </div>
               </div>
               <p className="font-mono text-[11px] text-[#64748B] break-all">
                 Intent: {activeStatus.recommendedBatteryIntent || oemProfile.batteryIntent}
@@ -421,18 +510,31 @@ export const AboutView: React.FC<AboutViewProps> = ({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => activeAdapter.requestDisableBatteryOptimization()}
+                onClick={() =>
+                  triggerDiagnosticSetting(
+                    () => activeAdapter.requestDisableBatteryOptimization(),
+                    isId ? 'Optimasi Baterai Android' : 'Battery Optimization',
+                    'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'
+                  )
+                }
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]/60"
               >
                 <span>
                   {isId ? 'Matikan Optimasi Baterai' : 'Disable Battery Optimization'}
                 </span>
+                <ExternalLink className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
               </button>
 
               {oemProfile.requiresAggressiveOemAction && (
                 <button
                   type="button"
-                  onClick={() => activeAdapter.openOemBatterySettings()}
+                  onClick={() =>
+                    triggerDiagnosticSetting(
+                      () => activeAdapter.openOemBatterySettings(),
+                      isId ? 'Setelan Baterai OEM' : 'OEM Battery Settings',
+                      activeStatus.recommendedBatteryIntent || oemProfile.batteryIntent
+                    )
+                  }
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#10B981]/50 bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#34D399]"
                 >
                   <span>{isId ? 'Buka Setelan Baterai OEM' : 'Open OEM Battery Settings'}</span>
@@ -445,28 +547,23 @@ export const AboutView: React.FC<AboutViewProps> = ({
           {/* 3. Foreground Service Notifications */}
           <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Bell className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
                   <h3 className="text-sm font-semibold text-[#F1F5F9]">
                     {isId ? 'Notifikasi Foreground Service' : 'Foreground Service Notification'}
                   </h3>
                 </div>
-                <span
-                  className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                    activeStatus.notificationsEnabled
-                      ? 'bg-[#10B981]/15 text-[#34D399]'
-                      : 'bg-[#F43F5E]/15 text-[#FB7185]'
-                  }`}
-                >
-                  {activeStatus.notificationsEnabled
-                    ? isId
-                      ? 'AKTIF'
-                      : 'ENABLED'
-                    : isId
-                    ? 'NONAKTIF'
-                    : 'BLOCKED'}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded bg-[#F43F5E]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FB7185]">
+                    {isId ? 'WAJIB' : 'REQUIRED'}
+                  </span>
+                  <span
+                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${notificationsBadge.className}`}
+                  >
+                    {notificationsBadge.label}
+                  </span>
+                </div>
               </div>
               <p className="text-xs leading-relaxed text-[#94A3B8]">
                 {isId
@@ -478,17 +575,17 @@ export const AboutView: React.FC<AboutViewProps> = ({
             <div>
               <button
                 type="button"
-                onClick={() => activeAdapter.requestNotifications()}
+                onClick={() =>
+                  triggerDiagnosticSetting(
+                    () => activeAdapter.requestNotifications(),
+                    isId ? 'Pengaturan Notifikasi' : 'Notification Settings',
+                    'android.settings.APP_NOTIFICATION_SETTINGS'
+                  )
+                }
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]/60"
               >
                 <span>
-                  {activeStatus.notificationsEnabled
-                    ? isId
-                      ? 'Periksa Setelan Notifikasi'
-                      : 'Check Notification Settings'
-                    : isId
-                    ? 'Aktifkan Notifikasi'
-                    : 'Enable Notifications'}
+                  {isId ? 'Buka Setelan Notifikasi' : 'Open Notification Settings'}
                 </span>
                 <ExternalLink className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
               </button>
@@ -498,9 +595,9 @@ export const AboutView: React.FC<AboutViewProps> = ({
           {/* 4. Auto-Revoke / App Permissions */}
           <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  {activeStatus.autoRevokeWhitelisted ? (
+                  {checkStates.autoRevoke === 'ACTIVE' ? (
                     <ShieldCheck className="h-4 w-4 text-[#34D399]" aria-hidden="true" />
                   ) : (
                     <ShieldAlert className="h-4 w-4 text-[#FBBF24]" aria-hidden="true" />
@@ -509,33 +606,34 @@ export const AboutView: React.FC<AboutViewProps> = ({
                     {isId ? 'Izin Aplikasi & Anti Auto-Revoke' : 'App Permissions & Auto-Revoke'}
                   </h3>
                 </div>
-                <span
-                  className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                    activeStatus.autoRevokeWhitelisted
-                      ? 'bg-[#10B981]/15 text-[#34D399]'
-                      : 'bg-[#F59E0B]/15 text-[#FBBF24]'
-                  }`}
-                >
-                  {activeStatus.autoRevokeWhitelisted
-                    ? isId
-                      ? 'TERLINDUNGI'
-                      : 'EXEMPT'
-                    : isId
-                    ? 'PERLU DICEK'
-                    : 'CHECK'}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FBBF24]">
+                    {isId ? 'DISARANKAN' : 'RECOMMENDED'}
+                  </span>
+                  <span
+                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${autoRevokeBadge.className}`}
+                  >
+                    {autoRevokeBadge.label}
+                  </span>
+                </div>
               </div>
               <p className="text-xs leading-relaxed text-[#94A3B8]">
                 {isId
-                  ? 'Membuka Intent ACTION_AUTO_REVOKE_PERMISSIONS / Info Aplikasi agar izin tidak dicabut otomatis saat jarang dibuka.'
-                  : 'Launches ACTION_AUTO_REVOKE_PERMISSIONS / App Info so Android does not pause unused app permissions.'}
+                  ? 'Membuka Intent ACTION_AUTO_REVOKE_PERMISSIONS / Info Aplikasi agar izin tidak dicabut otomatis. Status sistem hanya terbaca pada Android API 30+.'
+                  : 'Launches ACTION_AUTO_REVOKE_PERMISSIONS / App Info. OS Auto-Revoke status is only readable on Android API 30+.'}
               </p>
             </div>
 
             <div>
               <button
                 type="button"
-                onClick={() => activeAdapter.openAppPermissionsSettings()}
+                onClick={() =>
+                  triggerDiagnosticSetting(
+                    () => activeAdapter.openAppPermissionsSettings(),
+                    isId ? 'Izin Aplikasi & Auto-Revoke' : 'App Permissions & Auto-Revoke',
+                    'android.settings.APPLICATION_DETAILS_SETTINGS / ACTION_AUTO_REVOKE_PERMISSIONS'
+                  )
+                }
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1E293B] bg-[#131D2E] px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] hover:border-[#10B981]/60"
               >
                 <span>{isId ? 'Buka Izin Aplikasi' : 'Open App Permissions'}</span>

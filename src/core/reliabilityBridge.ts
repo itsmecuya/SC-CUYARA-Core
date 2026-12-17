@@ -17,6 +17,15 @@ export interface OemDiagnosticProfile {
   guideStepsEn: string[];
 }
 
+export type ReliabilityCheckVerification = 'ACTIVE' | 'INACTIVE' | 'UNVERIFIABLE';
+
+export interface BackgroundReliabilityCheckStates {
+  autostart: ReliabilityCheckVerification;
+  notifications: ReliabilityCheckVerification;
+  batteryOptimization: ReliabilityCheckVerification;
+  autoRevoke: ReliabilityCheckVerification;
+}
+
 export interface BackgroundReliabilityStatus {
   isNativeAndroid: boolean;
   manufacturer: string;
@@ -30,6 +39,9 @@ export interface BackgroundReliabilityStatus {
   notificationsEnabled: boolean;
   batteryOptimizationIgnored: boolean;
   autoRevokeWhitelisted: boolean;
+  autostartCanBeReadBySystem: boolean;
+  autoRevokeSupportedByApi: boolean;
+  checkStates: BackgroundReliabilityCheckStates;
   hasOemAutostartScreen: boolean;
   autostartConfirmedByUser: boolean;
   locationPermissionGranted?: boolean;
@@ -146,6 +158,7 @@ export interface AppUpdateProgressPayload {
 export interface SystemReliabilityAdapter {
   isNativeAndroid: boolean;
   getStatus(): BackgroundReliabilityStatus;
+  refreshStatus?(): BackgroundReliabilityStatus;
   requestNotifications(): BackgroundReliabilityStatus;
   requestDisableBatteryOptimization(): BackgroundReliabilityStatus;
   openAutostartSettings(): BackgroundReliabilityStatus;
@@ -154,6 +167,15 @@ export interface SystemReliabilityAdapter {
   confirmAutostartEnabled(confirmed: boolean): BackgroundReliabilityStatus;
   completeSetup(): BackgroundReliabilityStatus;
   setPreviewManufacturer?(manufacturer: string): BackgroundReliabilityStatus;
+  simulatePreviewCheck?(
+    patch: Partial<
+      Pick<
+        BackgroundReliabilityStatus,
+        'notificationsEnabled' | 'batteryOptimizationIgnored' | 'autoRevokeWhitelisted'
+      >
+    >
+  ): BackgroundReliabilityStatus;
+  resetPreviewSimulation?(): BackgroundReliabilityStatus;
   scheduleStudentAlarm(descriptor: StudentAlarmDescriptor): { ok: boolean; exact?: boolean };
   cancelStudentAlarm(alarmId: string): void;
   syncStudentAlarms(descriptors: StudentAlarmDescriptor[], accountId?: string): void;
@@ -352,6 +374,14 @@ export function createDefaultPreviewStatus(): BackgroundReliabilityStatus {
     notificationsEnabled: false,
     batteryOptimizationIgnored: false,
     autoRevokeWhitelisted: false,
+    autostartCanBeReadBySystem: false,
+    autoRevokeSupportedByApi: false,
+    checkStates: {
+      autostart: 'INACTIVE',
+      notifications: 'UNVERIFIABLE',
+      batteryOptimization: 'UNVERIFIABLE',
+      autoRevoke: 'UNVERIFIABLE',
+    },
     hasOemAutostartScreen: true,
     autostartConfirmedByUser: false,
     locationPermissionGranted: false,
@@ -361,21 +391,93 @@ export function createDefaultPreviewStatus(): BackgroundReliabilityStatus {
   };
 }
 
+function normalizeCheckState(
+  rawState: unknown,
+  fallback: ReliabilityCheckVerification
+): ReliabilityCheckVerification {
+  if (rawState === 'ACTIVE' || rawState === 'INACTIVE' || rawState === 'UNVERIFIABLE') {
+    return rawState;
+  }
+  return fallback;
+}
+
 export function normalizeReliabilityStatus(
   raw: Partial<BackgroundReliabilityStatus> | null | undefined,
   fallbackIsNative: boolean
 ): BackgroundReliabilityStatus {
   const base = createDefaultPreviewStatus();
+  const isNativeAndroid =
+    typeof raw?.isNativeAndroid === 'boolean' ? raw.isNativeAndroid : fallbackIsNative;
   const manufacturer =
     typeof raw?.manufacturer === 'string' && raw.manufacturer.trim()
       ? raw.manufacturer
       : base.manufacturer;
   const brand = typeof raw?.brand === 'string' ? raw.brand : '';
   const detectedProfile = detectOemDiagnosticProfile(manufacturer, brand);
+  const androidSdk =
+    typeof raw?.androidSdk === 'number' && Number.isFinite(raw.androidSdk)
+      ? raw.androidSdk
+      : base.androidSdk;
 
-  const notificationsEnabled = Boolean(raw?.notificationsEnabled);
-  const batteryOptimizationIgnored = Boolean(raw?.batteryOptimizationIgnored);
+  const autoRevokeSupportedByApi = isNativeAndroid
+    ? typeof raw?.autoRevokeSupportedByApi === 'boolean'
+      ? raw.autoRevokeSupportedByApi
+      : androidSdk >= 30
+    : false;
+
   const autostartConfirmedByUser = Boolean(raw?.autostartConfirmedByUser);
+
+  const rawCheckStates = raw?.checkStates;
+  const autostartState: ReliabilityCheckVerification = autostartConfirmedByUser ? 'ACTIVE' : 'INACTIVE';
+
+  const notificationsState: ReliabilityCheckVerification = isNativeAndroid
+    ? normalizeCheckState(
+        rawCheckStates?.notifications,
+        typeof raw?.notificationsEnabled === 'boolean'
+          ? raw.notificationsEnabled
+            ? 'ACTIVE'
+            : 'INACTIVE'
+          : 'UNVERIFIABLE'
+      )
+    : raw?.notificationsEnabled
+    ? 'ACTIVE'
+    : normalizeCheckState(rawCheckStates?.notifications, 'UNVERIFIABLE');
+
+  const batteryState: ReliabilityCheckVerification = isNativeAndroid
+    ? normalizeCheckState(
+        rawCheckStates?.batteryOptimization,
+        typeof raw?.batteryOptimizationIgnored === 'boolean'
+          ? raw.batteryOptimizationIgnored
+            ? 'ACTIVE'
+            : 'INACTIVE'
+          : 'UNVERIFIABLE'
+      )
+    : raw?.batteryOptimizationIgnored
+    ? 'ACTIVE'
+    : normalizeCheckState(rawCheckStates?.batteryOptimization, 'UNVERIFIABLE');
+
+  const autoRevokeState: ReliabilityCheckVerification = isNativeAndroid
+    ? !autoRevokeSupportedByApi
+      ? 'UNVERIFIABLE'
+      : normalizeCheckState(
+          rawCheckStates?.autoRevoke,
+          typeof raw?.autoRevokeWhitelisted === 'boolean'
+            ? raw.autoRevokeWhitelisted
+              ? 'ACTIVE'
+              : 'INACTIVE'
+            : 'UNVERIFIABLE'
+        )
+    : raw?.autoRevokeWhitelisted
+    ? 'ACTIVE'
+    : normalizeCheckState(rawCheckStates?.autoRevoke, 'UNVERIFIABLE');
+
+  const notificationsEnabled =
+    notificationsState === 'ACTIVE' && Boolean(raw?.notificationsEnabled ?? true);
+  const batteryOptimizationIgnored =
+    batteryState === 'ACTIVE' && Boolean(raw?.batteryOptimizationIgnored ?? true);
+  const autoRevokeWhitelisted =
+    autoRevokeState === 'ACTIVE' && Boolean(raw?.autoRevokeWhitelisted ?? true);
+
   const allRequiredReady = computeAllRequiredReady({
     notificationsEnabled,
     batteryOptimizationIgnored,
@@ -383,15 +485,11 @@ export function normalizeReliabilityStatus(
   });
 
   return {
-    isNativeAndroid:
-      typeof raw?.isNativeAndroid === 'boolean' ? raw.isNativeAndroid : fallbackIsNative,
+    isNativeAndroid,
     manufacturer,
     brand: brand || base.brand,
     model: typeof raw?.model === 'string' ? raw.model : base.model,
-    androidSdk:
-      typeof raw?.androidSdk === 'number' && Number.isFinite(raw.androidSdk)
-        ? raw.androidSdk
-        : base.androidSdk,
+    androidSdk,
     oemProfileKey: raw?.oemProfileKey ?? detectedProfile.key,
     oemDisplayLabel:
       typeof raw?.oemDisplayLabel === 'string' && raw.oemDisplayLabel.trim()
@@ -409,11 +507,21 @@ export function normalizeReliabilityStatus(
         : detectedProfile.batteryIntent,
     notificationsEnabled,
     batteryOptimizationIgnored,
-    autoRevokeWhitelisted: Boolean(raw?.autoRevokeWhitelisted),
+    autoRevokeWhitelisted,
+    autostartCanBeReadBySystem: false,
+    autoRevokeSupportedByApi,
+    checkStates: {
+      autostart: autostartState,
+      notifications: notificationsState,
+      batteryOptimization: batteryState,
+      autoRevoke: autoRevokeState,
+    },
     hasOemAutostartScreen:
       typeof raw?.hasOemAutostartScreen === 'boolean'
         ? raw.hasOemAutostartScreen
-        : detectedProfile.requiresAggressiveOemAction || true,
+        : isNativeAndroid
+        ? detectedProfile.requiresAggressiveOemAction
+        : true,
     autostartConfirmedByUser,
     locationPermissionGranted: Boolean(raw?.locationPermissionGranted),
     deviceLocationLabel:
@@ -499,6 +607,11 @@ export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
     return {
       isNativeAndroid: true,
       getStatus,
+      refreshStatus() {
+        const next = getStatus();
+        emit(next);
+        return next;
+      },
       requestNotifications() {
         nativeBridge.requestNotifications();
         return getStatus();
@@ -591,7 +704,14 @@ export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
   const commitPreview = (
     patch: Partial<BackgroundReliabilityStatus>
   ): BackgroundReliabilityStatus => {
-    previewState = normalizeReliabilityStatus({ ...previewState, ...patch }, false);
+    const mergedCheckStates = {
+      ...previewState.checkStates,
+      ...(patch.checkStates ?? {}),
+    };
+    previewState = normalizeReliabilityStatus(
+      { ...previewState, ...patch, checkStates: mergedCheckStates },
+      false
+    );
     writePreviewStatusToStorage(previewState);
     emit(previewState);
     return previewState;
@@ -600,25 +720,35 @@ export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
   return {
     isNativeAndroid: false,
     getStatus: () => previewState,
+    refreshStatus() {
+      previewState = readPreviewStatusFromStorage();
+      emit(previewState);
+      return previewState;
+    },
+    // Web Preview NEVER fabricates native Android permissions on Settings-button click.
     requestNotifications() {
-      return commitPreview({ notificationsEnabled: true });
+      return previewState;
     },
     requestDisableBatteryOptimization() {
-      return commitPreview({ batteryOptimizationIgnored: true });
+      return previewState;
     },
     openAutostartSettings() {
       return previewState;
     },
     openOemBatterySettings() {
-      return commitPreview({ batteryOptimizationIgnored: true });
+      return previewState;
     },
     openAppPermissionsSettings() {
-      return commitPreview({ autoRevokeWhitelisted: true });
+      return previewState;
     },
     confirmAutostartEnabled(confirmed: boolean) {
       return commitPreview({
         autostartConfirmedByUser: confirmed,
         setupCompleted: confirmed ? previewState.setupCompleted : false,
+        checkStates: {
+          ...previewState.checkStates,
+          autostart: confirmed ? 'ACTIVE' : 'INACTIVE',
+        },
       });
     },
     completeSetup() {
@@ -631,13 +761,51 @@ export function createSystemReliabilityBridge(): SystemReliabilityAdapter {
       const detected = detectOemDiagnosticProfile(manufacturer);
       return commitPreview({
         manufacturer,
-        brand: manufacturer,
+        brand: manufacturer === 'Browser Preview' ? 'Web Simulator' : manufacturer,
+        model: manufacturer === 'Browser Preview' ? 'Web Simulator' : detected.displayLabel,
         oemProfileKey: detected.key,
         oemDisplayLabel: detected.displayLabel,
         recommendedAutoStartIntent: detected.autoStartIntent,
         recommendedBatteryIntent: detected.batteryIntent,
-        hasOemAutostartScreen: detected.requiresAggressiveOemAction,
+        hasOemAutostartScreen: detected.requiresAggressiveOemAction || manufacturer === 'Browser Preview',
       });
+    },
+    simulatePreviewCheck(patch) {
+      const nextNotifications =
+        patch.notificationsEnabled !== undefined
+          ? patch.notificationsEnabled
+          : previewState.notificationsEnabled;
+      const nextBattery =
+        patch.batteryOptimizationIgnored !== undefined
+          ? patch.batteryOptimizationIgnored
+          : previewState.batteryOptimizationIgnored;
+      const nextAutoRevoke =
+        patch.autoRevokeWhitelisted !== undefined
+          ? patch.autoRevokeWhitelisted
+          : previewState.autoRevokeWhitelisted;
+
+      return commitPreview({
+        notificationsEnabled: nextNotifications,
+        batteryOptimizationIgnored: nextBattery,
+        autoRevokeWhitelisted: nextAutoRevoke,
+        setupCompleted:
+          nextNotifications && nextBattery && previewState.autostartConfirmedByUser
+            ? previewState.setupCompleted
+            : false,
+        checkStates: {
+          autostart: previewState.autostartConfirmedByUser ? 'ACTIVE' : 'INACTIVE',
+          notifications: nextNotifications ? 'ACTIVE' : 'UNVERIFIABLE',
+          batteryOptimization: nextBattery ? 'ACTIVE' : 'UNVERIFIABLE',
+          autoRevoke: nextAutoRevoke ? 'ACTIVE' : 'UNVERIFIABLE',
+        },
+      });
+    },
+    resetPreviewSimulation() {
+      const fresh = createDefaultPreviewStatus();
+      previewState = fresh;
+      writePreviewStatusToStorage(fresh);
+      emit(fresh);
+      return fresh;
     },
     scheduleStudentAlarm() {
       return { ok: true, exact: false };

@@ -1,6 +1,6 @@
-# CUYARA LITE — Plugin Developer Guide
+# CUYARA Core — Plugin Developer Guide
 
-Dokumen ini adalah **standar resmi pengembangan plugin eksternal CUYARA Lite**. Plugin eksternal dapat ditempatkan di direktori `plugins/` dan dimuat secara otomatis oleh `OpenPluginHost` saat runtime berjalan atau melalui tombol **Reload Registry / Pasang Plugin** di UI.
+Dokumen ini adalah **standar resmi pengembangan plugin eksternal CUYARA Core**. Plugin eksternal dapat ditempatkan di direktori `plugins/` dan dimuat secara otomatis oleh `OpenPluginHost` saat runtime berjalan atau melalui tombol **Reload Registry / Pasang Plugin** di UI.
 
 ---
 
@@ -130,7 +130,7 @@ export default function initPlugin(api) {
 2. **Import Helper Internal**: Folder plugin hanya boleh mengimpor modul relatif ke dalam folder plugin itu sendiri (misal `import { helper } from './lib/helper.js'`). Import keluar direktori (`../`) diblokir.
 3. **Boundary Error Per-Plugin**: Setiap handler command dan listener event dijalankan di dalam `try/catch` terisolasi. Error dicatat di log plugin (`recentLogs`) dan registry tanpa mematikan Baileys socket atau merusak plugin lain.
 4. **Access Control**:
-   - Mode global bot **SELF / PUBLIC** selalu dievaluasi lebih dahulu (`SELF` = hanya owner/nomor `08172300004`/bot sendiri yang bisa menjalankan perintah).
+   - Mode global bot **SELF / PUBLIC** selalu dievaluasi lebih dahulu (`SELF` = hanya owner/perangkat tertaut yang aktif yang bisa menjalankan perintah).
    - Jika global mode `PUBLIC` dan plugin memiliki `"access": "OWNER"`, perintah plugin tetap hanya bisa dijalankan oleh owner/nomor bot.
 5. **Protected Core Commands**: Plugin tidak boleh menimpa command inti CUYARA (`menu`, `status`, `set`, `self`, `public`, `prioritas`, `tujuan`, `s`, `sticker`, `sa`, `stickeraudio`, `qr`, `pdf`, dll.).
 
@@ -138,10 +138,10 @@ export default function initPlugin(api) {
 
 ## 5. Prompt Template untuk Claude AI (Siap Copy-Paste)
 
-Gunakan prompt di bawah ini saat meminta Claude AI membuat plugin baru untuk CUYARA Lite agar hasilnya langsung kompatibel:
+Gunakan prompt di bawah ini saat meminta AI membuat plugin baru untuk CUYARA Core agar hasilnya langsung kompatibel:
 
 ```text
-Buatkan plugin untuk WhatsApp Bot CUYARA Lite dengan standar resmi berikut:
+Buatkan plugin untuk WhatsApp Bot CUYARA Core dengan standar resmi berikut:
 
 1. Gunakan format ES Module (ESM) murni:
    - Untuk single-file plugin (`plugins/<id>.js`), export `manifest` dan `export default function initPlugin(api)`.

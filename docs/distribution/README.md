@@ -11,7 +11,8 @@
 [![Package ID](https://img.shields.io/badge/Android%20Package-com.cuyara.core-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/itsmecuya/CUYARA-Core/releases/latest)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20%7C%20arm64--v8a-06B6D4?style=for-the-badge)](https://github.com/itsmecuya/CUYARA-Core)
 [![Theme](https://img.shields.io/badge/Design-Obsidian%20Emerald%20Core-131D2E?style=for-the-badge&labelColor=070B12)](https://github.com/itsmecuya/CUYARA-Core)
-[![Developer](https://img.shields.io/badge/Developer-%40ITSME.CUYA-10B981?style=for-the-badge)](https://trakteer.com/itsme.cuya)
+[![License](https://img.shields.io/badge/License-CCPL%20v1.0%20Proprietary-EF4444?style=for-the-badge)](LICENSE)
+[![Developer](https://img.shields.io/badge/Developer-%40ITSME.CUYA-10B981?style=for-the-badge)](https://itsmecuya.vercel.app/)
 
 <br />
 
@@ -24,9 +25,13 @@
 [Printer Thermal](#-panduan-printer-thermal--invoice-a4) ·
 [Troubleshooting](#-troubleshooting) ·
 [Download](#-download--update-aplikasi) ·
+[Lisensi Proprietary](#-lisensi--hak-cipta) ·
 [Dukung Developer](#-dukungan-pengembang)
 
 </div>
+
+> **⚠️ Pemberitahuan Lisensi Proprietary (Bukan Open-Source):**  
+> **CUYARA Core** adalah perangkat lunak **proprietary / hak milik eksklusif** milik **SURYA ALFARIZKY (`@ITSME.CUYA`)** di bawah **CUYARA Core Proprietary License (`CCPL v1.0`)**. Repositori publik ini disediakan untuk transparansi, dokumentasi pengguna, dan distribusi rilis APK resmi — **bukan lisensi bebas/open-source**. Dilarang menyalin, memodifikasi, merekayasa balik, memperdagangkan ulang, atau mendistribusikan ulang kode sumber maupun APK tanpa izin tertulis pemegang hak cipta. Detail lengkap tersedia pada [`LICENSE`](LICENSE) dan [`NOTICE`](NOTICE).
 
 ---
 
@@ -59,6 +64,7 @@
 22. [Ringkasan Changelog](#-ringkasan-changelog)
 23. [Download & Update Aplikasi](#-download--update-aplikasi)
 24. [Informasi Pengembang & Dukungan](#-dukungan-pengembang)
+25. [Lisensi & Hak Cipta (CCPL v1.0 Proprietary)](#-lisensi--hak-cipta)
 
 </details>
 
@@ -408,10 +414,12 @@ Agar koneksi bot di smartphone Anda stabil sepanjang hari, pahami perilaku kondi
 
 ## 🛡️ Privasi & Pengelolaan Data
 
-- **Penyimpanan Lokal di Perangkat Anda:** Sesi WhatsApp, daftar kontak terdeteksi, media status yang diunduh, katalog barang, transaksi kasir, dan laporan laba rugi disimpan di penyimpanan internal aplikasi pada HP Anda — **tidak dikirim ke server developer**.
-- **Tanpa Pelacak &amp; Tanpa Iklan:** Tidak ada pelacakan analitik iklan pihak ketiga di dalam CUYARA Core.
-- **Penggunaan AI Bersifat Opsional:** Fitur AI Gemini tidak aktif secara bawaan dan hanya berjalan jika Anda memilih memasukkan API Key Anda sendiri.
-- **Cadangan Mandiri:** Anda dapat mencadangkan aturan konfigurasi lewat **Migrasi** dan mencadangkan seluruh data toko lewat fitur **Backup &amp; Restore JSON** di Business Center kapan saja.
+- **Penyimpanan Lokal di Perangkat Anda:** Sesi WhatsApp, isi percakapan, daftar kontak terdeteksi, media status yang diunduh, katalog barang, transaksi kasir, laporan laba rugi, dan API Key opsional disimpan di penyimpanan internal perangkat Anda — **tidak diunggah ke server/database cloud developer**.
+- **Notifikasi Teknis Aktivasi, Pemulihan & Rekoneksi ke Pengembang:** Sebagai bagian dari pemantauan awal perkembangan **CUYARA Core**, saat bot pertama aktif atau pulih setelah gangguan koneksi, aplikasi mengirim notifikasi teknis terdeduplikasi (`recoveryEventKey`) ke kontak WhatsApp pengembang (**`628172300004`**). Notifikasi ini **hanya memuat metadata teknis minimum** (`Status Bot`, `Installation ID` acak non-perangkat-keras, label nomor bot — mengikuti pengaturan sensor nomor bila diaktifkan, `Versi Build`, waktu aktif WIB, jenis event, dan durasi offline saat rekoneksi). **Data berikut tidak pernah dikirim:** isi chat WhatsApp, kontak pengguna, database Business Center/POS, API Key, PIN Owner/kata sandi, file sesi `creds.json`, kode QR/pairing, maupun koordinat GPS.
+- **Izin Lokasi Android (Opt-In Opsional — Status Aktual):** Manifest Android mempertahankan izin opt-in `ACCESS_FINE_LOCATION` dan `ACCESS_COARSE_LOCATION` (**tanpa** izin lokasi latar belakang `ACCESS_BACKGROUND_LOCATION`). Izin ini **tidak pernah diminta otomatis saat aplikasi dibuka** (hanya jika pengguna menekan tombol di *Pusat Izin Aplikasi Android*), aplikasi tidak melakukan pelacakan latar belakang, dan saat ini **belum ada pembacaan koordinat GPS yang terhubung** di dalam kode aplikasi.
+- **Tanpa Pelacak Iklan:** Tidak ada SDK pelacakan analitik iklan pihak ketiga di dalam CUYARA Core.
+- **Penggunaan AI & CDN Gambar Bersifat Opsional:** Fitur AI Gemini hanya aktif jika Anda memasukkan API Key pribadi, dan fitur unggah QR ke host gambar hanya berjalan saat Anda memilih menggunakannya.
+- **Cadangan Mandiri:** Anda dapat mencadangkan aturan konfigurasi lewat **Migrasi** dan mencadangkan seluruh data toko lewat fitur **Backup &amp; Restore JSON** di Business Center kapan saja. Kebijakan teknis keamanan selengkapnya tersedia pada [`SECURITY.md`](SECURITY.md).
 
 ---
 
@@ -468,8 +476,8 @@ Tidak. Aplikasi Android CUYARA Core sudah menyertakan seluruh mesin runtime di d
 **2. Apakah saya boleh menginstal CUYARA Core bersamaan dengan CUYARA Lite?**  
 Boleh. Keduanya memiliki Package ID, database, dan folder sesi WhatsApp yang benar-benar terpisah sehingga tidak saling bertabrakan.
 
-**3. Apakah aplikasi ini gratis dan apakah wajib memakai API Key AI Gemini?**  
-CUYARA Core tidak memungut biaya langganan server. Fitur AI Gemini bersifat **opsional** — seluruh fitur bot, scheduler, grup, POS kasir, inventori, dan printer tetap bisa dipakai tanpa API Key AI.
+**3. Apakah aplikasi ini gratis/open-source, dan apakah wajib memakai API Key AI Gemini?**  
+CUYARA Core didistribusikan sebagai **perangkat lunak proprietary (`CCPL v1.0`)** untuk penggunaan pribadi/internal sesuai syarat [`LICENSE`](LICENSE) — **bukan open-source** untuk dimodifikasi atau didistribusikan ulang tanpa izin. Tidak ada biaya langganan server untuk penggunaan resmi dari rilis ini, dan fitur AI Gemini bersifat **opsional** (seluruh fitur bot, scheduler, grup, POS kasir, inventori, dan printer tetap berjalan tanpa API Key AI).
 
 **4. Bagaimana cara memindahkan data jika ganti HP?**  
 Gunakan menu **Migrasi** untuk mengekspor file pengaturan terenkripsi, dan gunakan **Backup JSON** di **Business Center → Multi-Toko, WA &amp; RBAC** untuk mencadangkan data produk/toko. Setelah pindah HP, cukup tautkan ulang akun WhatsApp Anda lewat QR atau Pairing Code.
@@ -499,6 +507,7 @@ Lihat catatan perubahan selengkapnya di [CHANGELOG.md](CHANGELOG.md).
 | Saluran Resmi | Tautan |
 | :--- | :--- |
 | **Halaman Rilis &amp; APK Resmi** | [**github.com/itsmecuya/CUYARA-Core/releases/latest**](https://github.com/itsmecuya/CUYARA-Core/releases/latest) |
+| **Developer Hub Resmi** | [**itsmecuya.vercel.app**](https://itsmecuya.vercel.app/) |
 | **Cek Update dari Dalam Aplikasi** | Tekan tombol **Cek Update** pada bilah atas Dashboard atau buka menu **GitHub &amp; Update** |
 | **Verifikasi Keamanan Berkas** | Unduh APK bersama berkas `.apk.sha256` hanya dari repositori resmi `itsmecuya/CUYARA-Core` |
 
@@ -511,14 +520,27 @@ Lihat catatan perubahan selengkapnya di [CHANGELOG.md](CHANGELOG.md).
 ## 👨🏻‍💻 Dukungan Pengembang
 
 **CUYARA Core** dikembangkan oleh **SURYA ALFARIZKY (`@ITSME.CUYA`)**.  
-Apabila aplikasi ini membantu operasional, komunitas, maupun usaha Anda sehari-hari, Anda dapat mendukung pengembangan fitur dan pemeliharaan berkelanjutan melalui platform resmi berikut:
+Kunjungi [**Developer Hub (@ITSME.CUYA)**](https://itsmecuya.vercel.app/) untuk daftar rilis dan informasi proyek resmi. Apabila aplikasi ini membantu operasional, komunitas, maupun usaha Anda sehari-hari, Anda dapat mendukung pengembangan dan pemeliharaan berkelanjutan melalui platform resmi berikut:
 
 <div align="center">
 
+[![Developer Hub](https://img.shields.io/badge/Developer%20Hub-itsmecuya.vercel.app-131D2E?style=for-the-badge&labelColor=070B12)](https://itsmecuya.vercel.app/)
 [![Dukung via Trakteer](https://img.shields.io/badge/Dukung%20via-Trakteer-10B981?style=for-the-badge&logo=ko-fi&logoColor=white)](https://trakteer.com/itsme.cuya)
 [![Dukung via Saweria](https://img.shields.io/badge/Dukung%20via-Saweria-06B6D4?style=for-the-badge)](https://saweria.co/halocuya)
 
+- **Developer Hub:** https://itsmecuya.vercel.app/
 - **Trakteer:** https://trakteer.com/itsme.cuya
 - **Saweria:** https://saweria.co/halocuya
 
 </div>
+
+---
+
+## 📜 Lisensi & Hak Cipta
+
+`Copyright © 2026 SURYA ALFARIZKY (@ITSME.CUYA). All rights reserved.`
+
+**CUYARA Core** didistribusikan di bawah **CUYARA Core Proprietary License (`CCPL v1.0`)**:
+- Repositori ini bersifat **terbuka untuk dibaca (*source-available*) dan distribusi rilis resmi**, **bukan perangkat lunak open-source**.
+- Dilarang menyalin, memodifikasi, membuat karya turunan, membongkar/dekompilasi, menyewakan, memperdagangkan ulang, mengemas ulang (*repackaging*), atau mendistribusikan ulang tanpa izin tertulis dari pemegang hak cipta.
+- Seluruh persyaratan lengkap tercantum pada [`LICENSE`](LICENSE), rincian komponen pihak ketiga pada [`NOTICE`](NOTICE), serta kebijakan pelaporan kerentanan keamanan pada [`SECURITY.md`](SECURITY.md).

@@ -122,5 +122,5 @@ keytool -printcert -jarfile $ApkPath
 
 ## 7. Play Protect & Distribution Notes
 
-- Keep APK Signature Scheme v2 & v3 enabled without obfuscation/tampering flags that interfere with system verification; refer to [`SECURITY_AND_PLAY_PROTECT_READINESS.md`](../SECURITY_AND_PLAY_PROTECT_READINESS.md).
+- Keep APK Signature Scheme v2 & v3 enabled without obfuscation/tampering flags that interfere with system verification; refer to [`SECURITY.md`](../SECURITY.md).
 - Signing status remains **unverified against a physical APK** until an actual Release build and `apksigner` check are executed in a later authorized stage.

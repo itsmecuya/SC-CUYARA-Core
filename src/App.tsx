@@ -518,7 +518,29 @@ export default function App() {
         setReliabilityOpen(true);
       }
     });
-    return unsubscribe;
+    const syncOnReturn = () => {
+      reliabilityAdapter.refreshStatus?.();
+    };
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        syncOnReturn();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', syncOnReturn);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+    return () => {
+      unsubscribe();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', syncOnReturn);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
   }, [reliabilityAdapter, splashDismissed]);
 
   useEffect(() => {

@@ -378,3 +378,56 @@ test('#pinreset OTP is owner-only, persists across runtime restarts, and unreada
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('UserAuthManager fails closed when users.json exists but is corrupt (no auth bypass or overwrite)', async () => {
+  const dir = makeTempDir('cuyara-corrupt-users-');
+  const localToken = 'test_local_rpc_corrupt_users';
+  try {
+    fs.writeFileSync(path.join(dir, 'users.json'), '{corrupt-json', 'utf8');
+    await withEnv(
+      {
+        CUYARA_ANDROID_LOCAL_RUNTIME: '1',
+        CUYARA_REQUIRE_AUTH: 'false',
+        CUYARA_LOCAL_RPC_TOKEN: localToken,
+      },
+      async () => {
+        const srv = await startCuyaraServer({
+          port: 0,
+          host: '127.0.0.1',
+          storageDir: dir,
+          skipViteMiddleware: true,
+        });
+        const base = `http://127.0.0.1:${srv.port}`;
+        const headers = {
+          'Content-Type': 'application/json',
+          'x-cuyara-local-token': localToken,
+        };
+        try {
+          const authStatus = (await (await fetch(`${base}/api/auth/status`, { headers })).json()) as {
+            authEnforced: boolean;
+          };
+          assert.equal(authStatus.authEnforced, true);
+
+          const protectedBots = await fetch(`${base}/api/bots`, { headers });
+          assert.equal(protectedBots.status, 401);
+
+          const reboot = await fetch(`${base}/api/auth/bootstrap-admin`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              username: 'attacker',
+              password: 'AttackerPassword#1',
+            }),
+          });
+          assert.equal(reboot.status, 400);
+          assert.equal(fs.readFileSync(path.join(dir, 'users.json'), 'utf8'), '{corrupt-json');
+        } finally {
+          await srv.close();
+        }
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

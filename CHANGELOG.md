@@ -191,6 +191,18 @@ Semua perubahan rilis **CUYARA Core** (`com.cuyara.core`) pada branch pengembang
 - **Status Verifikasi (`NOT RELEASE READY`):**
   - Menambahkan skenario regresi `P1-WS-A3` di `server/p1SecurityAccessControl.test.ts` (**`6/6 PASS`**). Total verifikasi terbaru: `npm run lint` (`0` error), Vite build OK, `esbuild` server build check (`2.3mb`), `src/core` `9/9` berkas (**`37/37 PASS`**), dan `42/45` `server/*.test.ts` (**`249/249 PASS`**); `1` gagal pra-eksis WS2 (`qrMakerHosting.test.ts:696`), `6` gagal aset bundle Android beku (`embeddedRuntime.test.ts`, `fix007RuntimeAndSigning.test.ts`), dan `npm audit` terblokir `ENOLOCK`. Kompilasi APK/R8, GitHub Actions, dan uji perangkat fisik tidak dijalankan di sandbox.
 
+### Finalisasi Keamanan, Pembersihan Repositori, Lisensi Proprietary & Rencana Migrasi (`CORE-FINALIZATION-01`)
+- **Hardening Fail-Closed `UserAuthManager` (`server/userAuthManager.ts`, `server/authOwner.test.ts`):**
+  - Menutup celah fail-open ketika berkas `users.json` ada di disk tetapi rusak/tidak valid pada runtime Android lokal (`CUYARA_ANDROID_LOCAL_RUNTIME=1`): `loadUsers()` kini menandai `usersFileLoadError = true`, `isAuthEnforced()` tetap menegakkan autentikasi secara fail-closed, dan `bootstrapAdmin()` menolak menimpa `users.json` yang rusak/sudah ada. Ditambahkan uji regresi pada `server/authOwner.test.ts`.
+- **Penataan Struktur Dokumentasi & Perbaikan Tautan:**
+  - Memindahkan catatan pengembangan internal ke `docs/development/`, laporan audit historis ke `docs/audits/`, dan panduan sinkronisasi Lite lawas ke `docs/archive/GITHUB_SYNC_GUIDE_LITE_LEGACY.md`.
+  - Memperbaiki referensi usang `CUYARA Lite` & contoh nomor pada `docs/PLUGIN_DEVELOPER_GUIDE.md` serta memperbaiki tautan `SECURITY.md` pada `docs/ANDROID-RELEASE-SIGNING.md`.
+- **Lisensi Proprietary (`CCPL v1.0`), Tata Kelola & Manifes Migrasi Publik:**
+  - Menerbitkan [`LICENSE`](LICENSE) (**CUYARA Core Proprietary License — CCPL v1.0**, hak cipta penuh pada `SURYA ALFARIZKY / @ITSME.CUYA`), [`NOTICE`](NOTICE) (inventaris lisensi pihak ketiga terverifikasi terhadap `package.json`, `node_modules`, `build.gradle.kts`, dan berkas lisensi font), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), dan [`SECURITY.md`](SECURITY.md).
+  - Memperbarui [`README.md`](README.md) dan [`docs/distribution/README.md`](docs/distribution/README.md) dengan pemberitahuan tegas bahwa repositori publik bukan berlisensi open-source serta konsistensi Developer Hub (`https://itsmecuya.vercel.app/`), dan menyusun [`docs/migration/CUYARA_CORE_MIGRATION_MANIFEST.md`](docs/migration/CUYARA_CORE_MIGRATION_MANIFEST.md) untuk rencana migrasi terkendali ke `itsmecuya/CUYARA-Core`.
+- **Catatan Koreksi Historis atas Entri `CORE-SECURITY-PRIVACY-P0-01`:**
+  - *Hak istimewa owner hardcoded (`HARDCODED_OWNER_DIGITS`)* memang telah dihapus penuh (`NON_OWNER` pada `server/p0SecurityPrivacy.test.ts`). Namun sesuai keputusan pemilik proyek yang tercermin di `server/configManager.ts`, `server/connectionNotifier.ts`, dan `server/p0SecurityPrivacy.test.ts`, notifikasi teknis aktivasi/rekoneksi WhatsApp ke nomor developer `628172300004` **tetap dipertahankan permanen**, dan izin lokasi Android (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`) tetap ada sebagai izin **opt-in** eksplisit (bukan pelacakan latar belakang dan tidak diminta otomatis saat startup).
+
 ### Spesifikasi Target CUYARA Core v1.0.0
 | Parameter | Nilai Target |
 | :--- | :--- |
