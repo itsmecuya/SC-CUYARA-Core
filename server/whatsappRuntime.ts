@@ -7,6 +7,7 @@ import makeWASocket, {
   getContentType,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
+  WAMessageStatus,
   type ConnectionState,
   type WAMessage,
   type WASocket,
@@ -193,7 +194,10 @@ import {
   wrapBaileysSocketMediaTemp,
 } from './tempDirectoryManager.ts';
 import type { CoreTelemetryBus } from './telemetryEventBus.ts';
-import { WhatsAppInteractiveUiManager } from './whatsappInteractiveUi.ts';
+import {
+  WhatsAppInteractiveUiManager,
+  type InteractiveDeliveryAckResult,
+} from './whatsappInteractiveUi.ts';
 import type {
   AnalyticsSnapshot,
   AndroidThermalStatus,
@@ -321,6 +325,7 @@ export interface WhatsAppBotRuntimeOptions {
   pairingHandshakeTimeoutMs?: number;
   pairingCodeRequestTimeoutMs?: number;
   connectingTimeoutMs?: number;
+  interactiveAckTimeoutMs?: number;
 }
 
 export class PairingCodeInProgressError extends Error {
@@ -750,6 +755,18 @@ export class WhatsAppBotRuntime {
   private readonly pairingHandshakeTimeoutMs: number;
   private readonly pairingCodeRequestTimeoutMs: number;
   private readonly connectingTimeoutMs: number;
+  private readonly interactiveAckTimeoutMs: number;
+  private readonly outgoingDeliveryAcks = new Map<
+    string,
+    {
+      serverAckReceived: boolean;
+      deliveryAckReceived: boolean;
+      errorCode?: string;
+      status?: number;
+      updatedAtMs: number;
+    }
+  >();
+  private readonly outgoingAckWaiters = new Map<string, Set<() => void>>();
 
   private activeSocket: WASocket | null = null;
   private socketEpoch = 0;
@@ -953,6 +970,10 @@ export class WhatsAppBotRuntime {
     this.connectingTimeoutMs = Math.max(
       50,
       options?.connectingTimeoutMs ?? CONNECTING_HANDSHAKE_TIMEOUT_MS
+    );
+    this.interactiveAckTimeoutMs = Math.max(
+      20,
+      options?.interactiveAckTimeoutMs ?? 1500
     );
     this.lifecyclePath = resolveSafeSubpath(this.storageRootDir, 'runtime-lifecycle.json');
     const persistedLifecycle = this.loadPersistedLifecycle();
@@ -5222,6 +5243,117 @@ export class WhatsAppBotRuntime {
     }
   }
 
+  private recordOutgoingAck(
+    messageId: string | undefined | null,
+    update: { status?: number | null; errorCode?: string; deliveryReceipt?: boolean }
+  ): void {
+    const id = String(messageId ?? '').trim();
+    if (!id) return;
+    const prev = this.outgoingDeliveryAcks.get(id);
+    const statusNum = typeof update.status === 'number' ? update.status : prev?.status;
+    const isError = statusNum === WAMessageStatus.ERROR || Boolean(update.errorCode);
+    const serverAck =
+      !isError &&
+      Boolean(
+        prev?.serverAckReceived ||
+          update.deliveryReceipt ||
+          (typeof statusNum === 'number' && statusNum >= WAMessageStatus.SERVER_ACK)
+      );
+    const deliveryAck =
+      !isError &&
+      Boolean(
+        prev?.deliveryAckReceived ||
+          update.deliveryReceipt ||
+          (typeof statusNum === 'number' && statusNum >= WAMessageStatus.DELIVERY_ACK)
+      );
+    this.outgoingDeliveryAcks.set(id, {
+      serverAckReceived: serverAck,
+      deliveryAckReceived: deliveryAck,
+      errorCode: isError ? update.errorCode || prev?.errorCode || 'SERVER_ERROR' : undefined,
+      status: statusNum,
+      updatedAtMs: Date.now(),
+    });
+    if (this.outgoingDeliveryAcks.size > 400) {
+      const oldest = this.outgoingDeliveryAcks.keys().next().value;
+      if (oldest) this.outgoingDeliveryAcks.delete(oldest);
+    }
+    const waiters = this.outgoingAckWaiters.get(id);
+    if (waiters) {
+      for (const wake of waiters) {
+        wake();
+      }
+      this.outgoingAckWaiters.delete(id);
+    }
+  }
+
+  private waitForOutgoingDeliveryAck(
+    messageId: string,
+    _remoteJid: string,
+    timeoutMs = 1500
+  ): Promise<InteractiveDeliveryAckResult> {
+    const id = String(messageId ?? '').trim();
+    if (!id) {
+      return Promise.resolve({ ackReceived: false, reason: 'missing_message_id' });
+    }
+    const existing = this.outgoingDeliveryAcks.get(id);
+    if (existing?.errorCode) {
+      return Promise.resolve({
+        ackReceived: false,
+        errorCode: existing.errorCode,
+        reason: `server_nack_${existing.errorCode}`,
+      });
+    }
+    if (existing?.serverAckReceived) {
+      return Promise.resolve({ ackReceived: true });
+    }
+
+    const safeMs = Math.max(15, Math.min(10_000, Math.floor(timeoutMs)));
+    return new Promise<InteractiveDeliveryAckResult>((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        const set = this.outgoingAckWaiters.get(id);
+        if (set) {
+          set.delete(onAckOrUpdate);
+          if (set.size === 0) this.outgoingAckWaiters.delete(id);
+        }
+        const latest = this.outgoingDeliveryAcks.get(id);
+        if (latest?.errorCode) {
+          resolve({
+            ackReceived: false,
+            errorCode: latest.errorCode,
+            reason: `server_nack_${latest.errorCode}`,
+          });
+          return;
+        }
+        if (latest?.serverAckReceived) {
+          resolve({ ackReceived: true });
+          return;
+        }
+        resolve({ ackReceived: false, reason: 'server_ack_timeout' });
+      };
+      const onAckOrUpdate = () => {
+        const latest = this.outgoingDeliveryAcks.get(id);
+        if (latest?.errorCode || latest?.serverAckReceived) {
+          finish();
+        }
+      };
+      const waiters = this.outgoingAckWaiters.get(id) ?? new Set<() => void>();
+      waiters.add(onAckOrUpdate);
+      this.outgoingAckWaiters.set(id, waiters);
+      timer = setTimeout(finish, safeMs);
+      if (typeof (timer as { unref?: () => void }).unref === 'function') {
+        (timer as { unref: () => void }).unref();
+      }
+    });
+  }
+
   private disposeSocketListeners(sock: WASocket | null | undefined): void {
     this.attachedListenersCount = 0;
     if (!sock?.ev) return;
@@ -5230,6 +5362,7 @@ export class WhatsAppBotRuntime {
       sock.ev.removeAllListeners('creds.update');
       sock.ev.removeAllListeners('messages.upsert');
       sock.ev.removeAllListeners('messages.update');
+      sock.ev.removeAllListeners('message-receipt.update');
       sock.ev.removeAllListeners('contacts.upsert');
       sock.ev.removeAllListeners('contacts.update');
       sock.ev.removeAllListeners('call');
@@ -6733,6 +6866,16 @@ export class WhatsAppBotRuntime {
         const cfg = this.configManager.get();
         const receivedAtMs = Date.now();
         for (const item of updates) {
+          if (item?.key?.fromMe && item.key?.id && typeof item.update?.status === 'number') {
+            const stubArr = (item.update as { messageStubParameters?: unknown[] }).messageStubParameters;
+            const errParam =
+              Array.isArray(stubArr) && stubArr.length > 0 ? String(stubArr[0] ?? '') : undefined;
+            this.recordOutgoingAck(item.key.id, {
+              status: item.update.status,
+              errorCode:
+                item.update.status === WAMessageStatus.ERROR ? errParam || 'ERROR' : undefined,
+            });
+          }
           if (!item || !item.key || item.key.remoteJid !== 'status@broadcast') continue;
           const updatedMessage = item.update?.message;
           if (!updatedMessage) continue;
@@ -6977,7 +7120,20 @@ export class WhatsAppBotRuntime {
         this.logger.push('WARN', 'CONTACTS', `Handler presence.update terisolasi gagal: ${reason}`);
       }
     });
-    this.attachedListenersCount = 9;
+    sock.ev.on('message-receipt.update', (receipts) => {
+      if (this.boundSocketEpochs.get(sock) !== epoch || epoch !== this.socketEpoch) return;
+      try {
+        if (!Array.isArray(receipts)) return;
+        for (const item of receipts) {
+          if (item?.key?.fromMe && item.key?.id) {
+            this.recordOutgoingAck(item.key.id, { deliveryReceipt: true });
+          }
+        }
+      } catch {
+        // Ignore isolated receipt parse error.
+      }
+    });
+    this.attachedListenersCount = 10;
   }
 
   private handleConnectionUpdate(
@@ -8576,12 +8732,24 @@ export class WhatsAppBotRuntime {
                 this.botId,
                 remoteJid,
                 cardPayload,
-                { quoted: msg, mediaTimeoutMs: 1200 }
+                {
+                  quoted: msg,
+                  mediaTimeoutMs: 1200,
+                  requireDeliveryProof: true,
+                  deliveryAckTimeoutMs: this.interactiveAckTimeoutMs,
+                  verifyDeliveryAck: (messageId, jid, timeoutMs) =>
+                    this.waitForOutgoingDeliveryAck(messageId, jid, timeoutMs),
+                }
               );
-              deliveryNote =
-                outcome.deliveryMode === 'NATIVE_INTERACTIVE'
-                  ? ' [NATIVE_INTERACTIVE · payload_built=true · relayed=true · wa_render=UNVERIFIED]'
-                  : ` [${outcome.deliveryMode}${outcome.fallbackReason ? ` · reason=${outcome.fallbackReason}` : ''}]`;
+              const statusFlags = [
+                `payload_built=${String(outcome.payload_built)}`,
+                `relay_attempted=${String(outcome.relay_attempted)}`,
+                `relay_completed=${String(outcome.relay_completed)}`,
+                `server_ack_received=${String(outcome.server_ack_received)}`,
+                `delivery_status=${outcome.delivery_status}`,
+                `real_client_render_verified=${String(outcome.real_client_render_verified)}`,
+              ].join(' · ');
+              deliveryNote = ` [${outcome.deliveryMode} · ${statusFlags}${outcome.fallbackReason ? ` · reason=${outcome.fallbackReason}` : ''}]`;
               deliveryConfirmed = Boolean(outcome.confirmedSent);
             } else if (res.ok && (parsed.name === 'donasi' || parsed.name === 'donate')) {
               const staticEnabled = Boolean(

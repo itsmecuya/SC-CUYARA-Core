@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import {
+  WAProto,
   generateWAMessageFromContent,
+  normalizeMessageContent,
   prepareWAMessageMedia,
   type BinaryNode,
   type WAMessage,
@@ -77,13 +79,43 @@ export interface NativeFlowMessageInput {
   messageParamsJson?: string;
 }
 
+export interface NativeFlowValidationOptions {
+  strictCompatibility?: boolean;
+  maxButtons?: number;
+  hasMediaHeader?: boolean;
+}
+
+export interface NativeFlowBuildOptions {
+  wrapViewOnce?: boolean;
+  strictCompatibility?: boolean;
+  messageVersion?: number;
+}
+
 export interface SendNativeInteractiveOptions {
   quoted?: WAMessage;
   mediaBuf?: { buffer: Buffer; mimeType: string } | null;
   botId?: string;
   includeBotNode?: boolean;
+  nativeFlowName?: string;
+  wrapViewOnce?: boolean;
+  strictCompatibility?: boolean;
+  messageVersion?: number;
   relayTimeoutMs?: number;
   mediaUploadTimeoutMs?: number;
+}
+
+export interface NativeInteractiveInspectionResult {
+  protobufValid: boolean;
+  buttonParamsJsonValid: boolean;
+  buttonCount: number;
+  buttonTypes: string[];
+  decodedButtons: Array<{ name: string; parsedParams: Record<string, unknown> }>;
+  additionalNodes: BinaryNode[];
+  nodeTags: string[];
+  hasMediaHeader: boolean;
+  wrappedInViewOnce: boolean;
+  compatibilityWarnings: string[];
+  messageContent: proto.IMessage;
 }
 
 const DEFAULT_MEDIA_UPLOAD_TIMEOUT_MS = 4500;
@@ -132,8 +164,9 @@ export function isGroupOrBroadcastJid(jid: string): boolean {
  */
 export function buildInteractiveNodes(
   remoteJid: string,
-  options?: { includeBotNode?: boolean }
+  options?: { includeBotNode?: boolean; nativeFlowName?: string }
 ): BinaryNode[] {
+  const flowName = String(options?.nativeFlowName ?? '').trim() || 'mixed';
   const nodes: BinaryNode[] = [
     {
       tag: 'biz',
@@ -145,7 +178,7 @@ export function buildInteractiveNodes(
           content: [
             {
               tag: 'native_flow',
-              attrs: { name: 'mixed', v: '9' },
+              attrs: { name: flowName, v: '9' },
               content: [],
             },
           ],
@@ -275,32 +308,49 @@ export function convertNativeFlowButton(button: NativeFlowButtonInput): NativeFl
         }),
       };
     }
+
+    default: {
+      throw new InteractiveValidationError('Tipe tombol native_flow tidak dikenali.');
+    }
   }
 }
 
-export function buildNativeInteractiveMessageContent(
-  input: NativeFlowMessageInput
-): proto.IMessage {
-  const bodyText = String(input.bodyText ?? '').trim();
-  if (!bodyText) {
-    throw new InteractiveValidationError('bodyText pesan interaktif tidak boleh kosong.');
-  }
-  if (!Array.isArray(input.buttons) || input.buttons.length === 0) {
+export function validateNativeFlowButtonCombination(
+  buttons: NativeFlowButtonInput[],
+  options?: NativeFlowValidationOptions
+): {
+  converted: NativeFlowButtonProto[];
+  buttonTypes: string[];
+  compatibilityWarnings: string[];
+} {
+  if (!Array.isArray(buttons) || buttons.length === 0) {
     throw new InteractiveValidationError('Pesan interaktif membutuhkan minimal 1 tombol.');
   }
-  if (input.buttons.length > 10) {
-    throw new InteractiveValidationError('Jumlah tombol native_flow maksimal 10 tombol per kartu.');
+  const maxButtons = options?.maxButtons ?? 10;
+  if (buttons.length > maxButtons) {
+    throw new InteractiveValidationError(
+      `Jumlah tombol native_flow maksimal ${maxButtons} tombol per kartu.`
+    );
   }
 
+  let singleSelectCount = 0;
+  let quickReplyCount = 0;
+  let ctaCount = 0;
   const seenActionIds = new Set<string>();
-  for (const btn of input.buttons) {
+
+  for (const btn of buttons) {
+    if (!btn || typeof btn !== 'object') {
+      throw new InteractiveValidationError('Definisi tombol interaktif tidak valid.');
+    }
     if (btn.type === 'quick_reply') {
+      quickReplyCount += 1;
       const id = String(btn.id ?? '').trim();
       if (seenActionIds.has(id)) {
         throw new InteractiveValidationError(`ID tombol duplikat pada kartu interaktif: ${id}`);
       }
       seenActionIds.add(id);
     } else if (btn.type === 'single_select') {
+      singleSelectCount += 1;
       for (const sec of btn.sections ?? []) {
         for (const row of sec.rows ?? []) {
           const rowId = String(row.id ?? '').trim();
@@ -310,47 +360,142 @@ export function buildNativeInteractiveMessageContent(
           seenActionIds.add(rowId);
         }
       }
+    } else if (btn.type === 'cta_url' || btn.type === 'cta_copy' || btn.type === 'cta_call') {
+      ctaCount += 1;
+    } else {
+      throw new InteractiveValidationError(`Tipe tombol tidak valid: ${String((btn as { type?: unknown }).type)}`);
     }
   }
 
-  const nativeButtons = input.buttons.map((b) => convertNativeFlowButton(b));
+  if (singleSelectCount > 1) {
+    throw new InteractiveValidationError(
+      'Kombinasi tombol tidak valid: maksimal 1 tombol single_select per kartu.'
+    );
+  }
+
+  const compatibilityWarnings: string[] = [];
+  if (singleSelectCount > 0 && (quickReplyCount > 0 || ctaCount > 0)) {
+    compatibilityWarnings.push('MIXED_SINGLE_SELECT_AND_QUICK_REPLY');
+    if (options?.strictCompatibility) {
+      throw new InteractiveValidationError(
+        'Kombinasi single_select + tombol lain ditolak pada mode kompatibilitas ketat sampai terverifikasi di WhatsApp nyata.'
+      );
+    }
+  }
+
+  if (quickReplyCount > 3) {
+    compatibilityWarnings.push('QUICK_REPLY_EXCEEDS_3');
+    if (options?.strictCompatibility) {
+      throw new InteractiveValidationError(
+        'Kombinasi tombol tidak valid: quick_reply maksimal 3 tombol pada mode kompatibilitas ketat.'
+      );
+    }
+  }
+
+  if (options?.hasMediaHeader) {
+    compatibilityWarnings.push('HEADER_MEDIA_WITHOUT_TOPLEVEL_MEDIATYPE');
+  }
+
+  const converted = buttons.map((b) => {
+    const protoBtn = convertNativeFlowButton(b);
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(protoBtn.buttonParamsJson) as Record<string, unknown>;
+    } catch {
+      throw new InteractiveValidationError(`buttonParamsJson tidak valid JSON untuk tombol ${protoBtn.name}.`);
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      throw new InteractiveValidationError(`buttonParamsJson harus berupa objek JSON untuk tombol ${protoBtn.name}.`);
+    }
+    return protoBtn;
+  });
+
+  return {
+    converted,
+    buttonTypes: converted.map((b) => b.name),
+    compatibilityWarnings,
+  };
+}
+
+export function buildNativeInteractiveMessageContent(
+  input: NativeFlowMessageInput,
+  options?: NativeFlowBuildOptions
+): proto.IMessage {
+  const bodyText = String(input.bodyText ?? '').trim();
+  if (!bodyText) {
+    throw new InteractiveValidationError('bodyText pesan interaktif tidak boleh kosong.');
+  }
+
   const hasMediaAttachment = Boolean(
     input.headerMedia?.imageMessage ||
       input.headerMedia?.videoMessage ||
       input.headerMedia?.documentMessage
   );
 
+  const { converted: nativeButtons } = validateNativeFlowButtonCombination(input.buttons, {
+    strictCompatibility: options?.strictCompatibility,
+    hasMediaHeader: hasMediaAttachment,
+  });
+
+  const cleanParamsJson = String(input.messageParamsJson ?? '').trim();
+  if (cleanParamsJson) {
+    try {
+      JSON.parse(cleanParamsJson);
+    } catch {
+      throw new InteractiveValidationError('messageParamsJson tidak valid JSON.');
+    }
+  }
+
+  const cleanTitle = String(input.title ?? '').trim();
+  const cleanSubtitle = String(input.subtitle ?? '').trim();
+  const cleanFooter = String(input.footer ?? '').trim();
+
+  const headerObj: proto.Message.InteractiveMessage.IHeader = {
+    title: cleanTitle,
+    ...(cleanSubtitle ? { subtitle: cleanSubtitle } : {}),
+    hasMediaAttachment,
+    ...(input.headerMedia?.imageMessage
+      ? { imageMessage: input.headerMedia.imageMessage }
+      : {}),
+    ...(input.headerMedia?.videoMessage
+      ? { videoMessage: input.headerMedia.videoMessage }
+      : {}),
+    ...(input.headerMedia?.documentMessage
+      ? { documentMessage: input.headerMedia.documentMessage }
+      : {}),
+  };
+
   const interactiveMessage: proto.Message.IInteractiveMessage = {
-    header: {
-      title: String(input.title ?? '').trim(),
-      subtitle: String(input.subtitle ?? '').trim(),
-      hasMediaAttachment,
-      ...(input.headerMedia?.imageMessage
-        ? { imageMessage: input.headerMedia.imageMessage }
-        : {}),
-      ...(input.headerMedia?.videoMessage
-        ? { videoMessage: input.headerMedia.videoMessage }
-        : {}),
-      ...(input.headerMedia?.documentMessage
-        ? { documentMessage: input.headerMedia.documentMessage }
-        : {}),
-    },
+    header: headerObj,
     body: {
       text: bodyText,
     },
-    footer: {
-      text: String(input.footer ?? '').trim(),
-    },
+    ...(cleanFooter ? { footer: { text: cleanFooter } } : {}),
     nativeFlowMessage: {
       buttons: nativeButtons,
-      messageParamsJson: input.messageParamsJson ?? '',
+      messageVersion: options?.messageVersion ?? 1,
+      ...(cleanParamsJson ? { messageParamsJson: cleanParamsJson } : {}),
     },
     ...(Array.isArray(input.mentions) && input.mentions.length > 0
       ? { contextInfo: { mentionedJid: input.mentions } }
       : {}),
   };
 
+  const msgCtxInfo: proto.IMessageContextInfo = {
+    deviceListMetadata: {},
+    deviceListMetadataVersion: 2,
+    messageSecret: crypto.randomBytes(32),
+  };
+
+  if (options?.wrapViewOnce === false) {
+    return {
+      messageContextInfo: msgCtxInfo,
+      interactiveMessage,
+    };
+  }
+
   return {
+    messageContextInfo: msgCtxInfo,
     viewOnceMessage: {
       message: {
         messageContextInfo: {
@@ -363,12 +508,93 @@ export function buildNativeInteractiveMessageContent(
   };
 }
 
+export function inspectNativeInteractivePayload(
+  remoteJid: string,
+  input: NativeFlowMessageInput,
+  options?: {
+    includeBotNode?: boolean;
+    wrapViewOnce?: boolean;
+    strictCompatibility?: boolean;
+    nativeFlowName?: string;
+    messageVersion?: number;
+  }
+): NativeInteractiveInspectionResult {
+  const hasMediaHeader = Boolean(
+    input.headerMedia?.imageMessage ||
+      input.headerMedia?.videoMessage ||
+      input.headerMedia?.documentMessage
+  );
+  const validation = validateNativeFlowButtonCombination(input.buttons, {
+    strictCompatibility: options?.strictCompatibility,
+    hasMediaHeader,
+  });
+  const messageContent = buildNativeInteractiveMessageContent(input, {
+    wrapViewOnce: options?.wrapViewOnce,
+    strictCompatibility: options?.strictCompatibility,
+    messageVersion: options?.messageVersion,
+  });
+  const encoded = WAProto.Message.encode(messageContent).finish();
+  const decoded = WAProto.Message.decode(encoded);
+  const normalized = normalizeMessageContent(decoded);
+  const decodedButtonsRaw = normalized?.interactiveMessage?.nativeFlowMessage?.buttons ?? [];
+
+  let buttonParamsJsonValid = decodedButtonsRaw.length === input.buttons.length;
+  const decodedButtons: Array<{ name: string; parsedParams: Record<string, unknown> }> = [];
+  for (const btn of decodedButtonsRaw) {
+    const name = String(btn.name ?? '').trim();
+    try {
+      const parsed = JSON.parse(String(btn.buttonParamsJson ?? '{}')) as Record<string, unknown>;
+      decodedButtons.push({ name, parsedParams: parsed });
+    } catch {
+      buttonParamsJsonValid = false;
+      decodedButtons.push({ name, parsedParams: {} });
+    }
+  }
+
+  const additionalNodes = buildInteractiveNodes(remoteJid, {
+    includeBotNode: options?.includeBotNode,
+    nativeFlowName: options?.nativeFlowName,
+  });
+  const nodeTags = additionalNodes.map((n) => n.tag);
+  const warnings = [...validation.compatibilityWarnings];
+  if (options?.wrapViewOnce !== false) {
+    warnings.push('VIEW_ONCE_WRAPPER_PRESENT');
+  }
+  if (nodeTags.includes('bot')) {
+    warnings.push('BOT_BIZ_NODE_ON_PRIVATE_CHAT');
+  }
+
+  return {
+    protobufValid: Boolean(
+      normalized?.interactiveMessage?.nativeFlowMessage &&
+        decodedButtonsRaw.length === input.buttons.length
+    ),
+    buttonParamsJsonValid,
+    buttonCount: decodedButtonsRaw.length,
+    buttonTypes: decodedButtons.map((b) => b.name),
+    decodedButtons,
+    additionalNodes,
+    nodeTags,
+    hasMediaHeader,
+    wrappedInViewOnce: options?.wrapViewOnce !== false,
+    compatibilityWarnings: warnings,
+    messageContent,
+  };
+}
+
 export async function sendNativeInteractiveMessage(
   sock: WASocket,
   remoteJid: string,
   input: NativeFlowMessageInput,
   options?: SendNativeInteractiveOptions
-): Promise<{ messageId: string; additionalNodes: BinaryNode[]; buttonNames: string[] }> {
+): Promise<{
+  messageId: string;
+  additionalNodes: BinaryNode[];
+  buttonNames: string[];
+  payloadBuilt: boolean;
+  relayAttempted: boolean;
+  relayCompleted: boolean;
+}> {
   const cleanJid = String(remoteJid ?? '').trim();
   if (!cleanJid) {
     throw new InteractiveValidationError('Target remoteJid tidak boleh kosong.');
@@ -407,12 +633,20 @@ export async function sendNativeInteractiveMessage(
     }
   }
 
-  const msgContent = buildNativeInteractiveMessageContent({
-    ...input,
-    headerMedia,
-  });
+  const msgContent = buildNativeInteractiveMessageContent(
+    {
+      ...input,
+      headerMedia,
+    },
+    {
+      wrapViewOnce: options?.wrapViewOnce,
+      strictCompatibility: options?.strictCompatibility,
+      messageVersion: options?.messageVersion,
+    }
+  );
+  const normalizedForCheck = normalizeMessageContent(msgContent);
   const buttonNames =
-    msgContent.viewOnceMessage?.message?.interactiveMessage?.nativeFlowMessage?.buttons
+    normalizedForCheck?.interactiveMessage?.nativeFlowMessage?.buttons
       ?.map((b) => String(b.name ?? '').trim())
       .filter(Boolean) ?? [];
 
@@ -424,6 +658,7 @@ export async function sendNativeInteractiveMessage(
   const messageId = waMsg.key?.id ?? crypto.randomUUID();
   const additionalNodes = buildInteractiveNodes(cleanJid, {
     includeBotNode: options?.includeBotNode,
+    nativeFlowName: options?.nativeFlowName,
   });
 
   await withTimeoutGuard(
@@ -439,5 +674,8 @@ export async function sendNativeInteractiveMessage(
     messageId,
     additionalNodes,
     buttonNames,
+    payloadBuilt: true,
+    relayAttempted: true,
+    relayCompleted: true,
   };
 }

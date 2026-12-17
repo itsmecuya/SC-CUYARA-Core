@@ -1156,8 +1156,13 @@ export class CommandHandler {
     categoryRaw?: string;
     isOwner: boolean;
     prefix?: string;
+    enableNativeInteractive?: boolean;
   }): InteractiveCardPayload {
     const config = this.ctx.configManager.get();
+    const nativeInteractiveActive =
+      typeof options.enableNativeInteractive === 'boolean'
+        ? options.enableNativeInteractive
+        : config.nativeInteractiveEnabled === true;
     const lang = config.language;
     const prefix =
       options.prefix || config.customCommandPrefix?.trim() || config.commandPrefixes?.[0] || '#';
@@ -1297,7 +1302,7 @@ export class CommandHandler {
         assetKey: cat.assetKey,
         bodyText: cat.bodyLines.join('\n'),
         footer: CUYARA_ASSISTANT_FOOTER,
-        preferNativeInteractive: true,
+        preferNativeInteractive: nativeInteractiveActive,
         buttons: [
           { id: `${prefix}menu`, displayText: 'Menu Utama' },
           { id: `${prefix}fitur`, displayText: 'Semua Fitur' },
@@ -1358,7 +1363,7 @@ export class CommandHandler {
       bodyText: overviewLines.join('\n'),
       footer: CUYARA_ASSISTANT_FOOTER,
       buttonLabel: 'Pilih Kategori',
-      preferNativeInteractive: true,
+      preferNativeInteractive: nativeInteractiveActive,
       sections: [
         {
           title: 'Kategori Menu Utama',
@@ -1423,8 +1428,13 @@ export class CommandHandler {
     isOwner: boolean;
     prefix?: string;
     bodyText?: string;
+    enableNativeInteractive?: boolean;
   }): InteractiveCardPayload {
     const config = this.ctx.configManager.get();
+    const nativeInteractiveActive =
+      typeof options.enableNativeInteractive === 'boolean'
+        ? options.enableNativeInteractive
+        : config.nativeInteractiveEnabled === true;
     const lang = config.language;
     const prefix =
       options.prefix || config.customCommandPrefix?.trim() || config.commandPrefixes?.[0] || '#';
@@ -1477,7 +1487,7 @@ export class CommandHandler {
       bodyText: options.bodyText || defaultBodyLines.join('\n'),
       footer: CUYARA_ASSISTANT_FOOTER,
       buttonLabel: 'Buka Kategori',
-      preferNativeInteractive: true,
+      preferNativeInteractive: nativeInteractiveActive,
       sections: [
         {
           title: 'Navigasi Kategori Fitur',

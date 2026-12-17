@@ -6,7 +6,9 @@ import {
   type proto,
 } from '@whiskeysockets/baileys';
 import {
+  InteractiveValidationError,
   sendNativeInteractiveMessage,
+  validateNativeFlowButtonCombination,
   type NativeFlowButtonInput,
 } from './buttonHelper.ts';
 import { sanitizeLogText, type StructuredBotLogger } from './logger.ts';
@@ -44,6 +46,21 @@ export interface InteractiveCardPayload {
   buttons?: InteractiveButtonOption[];
   buttonLabel?: string;
   preferNativeInteractive?: boolean;
+  preferTextOnly?: boolean;
+}
+
+export type InteractiveDeliveryStatus =
+  | 'TEXT_FALLBACK_SENT'
+  | 'IMAGE_FALLBACK_SENT'
+  | 'NATIVE_RELAYED_UNVERIFIED_DELIVERY'
+  | 'NATIVE_SERVER_ACKED_RENDER_UNVERIFIED'
+  | 'NATIVE_DELIVERY_UNCONFIRMED_FALLBACK_SENT'
+  | 'FAILED';
+
+export interface InteractiveDeliveryAckResult {
+  ackReceived: boolean;
+  errorCode?: string;
+  reason?: string;
 }
 
 export interface InteractiveSendOutcome {
@@ -54,6 +71,12 @@ export interface InteractiveSendOutcome {
   nativePayloadBuilt?: boolean;
   nativeRelayed?: boolean;
   realClientRenderVerified?: boolean;
+  payload_built: boolean;
+  relay_attempted: boolean;
+  relay_completed: boolean;
+  server_ack_received: boolean;
+  delivery_status: InteractiveDeliveryStatus;
+  real_client_render_verified: boolean;
   fallbackReason?: string;
 }
 
@@ -367,13 +390,33 @@ export class WhatsAppInteractiveUiManager {
     remoteJid: string,
     payload: InteractiveCardPayload,
     mediaBuf?: { buffer: Buffer; mimeType: string } | null,
-    options?: { quoted?: WAMessage; relayTimeoutMs?: number; mediaUploadTimeoutMs?: number }
-  ): Promise<string | null> {
+    options?: {
+      quoted?: WAMessage;
+      relayTimeoutMs?: number;
+      mediaUploadTimeoutMs?: number;
+      strictNativeCompatibility?: boolean;
+      includeBotNode?: boolean;
+      wrapViewOnce?: boolean;
+    }
+  ): Promise<{
+    messageId: string | null;
+    payloadBuilt: boolean;
+    relayAttempted: boolean;
+    relayCompleted: boolean;
+  }> {
     if (typeof sock.relayMessage !== 'function') {
-      return null;
+      return { messageId: null, payloadBuilt: false, relayAttempted: false, relayCompleted: false };
     }
     const buttons = this.convertCardButtons(payload);
-    if (buttons.length === 0) return null;
+    if (buttons.length === 0) {
+      return { messageId: null, payloadBuilt: false, relayAttempted: false, relayCompleted: false };
+    }
+
+    // Pre-validate button combination before attempting media upload / relayMessage
+    validateNativeFlowButtonCombination(buttons, {
+      strictCompatibility: options?.strictNativeCompatibility,
+      hasMediaHeader: Boolean(mediaBuf),
+    });
 
     const { messageId } = await sendNativeInteractiveMessage(
       sock,
@@ -389,12 +432,20 @@ export class WhatsAppInteractiveUiManager {
         quoted: options?.quoted,
         mediaBuf,
         botId,
+        includeBotNode: options?.includeBotNode,
+        wrapViewOnce: options?.wrapViewOnce,
+        strictCompatibility: options?.strictNativeCompatibility,
         relayTimeoutMs: options?.relayTimeoutMs,
         mediaUploadTimeoutMs: options?.mediaUploadTimeoutMs,
       }
     );
     this.rememberSentId?.(messageId);
-    return messageId;
+    return {
+      messageId,
+      payloadBuilt: true,
+      relayAttempted: true,
+      relayCompleted: true,
+    };
   }
 
   async sendInteractiveOrFallback(
@@ -407,39 +458,56 @@ export class WhatsAppInteractiveUiManager {
       mediaTimeoutMs?: number;
       relayTimeoutMs?: number;
       mediaUploadTimeoutMs?: number;
+      strictNativeCompatibility?: boolean;
+      includeBotNode?: boolean;
+      wrapViewOnce?: boolean;
+      requireDeliveryProof?: boolean;
+      deliveryAckTimeoutMs?: number;
+      preferTextFallback?: boolean;
+      verifyDeliveryAck?: (
+        messageId: string,
+        remoteJid: string,
+        timeoutMs: number
+      ) => Promise<InteractiveDeliveryAckResult>;
     }
   ): Promise<InteractiveSendOutcome> {
-    const media = payload.assetKey
-      ? await this.assetConfigManager
-          ?.resolveMediaBuffer(payload.assetKey, {
-            timeoutMs: options?.mediaTimeoutMs ?? 1200,
-          })
-          .catch((err) => {
-            const reason = sanitizeLogText(err instanceof Error ? err.message : 'Asset load error');
-            this.logger?.push(
-              'WARN',
-              'COMMAND',
-              `Gagal memuat aset menu (${payload.assetKey}): ${reason}`
-            );
-            return null;
-          })
-      : null;
+    const preferTextOnly = Boolean(payload.preferTextOnly || options?.preferTextFallback);
+    const media =
+      !preferTextOnly && payload.assetKey
+        ? await this.assetConfigManager
+            ?.resolveMediaBuffer(payload.assetKey, {
+              timeoutMs: options?.mediaTimeoutMs ?? 1200,
+            })
+            .catch((err) => {
+              const reason = sanitizeLogText(
+                err instanceof Error ? err.message : 'Asset load error'
+              );
+              this.logger?.push(
+                'WARN',
+                'COMMAND',
+                `Gagal memuat aset menu (${payload.assetKey}): ${reason}`
+              );
+              return null;
+            })
+        : null;
     const hasValidMedia = Boolean(
       media?.buffer &&
         media.buffer.length > 0 &&
         (!media.mimeType || media.mimeType.startsWith('image/'))
     );
 
-    let nativeAttempted = false;
+    let payloadBuilt = false;
+    let relayAttempted = false;
+    let relayCompleted = false;
+    let serverAckReceived = false;
     let fallbackReason: string | undefined;
 
     if (payload.preferNativeInteractive === true) {
       if (typeof sock.relayMessage !== 'function') {
         fallbackReason = 'relayMessage_unavailable';
       } else {
-        nativeAttempted = true;
         try {
-          const nativeId = await this.trySendNativeInteractive(
+          const nativeAttempt = await this.trySendNativeInteractive(
             sock,
             botId,
             remoteJid,
@@ -449,22 +517,101 @@ export class WhatsAppInteractiveUiManager {
               quoted: options?.quoted,
               relayTimeoutMs: options?.relayTimeoutMs,
               mediaUploadTimeoutMs: options?.mediaUploadTimeoutMs,
+              strictNativeCompatibility: options?.strictNativeCompatibility,
+              includeBotNode: options?.includeBotNode,
+              wrapViewOnce: options?.wrapViewOnce,
             }
           );
-          if (nativeId) {
-            const numberedOptionsCount = this.recordNumberedMenuSession(botId, remoteJid, payload);
-            return {
-              sentMessageId: nativeId,
-              confirmedSent: true,
-              deliveryMode: 'NATIVE_INTERACTIVE',
-              numberedOptionsCount,
-              nativePayloadBuilt: true,
-              nativeRelayed: true,
-              realClientRenderVerified: false,
-            };
+          payloadBuilt = nativeAttempt.payloadBuilt;
+          relayAttempted = nativeAttempt.relayAttempted;
+          relayCompleted = nativeAttempt.relayCompleted;
+
+          if (nativeAttempt.messageId) {
+            if (typeof options?.verifyDeliveryAck === 'function') {
+              const ackRes: InteractiveDeliveryAckResult = await options
+                .verifyDeliveryAck(
+                  nativeAttempt.messageId,
+                  remoteJid,
+                  options.deliveryAckTimeoutMs ?? 1500
+                )
+                .catch(
+                  (ackErr): InteractiveDeliveryAckResult => ({
+                    ackReceived: false,
+                    reason: ackErr instanceof Error ? ackErr.message : 'ack_probe_failed',
+                  })
+                );
+              serverAckReceived = Boolean(ackRes.ackReceived);
+              if (!serverAckReceived) {
+                fallbackReason =
+                  ackRes.reason ||
+                  (ackRes.errorCode
+                    ? `server_nack_${ackRes.errorCode}`
+                    : 'relay_completed_without_server_ack');
+              }
+            }
+
+            if (serverAckReceived) {
+              const numberedOptionsCount = this.recordNumberedMenuSession(
+                botId,
+                remoteJid,
+                payload
+              );
+              return {
+                sentMessageId: nativeAttempt.messageId,
+                confirmedSent: true,
+                deliveryMode: 'NATIVE_INTERACTIVE',
+                numberedOptionsCount,
+                nativePayloadBuilt: true,
+                nativeRelayed: true,
+                realClientRenderVerified: false,
+                payload_built: true,
+                relay_attempted: true,
+                relay_completed: true,
+                server_ack_received: true,
+                delivery_status: 'NATIVE_SERVER_ACKED_RENDER_UNVERIFIED',
+                real_client_render_verified: false,
+              };
+            }
+
+            if (!options?.requireDeliveryProof) {
+              const numberedOptionsCount = this.recordNumberedMenuSession(
+                botId,
+                remoteJid,
+                payload
+              );
+              // CRITICAL: relayMessage() resolving is NOT proof of server ACK, delivery, or client render.
+              return {
+                sentMessageId: nativeAttempt.messageId,
+                confirmedSent: false,
+                deliveryMode: 'NATIVE_INTERACTIVE',
+                numberedOptionsCount,
+                nativePayloadBuilt: true,
+                nativeRelayed: true,
+                realClientRenderVerified: false,
+                payload_built: true,
+                relay_attempted: true,
+                relay_completed: true,
+                server_ack_received: false,
+                delivery_status: 'NATIVE_RELAYED_UNVERIFIED_DELIVERY',
+                real_client_render_verified: false,
+                ...(fallbackReason ? { fallbackReason } : {}),
+              };
+            }
+
+            fallbackReason = fallbackReason || 'relay_completed_without_delivery_proof';
+            this.logger?.push(
+              'WARN',
+              'COMMAND',
+              `Native interactive relay selesai tanpa bukti ACK/delivery (${fallbackReason}); mengirim fallback teks 1x agar chat tidak kosong.`
+            );
+          } else {
+            fallbackReason = 'native_buttons_empty';
           }
-          fallbackReason = 'native_buttons_empty';
         } catch (nativeErr) {
+          const isValidationErr = nativeErr instanceof InteractiveValidationError;
+          payloadBuilt = !isValidationErr;
+          relayAttempted = !isValidationErr;
+          relayCompleted = false;
           const reason = sanitizeLogText(
             nativeErr instanceof Error ? nativeErr.message : 'Native interactive gagal'
           );
@@ -472,15 +619,19 @@ export class WhatsAppInteractiveUiManager {
           this.logger?.push(
             'WARN',
             'COMMAND',
-            `Native interactive UI gagal (${reason}); beralih ke fallback gambar bernomor.`
+            `Native interactive UI dilewati/gagal (${reason}); beralih ke fallback yang terlihat.`
           );
         }
       }
     }
 
     const fallbackText = this.formatFallbackCardText(payload);
+    let fallbackExecuted = false;
 
-    if (hasValidMedia && media) {
+    // If native relay already completed without delivery proof, immediately send guaranteed plain text fallback once.
+    const shouldSkipImageFallback = preferTextOnly || (relayCompleted && !serverAckReceived);
+
+    if (!fallbackExecuted && !shouldSkipImageFallback && hasValidMedia && media) {
       try {
         const sent = await sock.sendMessage(
           remoteJid,
@@ -494,6 +645,7 @@ export class WhatsAppInteractiveUiManager {
         const sentId = sent?.key?.id ?? null;
         const confirmedSent = Boolean(sentId || (sent && typeof sent === 'object'));
         if (confirmedSent) {
+          fallbackExecuted = true;
           this.rememberSentId?.(sentId);
           const numberedOptionsCount = this.recordNumberedMenuSession(botId, remoteJid, payload);
           return {
@@ -501,10 +653,19 @@ export class WhatsAppInteractiveUiManager {
             confirmedSent: true,
             deliveryMode: 'CAPTURED_IMAGE_FALLBACK',
             numberedOptionsCount,
-            nativePayloadBuilt: false,
-            nativeRelayed: false,
+            nativePayloadBuilt: payloadBuilt,
+            nativeRelayed: relayCompleted,
             realClientRenderVerified: false,
-            ...(nativeAttempted || fallbackReason ? { fallbackReason } : {}),
+            payload_built: payloadBuilt,
+            relay_attempted: relayAttempted,
+            relay_completed: relayCompleted,
+            server_ack_received: serverAckReceived,
+            delivery_status:
+              relayCompleted && !serverAckReceived
+                ? 'NATIVE_DELIVERY_UNCONFIRMED_FALLBACK_SENT'
+                : 'IMAGE_FALLBACK_SENT',
+            real_client_render_verified: false,
+            ...(relayAttempted || fallbackReason ? { fallbackReason } : {}),
           };
         }
         this.logger?.push(
@@ -520,6 +681,10 @@ export class WhatsAppInteractiveUiManager {
           `Pengiriman gambar menu (${payload.assetKey ?? 'banner'}) gagal (${reason}); beralih ke fallback teks.`
         );
       }
+    }
+
+    if (fallbackExecuted) {
+      throw new Error('Duplicate fallback send prevented.');
     }
 
     let sent: Awaited<ReturnType<WASocket['sendMessage']>>;
@@ -539,6 +704,7 @@ export class WhatsAppInteractiveUiManager {
       this.clearNumberedMenuSession(botId, remoteJid);
       throw new Error('WhatsApp socket tidak mengembalikan konfirmasi pengiriman pesan menu.');
     }
+    fallbackExecuted = true;
     this.rememberSentId?.(sentId);
     const numberedOptionsCount = this.recordNumberedMenuSession(botId, remoteJid, payload);
     return {
@@ -546,10 +712,19 @@ export class WhatsAppInteractiveUiManager {
       confirmedSent: true,
       deliveryMode: 'TEXT_FALLBACK',
       numberedOptionsCount,
-      nativePayloadBuilt: false,
-      nativeRelayed: false,
+      nativePayloadBuilt: payloadBuilt,
+      nativeRelayed: relayCompleted,
       realClientRenderVerified: false,
-      ...(nativeAttempted || fallbackReason ? { fallbackReason } : {}),
+      payload_built: payloadBuilt,
+      relay_attempted: relayAttempted,
+      relay_completed: relayCompleted,
+      server_ack_received: serverAckReceived,
+      delivery_status:
+        relayCompleted && !serverAckReceived
+          ? 'NATIVE_DELIVERY_UNCONFIRMED_FALLBACK_SENT'
+          : 'TEXT_FALLBACK_SENT',
+      real_client_render_verified: false,
+      ...(relayAttempted || fallbackReason ? { fallbackReason } : {}),
     };
   }
 }
