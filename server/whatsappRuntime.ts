@@ -40,6 +40,7 @@ import {
   DEFAULT_PRIVACY_SETTINGS,
   resolveSafeSubpath,
   sanitizePrivacySettings,
+  type ConfigDiagnosticsInfo,
 } from './configManager.ts';
 import {
   applyConfigMigration,
@@ -844,6 +845,7 @@ export class WhatsAppBotRuntime {
   private connectedJid: string | null = null;
   private lastError: string | null = null;
   private lastUpdatedAtMs = Date.now();
+  private lastConfigUpdatedAtMs = Date.now();
   private readonly telemetryBus?: CoreTelemetryBus;
   private readonly incidentTraceStore: IncidentTraceStore;
   private readonly ownsIncidentTraceStore: boolean;
@@ -2325,16 +2327,33 @@ export class WhatsAppBotRuntime {
     return this.configManager.get();
   }
 
+  getConfigDiagnostics(): ConfigDiagnosticsInfo & {
+    botId: string;
+    lastConfigUpdatedAtMs: number;
+    connected: boolean;
+    restartRequired: boolean;
+  } {
+    const diag = this.configManager.getDiagnostics();
+    return {
+      botId: this.botId,
+      ...diag,
+      lastConfigUpdatedAtMs: this.lastConfigUpdatedAtMs,
+      connected: this.connectionState === 'CONNECTED',
+      restartRequired: false,
+    };
+  }
+
   updateConfig(patch: Partial<AutoReadStoryConfig>): AutoReadStoryConfig {
     const prevEnabled = this.configManager.get().autoFollowChannel !== false;
     const updated = this.configManager.update(patch);
+    this.lastConfigUpdatedAtMs = Date.now();
     this.priorityDirectory.syncFromConfig();
     this.recomputePowerThermalPolicy('update_config');
     this.securityAudit.record('dashboard_api', 'CONFIG_UPDATE', true, `Updated keys: ${Object.keys(patch).join(', ')}`);
     this.logger.push(
       'INFO',
       'SYSTEM',
-      `Konfigurasi diperbarui (lang=${updated.language}, battery=${updated.batteryMode ?? 'BALANCED'}, triggerMode=${updated.commandTriggerMode ?? 'PREFIX_OPTIONAL'}, caseInsensitive=${updated.commandCaseInsensitive !== false}, autoRead=${updated.autoReadStatus}, autoLike=${updated.autoLikeStatus}, downloadMedia=${updated.downloadMediaStatus}, sensorNomor=${updated.sensorNomor}, antiTelpon=${updated.antiTelpon}, autoKick=${updated.autoKickStory}, viewOnce=${updated.viewOnce}, autoFollowChannel=${updated.autoFollowChannel ?? true}).`
+      `Konfigurasi diperbarui (lang=${updated.language}, battery=${updated.batteryMode ?? 'BALANCED'}, triggerMode=${updated.commandTriggerMode ?? 'PREFIX_OPTIONAL'}, caseInsensitive=${updated.commandCaseInsensitive !== false}, autoRead=${updated.autoReadStatus}, autoLike=${updated.autoLikeStatus}, downloadMedia=${updated.downloadMediaStatus}, sensorNomor=${updated.sensorNomor}, antiTelpon=${updated.antiTelpon}, autoKick=${updated.autoKickStory}, viewOnce=${updated.viewOnce}, autoFollowChannel=${updated.autoFollowChannel ?? true}, nativeQuickReplyTest=${updated.nativeQuickReplyTestEnabled === true}, nativeInteractive=${updated.nativeInteractiveEnabled === true}).`
     );
     if (patch.privacySettings && this.activeSocket && this.connectionState === 'CONNECTED') {
       const privacyCfg = sanitizePrivacySettings(updated.privacySettings);
@@ -8814,13 +8833,18 @@ export class WhatsAppBotRuntime {
               ].join(' · ');
               deliveryNote = ` [${outcome.deliveryMode} · ${statusFlags}${outcome.fallbackReason ? ` · reason=${outcome.fallbackReason}` : ''}]`;
               deliveryConfirmed = Boolean(outcome.confirmedSent);
-            } else if (res.ok && parsed.name === 'testbutton') {
+            } else if (
+              res.ok &&
+              parsed.name === 'testbutton' &&
+              !parsed.argsText.trim()
+            ) {
+              const latestCfg = this.configManager.get();
               const isPrivateEligible =
                 !isGroup &&
                 !remoteJid.toLowerCase().endsWith('@broadcast') &&
                 !remoteJid.toLowerCase().endsWith('@newsletter') &&
                 this.connectionState === 'CONNECTED' &&
-                cfg.nativeQuickReplyTestEnabled === true;
+                latestCfg.nativeQuickReplyTestEnabled === true;
               if (!isPrivateEligible) {
                 this.logger.push(
                   'WARN',

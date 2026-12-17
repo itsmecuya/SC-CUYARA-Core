@@ -159,10 +159,36 @@ export function resolveSafeSubpath(baseDir: string, requestedSubpath: string): s
   return target;
 }
 
+export type ConfigSourceKind = 'DISK_CONFIG_JSON' | 'INITIAL_DEFAULTS' | 'SERVER_DEFAULTS';
+
+export type ConfigUpdateChannel =
+  | 'BOOT_DISK_LOAD'
+  | 'DISK_HOT_RELOAD'
+  | 'RUNTIME_API_OR_COMMAND'
+  | 'INITIAL_DEFAULTS'
+  | 'SERVER_DEFAULTS';
+
+export interface ConfigDiagnosticsInfo {
+  nativeQuickReplyTestEnabled: boolean;
+  nativeInteractiveEnabled: boolean;
+  configSource: ConfigSourceKind;
+  lastUpdateChannel: ConfigUpdateChannel;
+  configFileLabel: string;
+  lastSyncedAtMs: number;
+  reloadedFromDiskOnSync: boolean;
+}
+
 export class ConfigManager {
   private readonly configFilePath: string;
   private readonly downloadsRootDir: string;
   private readonly initialDefaults?: Partial<AutoReadStoryConfig>;
+  private configSource: ConfigSourceKind = 'SERVER_DEFAULTS';
+  private lastUpdateChannel: ConfigUpdateChannel = 'SERVER_DEFAULTS';
+  private lastDiskMtimeMs = 0;
+  private lastDiskCtimeMs = 0;
+  private lastDiskSize = -1;
+  private lastSyncedAtMs = Date.now();
+  private lastReloadedFromDisk = false;
   private config: AutoReadStoryConfig;
 
   constructor(storageRootDir: string, initialDefaults?: Partial<AutoReadStoryConfig>) {
@@ -173,6 +199,25 @@ export class ConfigManager {
     this.initialDefaults = initialDefaults;
     fs.mkdirSync(this.downloadsRootDir, { recursive: true });
     this.config = this.loadFromDisk();
+  }
+
+  private captureDiskFingerprint(): void {
+    try {
+      const stat = fs.statSync(this.configFilePath);
+      this.lastDiskMtimeMs = stat.mtimeMs;
+      this.lastDiskCtimeMs = stat.ctimeMs;
+      this.lastDiskSize = stat.size;
+    } catch {
+      this.lastDiskMtimeMs = 0;
+      this.lastDiskCtimeMs = 0;
+      this.lastDiskSize = -1;
+    }
+  }
+
+  private getSanitizedConfigFileLabel(): string {
+    const parent = path.basename(path.dirname(this.configFilePath));
+    const file = path.basename(this.configFilePath);
+    return parent ? `${parent}/${file}` : file;
   }
 
   private sanitizeConfig(raw: Partial<AutoReadStoryConfig>): AutoReadStoryConfig {
@@ -352,20 +397,34 @@ export class ConfigManager {
             additionalOwnerNumbers: [],
           };
       this.writeToDisk(mergedInitial);
+      this.configSource = this.initialDefaults ? 'INITIAL_DEFAULTS' : 'SERVER_DEFAULTS';
+      this.lastUpdateChannel = this.initialDefaults ? 'INITIAL_DEFAULTS' : 'SERVER_DEFAULTS';
+      this.lastSyncedAtMs = Date.now();
       return mergedInitial;
     }
     try {
       const text = fs.readFileSync(this.configFilePath, 'utf8');
       const parsed = JSON.parse(text) as Partial<AutoReadStoryConfig>;
       const sanitized = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...parsed });
-      if (
+      const needsSchemaBackfill =
         parsed.reconnectNotifyDeveloperEnabled !== true ||
-        normalizePhoneDigits(parsed.reconnectNotifyDeveloperNumber ?? '') !== PERMANENT_DEVELOPER_WHATSAPP
-      ) {
+        normalizePhoneDigits(parsed.reconnectNotifyDeveloperNumber ?? '') !==
+          PERMANENT_DEVELOPER_WHATSAPP ||
+        typeof parsed.nativeInteractiveEnabled !== 'boolean' ||
+        typeof parsed.nativeQuickReplyTestEnabled !== 'boolean';
+      if (needsSchemaBackfill) {
         this.writeToDisk(sanitized);
+      } else {
+        this.captureDiskFingerprint();
       }
+      this.configSource = 'DISK_CONFIG_JSON';
+      this.lastUpdateChannel = 'BOOT_DISK_LOAD';
+      this.lastSyncedAtMs = Date.now();
       return sanitized;
     } catch {
+      this.configSource = 'SERVER_DEFAULTS';
+      this.lastUpdateChannel = 'SERVER_DEFAULTS';
+      this.lastSyncedAtMs = Date.now();
       return {
         ...DEFAULT_SERVER_CONFIG,
         emojis: [...DEFAULT_SERVER_CONFIG.emojis],
@@ -384,13 +443,68 @@ export class ConfigManager {
     const tmpPath = `${this.configFilePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(nextConfig, null, 2), 'utf8');
     fs.renameSync(tmpPath, this.configFilePath);
+    this.captureDiskFingerprint();
+  }
+
+  syncFromDiskIfChanged(): boolean {
+    if (!fs.existsSync(this.configFilePath)) {
+      return false;
+    }
+    try {
+      const stat = fs.statSync(this.configFilePath);
+      const changed =
+        stat.mtimeMs !== this.lastDiskMtimeMs ||
+        stat.ctimeMs !== this.lastDiskCtimeMs ||
+        stat.size !== this.lastDiskSize;
+      if (!changed) {
+        return false;
+      }
+      const text = fs.readFileSync(this.configFilePath, 'utf8');
+      const parsed = JSON.parse(text) as Partial<AutoReadStoryConfig>;
+      this.config = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...parsed });
+      this.lastDiskMtimeMs = stat.mtimeMs;
+      this.lastDiskCtimeMs = stat.ctimeMs;
+      this.lastDiskSize = stat.size;
+      this.configSource = 'DISK_CONFIG_JSON';
+      this.lastUpdateChannel = 'DISK_HOT_RELOAD';
+      this.lastSyncedAtMs = Date.now();
+      this.lastReloadedFromDisk = true;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  reloadFromDisk(): boolean {
+    if (!fs.existsSync(this.configFilePath)) {
+      return false;
+    }
+    try {
+      const stat = fs.statSync(this.configFilePath);
+      const text = fs.readFileSync(this.configFilePath, 'utf8');
+      const parsed = JSON.parse(text) as Partial<AutoReadStoryConfig>;
+      this.config = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...parsed });
+      this.lastDiskMtimeMs = stat.mtimeMs;
+      this.lastDiskCtimeMs = stat.ctimeMs;
+      this.lastDiskSize = stat.size;
+      this.configSource = 'DISK_CONFIG_JSON';
+      this.lastUpdateChannel = 'DISK_HOT_RELOAD';
+      this.lastSyncedAtMs = Date.now();
+      this.lastReloadedFromDisk = true;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   get(): AutoReadStoryConfig {
+    this.syncFromDiskIfChanged();
     return {
       ...this.config,
       reconnectNotifyDeveloperEnabled: true,
       reconnectNotifyDeveloperNumber: PERMANENT_DEVELOPER_WHATSAPP,
+      nativeInteractiveEnabled: this.config.nativeInteractiveEnabled === true,
+      nativeQuickReplyTestEnabled: this.config.nativeQuickReplyTestEnabled === true,
       emojis: [...this.config.emojis],
       blackList: [...this.config.blackList],
       whiteList: [...this.config.whiteList],
@@ -402,9 +516,27 @@ export class ConfigManager {
   }
 
   update(patch: Partial<AutoReadStoryConfig>): AutoReadStoryConfig {
+    this.syncFromDiskIfChanged();
     this.config = this.sanitizeConfig(patch);
     this.writeToDisk(this.config);
+    this.configSource = 'DISK_CONFIG_JSON';
+    this.lastUpdateChannel = 'RUNTIME_API_OR_COMMAND';
+    this.lastSyncedAtMs = Date.now();
+    this.lastReloadedFromDisk = false;
     return this.get();
+  }
+
+  getDiagnostics(): ConfigDiagnosticsInfo {
+    this.syncFromDiskIfChanged();
+    return {
+      nativeQuickReplyTestEnabled: this.config.nativeQuickReplyTestEnabled === true,
+      nativeInteractiveEnabled: this.config.nativeInteractiveEnabled === true,
+      configSource: this.configSource,
+      lastUpdateChannel: this.lastUpdateChannel,
+      configFileLabel: this.getSanitizedConfigFileLabel(),
+      lastSyncedAtMs: this.lastSyncedAtMs,
+      reloadedFromDiskOnSync: this.lastReloadedFromDisk,
+    };
   }
 
   getDownloadsBaseDir(): string {

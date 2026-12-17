@@ -58,6 +58,7 @@ import type {
   BusinessHoursSettings,
   CashEntry,
   CashEntryType,
+  ConfigDiagnosticsInfo,
   ConfigMigrationApplySummary,
   ConfigMigrationExportResult,
   ConfigMigrationPreviewReport,
@@ -1592,6 +1593,11 @@ export const controlApiClient = {
         body: JSON.stringify(patch),
       }
     ),
+  getBotConfigDiagnostics: () => apiJson<ConfigDiagnosticsInfo>('/api/bot/config/diagnostics'),
+  getBotInstanceConfig: (botId: string) =>
+    apiJson<AutoReadStoryConfig>(`/api/bots/${encodeURIComponent(botId)}/config`),
+  getBotInstanceConfigDiagnostics: (botId: string) =>
+    apiJson<ConfigDiagnosticsInfo>(`/api/bots/${encodeURIComponent(botId)}/config/diagnostics`),
   updateBotInstanceConfig: (botId: string, patch: Partial<AutoReadStoryConfig>) =>
     apiJson<AutoReadStoryConfig>(`/api/bots/${encodeURIComponent(botId)}/config`, {
       method: 'PUT',

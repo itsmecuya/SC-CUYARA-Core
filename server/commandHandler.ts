@@ -162,10 +162,10 @@ export const REGISTERED_COMMANDS: CommandDefinitionInfo[] = [
     name: 'testbutton',
     aliases: ['testbutton'],
     descriptionId:
-      'Uji coba terisolasi Native WhatsApp Quick Reply (khusus private chat saat nativeQuickReplyTestEnabled=true)',
+      'Uji coba terisolasi Native WhatsApp Quick Reply (private chat saat aktif) atau #testbutton diag untuk diagnostik aman',
     descriptionEn:
-      'Isolated Native WhatsApp Quick Reply test (private chat only when nativeQuickReplyTestEnabled=true)',
-    usage: '#testbutton',
+      'Isolated Native WhatsApp Quick Reply test (private chat when enabled) or #testbutton diag for safe diagnostics',
+    usage: '#testbutton [diag]',
   },
   {
     name: 'dasbor',
@@ -847,6 +847,9 @@ const SET_KEY_MAP: Record<string, keyof AutoReadStoryConfig> = {
   antidelete: 'antiDeleteMessage',
   antihapus: 'antiDeleteMessage',
   antiedit: 'antiEditMessage',
+  testbutton: 'nativeQuickReplyTestEnabled',
+  nativequickreplytest: 'nativeQuickReplyTestEnabled',
+  quickreplytest: 'nativeQuickReplyTestEnabled',
 };
 
 const OWNER_ONLY_COMMANDS = new Set([
@@ -1615,14 +1618,80 @@ export class CommandHandler {
     }
 
     if (name === 'testbutton') {
-      if (config.nativeQuickReplyTestEnabled !== true) {
+      const subArg = argsText.trim().toLowerCase();
+      const diag = this.ctx.configManager.getDiagnostics?.();
+      const testEnabled = config.nativeQuickReplyTestEnabled === true;
+      const nativeEnabled = config.nativeInteractiveEnabled === true;
+      const sourceLabel = diag
+        ? `${diag.configSource} (${diag.configFileLabel} · ${diag.lastUpdateChannel})`
+        : 'ConfigManager (config.json)';
+
+      if (subArg === 'diag' || subArg === 'status' || subArg === 'check' || subArg === 'cek') {
+        if (source === 'WHATSAPP' && !isOwner) {
+          return {
+            ok: false,
+            command: trimmed,
+            output:
+              lang === 'id'
+                ? 'Akses ditolak: diagnostik konfigurasi hanya dapat dilihat oleh pemilik bot.'
+                : 'Access denied: configuration diagnostics are restricted to the bot owner.',
+          };
+        }
+        return {
+          ok: true,
+          command: trimmed,
+          output:
+            lang === 'id'
+              ? [
+                  '=== DIAGNOSTIK NATIVE QUICK REPLY (#testbutton) ===',
+                  `• nativeQuickReplyTestEnabled: ${String(testEnabled)}`,
+                  `• nativeInteractiveEnabled: ${String(nativeEnabled)}`,
+                  `• Sumber Konfigurasi: ${sourceLabel}`,
+                  `• Status Runtime: ${testEnabled ? 'SIAP (berlaku langsung tanpa restart)' : 'NONAKTIF (aktifkan dengan #set testbutton on)'}`,
+                ].join('\n')
+              : [
+                  '=== NATIVE QUICK REPLY DIAGNOSTICS (#testbutton) ===',
+                  `• nativeQuickReplyTestEnabled: ${String(testEnabled)}`,
+                  `• nativeInteractiveEnabled: ${String(nativeEnabled)}`,
+                  `• Config Source: ${sourceLabel}`,
+                  `• Runtime Status: ${testEnabled ? 'READY (applied live without restart)' : 'DISABLED (enable via #set testbutton on)'}`,
+                ].join('\n'),
+        };
+      }
+
+      if (!testEnabled) {
+        const safeDiagSource = isOwner || source === 'DASHBOARD' ? sourceLabel : 'ConfigManager';
         return {
           ok: false,
           command: trimmed,
           output:
             lang === 'id'
-              ? 'Eksperimen #testbutton saat ini nonaktif (nativeQuickReplyTestEnabled=false).'
-              : 'The #testbutton experiment is currently disabled (nativeQuickReplyTestEnabled=false).',
+              ? [
+                  'Eksperimen #testbutton saat ini nonaktif (nativeQuickReplyTestEnabled=false).',
+                  '',
+                  'Diagnostik Konfigurasi:',
+                  `• nativeQuickReplyTestEnabled: ${String(testEnabled)}`,
+                  `• nativeInteractiveEnabled: ${String(nativeEnabled)}`,
+                  `• Sumber konfigurasi: ${safeDiagSource}`,
+                  '',
+                  'Cara mengaktifkan (owner, langsung aktif tanpa restart):',
+                  `• WhatsApp owner: ${prefix}set testbutton on`,
+                  '• Dashboard Web/Android: Fitur Bot -> toggle Native Quick Reply Test (#testbutton)',
+                  '• API resmi: PUT /api/bot/config {"nativeQuickReplyTestEnabled":true}',
+                ].join('\n')
+              : [
+                  'The #testbutton experiment is currently disabled (nativeQuickReplyTestEnabled=false).',
+                  '',
+                  'Configuration Diagnostics:',
+                  `• nativeQuickReplyTestEnabled: ${String(testEnabled)}`,
+                  `• nativeInteractiveEnabled: ${String(nativeEnabled)}`,
+                  `• Config source: ${safeDiagSource}`,
+                  '',
+                  'How to enable (owner, applies live without restart):',
+                  `• Owner WhatsApp: ${prefix}set testbutton on`,
+                  '• Web/Android Dashboard: Bot Features -> Native Quick Reply Test (#testbutton)',
+                  '• Official API: PUT /api/bot/config {"nativeQuickReplyTestEnabled":true}',
+                ].join('\n'),
         };
       }
       if (!this.ctx.isConnected()) {
@@ -1666,6 +1735,10 @@ export class CommandHandler {
     if (name === 'status') {
       const plugins = this.ctx.pluginManager?.getSnapshot();
       const accessMode = config.accessMode ?? 'SELF';
+      const diag = this.ctx.configManager.getDiagnostics?.();
+      const sourceLabel = diag
+        ? `${diag.configSource} (${diag.configFileLabel})`
+        : 'ConfigManager (config.json)';
       const lines = [
         '=== STATUS CUYARA CORE ===',
         `Koneksi: ${this.ctx.isConnected() ? 'CONNECTED' : 'STANDBY'} · Mode Akses: ${accessMode} · Uptime: ${formatDuration(this.ctx.getUptimeMs())}`,
@@ -1674,6 +1747,7 @@ export class CommandHandler {
         `Whitelist / Blacklist: ${config.whiteList.length} / ${config.blackList.length}`,
         `Anti-Delete: ${config.antiDeleteMessage ? 'ON' : 'OFF'} · Anti-Edit: ${config.antiEditMessage ? 'ON' : 'OFF'}`,
         `View Once: ${config.viewOnce ? 'ON' : 'OFF'} · Download Story: ${config.downloadMediaStatus ? 'ON' : 'OFF'}`,
+        `Native Quick Reply Test (#testbutton): nativeQuickReplyTestEnabled=${String(config.nativeQuickReplyTestEnabled === true)} · nativeInteractiveEnabled=${String(config.nativeInteractiveEnabled === true)} · Sumber=${sourceLabel}`,
         `Plugin: ${plugins?.autoResponders.length ?? 0} Auto-Responder · ${plugins?.scheduledTasks.length ?? 0} Jadwal`,
       ];
       return { ok: true, command: trimmed, output: lines.join('\n') };
@@ -1883,13 +1957,31 @@ export class CommandHandler {
           command: trimmed,
           output: [
             `Format: ${prefix}set <fitur> <on|off>`,
-            'Fitur: autoread, autolike, downloadstory, sensornomor, antitelpon, autokick, viewonce, antidelete, antiedit',
+            'Fitur: autoread, autolike, downloadstory, sensornomor, antitelpon, autokick, viewonce, antidelete, antiedit, testbutton',
           ].join('\n'),
         };
       }
       const nextBool = rawVal === 'on';
-      this.ctx.configManager.update({ [targetKey]: nextBool });
+      const updated = this.ctx.configManager.update({ [targetKey]: nextBool });
       this.ctx.onConfigUpdated?.();
+      if (targetKey === 'nativeQuickReplyTestEnabled') {
+        const diag = this.ctx.configManager.getDiagnostics?.();
+        const sourceLabel = diag
+          ? `${diag.configSource} (${diag.configFileLabel})`
+          : 'ConfigManager (config.json)';
+        const msg = [
+          `Fitur ${rawKey} (${targetKey}) diubah menjadi ${nextBool ? 'ON' : 'OFF'} dan langsung diterapkan ke runtime aktif tanpa restart.`,
+          `• nativeQuickReplyTestEnabled: ${String(updated.nativeQuickReplyTestEnabled === true)}`,
+          `• nativeInteractiveEnabled: ${String(updated.nativeInteractiveEnabled === true)}`,
+          `• Sumber konfigurasi: ${sourceLabel}`,
+        ].join('\n');
+        this.ctx.logger.push(
+          'INFO',
+          'COMMAND',
+          `[${source}] nativeQuickReplyTestEnabled=${String(updated.nativeQuickReplyTestEnabled === true)} nativeInteractiveEnabled=${String(updated.nativeInteractiveEnabled === true)}`
+        );
+        return { ok: true, command: trimmed, output: msg };
+      }
       const msg = `Fitur ${rawKey} (${targetKey}) diubah menjadi ${nextBool ? 'ON' : 'OFF'}.`;
       this.ctx.logger.push('INFO', 'COMMAND', `[${source}] ${msg}`);
       return { ok: true, command: trimmed, output: msg };

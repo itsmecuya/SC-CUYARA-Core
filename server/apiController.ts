@@ -3226,6 +3226,45 @@ export function createBotApiRouter(
     }
   });
 
+  router.get('/bots/:botId/config', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const rt = manager ? manager.getRuntime(botId) : getDefaultRuntime();
+      res.json(rt.getConfig());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to read bot config.');
+    }
+  });
+
+  router.put('/bots/:botId/config', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const body = (req.body ?? {}) as Partial<AutoReadStoryConfig>;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ error: 'Invalid config patch payload.' });
+        return;
+      }
+      const rt = manager ? manager.getRuntime(botId) : getDefaultRuntime();
+      const updated = rt.updateConfig(body);
+      res.json(updated);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to update bot config.');
+    }
+  });
+
+  router.get('/bots/:botId/config/diagnostics', (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
+      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
+      const rt = manager ? manager.getRuntime(botId) : getDefaultRuntime();
+      res.json(rt.getConfigDiagnostics());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to read config diagnostics.');
+    }
+  });
+
   router.get('/bot/info', (req: Request, res: Response) => {
     res.json(resolveRuntime(req).getInfo());
   });
@@ -3236,12 +3275,16 @@ export function createBotApiRouter(
 
   router.put('/bot/config', (req: Request, res: Response) => {
     const body = (req.body ?? {}) as Partial<AutoReadStoryConfig>;
-    if (typeof body !== 'object' || Array.isArray(body)) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       res.status(400).json({ error: 'Invalid config patch payload.' });
       return;
     }
     const updated = resolveRuntime(req).updateConfig(body);
     res.json(updated);
+  });
+
+  router.get('/bot/config/diagnostics', (req: Request, res: Response) => {
+    res.json(resolveRuntime(req).getConfigDiagnostics());
   });
 
   router.get('/bot/privacy', (req: Request, res: Response) => {

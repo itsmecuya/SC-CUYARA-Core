@@ -264,6 +264,8 @@ export class MultiBotManager {
         cfg.commandTriggerMode === 'PREFIX_REQUIRED' ? 'PREFIX_REQUIRED' : 'PREFIX_OPTIONAL',
       customCommandPrefix: cfg.customCommandPrefix ?? '',
       commandCaseInsensitive: cfg.commandCaseInsensitive !== false,
+      nativeInteractiveEnabled: cfg.nativeInteractiveEnabled === true,
+      nativeQuickReplyTestEnabled: cfg.nativeQuickReplyTestEnabled === true,
       privacySettings: cfg.privacySettings
         ? { ...cfg.privacySettings }
         : DEFAULT_SERVER_CONFIG.privacySettings
@@ -280,7 +282,7 @@ export class MultiBotManager {
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(this.globalConfigPath, 'utf8')) as Partial<AutoReadStoryConfig>;
-      return {
+      const migrated: AutoReadStoryConfig = {
         ...this.cloneConfig(DEFAULT_SERVER_CONFIG),
         ...parsed,
         accessMode: parsed.accessMode === 'PUBLIC' ? 'PUBLIC' : 'SELF',
@@ -302,6 +304,8 @@ export class MultiBotManager {
             ? parsed.customCommandPrefix.replace(/\s+/g, '').trim().slice(0, 12)
             : '',
         commandCaseInsensitive: parsed.commandCaseInsensitive !== false,
+        nativeInteractiveEnabled: parsed.nativeInteractiveEnabled === true,
+        nativeQuickReplyTestEnabled: parsed.nativeQuickReplyTestEnabled === true,
         privacySettings: parsed.privacySettings
           ? {
               ...(DEFAULT_SERVER_CONFIG.privacySettings ?? {
@@ -318,6 +322,13 @@ export class MultiBotManager {
             ? { ...DEFAULT_SERVER_CONFIG.privacySettings }
             : undefined,
       };
+      if (
+        typeof parsed.nativeInteractiveEnabled !== 'boolean' ||
+        typeof parsed.nativeQuickReplyTestEnabled !== 'boolean'
+      ) {
+        this.writeJsonAtomic(this.globalConfigPath, migrated);
+      }
+      return migrated;
     } catch {
       return this.cloneConfig(DEFAULT_SERVER_CONFIG);
     }
@@ -742,24 +753,49 @@ export class MultiBotManager {
     patch: Partial<AutoReadStoryConfig>,
     applyToExistingBots = false
   ): MultiBotSnapshot {
+    const safePatch: Partial<AutoReadStoryConfig> = { ...patch };
+    if (
+      patch.nativeInteractiveEnabled !== undefined &&
+      typeof patch.nativeInteractiveEnabled !== 'boolean'
+    ) {
+      delete safePatch.nativeInteractiveEnabled;
+    }
+    if (
+      patch.nativeQuickReplyTestEnabled !== undefined &&
+      typeof patch.nativeQuickReplyTestEnabled !== 'boolean'
+    ) {
+      delete safePatch.nativeQuickReplyTestEnabled;
+    }
     this.globalConfig = {
       ...this.globalConfig,
-      ...patch,
-      emojis: Array.isArray(patch.emojis) ? [...patch.emojis] : [...this.globalConfig.emojis],
-      blackList: Array.isArray(patch.blackList) ? [...patch.blackList] : [...this.globalConfig.blackList],
-      whiteList: Array.isArray(patch.whiteList) ? [...patch.whiteList] : [...this.globalConfig.whiteList],
-      priorityNumbers: Array.isArray(patch.priorityNumbers)
-        ? [...patch.priorityNumbers]
+      ...safePatch,
+      nativeInteractiveEnabled:
+        typeof safePatch.nativeInteractiveEnabled === 'boolean'
+          ? safePatch.nativeInteractiveEnabled
+          : this.globalConfig.nativeInteractiveEnabled === true,
+      nativeQuickReplyTestEnabled:
+        typeof safePatch.nativeQuickReplyTestEnabled === 'boolean'
+          ? safePatch.nativeQuickReplyTestEnabled
+          : this.globalConfig.nativeQuickReplyTestEnabled === true,
+      emojis: Array.isArray(safePatch.emojis) ? [...safePatch.emojis] : [...this.globalConfig.emojis],
+      blackList: Array.isArray(safePatch.blackList)
+        ? [...safePatch.blackList]
+        : [...this.globalConfig.blackList],
+      whiteList: Array.isArray(safePatch.whiteList)
+        ? [...safePatch.whiteList]
+        : [...this.globalConfig.whiteList],
+      priorityNumbers: Array.isArray(safePatch.priorityNumbers)
+        ? [...safePatch.priorityNumbers]
         : [...this.globalConfig.priorityNumbers],
-      commandPrefixes: Array.isArray(patch.commandPrefixes)
-        ? [...patch.commandPrefixes]
+      commandPrefixes: Array.isArray(safePatch.commandPrefixes)
+        ? [...safePatch.commandPrefixes]
         : [...(this.globalConfig.commandPrefixes ?? ['.', '#', '!', '/'])],
     };
     this.writeJsonAtomic(this.globalConfigPath, this.globalConfig);
 
     if (applyToExistingBots) {
       for (const rt of this.runtimes.values()) {
-        rt.updateConfig(patch);
+        rt.updateConfig(safePatch);
       }
     }
 

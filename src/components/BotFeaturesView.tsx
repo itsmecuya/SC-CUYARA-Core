@@ -4,6 +4,7 @@ import type {
   BotLanguage,
   CommandExecutionResult,
   CommandTriggerMode,
+  ConfigDiagnosticsInfo,
   ForwardTargetMode,
   ServerAutoResponderMatchMode,
   ServerAutoResponderRule,
@@ -125,6 +126,19 @@ export const BotFeaturesView: React.FC<BotFeaturesViewProps> = ({
     | null
   >(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [configDiag, setConfigDiag] = useState<ConfigDiagnosticsInfo | null>(null);
+  const [configDiagBusy, setConfigDiagBusy] = useState(false);
+
+  const loadConfigDiagnostics = async (signal?: AbortSignal) => {
+    try {
+      const diag = await controlApiClient.getBotConfigDiagnostics();
+      if (!signal?.aborted) {
+        setConfigDiag(diag);
+      }
+    } catch {
+      // Preview or runtime booting
+    }
+  };
 
   const loadNewsletterSnapshot = async (signal?: AbortSignal) => {
     try {
@@ -161,12 +175,13 @@ export const BotFeaturesView: React.FC<BotFeaturesViewProps> = ({
     const controller = new AbortController();
     void loadNewsletterSnapshot(controller.signal);
     void loadPrivacySnapshot(controller.signal);
+    void loadConfigDiagnostics(controller.signal);
     return () => {
       const err = new Error('BotFeaturesView unmounted');
       err.name = 'AbortError';
       controller.abort(err);
     };
-  }, [config.autoFollowChannel]);
+  }, [config.autoFollowChannel, config.nativeQuickReplyTestEnabled, config.nativeInteractiveEnabled]);
 
   const featureRows: Array<{
     key:
@@ -741,6 +756,93 @@ export const BotFeaturesView: React.FC<BotFeaturesViewProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* Isolated Experimental Opt-In: Native Quick Reply (#testbutton) */}
+          <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-semibold text-[#F1F5F9]">
+                    {lang === 'id'
+                      ? 'Eksperimen Native Quick Reply (#testbutton)'
+                      : 'Native Quick Reply Experiment (#testbutton)'}
+                  </p>
+                  <span className="rounded border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#FBBF24]">
+                    OPT-IN
+                  </span>
+                </div>
+                <p className="text-xs text-[#94A3B8]">
+                  {lang === 'id'
+                    ? 'Default nonaktif (false). Mengaktifkan uji coba #testbutton khusus private chat pada runtime aktif tanpa mengubah #menu/#fitur (nativeInteractiveEnabled tetap false).'
+                    : 'Off by default (false). Enables isolated private-chat #testbutton testing on the active runtime without altering #menu/#fitur (nativeInteractiveEnabled stays false).'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.nativeQuickReplyTestEnabled === true}
+                aria-label={
+                  lang === 'id'
+                    ? 'Aktifkan eksperimen Native Quick Reply (#testbutton)'
+                    : 'Toggle Native Quick Reply experiment (#testbutton)'
+                }
+                disabled={configDiagBusy}
+                onClick={() => {
+                  const next = !(config.nativeQuickReplyTestEnabled === true);
+                  setConfigDiagBusy(true);
+                  void Promise.resolve(onUpdateConfig({ nativeQuickReplyTestEnabled: next }))
+                    .then(() => loadConfigDiagnostics())
+                    .finally(() => setConfigDiagBusy(false));
+                }}
+                className={`inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  config.nativeQuickReplyTestEnabled === true
+                    ? 'border-[#34D399]/45 bg-[#34D399]/15 text-[#34D399]'
+                    : 'border-[#1E293B] bg-[#131D2E] text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                <PulseStatusDot
+                  active={config.nativeQuickReplyTestEnabled === true}
+                  tone={config.nativeQuickReplyTestEnabled === true ? 'success' : 'muted'}
+                />
+                <span>{config.nativeQuickReplyTestEnabled === true ? 'ON' : 'OFF'}</span>
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#1E293B]/80 pt-2 font-mono text-[11px] text-[#94A3B8]">
+              <span>
+                nativeQuickReplyTestEnabled:{' '}
+                <strong
+                  className={
+                    (configDiag?.nativeQuickReplyTestEnabled ??
+                      config.nativeQuickReplyTestEnabled === true)
+                      ? 'text-[#34D399]'
+                      : 'text-[#F1F5F9]'
+                  }
+                >
+                  {String(
+                    configDiag?.nativeQuickReplyTestEnabled ??
+                      config.nativeQuickReplyTestEnabled === true
+                  )}
+                </strong>
+              </span>
+              <span>
+                nativeInteractiveEnabled:{' '}
+                <strong className="text-[#F1F5F9]">
+                  {String(
+                    configDiag?.nativeInteractiveEnabled ??
+                      config.nativeInteractiveEnabled === true
+                  )}
+                </strong>
+              </span>
+              <span>
+                source:{' '}
+                <strong className="text-[#22D3EE]">
+                  {configDiag
+                    ? `${configDiag.configSource} (${configDiag.configFileLabel})`
+                    : 'config.json'}
+                </strong>
+              </span>
+            </div>
           </div>
         </section>
 
@@ -1822,8 +1924,15 @@ export const BotFeaturesView: React.FC<BotFeaturesViewProps> = ({
               cmd: '#status & #set [fitur] [on|off]',
               desc:
                 lang === 'id'
-                  ? 'Cek status lengkap & toggle fitur langsung dari chat owner (antidelete, antiedit, autoread, viewonce, dll.)'
+                  ? 'Cek status lengkap & toggle fitur langsung dari chat owner (antidelete, antiedit, autoread, viewonce, testbutton, dll.)'
                   : 'Inspect runtime stats and toggle bot features from owner chat',
+            },
+            {
+              cmd: '#testbutton & #testbutton diag',
+              desc:
+                lang === 'id'
+                  ? 'Uji coba terisolasi Native Quick Reply (saat nativeQuickReplyTestEnabled=true) & cek diagnostik konfigurasi aman'
+                  : 'Run isolated Native Quick Reply test (when enabled) or inspect safe config diagnostics',
             },
             {
               cmd: '#prioritas [add|del|list] [nomor]',

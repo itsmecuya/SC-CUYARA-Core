@@ -239,6 +239,20 @@ export interface AutoReadStoryConfig {
   nativeQuickReplyTestEnabled?: boolean;
 }
 
+export interface ConfigDiagnosticsInfo {
+  botId: string;
+  nativeQuickReplyTestEnabled: boolean;
+  nativeInteractiveEnabled: boolean;
+  configSource: string;
+  lastUpdateChannel: string;
+  configFileLabel: string;
+  lastSyncedAtMs: number;
+  reloadedFromDiskOnSync: boolean;
+  lastConfigUpdatedAtMs: number;
+  connected: boolean;
+  restartRequired: boolean;
+}
+
 export interface AdditionalOwnerRecipient {
   id: string;
   number: string;
