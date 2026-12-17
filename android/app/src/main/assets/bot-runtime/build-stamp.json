@@ -5,7 +5,7 @@
   "appVersionCode": 1,
   "runtime": "javet-node-android-6.0.4",
   "ffmpeg": "ffmpeg-kit-full-8.1.9",
-  "bundleSizeBytes": 17007524,
-  "bundleSha256": "9e74ef4cce6b9eeb",
-  "builtAtIso": "2026-12-17T16:13:22.315Z"
+  "bundleSizeBytes": 17007517,
+  "bundleSha256": "9c06fd903b462cae",
+  "builtAtIso": "2026-12-17T17:21:01.860Z"
 }

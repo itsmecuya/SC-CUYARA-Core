@@ -342494,7 +342494,7 @@ var import_node_path38 = __toESM(require("node:path"), 1);
 var import_pino6 = __toESM(require_pino2(), 1);
 var CUYARA_STICKER_EXIF_DEFAULTS = {
   packId: "com.cuyara.core",
-  packName: "CUYARA 08172300004 * SURYA ALFARIZKY @ITSME.CUYA",
+  packName: "CUYARA Core * SURYA ALFARIZKY @ITSME.CUYA",
   publisher: "CUYARA / @ITSME.CUYA"
 };
 function buildWhatsAppStickerExifPayload(meta) {
