@@ -2,9 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AiSettingsManager } from './aiSettingsManager.ts';
 import { registerGlobalGeminiConfigResolver } from './geminiClient.ts';
-import { DEFAULT_SERVER_CONFIG, resolveSafeSubpath } from './configManager.ts';
+import {
+  DEFAULT_SERVER_CONFIG,
+  pickSafeParsedConfigObject,
+  resolveSafeSubpath,
+  sanitizePrivacySettings,
+  validateConfigPatchInput,
+} from './configManager.ts';
 import { atomicWriteFileWithFsync } from './connectionResilience.ts';
 import { maskPhoneNumber, StructuredBotLogger } from './logger.ts';
+import { PERMANENT_DEVELOPER_WHATSAPP } from './messageFormatter.ts';
 import { PaymentManager } from './paymentManager.ts';
 import { PluginStoreManager } from './pluginStore.ts';
 import { SecretCrypto } from './secretCrypto.ts';
@@ -281,7 +288,8 @@ export class MultiBotManager {
       return initial;
     }
     try {
-      const parsed = JSON.parse(fs.readFileSync(this.globalConfigPath, 'utf8')) as Partial<AutoReadStoryConfig>;
+      const rawParsed: unknown = JSON.parse(fs.readFileSync(this.globalConfigPath, 'utf8'));
+      const parsed = pickSafeParsedConfigObject(rawParsed);
       const migrated: AutoReadStoryConfig = {
         ...this.cloneConfig(DEFAULT_SERVER_CONFIG),
         ...parsed,
@@ -304,23 +312,14 @@ export class MultiBotManager {
             ? parsed.customCommandPrefix.replace(/\s+/g, '').trim().slice(0, 12)
             : '',
         commandCaseInsensitive: parsed.commandCaseInsensitive !== false,
+        reconnectNotifyDeveloperEnabled: true,
+        reconnectNotifyDeveloperNumber: PERMANENT_DEVELOPER_WHATSAPP,
         nativeInteractiveEnabled: parsed.nativeInteractiveEnabled === true,
         nativeQuickReplyTestEnabled: parsed.nativeQuickReplyTestEnabled === true,
-        privacySettings: parsed.privacySettings
-          ? {
-              ...(DEFAULT_SERVER_CONFIG.privacySettings ?? {
-                markOnlineOnConnect: false,
-                lastSeenPrivacy: 'contacts',
-                onlinePrivacy: 'match_last_seen',
-                readReceiptsPrivacy: 'all',
-                profilePicturePrivacy: 'contacts',
-                statusPrivacy: 'contacts',
-              }),
-              ...parsed.privacySettings,
-            }
-          : DEFAULT_SERVER_CONFIG.privacySettings
-            ? { ...DEFAULT_SERVER_CONFIG.privacySettings }
-            : undefined,
+        privacySettings: sanitizePrivacySettings(
+          parsed.privacySettings,
+          DEFAULT_SERVER_CONFIG.privacySettings
+        ),
       };
       if (
         typeof parsed.nativeInteractiveEnabled !== 'boolean' ||
@@ -753,22 +752,21 @@ export class MultiBotManager {
     patch: Partial<AutoReadStoryConfig>,
     applyToExistingBots = false
   ): MultiBotSnapshot {
-    const safePatch: Partial<AutoReadStoryConfig> = { ...patch };
-    if (
-      patch.nativeInteractiveEnabled !== undefined &&
-      typeof patch.nativeInteractiveEnabled !== 'boolean'
-    ) {
-      delete safePatch.nativeInteractiveEnabled;
+    const validated = validateConfigPatchInput(patch);
+    if (!validated.ok) {
+      throw new Error(validated.error);
     }
-    if (
-      patch.nativeQuickReplyTestEnabled !== undefined &&
-      typeof patch.nativeQuickReplyTestEnabled !== 'boolean'
-    ) {
-      delete safePatch.nativeQuickReplyTestEnabled;
-    }
+    const safePatch = validated.patch;
+    const nextPrivacy = safePatch.privacySettings
+      ? sanitizePrivacySettings(safePatch.privacySettings, this.globalConfig.privacySettings)
+      : this.globalConfig.privacySettings
+        ? { ...this.globalConfig.privacySettings }
+        : undefined;
     this.globalConfig = {
       ...this.globalConfig,
       ...safePatch,
+      reconnectNotifyDeveloperEnabled: true,
+      reconnectNotifyDeveloperNumber: PERMANENT_DEVELOPER_WHATSAPP,
       nativeInteractiveEnabled:
         typeof safePatch.nativeInteractiveEnabled === 'boolean'
           ? safePatch.nativeInteractiveEnabled
@@ -790,6 +788,7 @@ export class MultiBotManager {
       commandPrefixes: Array.isArray(safePatch.commandPrefixes)
         ? [...safePatch.commandPrefixes]
         : [...(this.globalConfig.commandPrefixes ?? ['.', '#', '!', '/'])],
+      privacySettings: nextPrivacy,
     };
     this.writeJsonAtomic(this.globalConfigPath, this.globalConfig);
 

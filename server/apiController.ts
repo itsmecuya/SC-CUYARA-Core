@@ -4,7 +4,11 @@ import path from 'node:path';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { isValidAssetConfigKey } from './assetConfigManager.ts';
 import { REGISTERED_COMMANDS } from './commandHandler.ts';
-import { resolveSafeSubpath } from './configManager.ts';
+import {
+  hasDangerousPrototypeKey,
+  resolveSafeSubpath,
+  validateConfigPatchInput,
+} from './configManager.ts';
 import { ImageHostingError } from './imageHostingService.ts';
 import { maskPhoneNumber, sanitizeLogText } from './logger.ts';
 import { isMediaBinaryAvailable, runMediaCommand } from './nativeCommandRunner.ts';
@@ -1101,6 +1105,7 @@ export function createBotApiRouter(
           (m === 'POST' && req.path === '/bots') ||
           /^\/bots\/[^/]+$/.test(req.path) ||
           /^\/bots\/[^/]+\/(config|session)$/.test(req.path) ||
+          req.path === '/bot/config' ||
           req.path === '/bot/session' ||
           req.path.startsWith('/bot/plugins/') ||
           req.path.startsWith('/system/intelligence/') ||
@@ -1197,6 +1202,7 @@ export function createBotApiRouter(
           (m === 'POST' && req.path === '/bots') ||
           /^\/bots\/[^/]+$/.test(req.path) ||
           /^\/bots\/[^/]+\/(config|session)$/.test(req.path) ||
+          req.path === '/bot/config' ||
           req.path === '/bot/session' ||
           req.path.startsWith('/bot/plugins/') ||
           req.path.startsWith('/system/intelligence/') ||
@@ -1370,6 +1376,31 @@ export function createBotApiRouter(
     return requested || ticketBotId || scopedTokenBotId || '';
   };
 
+  const resolveExplicitBotRuntime = (
+    req: AuthenticatedRequest,
+    rawBotId: string
+  ): WhatsAppBotRuntime => {
+    const cleanRequested = String(rawBotId ?? '').trim();
+    if (!cleanRequested) {
+      throw new Error('botId wajib diisi.');
+    }
+    const botId = assertLanBotScope(req, cleanRequested);
+    if (manager) {
+      if (req.authUser) {
+        return manager.getRuntimeForUser(botId, req.authUser.id);
+      }
+      if (!manager.hasRuntime(botId)) {
+        throw new Error(`Bot "${botId}" tidak ditemukan.`);
+      }
+      return manager.getRuntime(botId);
+    }
+    const single = getDefaultRuntime();
+    if (botId !== single.getBotId()) {
+      throw new Error(`Bot "${botId}" tidak ditemukan.`);
+    }
+    return single;
+  };
+
   const resolveRuntime = (req: AuthenticatedRequest): WhatsAppBotRuntime => {
     const rawRequested = String(req.query.botId ?? req.headers['x-bot-id'] ?? '').trim();
     const requestedBotId = assertLanBotScope(req, rawRequested);
@@ -1377,9 +1408,19 @@ export function createBotApiRouter(
       if (req.authUser) {
         return manager.getRuntimeForUser(requestedBotId || undefined, req.authUser.id);
       }
-      return manager.getRuntime(requestedBotId || undefined);
+      if (requestedBotId) {
+        if (!manager.hasRuntime(requestedBotId)) {
+          throw new Error(`Bot "${requestedBotId}" tidak ditemukan.`);
+        }
+        return manager.getRuntime(requestedBotId);
+      }
+      return manager.getRuntime(undefined);
     }
-    return runtimeOrManager as WhatsAppBotRuntime;
+    const single = runtimeOrManager as WhatsAppBotRuntime;
+    if (requestedBotId && requestedBotId !== single.getBotId()) {
+      throw new Error(`Bot "${requestedBotId}" tidak ditemukan.`);
+    }
+    return single;
   };
 
   const resolveTenant = (req: AuthenticatedRequest): TenantScope | null => {
@@ -2899,19 +2940,59 @@ export function createBotApiRouter(
   router.put('/bots/global-config', (req: AuthenticatedRequest, res: Response) => {
     if (!requireAdmin(req, res)) return;
     try {
-      const body = (req.body ?? {}) as {
-        config?: Partial<AutoReadStoryConfig>;
-        applyToExistingBots?: boolean;
-      };
-      const patch = body.config && typeof body.config === 'object' ? body.config : (body as Partial<AutoReadStoryConfig>);
-      if (manager) {
-        res.json(manager.updateGlobalConfig(patch, Boolean(body.applyToExistingBots)));
+      if (req.lanDashboardToken?.botId || req.remoteDevice?.botId) {
+        throw new BotAccessDeniedError(
+          'Token akses terikat ke satu bot dan tidak dapat mengubah konfigurasi global.'
+        );
+      }
+      const rawBody: unknown = req.body;
+      if (
+        !rawBody ||
+        typeof rawBody !== 'object' ||
+        Array.isArray(rawBody) ||
+        hasDangerousPrototypeKey(rawBody)
+      ) {
+        res.status(400).json({ error: 'Invalid global config payload.' });
         return;
       }
-      getDefaultRuntime().updateConfig(patch);
+      const bodyObj = rawBody as Record<string, unknown>;
+      const ownKeys = Object.getOwnPropertyNames(bodyObj);
+      const hasWrapperKey =
+        ownKeys.includes('config') || ownKeys.includes('applyToExistingBots');
+      let patchCandidate: unknown = rawBody;
+      let applyToExistingBots = false;
+
+      if (hasWrapperKey) {
+        for (const k of ownKeys) {
+          if (k !== 'config' && k !== 'applyToExistingBots') {
+            res.status(400).json({ error: `Unauthorized global config key: ${k}` });
+            return;
+          }
+        }
+        if (bodyObj.applyToExistingBots !== undefined) {
+          if (typeof bodyObj.applyToExistingBots !== 'boolean') {
+            res.status(400).json({ error: 'Field "applyToExistingBots" must be a boolean.' });
+            return;
+          }
+          applyToExistingBots = bodyObj.applyToExistingBots;
+        }
+        patchCandidate = bodyObj.config !== undefined ? bodyObj.config : {};
+      }
+
+      const validated = validateConfigPatchInput(patchCandidate);
+      if (!validated.ok) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+
+      if (manager) {
+        res.json(manager.updateGlobalConfig(validated.patch, applyToExistingBots));
+        return;
+      }
+      getDefaultRuntime().updateConfig(validated.patch);
       res.json({ activeBotId: 'default', globalConfig: getDefaultRuntime().getConfig(), bots: [] });
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update global config.' });
+      sendRouteError(res, err, 400, 'Failed to update global config.');
     }
   });
 
@@ -3228,9 +3309,7 @@ export function createBotApiRouter(
 
   router.get('/bots/:botId/config', (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
-      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
-      const rt = manager ? manager.getRuntime(botId) : getDefaultRuntime();
+      const rt = resolveExplicitBotRuntime(req, String(req.params.botId ?? ''));
       res.json(rt.getConfig());
     } catch (err) {
       sendRouteError(res, err, 400, 'Failed to read bot config.');
@@ -3239,15 +3318,13 @@ export function createBotApiRouter(
 
   router.put('/bots/:botId/config', (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
-      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
-      const body = (req.body ?? {}) as Partial<AutoReadStoryConfig>;
-      if (!body || typeof body !== 'object' || Array.isArray(body)) {
-        res.status(400).json({ error: 'Invalid config patch payload.' });
+      const rt = resolveExplicitBotRuntime(req, String(req.params.botId ?? ''));
+      const validated = validateConfigPatchInput(req.body);
+      if (!validated.ok) {
+        res.status(400).json({ error: validated.error });
         return;
       }
-      const rt = manager ? manager.getRuntime(botId) : getDefaultRuntime();
-      const updated = rt.updateConfig(body);
+      const updated = rt.updateConfig(validated.patch);
       res.json(updated);
     } catch (err) {
       sendRouteError(res, err, 400, 'Failed to update bot config.');
@@ -3256,9 +3333,7 @@ export function createBotApiRouter(
 
   router.get('/bots/:botId/config/diagnostics', (req: AuthenticatedRequest, res: Response) => {
     try {
-      const botId = assertLanBotScope(req, String(req.params.botId ?? '').trim());
-      if (manager && req.authUser) manager.assertBotOwnership(botId, req.authUser.id);
-      const rt = manager ? manager.getRuntime(botId) : getDefaultRuntime();
+      const rt = resolveExplicitBotRuntime(req, String(req.params.botId ?? ''));
       res.json(rt.getConfigDiagnostics());
     } catch (err) {
       sendRouteError(res, err, 400, 'Failed to read config diagnostics.');
@@ -3266,25 +3341,42 @@ export function createBotApiRouter(
   });
 
   router.get('/bot/info', (req: Request, res: Response) => {
-    res.json(resolveRuntime(req).getInfo());
+    try {
+      res.json(resolveRuntime(req).getInfo());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to read bot info.');
+    }
   });
 
   router.get('/bot/config', (req: Request, res: Response) => {
-    res.json(resolveRuntime(req).getConfig());
+    try {
+      res.json(resolveRuntime(req).getConfig());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to read bot config.');
+    }
   });
 
   router.put('/bot/config', (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as Partial<AutoReadStoryConfig>;
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      res.status(400).json({ error: 'Invalid config patch payload.' });
-      return;
+    try {
+      const rt = resolveRuntime(req);
+      const validated = validateConfigPatchInput(req.body);
+      if (!validated.ok) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+      const updated = rt.updateConfig(validated.patch);
+      res.json(updated);
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to update bot config.');
     }
-    const updated = resolveRuntime(req).updateConfig(body);
-    res.json(updated);
   });
 
   router.get('/bot/config/diagnostics', (req: Request, res: Response) => {
-    res.json(resolveRuntime(req).getConfigDiagnostics());
+    try {
+      res.json(resolveRuntime(req).getConfigDiagnostics());
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Failed to read config diagnostics.');
+    }
   });
 
   router.get('/bot/privacy', (req: Request, res: Response) => {

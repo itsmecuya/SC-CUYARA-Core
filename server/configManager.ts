@@ -146,6 +146,247 @@ export function sanitizeForwardTargetJid(raw: string): string {
   return resolveBaileysTargetJid(raw);
 }
 
+const PROTOTYPE_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export const ALLOWED_BOT_CONFIG_KEYS = new Set<keyof AutoReadStoryConfig>([
+  'autoReadStatus',
+  'autoLikeStatus',
+  'downloadMediaStatus',
+  'sensorNomor',
+  'antiTelpon',
+  'autoKickStory',
+  'viewOnce',
+  'antiDeleteMessage',
+  'antiEditMessage',
+  'autoFollowChannel',
+  'accessMode',
+  'batteryMode',
+  'language',
+  'emojis',
+  'blackList',
+  'whiteList',
+  'priorityNumbers',
+  'forwardTargetMode',
+  'forwardTargetJid',
+  'commandPrefixes',
+  'commandTriggerMode',
+  'customCommandPrefix',
+  'commandCaseInsensitive',
+  'privacySettings',
+  'downloadFolder',
+  'reconnectNotifyOwnerEnabled',
+  'reconnectNotifyOwnerNumber',
+  'reconnectNotifyDeveloperEnabled',
+  'reconnectNotifyDeveloperNumber',
+  'additionalOwnerNumbers',
+  'nativeInteractiveEnabled',
+  'nativeQuickReplyTestEnabled',
+]);
+
+export const STRICT_BOOLEAN_CONFIG_KEYS = new Set<keyof AutoReadStoryConfig>([
+  'autoReadStatus',
+  'autoLikeStatus',
+  'downloadMediaStatus',
+  'sensorNomor',
+  'antiTelpon',
+  'autoKickStory',
+  'viewOnce',
+  'antiDeleteMessage',
+  'antiEditMessage',
+  'autoFollowChannel',
+  'commandCaseInsensitive',
+  'reconnectNotifyOwnerEnabled',
+  'reconnectNotifyDeveloperEnabled',
+  'nativeInteractiveEnabled',
+  'nativeQuickReplyTestEnabled',
+]);
+
+const STRING_CONFIG_KEYS = new Set<keyof AutoReadStoryConfig>([
+  'forwardTargetJid',
+  'customCommandPrefix',
+  'downloadFolder',
+  'reconnectNotifyOwnerNumber',
+  'reconnectNotifyDeveloperNumber',
+]);
+
+const STRING_ARRAY_CONFIG_KEYS = new Set<keyof AutoReadStoryConfig>([
+  'emojis',
+  'blackList',
+  'whiteList',
+  'priorityNumbers',
+  'commandPrefixes',
+]);
+
+const ALLOWED_PRIVACY_SETTINGS_KEYS = new Set<keyof WhatsAppPrivacySettings>([
+  'markOnlineOnConnect',
+  'lastSeenPrivacy',
+  'onlinePrivacy',
+  'readReceiptsPrivacy',
+  'profilePicturePrivacy',
+  'statusPrivacy',
+]);
+
+export function hasDangerousPrototypeKey(obj: object): boolean {
+  return Object.getOwnPropertyNames(obj).some((k) => PROTOTYPE_POLLUTION_KEYS.has(k));
+}
+
+export function pickSafeParsedConfigObject(raw: unknown): Partial<AutoReadStoryConfig> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Invalid config JSON root object.');
+  }
+  const source = raw as Record<string, unknown>;
+  const safe: Record<string, unknown> = {};
+  for (const key of Object.keys(source)) {
+    if (PROTOTYPE_POLLUTION_KEYS.has(key)) continue;
+    if (!ALLOWED_BOT_CONFIG_KEYS.has(key as keyof AutoReadStoryConfig)) continue;
+    safe[key] = source[key];
+  }
+  return safe as Partial<AutoReadStoryConfig>;
+}
+
+export function validateConfigPatchInput(
+  raw: unknown
+): { ok: true; patch: Partial<AutoReadStoryConfig> } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Invalid config patch payload.' };
+  }
+  const input = raw as Record<string, unknown>;
+  const ownKeys = Object.getOwnPropertyNames(input);
+  for (const key of ownKeys) {
+    if (PROTOTYPE_POLLUTION_KEYS.has(key)) {
+      return { ok: false, error: `Forbidden config key: ${key}` };
+    }
+    if (!ALLOWED_BOT_CONFIG_KEYS.has(key as keyof AutoReadStoryConfig)) {
+      return { ok: false, error: `Unauthorized config key: ${key}` };
+    }
+    const val = input[key];
+    if (val === undefined) {
+      continue;
+    }
+
+    const typedKey = key as keyof AutoReadStoryConfig;
+    if (STRICT_BOOLEAN_CONFIG_KEYS.has(typedKey)) {
+      if (typeof val !== 'boolean') {
+        return { ok: false, error: `Config key "${key}" must be a boolean.` };
+      }
+      continue;
+    }
+
+    if (typedKey === 'accessMode') {
+      if (val !== 'SELF' && val !== 'PUBLIC') {
+        return { ok: false, error: 'Config key "accessMode" must be SELF or PUBLIC.' };
+      }
+      continue;
+    }
+    if (typedKey === 'batteryMode') {
+      if (val !== 'BATTERY_SAVER' && val !== 'BALANCED' && val !== 'PERFORMANCE') {
+        return {
+          ok: false,
+          error: 'Config key "batteryMode" must be BATTERY_SAVER, BALANCED, or PERFORMANCE.',
+        };
+      }
+      continue;
+    }
+    if (typedKey === 'language') {
+      if (val !== 'id' && val !== 'en') {
+        return { ok: false, error: 'Config key "language" must be id or en.' };
+      }
+      continue;
+    }
+    if (typedKey === 'forwardTargetMode') {
+      if (val !== 'OWNER' && val !== 'NUMBER' && val !== 'GROUP') {
+        return { ok: false, error: 'Config key "forwardTargetMode" must be OWNER, NUMBER, or GROUP.' };
+      }
+      continue;
+    }
+    if (typedKey === 'commandTriggerMode') {
+      if (val !== 'PREFIX_REQUIRED' && val !== 'PREFIX_OPTIONAL') {
+        return {
+          ok: false,
+          error: 'Config key "commandTriggerMode" must be PREFIX_REQUIRED or PREFIX_OPTIONAL.',
+        };
+      }
+      continue;
+    }
+    if (STRING_CONFIG_KEYS.has(typedKey)) {
+      if (typeof val !== 'string') {
+        return { ok: false, error: `Config key "${key}" must be a string.` };
+      }
+      continue;
+    }
+    if (STRING_ARRAY_CONFIG_KEYS.has(typedKey)) {
+      if (!Array.isArray(val) || !val.every((item) => typeof item === 'string')) {
+        return { ok: false, error: `Config key "${key}" must be an array of strings.` };
+      }
+      continue;
+    }
+    if (typedKey === 'privacySettings') {
+      if (!val || typeof val !== 'object' || Array.isArray(val)) {
+        return { ok: false, error: 'Config key "privacySettings" must be an object.' };
+      }
+      const priv = val as Record<string, unknown>;
+      for (const pKey of Object.getOwnPropertyNames(priv)) {
+        if (PROTOTYPE_POLLUTION_KEYS.has(pKey) || !ALLOWED_PRIVACY_SETTINGS_KEYS.has(pKey as keyof WhatsAppPrivacySettings)) {
+          return { ok: false, error: `Unauthorized privacySettings key: ${pKey}` };
+        }
+        const pVal = priv[pKey];
+        if (pVal === undefined) continue;
+        if (pKey === 'markOnlineOnConnect') {
+          if (typeof pVal !== 'boolean') {
+            return { ok: false, error: 'privacySettings.markOnlineOnConnect must be a boolean.' };
+          }
+        } else if (pKey === 'onlinePrivacy') {
+          if (pVal !== 'all' && pVal !== 'match_last_seen') {
+            return { ok: false, error: 'Invalid privacySettings.onlinePrivacy value.' };
+          }
+        } else if (pKey === 'readReceiptsPrivacy') {
+          if (pVal !== 'all' && pVal !== 'none') {
+            return { ok: false, error: 'Invalid privacySettings.readReceiptsPrivacy value.' };
+          }
+        } else if (
+          pVal !== 'all' &&
+          pVal !== 'contacts' &&
+          pVal !== 'contact_blacklist' &&
+          pVal !== 'none'
+        ) {
+          return { ok: false, error: `Invalid privacySettings.${pKey} value.` };
+        }
+      }
+      continue;
+    }
+    if (typedKey === 'additionalOwnerNumbers') {
+      if (!Array.isArray(val)) {
+        return { ok: false, error: 'Config key "additionalOwnerNumbers" must be an array.' };
+      }
+      for (const entry of val) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry) || hasDangerousPrototypeKey(entry)) {
+          return { ok: false, error: 'Invalid entry in "additionalOwnerNumbers".' };
+        }
+      }
+      continue;
+    }
+  }
+
+  const cleanPatch: Record<string, unknown> = {};
+  for (const key of ownKeys) {
+    if (input[key] !== undefined && ALLOWED_BOT_CONFIG_KEYS.has(key as keyof AutoReadStoryConfig)) {
+      if (key === 'privacySettings' && input[key] && typeof input[key] === 'object') {
+        const cleanPriv: Record<string, unknown> = {};
+        const privObj = input[key] as Record<string, unknown>;
+        for (const pKey of Object.keys(privObj)) {
+          if (privObj[pKey] !== undefined && ALLOWED_PRIVACY_SETTINGS_KEYS.has(pKey as keyof WhatsAppPrivacySettings)) {
+            cleanPriv[pKey] = privObj[pKey];
+          }
+        }
+        cleanPatch.privacySettings = cleanPriv;
+      } else {
+        cleanPatch[key] = input[key];
+      }
+    }
+  }
+  return { ok: true, patch: cleanPatch as Partial<AutoReadStoryConfig> };
+}
+
 export function resolveSafeSubpath(baseDir: string, requestedSubpath: string): string {
   const resolvedBase = path.resolve(baseDir);
   const sanitizedSegment = requestedSubpath
@@ -187,6 +428,7 @@ export class ConfigManager {
   private lastDiskMtimeMs = 0;
   private lastDiskCtimeMs = 0;
   private lastDiskSize = -1;
+  private lastDiskIno = -1;
   private lastSyncedAtMs = Date.now();
   private lastReloadedFromDisk = false;
   private config: AutoReadStoryConfig;
@@ -207,10 +449,23 @@ export class ConfigManager {
       this.lastDiskMtimeMs = stat.mtimeMs;
       this.lastDiskCtimeMs = stat.ctimeMs;
       this.lastDiskSize = stat.size;
+      this.lastDiskIno = stat.ino;
     } catch {
       this.lastDiskMtimeMs = 0;
       this.lastDiskCtimeMs = 0;
       this.lastDiskSize = -1;
+      this.lastDiskIno = -1;
+    }
+  }
+
+  private readConfigFileAtomic(): { stat: fs.Stats; text: string } {
+    const fd = fs.openSync(this.configFilePath, 'r');
+    try {
+      const stat = fs.fstatSync(fd);
+      const text = fs.readFileSync(fd, 'utf8');
+      return { stat, text };
+    } finally {
+      fs.closeSync(fd);
     }
   }
 
@@ -220,8 +475,11 @@ export class ConfigManager {
     return parent ? `${parent}/${file}` : file;
   }
 
-  private sanitizeConfig(raw: Partial<AutoReadStoryConfig>): AutoReadStoryConfig {
-    const base = this.config ?? DEFAULT_SERVER_CONFIG;
+  private sanitizeConfig(
+    raw: Partial<AutoReadStoryConfig>,
+    fallbackBase?: AutoReadStoryConfig
+  ): AutoReadStoryConfig {
+    const base = fallbackBase ?? this.config ?? DEFAULT_SERVER_CONFIG;
     const nextLanguage = raw.language === 'en' ? 'en' : raw.language === 'id' ? 'id' : base.language;
 
     const cleanPrefixes = Array.isArray(raw.commandPrefixes)
@@ -385,7 +643,10 @@ export class ConfigManager {
   private loadFromDisk(): AutoReadStoryConfig {
     if (!fs.existsSync(this.configFilePath)) {
       const mergedInitial = this.initialDefaults
-        ? this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...this.initialDefaults })
+        ? this.sanitizeConfig(
+            { ...DEFAULT_SERVER_CONFIG, ...pickSafeParsedConfigObject(this.initialDefaults) },
+            DEFAULT_SERVER_CONFIG
+          )
         : {
             ...DEFAULT_SERVER_CONFIG,
             emojis: [...DEFAULT_SERVER_CONFIG.emojis],
@@ -403,9 +664,13 @@ export class ConfigManager {
       return mergedInitial;
     }
     try {
-      const text = fs.readFileSync(this.configFilePath, 'utf8');
-      const parsed = JSON.parse(text) as Partial<AutoReadStoryConfig>;
-      const sanitized = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...parsed });
+      const { text } = this.readConfigFileAtomic();
+      const rawParsed: unknown = JSON.parse(text);
+      const parsed = pickSafeParsedConfigObject(rawParsed);
+      const sanitized = this.sanitizeConfig(
+        { ...DEFAULT_SERVER_CONFIG, ...parsed },
+        DEFAULT_SERVER_CONFIG
+      );
       const needsSchemaBackfill =
         parsed.reconnectNotifyDeveloperEnabled !== true ||
         normalizePhoneDigits(parsed.reconnectNotifyDeveloperNumber ?? '') !==
@@ -441,8 +706,25 @@ export class ConfigManager {
   private writeToDisk(nextConfig: AutoReadStoryConfig): void {
     fs.mkdirSync(path.dirname(this.configFilePath), { recursive: true });
     const tmpPath = `${this.configFilePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(nextConfig, null, 2), 'utf8');
-    fs.renameSync(tmpPath, this.configFilePath);
+    const serialized = JSON.stringify(nextConfig, null, 2);
+    try {
+      const fd = fs.openSync(tmpPath, 'w', 0o600);
+      try {
+        fs.writeFileSync(fd, serialized, 'utf8');
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmpPath, this.configFilePath);
+    } finally {
+      if (fs.existsSync(tmpPath)) {
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {
+          // ignore temp cleanup failure
+        }
+      }
+    }
     this.captureDiskFingerprint();
   }
 
@@ -455,16 +737,32 @@ export class ConfigManager {
       const changed =
         stat.mtimeMs !== this.lastDiskMtimeMs ||
         stat.ctimeMs !== this.lastDiskCtimeMs ||
-        stat.size !== this.lastDiskSize;
+        stat.size !== this.lastDiskSize ||
+        stat.ino !== this.lastDiskIno;
       if (!changed) {
         return false;
       }
-      const text = fs.readFileSync(this.configFilePath, 'utf8');
-      const parsed = JSON.parse(text) as Partial<AutoReadStoryConfig>;
-      this.config = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...parsed });
-      this.lastDiskMtimeMs = stat.mtimeMs;
-      this.lastDiskCtimeMs = stat.ctimeMs;
-      this.lastDiskSize = stat.size;
+      const { stat: readStat, text } = this.readConfigFileAtomic();
+      const rawParsed: unknown = JSON.parse(text);
+      const parsed = pickSafeParsedConfigObject(rawParsed);
+      const failClosedBase: AutoReadStoryConfig = {
+        ...DEFAULT_SERVER_CONFIG,
+        emojis: [...DEFAULT_SERVER_CONFIG.emojis],
+        blackList: [],
+        whiteList: [],
+        priorityNumbers: [],
+        commandPrefixes: [...(DEFAULT_SERVER_CONFIG.commandPrefixes ?? ['#'])],
+        privacySettings: { ...DEFAULT_PRIVACY_SETTINGS },
+        additionalOwnerNumbers: [],
+      };
+      this.config = this.sanitizeConfig(
+        { ...failClosedBase, ...parsed },
+        failClosedBase
+      );
+      this.lastDiskMtimeMs = readStat.mtimeMs;
+      this.lastDiskCtimeMs = readStat.ctimeMs;
+      this.lastDiskSize = readStat.size;
+      this.lastDiskIno = readStat.ino;
       this.configSource = 'DISK_CONFIG_JSON';
       this.lastUpdateChannel = 'DISK_HOT_RELOAD';
       this.lastSyncedAtMs = Date.now();
@@ -480,13 +778,27 @@ export class ConfigManager {
       return false;
     }
     try {
-      const stat = fs.statSync(this.configFilePath);
-      const text = fs.readFileSync(this.configFilePath, 'utf8');
-      const parsed = JSON.parse(text) as Partial<AutoReadStoryConfig>;
-      this.config = this.sanitizeConfig({ ...DEFAULT_SERVER_CONFIG, ...parsed });
+      const { stat, text } = this.readConfigFileAtomic();
+      const rawParsed: unknown = JSON.parse(text);
+      const parsed = pickSafeParsedConfigObject(rawParsed);
+      const failClosedBase: AutoReadStoryConfig = {
+        ...DEFAULT_SERVER_CONFIG,
+        emojis: [...DEFAULT_SERVER_CONFIG.emojis],
+        blackList: [],
+        whiteList: [],
+        priorityNumbers: [],
+        commandPrefixes: [...(DEFAULT_SERVER_CONFIG.commandPrefixes ?? ['#'])],
+        privacySettings: { ...DEFAULT_PRIVACY_SETTINGS },
+        additionalOwnerNumbers: [],
+      };
+      this.config = this.sanitizeConfig(
+        { ...failClosedBase, ...parsed },
+        failClosedBase
+      );
       this.lastDiskMtimeMs = stat.mtimeMs;
       this.lastDiskCtimeMs = stat.ctimeMs;
       this.lastDiskSize = stat.size;
+      this.lastDiskIno = stat.ino;
       this.configSource = 'DISK_CONFIG_JSON';
       this.lastUpdateChannel = 'DISK_HOT_RELOAD';
       this.lastSyncedAtMs = Date.now();

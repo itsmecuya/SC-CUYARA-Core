@@ -1660,7 +1660,16 @@ export class CommandHandler {
       }
 
       if (!testEnabled) {
-        const safeDiagSource = isOwner || source === 'DASHBOARD' ? sourceLabel : 'ConfigManager';
+        if (source === 'WHATSAPP' && !isOwner) {
+          return {
+            ok: false,
+            command: trimmed,
+            output:
+              lang === 'id'
+                ? 'Fitur #testbutton saat ini sedang dinonaktifkan oleh owner.'
+                : 'The #testbutton feature is currently disabled by the owner.',
+          };
+        }
         return {
           ok: false,
           command: trimmed,
@@ -1672,7 +1681,7 @@ export class CommandHandler {
                   'Diagnostik Konfigurasi:',
                   `• nativeQuickReplyTestEnabled: ${String(testEnabled)}`,
                   `• nativeInteractiveEnabled: ${String(nativeEnabled)}`,
-                  `• Sumber konfigurasi: ${safeDiagSource}`,
+                  `• Sumber konfigurasi: ${sourceLabel}`,
                   '',
                   'Cara mengaktifkan (owner, langsung aktif tanpa restart):',
                   `• WhatsApp owner: ${prefix}set testbutton on`,
@@ -1685,7 +1694,7 @@ export class CommandHandler {
                   'Configuration Diagnostics:',
                   `• nativeQuickReplyTestEnabled: ${String(testEnabled)}`,
                   `• nativeInteractiveEnabled: ${String(nativeEnabled)}`,
-                  `• Config source: ${safeDiagSource}`,
+                  `• Config source: ${sourceLabel}`,
                   '',
                   'How to enable (owner, applies live without restart):',
                   `• Owner WhatsApp: ${prefix}set testbutton on`,
