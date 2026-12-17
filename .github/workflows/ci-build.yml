@@ -607,6 +607,11 @@ jobs:
           sync_file "docs/distribution/CHANGELOG.md" "CHANGELOG.md"
           sync_file "docs/distribution/cuyara-welcome.json" "cuyara-welcome.json"
           sync_file "docs/distribution/developer-hub/product.json" "developer-hub/product.json"
+          sync_file "LICENSE" "LICENSE"
+          sync_file "NOTICE" "NOTICE"
+          sync_file "SECURITY.md" "SECURITY.md"
+          sync_file "CONTRIBUTING.md" "CONTRIBUTING.md"
+          sync_file "CODE_OF_CONDUCT.md" "CODE_OF_CONDUCT.md"
           while IFS= read -r asset; do
             [[ -f "$asset" ]] || continue
             rel="${asset#docs/distribution/}"

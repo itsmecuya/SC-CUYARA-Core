@@ -1,6 +1,9 @@
-# CUYARA Core — Distribution Migration Manifest
+# CUYARA Core — Distribution Migration Manifest *(Arsip / Referensi Historis)*
 
-**Dokumen ini merinci rencana migrasi terkendali** dari repositori pengembangan (**Source of Truth**) menuju repositori distribusi publik dan konsistensi Developer Hub — **tanpa menjalankan push, merge, rilis APK, atau penghapusan repositori lama secara otomatis**.
+> **Status Dokumen — Arsip & Referensi Historis:**  
+> Dokumen ini telah dikonsolidasikan dan digantikan oleh dokumen utama **`docs/migration/CUYARA-CORE-V1.2.0-MIGRATION-READINESS.md`** sebagai **sumber kebenaran resmi prosedur migrasi `v1.2.0`**. Seluruh isi di bawah dipertahankan untuk pelacakan historis dan pemetaan awal.  
+>
+> **Dokumen ini merinci rencana migrasi terkendali awal** dari repositori pengembangan (**Source of Truth**) menuju repositori distribusi publik dan konsistensi Developer Hub — **tanpa menjalankan push, merge, rilis APK, atau penghapusan repositori lama secara otomatis**.
 
 ---
 
@@ -83,6 +86,6 @@
    - Salin `docs/distribution/README.md` → `README.md`, `docs/distribution/CHANGELOG.md` → `CHANGELOG.md`, `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `docs/distribution/cuyara-welcome.json` → `cuyara-welcome.json`, `docs/distribution/developer-hub/product.json` → `developer-hub/product.json`, serta seluruh `docs/distribution/assets/**` → `assets/**` ke `itsmecuya/CUYARA-Core` (`main`).
    - Pastikan seluruh tautan di `README.md` (`LICENSE`, `NOTICE`, `SECURITY.md`, `CHANGELOG.md`, `assets/**`, dan `https://itsmecuya.vercel.app/`) terbuka valid setelah push.
 5. **Terbitkan Rilis Resmi & Verifikasi Developer Hub:**
-   - Hanya setelah seluruh gerbang CI + APK signing + perangkat fisik lulus dan disetujui pemilik, buat tag rilis resmi (misal `v1.0.0`) atau unggah artefak bertanda tangan ke GitHub Releases `itsmecuya/CUYARA-Core` lengkap dengan `.apk.sha256`.
+   - Hanya setelah seluruh gerbang CI + APK signing + perangkat fisik lulus dan disetujui pemilik (dan versi dinaikkan dari baseline `v1.0.0` / `versionCode = 1`), buat tag rilis resmi berikutnya (misal `v1.2.0`) atau unggah artefak bertanda tangan ke GitHub Releases `itsmecuya/CUYARA-Core` lengkap dengan `.apk.sha256`.
    - Verifikasi konsistensi tampilan di `https://itsmecuya.vercel.app/`.
    - **Jangan menghapus `itsmecuya/SC-CUYARA-Core`**. Biarkan tetap sebagai repositori pengembangan (atau arsip internal bila kelak pemilik memutuskan membekukannya secara terpisah).

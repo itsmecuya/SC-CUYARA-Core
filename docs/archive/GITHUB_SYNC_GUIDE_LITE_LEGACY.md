@@ -1,4 +1,4 @@
-> **ARCHIVED LEGACY DOCUMENT (`CUYARA Lite` Era):** Dokumen ini adalah arsip historis untuk `SC-CUYARA-Lite` (`v1.2.0`) dan **TIDAK BERLAKU** untuk CUYARA Core (`com.cuyara.core`). Untuk panduan signing & distribusi aktif CUYARA Core, lihat [`docs/ANDROID-RELEASE-SIGNING.md`](../ANDROID-RELEASE-SIGNING.md) dan [`docs/migration/CUYARA_CORE_MIGRATION_MANIFEST.md`](../migration/CUYARA_CORE_MIGRATION_MANIFEST.md).
+> **ARCHIVED LEGACY DOCUMENT (`CUYARA Lite` Era):** Dokumen ini adalah arsip historis untuk `SC-CUYARA-Lite` (`v1.2.0`) dan **TIDAK BERLAKU** untuk CUYARA Core (`com.cuyara.core`). Untuk panduan signing & distribusi aktif CUYARA Core, lihat [`docs/ANDROID-RELEASE-SIGNING.md`](../ANDROID-RELEASE-SIGNING.md) dan [`docs/migration/CUYARA-CORE-V1.2.0-MIGRATION-READINESS.md`](../migration/CUYARA-CORE-V1.2.0-MIGRATION-READINESS.md).
 
 # Panduan Sinkronisasi GitHub & Build APK Release — CUYARA LITE (Arsip)
 

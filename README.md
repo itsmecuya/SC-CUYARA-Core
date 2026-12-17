@@ -10,7 +10,7 @@ On-device Android WhatsApp automation platform &amp; All-in-One Business Center 
 > **Distribution &amp; Developer Hub:**
 > - **Public Distribution Repository:** [`itsmecuya/CUYARA-Core`](https://github.com/itsmecuya/CUYARA-Core) (user-facing README, assets, and changelog staged in [`docs/distribution/`](docs/distribution/README.md))
 > - **Official Developer Hub:** [`itsmecuya.vercel.app`](https://itsmecuya.vercel.app/)
-> - **Controlled Migration Manifest:** [`docs/migration/CUYARA_CORE_MIGRATION_MANIFEST.md`](docs/migration/CUYARA_CORE_MIGRATION_MANIFEST.md)
+> - **Controlled Migration Manifest (`v1.2.0`):** [`docs/migration/CUYARA-CORE-V1.2.0-MIGRATION-READINESS.md`](docs/migration/CUYARA-CORE-V1.2.0-MIGRATION-READINESS.md)
 
 ---
 
@@ -32,7 +32,7 @@ On-device Android WhatsApp automation platform &amp; All-in-One Business Center 
 | :--- | :--- |
 | **Legal &amp; Governance** | [`LICENSE`](LICENSE) · [`NOTICE`](NOTICE) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) |
 | **User &amp; Technical Guides** | [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) · [`docs/PLUGIN_DEVELOPER_GUIDE.md`](docs/PLUGIN_DEVELOPER_GUIDE.md) · [`docs/ANDROID-RELEASE-SIGNING.md`](docs/ANDROID-RELEASE-SIGNING.md) · [`docs/ASSET_IMAGE_CONFIG.md`](docs/ASSET_IMAGE_CONFIG.md) · [`docs/remote-relay/README.md`](docs/remote-relay/README.md) |
-| **Public Distribution &amp; Migration** | [`docs/distribution/README.md`](docs/distribution/README.md) · [`docs/distribution/CHANGELOG.md`](docs/distribution/CHANGELOG.md) · [`docs/migration/CUYARA_CORE_MIGRATION_MANIFEST.md`](docs/migration/CUYARA_CORE_MIGRATION_MANIFEST.md) |
+| **Public Distribution &amp; Migration** | [`docs/distribution/README.md`](docs/distribution/README.md) · [`docs/distribution/CHANGELOG.md`](docs/distribution/CHANGELOG.md) · [`docs/migration/CUYARA-CORE-V1.2.0-MIGRATION-READINESS.md`](docs/migration/CUYARA-CORE-V1.2.0-MIGRATION-READINESS.md) |
 | **Internal Development &amp; Audits** | [`docs/development/`](docs/development/PROJECT_STATUS.md) (`PROJECT_STATUS`, `DEVICE_TEST_PLAN`, `KNOWN_ISSUES`, `NEXT_TASKS`) · [`docs/audits/`](docs/audits/CORE_FULL_APPLICATION_AUDIT_REPORT.md) · [`docs/archive/`](docs/archive/GITHUB_SYNC_GUIDE_LITE_LEGACY.md) |
 
 ---
