@@ -46,17 +46,31 @@ interface LocalSecurityLanPanelProps {
 function getTunnelTroubleshootingHint(lastError: string | null | undefined): string | null {
   if (!lastError) return null;
   const lower = lastError.toLowerCase();
-  if (lower.includes('401') || lower.includes('403') || lower.includes('secret_mismatch')) {
-    return 'Saran: Pastikan CUYARA_RELAY_SECRET di Cloudflare Worker sama persis dengan Relay Secret di form ini, lalu klik Simpan & Terapkan.';
+  if (
+    lower.includes('/api/relay/provision') ||
+    lower.includes('valid hostid required') ||
+    lower.includes('relay_provision_endpoint_unavailable') ||
+    lower.includes('worker masih versi lama')
+  ) {
+    return 'Akar Masalah Terdeteksi: Worker Relay di Cloudflare belum menjalankan endpoint provisioning v2 (/api/relay/provision). Deploy ulang script terbaru dari docs/remote-relay/cloudflare-worker-relay.mjs ke Cloudflare Worker, lalu tekan "Reconnect Tunnel".';
   }
-  if (lower.includes('host_id') || lower.includes('4003')) {
-    return 'Saran: Pastikan Host ID (4–48 karakter huruf kecil/angka/-) unik dan tidak sedang bentrok dengan perangkat lain.';
+  if (lower.includes('keystore') || lower.includes('secretcrypto') || lower.includes('mendekripsi')) {
+    return 'Pemulihan: Android Keystore gagal membuka kredensial terenkripsi host. Periksa kunci layar/biometrik perangkat atau status keamanan Android Keystore terlebih dahulu.';
+  }
+  if (lower.includes('already_claimed') || lower.includes('terikat')) {
+    return 'Pemulihan: Host ID sudah terikat ke instalasi lain. Ubah Host ID atau klik Rotasi Kredensial Host untuk pemulihan.';
+  }
+  if (lower.includes('401') || lower.includes('403') || lower.includes('secret_mismatch')) {
+    return 'Pemulihan: Token sesi/autentikasi host ditolak. Klik "Rotasi Kredensial Host" lalu "Reconnect Tunnel" untuk menerbitkan token sesi baru.';
+  }
+  if (lower.includes('host_id') || lower.includes('host id') || lower.includes('4003')) {
+    return 'Pemulihan: Pastikan Host ID (4–48 karakter huruf kecil/angka/-, tanpa /remote/ atau :hostId) valid dan tidak bentrok dengan perangkat lain.';
   }
   if (lower.includes('offline') || lower.includes('dijeda')) {
-    return 'Saran: Koneksi internet HP host sedang terputus. Tunnel akan otomatis menyambung kembali begitu Wi-Fi atau data seluler aktif.';
+    return 'Info: Koneksi internet HP host sedang terputus. Tunnel akan otomatis menyambung kembali begitu Wi-Fi atau data seluler aktif.';
   }
   if (lower.includes('register_ack') || lower.includes('handshake')) {
-    return 'Saran: Handshake ke Relay Worker lambat/terhenti. Periksa URL Worker atau tekan Reconnect Tunnel.';
+    return 'Pemulihan: Handshake ke Relay Worker lambat/terhenti. Tekan "Reconnect Tunnel" atau periksa koneksi internet HP Host.';
   }
   if (
     lower.includes('enotfound') ||
@@ -65,7 +79,7 @@ function getTunnelTroubleshootingHint(lastError: string | null | undefined): str
     lower.includes('timeout') ||
     lower.includes('1006')
   ) {
-    return 'Saran: Periksa kembali URL Worker Relay dan pastikan jaringan HP host memiliki akses internet keluar.';
+    return 'Pemulihan: Gagal menghubungi endpoint Relay. Pastikan jaringan HP host memiliki akses internet keluar lalu tekan "Reconnect Tunnel".';
   }
   return null;
 }
@@ -120,15 +134,15 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
   const [issuedExpiresAt, setIssuedExpiresAt] = useState<number | null>(null);
 
   // Remote Control Internet configuration & pairing state
-  const [remoteMode, setRemoteMode] = useState<RemoteTransportMode>('DISABLED');
+  const [remoteMode, setRemoteMode] = useState<RemoteTransportMode>('RELAY_TUNNEL');
   const [remoteEnabled, setRemoteEnabled] = useState(false);
   const [relayUrl, setRelayUrl] = useState('');
   const [publicOriginUrl, setPublicOriginUrl] = useState('');
   const [hostIdInput, setHostIdInput] = useState('');
-  const [hostLabelInput, setHostLabelInput] = useState('CUYARA Host');
-  const [relaySecretInput, setRelaySecretInput] = useState('');
+  const [hostLabelInput, setHostLabelInput] = useState('CUYARA Core Host');
   const [autoReconnectRelay, setAutoReconnectRelay] = useState(true);
   const [allowLocalRelay, setAllowLocalRelay] = useState(false);
+  const [showAdvancedRemote, setShowAdvancedRemote] = useState(false);
   const [remotePairingLabel, setRemotePairingLabel] = useState('HP Remote / Laptop');
   const [remotePairingScope, setRemotePairingScope] = useState<RemotePermissionScope>('OPERATOR');
   const [remotePairingTtlMinutes, setRemotePairingTtlMinutes] = useState<number>(10);
@@ -137,13 +151,14 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
 
   const syncRemoteFormFromStatus = useCallback((remote: RemoteControlStatusSnapshot | null) => {
     if (!remote) return;
-    setRemoteMode(remote.config.mode);
+    setRemoteMode(remote.config.mode === 'DISABLED' ? 'RELAY_TUNNEL' : remote.config.mode);
     setRemoteEnabled(remote.config.enabled);
     setRelayUrl(remote.config.relayUrl || '');
-    setPublicOriginUrl(remote.config.publicOriginUrl || '');
+    setPublicOriginUrl(remote.config.publicOriginUrl || CANONICAL_REMOTE_PROXY_ORIGIN);
     setHostIdInput(remote.config.hostId || '');
-    setHostLabelInput(remote.config.hostLabel || 'CUYARA Host');
+    setHostLabelInput(remote.config.hostLabel || 'CUYARA Core Host');
     setAutoReconnectRelay(remote.config.autoReconnect);
+    setAllowLocalRelay(Boolean(remote.config.allowLocalRelay));
   }, []);
 
   const loadPanels = useCallback(async () => {
@@ -397,36 +412,72 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
     }
   };
 
-  const handleSaveRemoteRelay = async (e: React.FormEvent, regenerateSecret = false) => {
+  const handleSaveRemoteRelay = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setErrorMsg(null);
     setNoticeMsg(null);
     try {
-      const isRemoteClient = isRemoteBrowserClient();
+      const effectiveMode: RemoteTransportMode = remoteEnabled
+        ? remoteMode === 'DISABLED'
+          ? 'RELAY_TUNNEL'
+          : remoteMode
+        : 'DISABLED';
+      const trimmedHostId = hostIdInput.trim();
+      if (!trimmedHostId) {
+        setErrorMsg('Host ID unik tidak boleh kosong.');
+        setBusy(false);
+        return;
+      }
+      if (
+        /[/\\:?#@&{}()\[\]\s]/.test(trimmedHostId) ||
+        trimmedHostId.includes('..') ||
+        !/^[a-z0-9](?:[a-z0-9-]{2,46}[a-z0-9])?$/i.test(trimmedHostId)
+      ) {
+        setErrorMsg(
+          'Host ID tidak valid: gunakan 4–48 karakter huruf/angka/tanda hubung "-" (tanpa path /remote/ atau :hostId).'
+        );
+        setBusy(false);
+        return;
+      }
       const res = await controlApiClient.updateRemoteRelayConfig({
-        mode: remoteMode,
+        mode: effectiveMode,
         enabled: remoteEnabled,
-        relayUrl: isRemoteClient && !relayUrl.trim() ? undefined : relayUrl.trim(),
-        publicOriginUrl: publicOriginUrl.trim(),
-        hostId: hostIdInput.trim(),
-        hostLabel: hostLabelInput.trim() || 'CUYARA Host',
-        relaySecret: relaySecretInput.trim() || undefined,
-        regenerateRelaySecret: regenerateSecret,
+        relayUrl: allowLocalRelay && relayUrl.trim() ? relayUrl.trim() : undefined,
+        publicOriginUrl: allowLocalRelay && publicOriginUrl.trim() ? publicOriginUrl.trim() : undefined,
+        hostId: trimmedHostId,
+        hostLabel: hostLabelInput.trim() || 'CUYARA Core Host',
         autoReconnect: autoReconnectRelay,
         allowLocalRelay,
       });
       setRemoteStatus(res.status);
       syncRemoteFormFromStatus(res.status);
-      setRelaySecretInput('');
       setNoticeMsg(
-        regenerateSecret
-          ? 'Relay secret diperbarui & konfigurasi Remote Control disimpan.'
-          : 'Konfigurasi Remote Control & Relay disimpan.'
+        res.status.config.enabled
+          ? 'Remote Control diaktifkan dengan autentikasi per-instalasi & endpoint kanonis terkunci.'
+          : 'Remote Control dinonaktifkan.'
       );
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi Remote Control.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRotateHostCredentials = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await controlApiClient.rotateRemoteHostCredentials();
+      setRemoteStatus(res.status);
+      syncRemoteFormFromStatus(res.status);
+      setNoticeMsg(res.message);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal merotasi kredensial autentikasi host.'
       );
     } finally {
       setBusy(false);
@@ -1148,11 +1199,13 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold ${
-                    remoteStatus.tunnel.connected
+                    remoteStatus.tunnel.connected && remoteStatus.tunnel.state === 'CONNECTED'
                       ? 'border-[#10B981]/45 bg-[#10B981]/12 text-[#34D399]'
-                      : remoteStatus.config.enabled
-                        ? 'border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24]'
-                        : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]'
+                      : remoteStatus.tunnel.state === 'ERROR' || remoteStatus.config.authStatus === 'ERROR'
+                        ? 'border-[#F43F5E]/45 bg-[#F43F5E]/12 text-[#FB7185]'
+                        : remoteStatus.config.enabled
+                          ? 'border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24]'
+                          : 'border-[#1E293B] bg-[#070B12] text-[#94A3B8]'
                   }`}
                 >
                   <span>
@@ -1204,9 +1257,56 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
-                    <p className="text-[10px] uppercase text-[#94A3B8]">Status Tunnel</p>
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Relay URL</p>
+                    <p className="mt-0.5 font-mono text-[11px] font-semibold text-[#34D399]">
+                      {remoteStatus.config.relayUrlMode === 'LOCAL_STAGING_OVERRIDE'
+                        ? 'staging-lokal'
+                        : 'otomatis / terkunci'}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-[#64748B] truncate">
+                      {isRemoteBrowserClient()
+                        ? 'Dikelola Host Android'
+                        : remoteStatus.config.relayUrlMode === 'LOCAL_STAGING_OVERRIDE'
+                          ? remoteStatus.config.relayUrl
+                          : 'Worker Outbound Kanonis'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Browser Proxy</p>
+                    <p className="mt-0.5 font-mono text-[11px] font-semibold text-[#34D399]">
+                      otomatis / terkunci
+                    </p>
+                    <p className="mt-0.5 font-mono text-[10px] text-[#64748B] truncate">
+                      {remoteStatus.config.publicOriginUrl || CANONICAL_REMOTE_PROXY_ORIGIN}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Authentication</p>
+                    <p
+                      className={`mt-0.5 font-mono text-[11px] font-semibold ${
+                        remoteStatus.config.authStatus === 'SECURE'
+                          ? 'text-[#34D399]'
+                          : remoteStatus.config.authStatus === 'ERROR'
+                            ? 'text-[#FB7185]'
+                            : 'text-[#FBBF24]'
+                      }`}
+                    >
+                      {remoteStatus.config.authStatus === 'SECURE'
+                        ? 'secure'
+                        : remoteStatus.config.authStatus === 'ERROR'
+                          ? 'error'
+                          : 'provisioning required'}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[10px] text-[#64748B] truncate">
+                      {remoteStatus.config.credentialFingerprint
+                        ? `v${remoteStatus.config.credentialVersion ?? 1} · ${remoteStatus.config.credentialFingerprint.slice(0, 12)}`
+                        : 'ECDSA Per-Instalasi'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Host Tunnel</p>
                     <p
                       className={`mt-0.5 font-mono font-semibold ${
                         remoteStatus.tunnel.connected
@@ -1216,62 +1316,45 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                             : 'text-[#FBBF24]'
                       }`}
                     >
+                      {remoteStatus.tunnel.connected ? 'connected' : 'disconnected'}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[10px] text-[#64748B]">
                       {remoteStatus.tunnel.state}
                     </p>
                   </div>
                   <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
-                    <p className="text-[10px] uppercase text-[#94A3B8]">Latensi Ping</p>
-                    <p className="mt-0.5 font-mono font-semibold text-[#F1F5F9]">
-                      {remoteStatus.tunnel.latencyMs !== null ? `${remoteStatus.tunnel.latencyMs} ms` : '—'}
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Last Connection</p>
+                    <p className="mt-0.5 font-mono text-[11px] font-semibold text-[#F1F5F9] truncate">
+                      {remoteStatus.tunnel.lastConnectedAtMs
+                        ? formatIndonesianDateTime(remoteStatus.tunnel.lastConnectedAtMs)
+                        : 'Belum terhubung'}
                     </p>
                   </div>
                   <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
-                    <p className="text-[10px] uppercase text-[#94A3B8]">Perangkat Online</p>
+                    <p className="text-[10px] uppercase text-[#94A3B8]">Latensi &amp; Perangkat</p>
                     <p className="mt-0.5 font-mono font-semibold text-[#22D3EE]">
-                      {remoteStatus.onlineDeviceCount} / {remoteStatus.activeDeviceCount}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-[#1E293B] bg-[#070B12] p-2.5">
-                    <p className="text-[10px] uppercase text-[#94A3B8]">Reconnect</p>
-                    <p className="mt-0.5 font-mono font-semibold text-[#F1F5F9]">
-                      {remoteStatus.tunnel.reconnectCount}x
+                      {remoteStatus.tunnel.latencyMs !== null ? `${remoteStatus.tunnel.latencyMs} ms` : '—'} ·{' '}
+                      {remoteStatus.onlineDeviceCount}/{remoteStatus.activeDeviceCount}
                     </p>
                   </div>
                 </div>
 
-                {/* Host, Relay & Timing Details */}
-                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2 text-[11px] text-[#94A3B8] space-y-1">
+                {/* Secret-free Connection Diagnostics */}
+                <div className="rounded-lg border border-[#1E293B] bg-[#070B12] px-3 py-2.5 text-[11px] text-[#94A3B8] space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      Host: <strong className="text-[#F1F5F9]">{remoteStatus.config.hostLabel}</strong>{' '}
+                      Diagnostik Koneksi:{' '}
+                      <strong className="text-[#F1F5F9]">{remoteStatus.config.hostLabel}</strong>{' '}
                       (<code className="font-mono text-[#22D3EE]">{remoteStatus.config.hostId}</code>)
                     </span>
-                    {!isRemoteBrowserClient() && remoteStatus.tunnel.relayUrl ? (
-                      <span className="truncate max-w-full font-mono text-[10px] text-[#94A3B8]">
-                        Tunnel Host: {remoteStatus.tunnel.relayUrl}
-                      </span>
-                    ) : (
-                      <span className="truncate max-w-full font-mono text-[10px] text-[#94A3B8]">
-                        Proxy Browser: {remoteStatus.config.publicOriginUrl || CANONICAL_REMOTE_PROXY_ORIGIN}
-                      </span>
-                    )}
+                    <span className="font-mono text-[10px] text-[#64748B]">
+                      Tanpa Secret Manual · Keystore ECDSA
+                    </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px]">
                     <span>
-                      Terhubung sejak:{' '}
-                      <strong className="text-[#F1F5F9]">
-                        {remoteStatus.tunnel.connectedSinceMs
-                          ? formatIndonesianDateTime(remoteStatus.tunnel.connectedSinceMs)
-                          : '—'}
-                      </strong>
-                    </span>
-                    <span>
-                      Koneksi terakhir:{' '}
-                      <strong className="text-[#F1F5F9]">
-                        {remoteStatus.tunnel.lastConnectedAtMs
-                          ? formatIndonesianDateTime(remoteStatus.tunnel.lastConnectedAtMs)
-                          : '—'}
-                      </strong>
+                      Reconnect:{' '}
+                      <strong className="text-[#F1F5F9]">{remoteStatus.tunnel.reconnectCount}x</strong>
                     </span>
                     <span>
                       Ping terakhir:{' '}
@@ -1281,29 +1364,41 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                           : '—'}
                       </strong>
                     </span>
+                    {remoteStatus.config.tokenExpiresAtMs && (
+                      <span>
+                        Token sesi berlaku s/d:{' '}
+                        <strong className="text-[#34D399]">
+                          {formatIndonesianTimeOnly(remoteStatus.config.tokenExpiresAtMs)}
+                        </strong>
+                      </span>
+                    )}
                     {remoteStatus.tunnel.lastDisconnectedAtMs && !remoteStatus.tunnel.connected && (
                       <span>
-                        Terputus terakhir:{' '}
+                        Terputus:{' '}
                         <strong className="text-[#FCA5A5]">
                           {formatIndonesianTimeOnly(remoteStatus.tunnel.lastDisconnectedAtMs)}
                         </strong>
                       </span>
                     )}
-                    {remoteStatus.tunnel.lastAttemptAtMs && !remoteStatus.tunnel.connected && (
-                      <span>
-                        Upaya terakhir:{' '}
-                        <strong className="text-[#F1F5F9]">
-                          {formatIndonesianTimeOnly(remoteStatus.tunnel.lastAttemptAtMs)}
-                        </strong>
-                      </span>
-                    )}
                   </div>
-                  {remoteStatus.tunnel.state === 'RECONNECTING' && remoteStatus.tunnel.nextRetryDelayMs !== null && (
-                    <p className="text-[10px] text-[#FBBF24] font-medium">
-                      Menjadwalkan reconnect otomatis dalam ~
-                      {Math.max(1, Math.round(remoteStatus.tunnel.nextRetryDelayMs / 1000))} detik…
+                  {remoteStatus.config.authStatusReason && (
+                    <p
+                      className={`text-[10px] ${
+                        remoteStatus.config.authStatus === 'ERROR'
+                          ? 'text-[#FCA5A5]'
+                          : 'text-[#FBBF24]'
+                      }`}
+                    >
+                      {remoteStatus.config.authStatusReason}
                     </p>
                   )}
+                  {remoteStatus.tunnel.state === 'RECONNECTING' &&
+                    remoteStatus.tunnel.nextRetryDelayMs !== null && (
+                      <p className="text-[10px] text-[#FBBF24] font-medium">
+                        Menjadwalkan reconnect otomatis dalam ~
+                        {Math.max(1, Math.round(remoteStatus.tunnel.nextRetryDelayMs / 1000))} detik…
+                      </p>
+                    )}
                 </div>
 
                 {remoteStatus.tunnel.remoteDashboardUrl && (
@@ -1334,7 +1429,7 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
 
                 {remoteStatus.tunnel.lastError && (
                   <div className="rounded-lg border border-[#F43F5E]/40 bg-[#F43F5E]/10 p-2.5 text-[11px] text-[#FB7185] space-y-1">
-                    <p>Error tunnel terakhir: {remoteStatus.tunnel.lastError}</p>
+                    <p>Diagnostik gangguan terakhir: {remoteStatus.tunnel.lastError}</p>
                     {getTunnelTroubleshootingHint(remoteStatus.tunnel.lastError) && (
                       <p className="text-[10px] text-[#FCA5A5]">
                         {getTunnelTroubleshootingHint(remoteStatus.tunnel.lastError)}
@@ -1343,9 +1438,9 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                   </div>
                 )}
 
-                <form onSubmit={(e) => void handleSaveRemoteRelay(e, false)} className="space-y-3 rounded-xl border border-[#1E293B] bg-[#070B12] p-4">
+                <form onSubmit={(e) => void handleSaveRemoteRelay(e)} className="space-y-3 rounded-xl border border-[#1E293B] bg-[#070B12] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-[#F1F5F9]">Konfigurasi Transport & Relay</span>
+                    <span className="font-semibold text-[#F1F5F9]">Aktivasi Remote Control Otomatis</span>
                     <label className="inline-flex items-center gap-2 cursor-pointer text-[#F1F5F9]">
                       <input
                         type="checkbox"
@@ -1357,106 +1452,34 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                     </label>
                   </div>
 
+                  <p className="text-[11px] text-[#94A3B8] leading-relaxed">
+                    Cukup aktifkan sakelar di atas lalu simpan. Relay Cloudflare &amp; Browser Proxy Vercel sudah terkonfigurasi otomatis dengan identitas kriptografis per instalasi (tanpa input Relay Secret manual).
+                  </p>
+
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <div>
-                      <label className="block text-[11px] text-[#94A3B8] mb-1">Mode Transport</label>
-                      <select
-                        value={remoteMode}
-                        onChange={(e) => setRemoteMode(e.target.value as RemoteTransportMode)}
-                        className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#22D3EE]"
-                      >
-                        <option value="DISABLED">DISABLED</option>
-                        <option value="RELAY_TUNNEL">RELAY_TUNNEL (Gratis Rp0 Worker/Hub)</option>
-                        <option value="DIRECT_ORIGIN">DIRECT_ORIGIN (HTTPS Publik Langsung)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-[#94A3B8] mb-1">Label Host</label>
+                      <label className="block text-[11px] text-[#94A3B8] mb-1">Nama Perangkat Host</label>
                       <input
                         type="text"
                         value={hostLabelInput}
                         onChange={(e) => setHostLabelInput(e.target.value)}
-                        placeholder="HP Server Rumah"
+                        placeholder="HP Server CUYARA"
                         className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 text-[#F1F5F9]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8] mb-1">Host ID Unik</label>
+                      <input
+                        type="text"
+                        value={hostIdInput}
+                        onChange={(e) => setHostIdInput(e.target.value)}
+                        placeholder="cuyara-..."
+                        className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
                       />
                     </div>
                   </div>
 
-                  {remoteMode === 'RELAY_TUNNEL' && (
-                    <>
-                      {isRemoteBrowserClient() ? (
-                        <div className="rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 text-[11px] text-[#94A3B8]">
-                          Tunnel outbound Host Android ke Cloudflare Worker dikelola langsung dari perangkat HP Host. Browser selalu terhubung lewat proxy Vercel ({CANONICAL_REMOTE_PROXY_ORIGIN}).
-                        </div>
-                      ) : (
-                        <div>
-                          <label className="block text-[11px] text-[#94A3B8] mb-1">
-                            URL Relay Outbound Host Android (Cloudflare Worker — hanya koneksi dari HP Host)
-                          </label>
-                          <input
-                            type="url"
-                            value={relayUrl}
-                            onChange={(e) => setRelayUrl(e.target.value)}
-                            placeholder="https://cuyara-remote-relay.akun.workers.dev"
-                            className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
-                          />
-                        </div>
-                      )}
-                      <div>
-                        <label className="block text-[11px] text-[#94A3B8] mb-1">
-                          Public Proxy Origin Browser (Opsional · default kanonis {CANONICAL_REMOTE_PROXY_ORIGIN})
-                        </label>
-                        <input
-                          type="url"
-                          value={publicOriginUrl}
-                          onChange={(e) => setPublicOriginUrl(e.target.value)}
-                          placeholder={CANONICAL_REMOTE_PROXY_ORIGIN}
-                          className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
-                        />
-                      </div>
-                      <div className="grid gap-2.5 sm:grid-cols-2">
-                        <div>
-                          <label className="block text-[11px] text-[#94A3B8] mb-1">Host ID Unik</label>
-                          <input
-                            type="text"
-                            value={hostIdInput}
-                            onChange={(e) => setHostIdInput(e.target.value)}
-                            placeholder="cuyara-host-..."
-                            className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-[#94A3B8] mb-1">
-                            Relay Secret ({remoteStatus.config.hasRelaySecret ? remoteStatus.config.relaySecretPreview : 'belum diisi'})
-                          </label>
-                          <input
-                            type="password"
-                            value={relaySecretInput}
-                            onChange={(e) => setRelaySecretInput(e.target.value)}
-                            placeholder="Isi jika mengganti secret..."
-                            className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
-                          />
-                        </div>
-                      </div>
-                    </>
-                  )}
-
-                  {remoteMode === 'DIRECT_ORIGIN' && (
-                    <div>
-                      <label className="block text-[11px] text-[#94A3B8] mb-1">
-                        Public HTTPS Origin URL (Reverse Proxy / Domain Sendiri)
-                      </label>
-                      <input
-                        type="url"
-                        value={publicOriginUrl}
-                        onChange={(e) => setPublicOriginUrl(e.target.value)}
-                        placeholder="https://bot.domainanda.com"
-                        className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-2.5 py-2 font-mono text-[#F1F5F9]"
-                      />
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#94A3B8]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
                     <label className="inline-flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
@@ -1466,16 +1489,67 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                       />
                       <span>Auto-Reconnect Backoff</span>
                     </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={allowLocalRelay}
-                        onChange={(e) => setAllowLocalRelay(e.target.checked)}
-                        className="accent-[#06B6D4]"
-                      />
-                      <span>Izinkan Relay Lokal/Staging (HTTP/LAN)</span>
-                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedRemote((v) => !v)}
+                      className="text-[11px] text-[#22D3EE] hover:underline"
+                    >
+                      {showAdvancedRemote ? 'Tutup Opsi Developer' : 'Opsi Developer / Staging Lokal'}
+                    </button>
                   </div>
+
+                  {showAdvancedRemote && (
+                    <div className="space-y-2.5 rounded-lg border border-[#1E293B] bg-[#0E1523] p-3 text-[11px]">
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <label className="block text-[#94A3B8] mb-1">Mode Transport</label>
+                          <select
+                            value={remoteMode}
+                            onChange={(e) => setRemoteMode(e.target.value as RemoteTransportMode)}
+                            className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[#22D3EE]"
+                          >
+                            <option value="RELAY_TUNNEL">RELAY_TUNNEL (Kanonis Worker)</option>
+                            <option value="DIRECT_ORIGIN">DIRECT_ORIGIN (Domain Sendiri)</option>
+                          </select>
+                        </div>
+                        <div className="flex items-end pb-1">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer text-[#94A3B8]">
+                            <input
+                              type="checkbox"
+                              checked={allowLocalRelay}
+                              onChange={(e) => setAllowLocalRelay(e.target.checked)}
+                              className="accent-[#06B6D4]"
+                            />
+                            <span>Mode Relay Lokal / Staging</span>
+                          </label>
+                        </div>
+                      </div>
+                      {allowLocalRelay && !isRemoteBrowserClient() && (
+                        <div>
+                          <label className="block text-[#94A3B8] mb-1">Override URL Relay Staging (Lokal)</label>
+                          <input
+                            type="url"
+                            value={relayUrl}
+                            onChange={(e) => setRelayUrl(e.target.value)}
+                            placeholder="http://127.0.0.1:8787"
+                            className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[#F1F5F9]"
+                          />
+                        </div>
+                      )}
+                      {remoteMode === 'DIRECT_ORIGIN' && (
+                        <div>
+                          <label className="block text-[#94A3B8] mb-1">Domain HTTPS Sendiri (DIRECT_ORIGIN)</label>
+                          <input
+                            type="url"
+                            value={publicOriginUrl}
+                            onChange={(e) => setPublicOriginUrl(e.target.value)}
+                            placeholder="https://bot.domainanda.com"
+                            className="w-full rounded-lg border border-[#1E293B] bg-[#070B12] px-2.5 py-1.5 font-mono text-[#F1F5F9]"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
@@ -1483,29 +1557,27 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                       disabled={busy}
                       className="rounded-lg bg-[#10B981] px-4 py-2 font-semibold text-[#052E16] hover:bg-[#34D399] disabled:opacity-45"
                     >
-                      Simpan & Terapkan
+                      Simpan &amp; Terapkan
                     </button>
-                    {remoteMode === 'RELAY_TUNNEL' && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={(e) => void handleSaveRemoteRelay(e, true)}
-                        className="rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-semibold text-[#22D3EE] hover:border-[#06B6D4]/50 disabled:opacity-45"
-                      >
-                        Regenerate Secret
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRotateHostCredentials()}
+                      className="rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-semibold text-[#22D3EE] hover:border-[#06B6D4]/50 disabled:opacity-45"
+                    >
+                      Rotasi Kredensial Host
+                    </button>
                   </div>
                 </form>
 
-                {/* Collapsible Free Tier Guide */}
+                {/* Collapsible How It Works Guide */}
                 <div className="rounded-xl border border-[#1E293B] bg-[#070B12] overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setShowRelayGuide((v) => !v)}
                     className="flex w-full items-center justify-between px-4 py-3 text-left font-semibold text-[#F1F5F9] hover:bg-[#131D2E]/50"
                   >
-                    <span>Panduan Relay Gratis Rp0 (Cloudflare Workers Free Tier)</span>
+                    <span>Alur Otomatis Remote Control (4 Langkah Mudah)</span>
                     {showRelayGuide ? (
                       <ChevronUp className="h-4 w-4 text-[#94A3B8]" />
                     ) : (
@@ -1514,17 +1586,11 @@ export const LocalSecurityLanPanel: React.FC<LocalSecurityLanPanelProps> = ({
                   </button>
                   {showRelayGuide && (
                     <div className="border-t border-[#1E293B] p-4 space-y-2 text-[11px] text-[#94A3B8] leading-relaxed">
+                      <p>1. Buka tab <strong className="text-[#F1F5F9]">Remote Control</strong> dan centang <strong className="text-[#F1F5F9]">Aktifkan Remote Control</strong>, lalu tekan <strong className="text-[#F1F5F9]">Simpan &amp; Terapkan</strong>.</p>
+                      <p>2. Perangkat HP Host otomatis memprovisikan kredensial ECDSA per-instalasi &amp; token sesi berumur pendek ke Relay Worker tanpa input secret manual.</p>
+                      <p>3. Buat kode/QR di panel <strong className="text-[#F1F5F9]">Pairing Perangkat Remote</strong> di kanan.</p>
                       <p>
-                        1. Deploy template resmi di folder <code className="font-mono text-[#22D3EE]">docs/remote-relay/cloudflare-worker-relay.mjs</code> menggunakan <code className="font-mono text-[#F1F5F9]">wrangler deploy</code> (akun Cloudflare Workers Free Plan).
-                      </p>
-                      <p>
-                        2. Set secret worker <code className="font-mono text-[#F1F5F9]">CUYARA_RELAY_SECRET</code> sama dengan Relay Secret di form atas, lalu isi URL Relay Outbound Host di HP Host Android.
-                      </p>
-                      <p>
-                        3. Akses browser/controller, link share, dan QR pairing otomatis melewati reverse proxy Vercel <code className="font-mono text-[#10B981]">{CANONICAL_REMOTE_PROXY_ORIGIN}/remote/&#123;hostId&#125;/</code> sehingga browser tidak pernah menghubungi domain <code className="font-mono text-[#F1F5F9]">*.workers.dev</code> secara langsung.
-                      </p>
-                      <p className="text-[#FBBF24]">
-                        Catatan Kuota Gratis: Cloudflare Workers Free menyediakan hingga 100.000 permintaan/hari &amp; batas 10ms CPU/invocation tanpa kartu kredit (Rp0).
+                        4. Buka URL Dashboard via Proxy Vercel <code className="font-mono text-[#10B981]">{CANONICAL_REMOTE_PROXY_ORIGIN}/remote/&#123;hostId&#125;/</code> di perangkat lain dan klaim kode pairing.
                       </p>
                     </div>
                   )}

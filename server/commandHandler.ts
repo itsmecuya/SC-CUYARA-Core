@@ -1288,7 +1288,8 @@ export class CommandHandler {
     };
 
     const resolvedCat = aliasToCat[rawCat];
-    if (resolvedCat && categoryMap[resolvedCat]) {
+    const ownerOnlyCats = new Set(['account', 'system', 'story', 'remote']);
+    if (resolvedCat && categoryMap[resolvedCat] && (options.isOwner || !ownerOnlyCats.has(resolvedCat))) {
       const cat = categoryMap[resolvedCat];
       return {
         title: cat.title,
@@ -1300,9 +1301,18 @@ export class CommandHandler {
         buttons: [
           { id: `${prefix}menu`, displayText: 'Menu Utama' },
           { id: `${prefix}fitur`, displayText: 'Semua Fitur' },
-          ...(options.isOwner
-            ? [{ id: `${prefix}status`, displayText: 'Status Bot' }]
-            : [{ id: `${prefix}donasi`, displayText: 'Donasi / Support' }]),
+          ...(resolvedCat === 'remote' && options.isOwner
+            ? [
+                {
+                  id: 'cta:remote_portal',
+                  type: 'cta_url' as const,
+                  displayText: 'Portal Remote',
+                  url: 'https://itsmecuya.vercel.app',
+                },
+              ]
+            : options.isOwner
+              ? [{ id: `${prefix}status`, displayText: 'Status Bot' }]
+              : [{ id: `${prefix}donasi`, displayText: 'Donasi / QRIS' }]),
         ],
       };
     }
@@ -1314,6 +1324,10 @@ export class CommandHandler {
     const visiblePlugins = activePlugins.filter((p) => options.isOwner || p.access === 'PUBLIC');
 
     const overviewLines = [
+      lang === 'id'
+        ? 'Halo! Pilih kategori di tombol *Pilih Kategori* atau gunakan tombol aksi cepat di bawah.'
+        : 'Hello! Choose a category from the *Select Category* button or tap a quick action below.',
+      '',
       `Status   : ${this.ctx.isConnected() ? '🟢 TERHUBUNG' : '🟡 STANDBY'} · Mode *${accessMode}*`,
       `Uptime   : ${formatDuration(this.ctx.getUptimeMs())} · Prefix: ${pList}`,
       `Story    : Read ${config.autoReadStatus ? 'ON' : 'OFF'} · Like ${config.autoLikeStatus ? 'ON' : 'OFF'} · DL ${config.downloadMediaStatus ? 'ON' : 'OFF'}`,
@@ -1335,8 +1349,6 @@ export class CommandHandler {
             }),
           ]
         : []),
-      '',
-      `Ketik *${prefix}menu <kategori>* (contoh: *${prefix}menu story*, *${prefix}menu remote*) atau *${prefix}fitur*.`,
     ];
 
     return {
@@ -2078,12 +2090,12 @@ export class CommandHandler {
       );
       const qrisSourceLabel =
         staticEnabled && staticFile
-          ? 'QRIS Statis Kustom Owner (Aktif)'
+          ? 'QRIS Statis Owner (Aktif)'
           : qrisEnvOrCustom
-            ? 'QRIS Resmi Kustom / URL Aktif'
+            ? 'QRIS Resmi Kustom'
             : localQrisFallback
-              ? 'Tersedia (QRIS Resmi Bawaan Offline)'
-              : 'Tidak Tersedia';
+              ? 'QRIS Resmi Tersedia (Offline)'
+              : 'Belum Tersedia';
 
       return {
         ok: true,
@@ -2092,14 +2104,17 @@ export class CommandHandler {
           tone: hasAuthenticQris ? 'SUCCESS' : 'INFORMATION',
           title: 'DUKUNGAN & DONASI CUYARA CORE',
           subtitle: hasAuthenticQris
-            ? 'Scan QRIS resmi untuk mendukung pengembangan CUYARA Core.'
-            : 'QRIS donasi resmi belum tersedia saat ini.',
+            ? 'Terima kasih sudah memakai CUYARA Core! Dukungan bersifat sukarela dan membantu pengembangan fitur.'
+            : 'QRIS donasi belum tersedia saat ini.',
           fields: [
-            { label: 'Brand', value: '@ITSME.CUYA' },
+            { label: 'Pengembang', value: 'SURYA ALFARIZKY (@ITSME.CUYA)' },
             { label: 'Status QRIS', value: qrisSourceLabel },
           ],
           bodyLines: hasAuthenticQris
-            ? [`Anda juga dapat menggunakan *${prefix}qris* untuk melihat QRIS pembayaran.`]
+            ? [
+                'Jika Anda terbantu dan berkenan berbagi dukungan, silakan scan QRIS terlampir (seikhlasnya, tanpa paksaan).',
+                `Ketik *${prefix}qris* kapan saja jika ingin menampilkan QRIS transaksi toko.`,
+              ]
             : [
                 'Owner dapat mengatur `CUYARA_QRIS_IMAGE_URL` di tab Asset & Media',
                 'atau mengunggah Static QRIS asli pada menu Payment Settings.',

@@ -3456,6 +3456,13 @@ export const controlApiClient = {
       '/api/remote/relay/reconnect',
       { method: 'POST' }
     ),
+  rotateRemoteHostCredentials: () =>
+    apiJson<{
+      ok: boolean;
+      remoteProvisioned: boolean;
+      message: string;
+      status: RemoteControlStatusSnapshot;
+    }>('/api/remote/auth/provision-rotate', { method: 'POST' }),
   listRemotePairings: () =>
     apiJson<{ pairings: RemotePairingChallengeInfo[] }>('/api/remote/pairings'),
   createRemotePairing: (payload?: {

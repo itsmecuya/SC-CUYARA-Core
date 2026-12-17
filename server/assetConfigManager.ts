@@ -156,6 +156,10 @@ export class AssetConfigManager {
   private readonly logger?: StructuredBotLogger;
   private readonly fetchFn: HostingFetchFn;
   private readonly projectRootDir: string;
+  private readonly localAssetCache = new Map<
+    AssetConfigKey,
+    { buffer: Buffer; mimeType: string; filePath: string }
+  >();
   private state: StoredAssetConfigFile;
 
   constructor(options: {
@@ -229,11 +233,16 @@ export class AssetConfigManager {
   }
 
   getLocalAssetBuffer(key: AssetConfigKey): { buffer: Buffer; mimeType: string; filePath: string } | null {
+    const cached = this.localAssetCache.get(key);
+    if (cached && cached.buffer.length > 0) {
+      return cached;
+    }
     const def = ASSET_CONFIG_DEFINITIONS.find((d) => d.key === key);
     if (!def || !def.localFallbackRelPath) return null;
     const absPath = this.resolveLocalAssetPath(def.localFallbackRelPath);
     if (!absPath) return null;
     const buffer = fs.readFileSync(absPath);
+    if (!buffer || buffer.length === 0) return null;
     const ext = path.extname(absPath).toLowerCase();
     const mimeType =
       ext === '.png'
@@ -241,7 +250,9 @@ export class AssetConfigManager {
         : ext === '.webp'
           ? 'image/webp'
           : 'image/jpeg';
-    return { buffer, mimeType, filePath: absPath };
+    const entry = { buffer, mimeType, filePath: absPath };
+    this.localAssetCache.set(key, entry);
+    return entry;
   }
 
   resolveConfiguredUrl(key: AssetConfigKey): {
@@ -268,7 +279,7 @@ export class AssetConfigManager {
       try {
         const safeUrl = await assertHttpsAssetUrl(resolved.url);
         const controller = new AbortController();
-        const timeoutMs = Math.max(1500, Math.min(12_000, options?.timeoutMs ?? 6_000));
+        const timeoutMs = Math.max(800, Math.min(12_000, options?.timeoutMs ?? 6_000));
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const resp = await this.fetchFn(safeUrl, {

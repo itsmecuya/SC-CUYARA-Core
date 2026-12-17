@@ -339,3 +339,59 @@ test('Phase C, E & F (F-10, F-11, F-18): Gradle asset guard, ProGuard rules, rep
   assert.match(ciYml, /bun install --frozen-lockfile/);
   assert.equal(ciYml.includes('npm install --no-audit --no-fund'), false);
 });
+
+test('Android CI Readiness: complete Gradle 9.3.1 Wrapper, AGP 9.1.1 compatibility, and ./gradlew CI execution are configured', () => {
+  const gradlewPath = path.join(rootDir, 'android', 'gradlew');
+  const gradlewBatPath = path.join(rootDir, 'android', 'gradlew.bat');
+  const wrapperJarPath = path.join(rootDir, 'android', 'gradle', 'wrapper', 'gradle-wrapper.jar');
+  const wrapperPropsPath = path.join(rootDir, 'android', 'gradle', 'wrapper', 'gradle-wrapper.properties');
+
+  assert.equal(fs.existsSync(gradlewPath), true, 'android/gradlew must exist');
+  assert.equal(fs.existsSync(gradlewBatPath), true, 'android/gradlew.bat must exist');
+  assert.equal(fs.existsSync(wrapperJarPath), true, 'android/gradle/wrapper/gradle-wrapper.jar must exist');
+  assert.equal(fs.existsSync(wrapperPropsPath), true, 'android/gradle/wrapper/gradle-wrapper.properties must exist');
+
+  const gradlewStat = fs.statSync(gradlewPath);
+  assert.notEqual(gradlewStat.mode & 0o111, 0, 'android/gradlew must have executable permission bits');
+
+  const gradlewSrc = fs.readFileSync(gradlewPath, 'utf8');
+  assert.equal(gradlewSrc.includes('\r\n'), false, 'android/gradlew must use POSIX LF line endings');
+  assert.match(gradlewSrc, /gradle\/wrapper\/gradle-wrapper\.jar/);
+  assert.match(gradlewSrc, /DEFAULT_JVM_OPTS=/);
+
+  const gradlewBatSrc = fs.readFileSync(gradlewBatPath, 'utf8');
+  assert.match(gradlewBatSrc, /gradle\\wrapper\\gradle-wrapper\.jar/);
+
+  const jarBuf = fs.readFileSync(wrapperJarPath);
+  assert.ok(jarBuf.length > 20_000, 'gradle-wrapper.jar must be non-empty authentic wrapper JAR');
+  assert.equal(jarBuf[0], 0x50); // 'P'
+  assert.equal(jarBuf[1], 0x4b); // 'K'
+  assert.equal(jarBuf.includes('GradleWrapperMain'), true, 'gradle-wrapper.jar must contain GradleWrapperMain');
+
+  const wrapperProps = fs.readFileSync(wrapperPropsPath, 'utf8');
+  assert.match(wrapperProps, /gradle-9\.3\.1-bin\.zip/);
+  assert.match(
+    wrapperProps,
+    /distributionSha256Sum=b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06/
+  );
+  assert.match(wrapperProps, /validateDistributionUrl=true/);
+
+  const rootGradle = readRepoFile('android', 'build.gradle.kts');
+  assert.match(rootGradle, /id\("com\.android\.application"\)\s+version\s+"9\.1\.1"\s+apply false/);
+
+  const androidGitignore = readRepoFile('android', '.gitignore');
+  assert.equal(/gradle-wrapper\.jar/.test(androidGitignore), false);
+  assert.equal(/\bgradlew\b/.test(androidGitignore), false);
+
+  const ciYml = readRepoFile('.github', 'workflows', 'ci-build.yml');
+  assert.match(ciYml, /\.\/gradlew --version --no-daemon/);
+  assert.match(ciYml, /\.\/gradlew :app:dependencies --configuration debugRuntimeClasspath/);
+  assert.match(ciYml, /\.\/gradlew assembleDebug --no-daemon --stacktrace/);
+  assert.match(ciYml, /\.\/gradlew assembleRelease --no-daemon --stacktrace/);
+  assert.match(ciYml, /name:\s*cuyara-core-debug-apk/);
+  assert.match(ciYml, /android-apk:\s*\n\s*name:\s*Build Android Debug APK/);
+  assert.match(ciYml, /android-release-apk:\s*\n\s*name:\s*Build Android Release APK/);
+  assert.match(ciYml, /retention-days:\s*7/);
+  assert.match(ciYml, /com\.cuyara\.core\.debug/);
+  assert.equal(/^\s*run:\s*gradle\s+/m.test(ciYml), false, 'CI must invoke ./gradlew wrapper rather than global gradle');
+});

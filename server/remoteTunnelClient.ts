@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { WebSocket } from 'ws';
-import { sanitizeRemoteTextForBrowser, type RemoteControlManager } from './remoteControlManager.ts';
+import {
+  CANONICAL_REMOTE_RELAY_URL,
+  sanitizeRemoteTextForBrowser,
+  validateStrictRemoteHostId,
+  type RemoteControlManager,
+} from './remoteControlManager.ts';
 import { sanitizeLogText } from './logger.ts';
 
 const INITIAL_BACKOFF_MS = 1_500;
@@ -9,6 +14,8 @@ const MAX_BACKOFF_MS = 120_000;
 const HEARTBEAT_INTERVAL_MS = 45_000;
 const PONG_TIMEOUT_MS = 15_000;
 const REGISTER_ACK_TIMEOUT_MS = 10_000;
+const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
+const PROVISION_TIMEOUT_MS = 10_000;
 const MAX_HTTP_RESPONSE_BYTES = 8 * 1024 * 1024;
 const MAX_RELAY_BODY_BYTES = 8 * 1024 * 1024;
 const CHUNK_THRESHOLD_B64_CHARS = 520_000;
@@ -43,6 +50,14 @@ export interface RemoteTunnelClientOptions {
   }) => void;
 }
 
+function normalizeRelayBasePathname(pathname: string): string {
+  return pathname
+    .replace(/\/ws\/relay-host\/?$/i, '')
+    .replace(/\/api\/relay\/(?:provision|rotate)\/?$/i, '')
+    .replace(/\/remote\/[^/]+(?:\/.*)?$/i, '')
+    .replace(/\/+$/, '');
+}
+
 export function toRelayWsUrl(rawUrl: string, hostId?: string): string {
   const parsed = new URL(rawUrl.trim());
   const wsProto =
@@ -51,17 +66,43 @@ export function toRelayWsUrl(rawUrl: string, hostId?: string): string {
       : parsed.protocol === 'http:'
         ? 'ws:'
         : parsed.protocol;
-  let pathname = parsed.pathname.replace(/\/+$/, '');
-  if (!pathname.endsWith('/ws/relay-host')) {
-    pathname = `${pathname}/ws/relay-host`;
-  }
+  const basePath = normalizeRelayBasePathname(parsed.pathname);
+  const pathname = `${basePath}/ws/relay-host`;
   const params = new URLSearchParams(parsed.search);
   params.delete('secret');
-  if (hostId && hostId.trim()) {
-    params.set('hostId', hostId.trim().toLowerCase());
+  if (hostId !== undefined) {
+    const hostCheck = validateStrictRemoteHostId(hostId);
+    if (!hostCheck.ok) {
+      throw new Error(hostCheck.message);
+    }
+    params.set('hostId', hostCheck.hostId);
   }
   const qs = params.toString();
   return `${wsProto}//${parsed.host}${pathname}${qs ? `?${qs}` : ''}`;
+}
+
+export function toRelayApiUrl(
+  rawUrl: string,
+  endpointPath: '/api/relay/provision' | '/api/relay/rotate',
+  hostId?: string
+): string {
+  const parsed = new URL(rawUrl.trim());
+  const httpProto =
+    parsed.protocol === 'wss:'
+      ? 'https:'
+      : parsed.protocol === 'ws:'
+        ? 'http:'
+        : parsed.protocol;
+  const basePath = normalizeRelayBasePathname(parsed.pathname);
+  const url = new URL(`${httpProto}//${parsed.host}${basePath}${endpointPath}`);
+  if (hostId !== undefined) {
+    const hostCheck = validateStrictRemoteHostId(hostId);
+    if (!hostCheck.ok) {
+      throw new Error(hostCheck.message);
+    }
+    url.searchParams.set('hostId', hostCheck.hostId);
+  }
+  return url.toString();
 }
 
 export class RemoteTunnelClient {
@@ -72,6 +113,7 @@ export class RemoteTunnelClient {
 
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private tokenRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   private registerAckTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
@@ -88,6 +130,8 @@ export class RemoteTunnelClient {
   private connectAttemptSeq = 0;
   private backoffAttempt = 0;
   private activeHttpRequests = 0;
+  private connectInFlight = false;
+  private rotationInFlight = false;
 
   constructor(options: RemoteTunnelClientOptions) {
     this.remoteManager = options.remoteManager;
@@ -103,13 +147,15 @@ export class RemoteTunnelClient {
 
   private buildConfigSignature(): string {
     const cfg = this.remoteManager.getInternalRelayConfig();
+    const identity = this.remoteManager.getHostIdentityMaterial();
     const secretDigest = cfg.relaySecret
       ? crypto.createHash('sha256').update(cfg.relaySecret).digest('hex').slice(0, 12)
       : '';
-    return `${cfg.enabled}|${cfg.mode}|${cfg.relayUrl}|${cfg.hostId}|${cfg.hostLabel}|${secretDigest}`;
+    return `${cfg.enabled}|${cfg.mode}|${cfg.relayUrl}|${cfg.hostId}|${cfg.hostLabel}|${identity.credentialVersion}|${identity.credentialFingerprint ?? ''}|${secretDigest}`;
   }
 
   syncWithConfig(): void {
+    if (this.rotationInFlight) return;
     const cfg = this.remoteManager.getInternalRelayConfig();
     const nextConfigSig = this.buildConfigSignature();
     const configChanged =
@@ -250,6 +296,7 @@ export class RemoteTunnelClient {
     this.stopped = true;
     this.permanentAuthError = null;
     this.clearReconnectTimer();
+    this.clearTokenRefreshTimer();
     this.teardownSocketOnly();
     this.remoteManager.updateTunnelTelemetry({
       state: 'DISCONNECTED',
@@ -268,6 +315,13 @@ export class RemoteTunnelClient {
     }
   }
 
+  private clearTokenRefreshTimer(): void {
+    if (this.tokenRefreshTimer !== null) {
+      clearTimeout(this.tokenRefreshTimer);
+      this.tokenRefreshTimer = null;
+    }
+  }
+
   private clearPongTimer(): void {
     this.awaitingPong = false;
     if (this.pongTimer !== null) {
@@ -281,6 +335,86 @@ export class RemoteTunnelClient {
       clearTimeout(this.registerAckTimer);
       this.registerAckTimer = null;
     }
+  }
+
+  async rotateHostCredentialsAndReconnect(): Promise<{
+    ok: boolean;
+    config: ReturnType<RemoteControlManager['getPublicRelayConfig']>;
+    remoteProvisioned: boolean;
+    message: string;
+  }> {
+    this.rotationInFlight = true;
+    this.clearReconnectTimer();
+    this.teardownSocketOnly();
+    let cfg = this.remoteManager.getInternalRelayConfig();
+    let remoteProvisioned = false;
+    let message = 'Kredensial host baru dibuat di perangkat dan akan disinkronkan saat tunnel terhubung.';
+
+    try {
+      const timestamp = Date.now();
+      const nonce = crypto.randomBytes(12).toString('hex');
+      const proof = this.remoteManager.rotateHostCredentialsWithProof(timestamp, nonce);
+      cfg = this.remoteManager.getInternalRelayConfig();
+
+      if (
+        cfg.enabled &&
+        cfg.mode === 'RELAY_TUNNEL' &&
+        cfg.relayUrl &&
+        this.networkOnline &&
+        proof.oldSignature
+      ) {
+        try {
+          const rotateUrl = toRelayApiUrl(cfg.relayUrl, '/api/relay/rotate', cfg.hostId);
+          const resp = await fetch(rotateUrl, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              hostId: cfg.hostId,
+              timestamp,
+              nonce,
+              oldSignature: proof.oldSignature,
+              newSignature: proof.newSignature,
+              newPublicKeyJwk: proof.newPublicKeyJwk,
+            }),
+            signal: AbortSignal.timeout(PROVISION_TIMEOUT_MS),
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as {
+              ok?: boolean;
+              sessionToken?: string;
+              expiresAtMs?: number;
+            };
+            if (data.ok && data.sessionToken) {
+              remoteProvisioned = true;
+              this.remoteManager.updateProvisioningState({
+                authStatus: 'SECURE',
+                authStatusReason: null,
+                sessionToken: data.sessionToken,
+                tokenExpiresAtMs:
+                  typeof data.expiresAtMs === 'number' ? data.expiresAtMs : Date.now() + 3600_000,
+                lastProvisionedAtMs: Date.now(),
+              });
+              message = 'Kredensial host berhasil dirotasi di perangkat & relay dengan token sesi baru.';
+            }
+          }
+        } catch {
+          // Reconnect flow will automatically re-provision with new keypair
+        }
+      }
+    } finally {
+      this.rotationInFlight = false;
+      this.lastConfigSignature = this.buildConfigSignature();
+    }
+
+    if (cfg.enabled && cfg.mode === 'RELAY_TUNNEL') {
+      this.reconnectNow();
+    }
+    return {
+      ok: true,
+      config: this.remoteManager.getPublicRelayConfig(),
+      remoteProvisioned,
+      message,
+    };
   }
 
   private teardownSocketOnly(disabledByOwner = false): void {
@@ -389,10 +523,305 @@ export class RemoteTunnelClient {
     }
   }
 
+  private scheduleTokenRefresh(expiresAtMs: number): void {
+    this.clearTokenRefreshTimer();
+    const refreshDelay = Math.max(30_000, expiresAtMs - Date.now() - TOKEN_REFRESH_MARGIN_MS);
+    this.tokenRefreshTimer = setTimeout(() => {
+      this.tokenRefreshTimer = null;
+      if (this.stopped || !this.networkOnline || this.permanentAuthError) return;
+      void this.ensureProvisionedSession(this.remoteManager.getInternalRelayConfig());
+    }, refreshDelay);
+    if (typeof (this.tokenRefreshTimer as { unref?: () => void }).unref === 'function') {
+      (this.tokenRefreshTimer as { unref: () => void }).unref();
+    }
+  }
+
+  private async ensureProvisionedSession(cfg: ReturnType<RemoteControlManager['getInternalRelayConfig']>): Promise<{
+    proceed: boolean;
+    sessionToken: string | null;
+    legacyFallback: boolean;
+  }> {
+    const hostCheck = validateStrictRemoteHostId(cfg.hostId);
+    if (!hostCheck.ok) {
+      this.permanentAuthError = hostCheck.code;
+      this.remoteManager.updateProvisioningState({
+        authStatus: 'ERROR',
+        authStatusReason: `Validasi Host ID gagal (${hostCheck.code}): ${hostCheck.message}`,
+        sessionToken: null,
+        tokenExpiresAtMs: null,
+      });
+      this.remoteManager.updateTunnelTelemetry({
+        state: 'ERROR',
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: `Validasi Host ID gagal (${hostCheck.code}): ${hostCheck.message}`,
+      });
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+    const validHostId = hostCheck.hostId;
+
+    const identity = this.remoteManager.getHostIdentityMaterial();
+    if (!identity.keystoreAvailable || identity.storageLoadFailed) {
+      const reason = !identity.keystoreAvailable
+        ? `Android Keystore / SecretCrypto tidak tersedia (${identity.cryptoErrorCode}). Operasi provisioning diblokir demi keamanan (tanpa fallback plaintext).`
+        : 'Gagal mendekripsi konfigurasi & kredensial host lokal (remote-control-devices.enc). Periksa Android Keystore sebelum menyambungkan tunnel.';
+      this.permanentAuthError = !identity.keystoreAvailable
+        ? identity.cryptoErrorCode || 'KEYSTORE_UNAVAILABLE'
+        : 'DECRYPT_FAILED';
+      this.remoteManager.updateProvisioningState({
+        authStatus: 'ERROR',
+        authStatusReason: reason,
+        sessionToken: null,
+        tokenExpiresAtMs: null,
+      });
+      this.remoteManager.updateTunnelTelemetry({
+        state: 'ERROR',
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: reason,
+      });
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+
+    const now = Date.now();
+    if (
+      identity.sessionToken &&
+      typeof identity.tokenExpiresAtMs === 'number' &&
+      Number.isFinite(identity.tokenExpiresAtMs) &&
+      now < identity.tokenExpiresAtMs - TOKEN_REFRESH_MARGIN_MS
+    ) {
+      this.scheduleTokenRefresh(identity.tokenExpiresAtMs);
+      return { proceed: true, sessionToken: identity.sessionToken, legacyFallback: false };
+    }
+
+    if (!identity.publicKeyJwk) {
+      this.permanentAuthError = 'MISSING_HOST_KEYPAIR';
+      this.remoteManager.updateProvisioningState({
+        authStatus: 'ERROR',
+        authStatusReason: 'Identitas kriptografis ECDSA P-256 host belum tersedia. Lakukan rotasi kredensial host.',
+        sessionToken: null,
+        tokenExpiresAtMs: null,
+      });
+      this.remoteManager.updateTunnelTelemetry({
+        state: 'ERROR',
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: 'Identitas kriptografis host belum siap. Lakukan rotasi kredensial host.',
+      });
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+
+    const provisionUrl = toRelayApiUrl(cfg.relayUrl, '/api/relay/provision', validHostId);
+    const ts = Date.now();
+    const nonce = crypto.randomBytes(12).toString('hex');
+    const signature = this.remoteManager.signHostAuthPayload(`provision:${validHostId}:${ts}:${nonce}`);
+    if (!signature) {
+      this.permanentAuthError = 'SIGNING_FAILED';
+      this.remoteManager.updateProvisioningState({
+        authStatus: 'ERROR',
+        authStatusReason: 'Gagal menandatangani permintaan provisioning host dengan private key lokal. Coba rotasi kredensial host.',
+        sessionToken: null,
+        tokenExpiresAtMs: null,
+      });
+      this.remoteManager.updateTunnelTelemetry({
+        state: 'ERROR',
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: 'Gagal menandatangani permintaan provisioning host.',
+      });
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+
+    const isCanonicalWorker = cfg.relayUrl.replace(/\/+$/, '') === CANONICAL_REMOTE_RELAY_URL;
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      'x-cuyara-host-id': validHostId,
+    };
+    // Only send optional pre-shared secret to custom/local staging hubs — never to canonical Worker.
+    if (!isCanonicalWorker && cfg.relaySecret && cfg.relaySecret.length >= 16) {
+      headers['x-cuyara-relay-secret'] = cfg.relaySecret;
+    }
+
+    try {
+      const resp = await fetch(provisionUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          hostId: validHostId,
+          timestamp: ts,
+          nonce,
+          publicKeyJwk: identity.publicKeyJwk,
+          signature,
+        }),
+        signal: AbortSignal.timeout(PROVISION_TIMEOUT_MS),
+      });
+
+      if (resp.status === 404 || resp.status === 405 || resp.status === 501) {
+        this.remoteManager.updateProvisioningState({
+          authStatus: 'PROVISIONING_REQUIRED',
+          authStatusReason:
+            'Endpoint provisioning otomatis belum tersedia di relay tujuan; mencoba fallback autentikasi.',
+        });
+        return { proceed: true, sessionToken: null, legacyFallback: true };
+      }
+
+      const rawText = await resp.text();
+      let json: {
+        ok?: boolean;
+        error?: string;
+        detail?: string;
+        hostId?: string;
+        sessionToken?: string;
+        expiresAtMs?: number;
+      } = {};
+      try {
+        json = JSON.parse(rawText) as typeof json;
+      } catch {
+        json = {};
+      }
+
+      const returnedCode = String(json.error || `HTTP_${resp.status}`);
+      const isOutdatedWorkerCatchAll =
+        resp.status === 400 && /valid hostid required.*\/remote\/:hostid\//i.test(returnedCode);
+
+      if (isOutdatedWorkerCatchAll) {
+        const outdatedMsg =
+          'Relay Worker tujuan belum mendukung route provisioning otomatis /api/relay/provision (Worker masih versi lama dan meneruskan request ke matcher /remote/:hostId/). Sinkronkan & deploy ulang docs/remote-relay/cloudflare-worker-relay.mjs ke Cloudflare Worker.';
+        this.permanentAuthError = 'RELAY_PROVISION_ENDPOINT_UNAVAILABLE';
+        this.remoteManager.updateProvisioningState({
+          authStatus: 'ERROR',
+          authStatusReason: outdatedMsg,
+          sessionToken: null,
+          tokenExpiresAtMs: null,
+        });
+        this.remoteManager.updateTunnelTelemetry({
+          state: 'ERROR',
+          connected: false,
+          connectedSinceMs: null,
+          nextRetryDelayMs: null,
+          lastError: outdatedMsg,
+        });
+        this.onTelemetryEvent?.({
+          eventType: 'REMOTE_TUNNEL_PROVISION_UNSUPPORTED',
+          message: sanitizeRemoteTextForBrowser(outdatedMsg) || outdatedMsg,
+          severity: 'ERROR',
+          outcome: 'FAILED',
+        });
+        return { proceed: false, sessionToken: null, legacyFallback: false };
+      }
+
+      const responseHostId =
+        typeof json.hostId === 'string' ? json.hostId.trim().toLowerCase() : '';
+      const validTokenPayload =
+        resp.ok &&
+        json.ok === true &&
+        typeof json.sessionToken === 'string' &&
+        json.sessionToken.trim().length > 0 &&
+        (!responseHostId || responseHostId === validHostId) &&
+        typeof json.expiresAtMs === 'number' &&
+        Number.isFinite(json.expiresAtMs) &&
+        json.expiresAtMs > Date.now();
+
+      if (!validTokenPayload) {
+        const code = !resp.ok
+          ? returnedCode
+          : responseHostId && responseHostId !== validHostId
+            ? 'HOST_ID_MISMATCH'
+            : 'INVALID_PROVISION_RESPONSE';
+        const isPermanent =
+          resp.status === 401 ||
+          resp.status === 403 ||
+          resp.status === 400 ||
+          code === 'INVALID_PROVISION_RESPONSE' ||
+          code === 'HOST_ID_MISMATCH';
+        const recoveryHint =
+          code === 'HOST_ALREADY_CLAIMED'
+            ? `Host ID "${validHostId}" sudah terikat ke instalasi perangkat lain. Buat/ubah Host ID atau lakukan reset pairing perangkat.`
+            : code === 'SECRET_MISMATCH' || code === 'UNKNOWN_HOST'
+              ? 'Relay lokal menolak otorisasi host. Periksa konfigurasi relay staging.'
+              : code === 'INVALID_SIGNATURE'
+                ? 'Signature ECDSA host ditolak relay (INVALID_SIGNATURE). Coba Rotasi Kredensial Host lalu Reconnect Tunnel.'
+                : code === 'INVALID_PROVISION_RESPONSE'
+                  ? 'Respons token provisioning dari relay tidak lengkap atau sudah kedaluwarsa (INVALID_PROVISION_RESPONSE).'
+                  : `Provisioning autentikasi host gagal (${code}). Klik Reconnect Tunnel atau Rotasi Kredensial Host.`;
+
+        this.remoteManager.updateProvisioningState({
+          authStatus: isPermanent ? 'ERROR' : 'PROVISIONING_REQUIRED',
+          authStatusReason: recoveryHint,
+          sessionToken: null,
+          tokenExpiresAtMs: null,
+        });
+
+        if (isPermanent) {
+          this.permanentAuthError = code;
+          this.remoteManager.updateTunnelTelemetry({
+            state: 'ERROR',
+            connected: false,
+            connectedSinceMs: null,
+            nextRetryDelayMs: null,
+            lastError: recoveryHint,
+          });
+          this.onTelemetryEvent?.({
+            eventType: 'REMOTE_TUNNEL_PROVISION_REJECTED',
+            message: sanitizeRemoteTextForBrowser(recoveryHint) || recoveryHint,
+            severity: 'ERROR',
+            outcome: 'FAILED',
+          });
+          return { proceed: false, sessionToken: null, legacyFallback: false };
+        }
+
+        this.scheduleReconnect(recoveryHint);
+        return { proceed: false, sessionToken: null, legacyFallback: false };
+      }
+
+      const sessionToken = json.sessionToken!.trim();
+      const expiresAtMs = json.expiresAtMs!;
+      this.remoteManager.updateProvisioningState({
+        authStatus: 'SECURE',
+        authStatusReason: null,
+        sessionToken,
+        tokenExpiresAtMs: expiresAtMs,
+        lastProvisionedAtMs: Date.now(),
+      });
+      this.scheduleTokenRefresh(expiresAtMs);
+      return { proceed: true, sessionToken, legacyFallback: false };
+    } catch (err) {
+      const msg = sanitizeLogText(err instanceof Error ? err.message : 'Provisioning timeout');
+      this.remoteManager.updateProvisioningState({
+        authStatus: 'PROVISIONING_REQUIRED',
+        authStatusReason: `Menunggu koneksi ke relay (${msg}). Akan mencoba ulang otomatis.`,
+      });
+      this.scheduleReconnect(`Gagal terhubung ke relay saat provisioning: ${msg}`);
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+  }
+
   private connectNow(): void {
-    if (this.stopped || !this.networkOnline || this.permanentAuthError) return;
+    if (
+      this.stopped ||
+      !this.networkOnline ||
+      this.permanentAuthError ||
+      this.connectInFlight ||
+      this.rotationInFlight
+    ) {
+      return;
+    }
     const cfg = this.remoteManager.getInternalRelayConfig();
     if (!cfg.enabled || cfg.mode !== 'RELAY_TUNNEL' || !cfg.relayUrl) return;
+    this.connectInFlight = true;
+    void this.establishTunnelConnection(cfg).finally(() => {
+      this.connectInFlight = false;
+    });
+  }
+
+  private async establishTunnelConnection(
+    cfg: ReturnType<RemoteControlManager['getInternalRelayConfig']>
+  ): Promise<void> {
+    if (this.stopped || !this.networkOnline || this.permanentAuthError) return;
 
     let wsUrl: string;
     try {
@@ -408,9 +837,6 @@ export class RemoteTunnelClient {
       return;
     }
 
-    this.teardownSocketOnly();
-    const attemptSeq = ++this.connectAttemptSeq;
-
     this.remoteManager.updateTunnelTelemetry({
       state: 'CONNECTING',
       connected: false,
@@ -418,12 +844,36 @@ export class RemoteTunnelClient {
       nextRetryDelayMs: null,
     });
 
+    const provision = await this.ensureProvisionedSession(cfg);
+    if (!provision.proceed || this.stopped || !this.networkOnline || this.permanentAuthError) {
+      return;
+    }
+
+    this.teardownSocketOnly();
+    const attemptSeq = ++this.connectAttemptSeq;
+
+    const wsTs = Date.now();
+    const wsNonce = crypto.randomBytes(12).toString('hex');
+    const wsSig = this.remoteManager.signHostAuthPayload(`ws:${cfg.hostId}:${wsTs}:${wsNonce}`);
+    const isCanonicalWorker = cfg.relayUrl.replace(/\/+$/, '') === CANONICAL_REMOTE_RELAY_URL;
+    const wsHeaders: Record<string, string> = {
+      'x-cuyara-host-label': cfg.hostLabel || 'CUYARA Host',
+    };
+    if (provision.sessionToken) {
+      wsHeaders['x-cuyara-host-token'] = provision.sessionToken;
+    }
+    if (wsSig) {
+      wsHeaders['x-cuyara-host-ts'] = String(wsTs);
+      wsHeaders['x-cuyara-host-nonce'] = wsNonce;
+      wsHeaders['x-cuyara-host-sig'] = wsSig;
+    }
+    if ((provision.legacyFallback || !isCanonicalWorker) && cfg.relaySecret && cfg.relaySecret.length >= 16) {
+      wsHeaders['x-cuyara-relay-secret'] = cfg.relaySecret;
+    }
+
     const ws = new WebSocket(wsUrl, {
       handshakeTimeout: 12_000,
-      headers: {
-        'x-cuyara-relay-secret': cfg.relaySecret,
-        'x-cuyara-host-label': cfg.hostLabel || 'CUYARA Host',
-      },
+      headers: wsHeaders,
     });
     this.socket = ws;
 
@@ -452,7 +902,8 @@ export class RemoteTunnelClient {
         JSON.stringify({
           type: 'register',
           hostId: cfg.hostId,
-          hostSecret: cfg.relaySecret,
+          sessionToken: provision.sessionToken ?? undefined,
+          hostSecret: provision.sessionToken ? undefined : cfg.relaySecret,
           hostLabel: cfg.hostLabel,
         })
       );
@@ -463,9 +914,18 @@ export class RemoteTunnelClient {
       const code = res.statusCode || 0;
       if (code === 401 || code === 403 || code === 400) {
         this.permanentAuthError = `HTTP_${code}`;
+        this.remoteManager.updateProvisioningState({
+          authStatus: 'ERROR',
+          authStatusReason:
+            code === 401 || code === 403
+              ? `Relay menolak autentikasi host (HTTP ${code}). Klik Rotasi Kredensial Host atau Reconnect.`
+              : `Relay menolak Host ID "${cfg.hostId}" (HTTP ${code}).`,
+          sessionToken: null,
+          tokenExpiresAtMs: null,
+        });
         const friendly =
           code === 401 || code === 403
-            ? `Autentikasi Relay ditolak (HTTP ${code}). Pastikan CUYARA_RELAY_SECRET di Worker sama dengan Relay Secret di Host.`
+            ? `Autentikasi Relay ditolak (HTTP ${code}). Gunakan Rotasi Kredensial Host jika perlu memulihkan sesi.`
             : `Relay menolak Host ID "${cfg.hostId}" (HTTP ${code}).`;
         this.teardownSocketOnly();
         this.remoteManager.updateTunnelTelemetry({
@@ -499,6 +959,10 @@ export class RemoteTunnelClient {
           const connectedAt = Date.now();
           this.backoffAttempt = 0;
           this.permanentAuthError = null;
+          this.remoteManager.updateProvisioningState({
+            authStatus: 'SECURE',
+            authStatusReason: null,
+          });
           this.remoteManager.updateTunnelTelemetry({
             state: 'CONNECTED',
             connected: true,
@@ -517,12 +981,19 @@ export class RemoteTunnelClient {
         } else {
           const errCode = String(msg.error || 'REGISTER_REJECTED');
           this.permanentAuthError = errCode;
+          const rejectMsg = `Relay menolak registrasi (${errCode}). Klik Reconnect Tunnel atau Rotasi Kredensial Host.`;
+          this.remoteManager.updateProvisioningState({
+            authStatus: 'ERROR',
+            authStatusReason: rejectMsg,
+            sessionToken: null,
+            tokenExpiresAtMs: null,
+          });
           this.remoteManager.updateTunnelTelemetry({
             state: 'ERROR',
             connected: false,
             connectedSinceMs: null,
             nextRetryDelayMs: null,
-            lastError: `Relay menolak registrasi (${errCode}). Periksa Relay Secret / Host ID lalu klik Simpan atau Reconnect.`,
+            lastError: rejectMsg,
           });
           ws.close(4003, errCode);
         }

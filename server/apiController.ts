@@ -2150,6 +2150,49 @@ export function createBotApiRouter(
     });
   });
 
+  router.post('/remote/auth/provision-rotate', async (req: AuthenticatedRequest, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: 'Manajer Remote Control internet tidak aktif.' });
+      return;
+    }
+    try {
+      let result: {
+        ok: boolean;
+        remoteProvisioned: boolean;
+        message: string;
+      };
+      if (remoteTunnelClient) {
+        result = await remoteTunnelClient.rotateHostCredentialsAndReconnect();
+      } else {
+        remoteControl.rotateHostCredentials();
+        result = {
+          ok: true,
+          remoteProvisioned: false,
+          message: 'Kredensial host dirotasi di perangkat lokal.',
+        };
+      }
+      emitRemoteTelemetry(
+        'REMOTE_HOST_CREDENTIALS_ROTATED',
+        result.message,
+        'INFO',
+        'SUCCESS'
+      );
+      res.json({
+        ok: result.ok,
+        remoteProvisioned: result.remoteProvisioned,
+        message: result.message,
+        status: remoteControl.getStatusSnapshot({
+          ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
+          maskPairingCodes: Boolean(req.isLanClient || req.isRemoteClient),
+          redactRelayUrl: Boolean(req.isRemoteClient),
+        }),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 400, 'Gagal merotasi kredensial autentikasi host.');
+    }
+  });
+
   router.get('/remote/pairings', (req: AuthenticatedRequest, res: Response) => {
     if (!requireAdmin(req, res)) return;
     if (!remoteControl) {

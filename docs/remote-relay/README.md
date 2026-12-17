@@ -13,32 +13,39 @@ Arsitektur **Remote Control Internet** CUYARA Core menggunakan **Outbound Revers
 - **Opsi B (Self-Hosted Built-in Relay Hub)**:
   - Jalankan instance CUYARA Node.js di perangkat/server gratis milik sendiri dengan env `CUYARA_RELAY_HUB_ENABLED=true` dan `CUYARA_RELAY_SECRET=<rahasia>`. Endpoint aktif di `/ws/relay-host` dan `/remote/:hostId/`.
 
-## Protokol Handshake & Autentikasi Host
-1. CUYARA Host membuka WebSocket ke `wss://<worker>/ws/relay-host?hostId=<host_id>` dengan header `x-cuyara-relay-secret`.
-2. Worker memverifikasi `CUYARA_RELAY_SECRET` terlebih dahulu di edge **sebelum membangunkan Durable Object** (melindungi kuota dari request tidak sah).
-3. Host mengirim frame `{ "type": "register", "hostId", "hostSecret", "hostLabel" }` dan menerima `{ "type": "register_ack", "ok": true }`.
-4. Jika `CUYARA_RELAY_SECRET` atau `hostId` salah (HTTP `401`/`403` atau close code `4003`), host menghentikan loop reconnect otomatis agar kuota dan baterai tidak terbuang sia-sia.
+## Protokol Handshake & Autentikasi Host (v2 Otomatis ECDSA P-256)
+1. **Provisioning Otomatis (`POST /api/relay/provision?hostId=<host_id>`)**:
+   - CUYARA Core Host membuat keypair **ECDSA P-256** per-instalasi yang dienkripsi menggunakan **Android Keystore (`SecretCrypto`)**.
+   - Host menandatangani payload `provision:<hostId>:<timestamp>:<nonce>` lalu mengirimkannya ke Worker `POST /api/relay/provision`.
+   - Durable Object `RelayHostRoom` mengikat `publicKeyJwk` + fingerprint ke `hostId` tersebut (tolak instalasi lain dengan `403 HOST_ALREADY_CLAIMED`) dan menerbitkan token sesi HMAC berumur pendek (`cuy_tok...`, TTL 1 jam).
+2. **Outbound Tunnel (`wss://<worker>/ws/relay-host?hostId=<host_id>`)**:
+   - Host membuka WebSocket keluar membawa header `x-cuyara-host-token` (dan header PoP `x-cuyara-host-ts`, `x-cuyara-host-nonce`, `x-cuyara-host-sig`), lalu mengirim frame `{ "type": "register", "hostId", "sessionToken", "hostLabel" }` dan menerima `{ "type": "register_ack", "ok": true }`.
+3. **Rotasi Kredensial (`POST /api/relay/rotate?hostId=<host_id>`)**:
+   - Rotasi keypair dibuktikan dengan dua tanda tangan (`oldSignature` dari key lama + `newSignature` dari key baru) dan otomatis membatalkan token sesi sebelumnya.
+4. *(Fallback Opsional Legacy)*: `CUYARA_RELAY_SECRET` di Worker bersifat opsional khusus untuk override admin atau kompatibilitas relay staging lama.
 
-## Langkah Deploy Cloudflare Worker Gratis (5 Menit)
+## Langkah Deploy / Sinkronisasi Cloudflare Worker Gratis (5 Menit)
+> **Penting:** Jika Worker Cloudflare masih menjalankan versi lama sebelum endpoint `/api/relay/provision` ditambahkan, host akan menerima HTTP `400` (`Valid hostId required (/remote/:hostId/)`). Deploy ulang script terbaru `docs/remote-relay/cloudflare-worker-relay.mjs` agar provisioning otomatis aktif.
+
 1. Pasang Wrangler CLI (gratis):
    ```bash
    npm install -g wrangler
    wrangler login
    ```
-2. Masuk ke folder `docs/remote-relay` lalu set secret yang sama dengan **Relay Secret** pada panel CUYARA Core:
+2. Masuk ke folder `docs/remote-relay` dan deploy Worker terbaru (`cloudflare-worker-relay.mjs`):
    ```bash
    cd docs/remote-relay
-   wrangler secret put CUYARA_RELAY_SECRET
-   ```
-3. Deploy Worker:
-   ```bash
    wrangler deploy
    ```
-4. Salin URL Worker (contoh `https://cuyara-remote-relay.<akun>.workers.dev`), lalu di **CUYARA Core Host -> System & Logs -> Keamanan & LAN -> Remote Control Internet**:
+   *(Opsional)* Set `CUYARA_RELAY_SECRET` hanya jika membutuhkan secret admin override untuk claim ulang `hostId`:
+   ```bash
+   wrangler secret put CUYARA_RELAY_SECRET
+   ```
+3. Pastikan di **CUYARA Core Host -> Keamanan & LAN -> Remote Control Internet**:
    - Mode Transport: `RELAY_TUNNEL`
    - Centang **Aktifkan Remote Control**
-   - Masukkan URL Relay dan Relay Secret yang sama, lalu klik **Simpan & Terapkan**.
-5. Buat QR/Kode Pairing 8 karakter (`Buat QR`), lalu buka tautan `?rt_pair=...` atau pindai QR dari HP/PC lain.
+   - Klik **Simpan & Terapkan** (tanpa input Relay Secret manual).
+4. Buat QR/Kode Pairing 8 karakter (`Buat QR`), lalu buka tautan proxy Vercel `?rt_pair=...` atau pindai QR dari HP/PC lain.
 
 ## Jaminan Keamanan
 - Relay hanya meneruskan frame terenkripsi TLS (`wss://` / `https://`) dan **tidak pernah** menyimpan kredensial Baileys, PIN Owner, atau Gemini API Key.

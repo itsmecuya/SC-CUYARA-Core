@@ -1094,6 +1094,7 @@ export class WhatsAppBotRuntime {
     this.interactiveUi = new WhatsAppInteractiveUiManager({
       assetConfigManager: this.assetConfigManager,
       rememberSentId,
+      logger: this.logger,
     });
 
     this.automationEngine = new AutomationEngine(this.storageRootDir, this.configManager, this.logger, {
@@ -1328,6 +1329,30 @@ export class WhatsAppBotRuntime {
       rememberSentId,
       onMessageSent: () => {
         patchStats((prev) => ({ ...prev, messagesOut: (prev.messagesOut ?? 0) + 1 }));
+      },
+      qrisResolver: async () => {
+        const staticEnabled = Boolean(
+          this.paymentManager.getPublicSettings().staticQrisEnabled
+        );
+        const staticFile = staticEnabled ? this.paymentManager.getStaticQrisFile() : null;
+        if (staticFile && staticFile.buffer.length > 0) {
+          return {
+            buffer: staticFile.buffer,
+            mimeType: staticFile.mimeType || 'image/jpeg',
+            source: 'OWNER_STATIC_QRIS',
+          };
+        }
+        const media = await this.assetConfigManager
+          .resolveMediaBuffer('CUYARA_QRIS_IMAGE_URL', { timeoutMs: 2500 })
+          .catch(() => null);
+        if (media && media.buffer.length > 0) {
+          return {
+            buffer: media.buffer,
+            mimeType: media.mimeType || 'image/jpeg',
+            source: media.source,
+          };
+        }
+        return null;
       },
     });
 
@@ -7864,7 +7889,7 @@ export class WhatsAppBotRuntime {
 
     // Owner AFK & quick group commands (unified case-insensitive parser for all configured prefixes)
     let effectiveCommandText = trimmed;
-    if (effectiveCommandText && /^\d{1,2}$/.test(effectiveCommandText)) {
+    if (!summary.mediaKind && effectiveCommandText && /^\d{1,2}$/.test(effectiveCommandText)) {
       const resolvedInteractiveCmd = this.interactiveUi.resolveNumberedReply(
         this.botId,
         remoteJid,
@@ -8526,6 +8551,7 @@ export class WhatsAppBotRuntime {
         if (res.output && remoteJid) {
           try {
             let deliveryNote = '';
+            let deliveryConfirmed = false;
             if (
               res.ok &&
               (parsed.name === 'menu' ||
@@ -8550,9 +8576,13 @@ export class WhatsAppBotRuntime {
                 this.botId,
                 remoteJid,
                 cardPayload,
-                { quoted: msg }
+                { quoted: msg, mediaTimeoutMs: 1200 }
               );
-              deliveryNote = ` [${outcome.deliveryMode}]`;
+              deliveryNote =
+                outcome.deliveryMode === 'NATIVE_INTERACTIVE'
+                  ? ' [NATIVE_INTERACTIVE · payload_built=true · relayed=true · wa_render=UNVERIFIED]'
+                  : ` [${outcome.deliveryMode}${outcome.fallbackReason ? ` · reason=${outcome.fallbackReason}` : ''}]`;
+              deliveryConfirmed = Boolean(outcome.confirmedSent);
             } else if (res.ok && (parsed.name === 'donasi' || parsed.name === 'donate')) {
               const staticEnabled = Boolean(
                 this.paymentManager.getPublicSettings().staticQrisEnabled
@@ -8565,7 +8595,7 @@ export class WhatsAppBotRuntime {
                     source: 'OWNER_STATIC_QRIS' as const,
                   }
                 : await this.assetConfigManager
-                    .resolveMediaBuffer('CUYARA_QRIS_IMAGE_URL')
+                    .resolveMediaBuffer('CUYARA_QRIS_IMAGE_URL', { timeoutMs: 2500 })
                     .catch(() => null);
 
               if (qrisMedia && qrisMedia.buffer.length > 0) {
@@ -8583,8 +8613,12 @@ export class WhatsAppBotRuntime {
                         { quoted: msg }
                       )
                   );
-                  this.commandHandler.rememberBotSentId(sent?.key?.id);
-                  deliveryNote = ` [QRIS:${qrisMedia.source}]`;
+                  const sentId = sent?.key?.id ?? null;
+                  deliveryConfirmed = Boolean(sentId || (sent && typeof sent === 'object'));
+                  if (deliveryConfirmed) {
+                    this.commandHandler.rememberBotSentId(sentId);
+                    deliveryNote = ` [QRIS:${qrisMedia.source}]`;
+                  }
                 } catch (imgErr) {
                   const imgReason = sanitizeLogText(
                     imgErr instanceof Error ? imgErr.message : 'QRIS image send error'
@@ -8601,8 +8635,12 @@ export class WhatsAppBotRuntime {
                     },
                     { quoted: msg }
                   );
-                  this.commandHandler.rememberBotSentId(sentFallback?.key?.id);
-                  deliveryNote = ' [TEXT_FALLBACK]';
+                  const fallbackId = sentFallback?.key?.id ?? null;
+                  deliveryConfirmed = Boolean(fallbackId || (sentFallback && typeof sentFallback === 'object'));
+                  if (deliveryConfirmed) {
+                    this.commandHandler.rememberBotSentId(fallbackId);
+                    deliveryNote = ' [TEXT_FALLBACK]';
+                  }
                 }
               } else {
                 const honestMissingText =
@@ -8620,12 +8658,28 @@ export class WhatsAppBotRuntime {
                   { text: honestMissingText },
                   { quoted: msg }
                 );
-                this.commandHandler.rememberBotSentId(sent?.key?.id);
-                deliveryNote = ' [NO_QRIS_ASSET]';
+                const sentId = sent?.key?.id ?? null;
+                deliveryConfirmed = Boolean(sentId || (sent && typeof sent === 'object'));
+                if (deliveryConfirmed) {
+                  this.commandHandler.rememberBotSentId(sentId);
+                  deliveryNote = ' [NO_QRIS_ASSET]';
+                }
               }
             } else {
               const sent = await sock.sendMessage(remoteJid, { text: res.output }, { quoted: msg });
-              this.commandHandler.rememberBotSentId(sent?.key?.id);
+              const sentId = sent?.key?.id ?? null;
+              deliveryConfirmed = Boolean(sentId || (sent && typeof sent === 'object'));
+              if (deliveryConfirmed) {
+                this.commandHandler.rememberBotSentId(sentId);
+              }
+            }
+            if (!deliveryConfirmed) {
+              this.logger.push(
+                'ERROR',
+                'COMMAND',
+                `Pengiriman balasan perintah ${parsed.prefix}${parsed.name} tidak terkonfirmasi oleh socket.`
+              );
+              return;
             }
             this.stats = {
               ...this.stats,
@@ -9165,7 +9219,7 @@ export class WhatsAppBotRuntime {
     const safetyTimer = setTimeout(release, 4000);
     safetyTimer.unref?.();
     try {
-      await Promise.resolve(sock.sendPresenceUpdate(mode, remoteJid)).catch(() => undefined);
+      void Promise.resolve(sock.sendPresenceUpdate(mode, remoteJid)).catch(() => undefined);
       return await fn();
     } finally {
       clearTimeout(safetyTimer);

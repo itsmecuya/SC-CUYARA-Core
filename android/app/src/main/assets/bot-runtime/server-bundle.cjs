@@ -18793,7 +18793,7 @@ var require_finalhandler = __commonJS({
       return typeof res.headersSent !== "boolean" ? Boolean(res._header) : res.headersSent;
     }
     function send(req, res, status, headers, message) {
-      function write2() {
+      function write() {
         var body = createHtmlDocument(message);
         res.statusCode = status;
         if (req.httpVersionMajor < 2) {
@@ -18814,11 +18814,11 @@ var require_finalhandler = __commonJS({
         res.end(body, "utf8");
       }
       if (isFinished(req)) {
-        write2();
+        write();
         return;
       }
       unpipe(req);
-      onFinished(req, write2);
+      onFinished(req, write);
       req.resume();
     }
     function setHeaders(res, headers) {
@@ -35589,6 +35589,17 @@ function throwIfAborted(signal) {
     throw new AbortError();
   }
 }
+function followAbort(signal, aborted, abort) {
+  const onAbort = () => {
+    void abort().catch(() => {
+    });
+  };
+  if (signal?.aborted && !aborted) {
+    onAbort();
+  }
+  signal?.addEventListener("abort", onAbort, { once: true });
+  return () => signal?.removeEventListener("abort", onAbort);
+}
 var init_AbortSignal = __esm({
   "node_modules/strtok3/lib/AbortSignal.js"() {
     init_Errors();
@@ -35662,9 +35673,6 @@ var init_AbstractStreamReader = __esm({
         let bytesRead = 0;
         while (this.peekQueue.length > 0 && remaining > 0) {
           const peekData = this.peekQueue.pop();
-          if (!peekData) {
-            throw new Error("peekData should be defined");
-          }
           const lenCopy = Math.min(peekData.length, remaining);
           buffer.set(peekData.subarray(0, lenCopy), bytesRead);
           bytesRead += lenCopy;
@@ -35708,23 +35716,6 @@ var init_AbstractStreamReader = __esm({
   }
 });
 
-// node_modules/strtok3/lib/stream/Deferred.js
-var Deferred;
-var init_Deferred = __esm({
-  "node_modules/strtok3/lib/stream/Deferred.js"() {
-    Deferred = class {
-      constructor() {
-        this.resolve = () => null;
-        this.reject = () => null;
-        this.promise = new Promise((resolve, reject) => {
-          this.reject = reject;
-          this.resolve = resolve;
-        });
-      }
-    };
-  }
-});
-
 // node_modules/strtok3/lib/stream/StreamReader.js
 function handlePostEndError() {
   this.removeListener("close", removePostEndErrorHandler);
@@ -35736,7 +35727,6 @@ var StreamReader;
 var init_StreamReader = __esm({
   "node_modules/strtok3/lib/stream/StreamReader.js"() {
     init_AbstractStreamReader();
-    init_Deferred();
     init_Errors();
     StreamReader = class extends AbstractStreamReader {
       constructor(s2, options) {
@@ -35750,7 +35740,7 @@ var init_StreamReader = __esm({
           this.s.once("close", removePostEndErrorHandler);
           for (const request of this.pendingRequests) {
             this.removeRequest(request);
-            request.deferred.resolve(0);
+            request.resolve(0);
           }
         };
         this.onError = (err2) => this.reject(err2);
@@ -35770,27 +35760,19 @@ var init_StreamReader = __esm({
       /**
        * Read chunk from stream
        * @param buffer Target Uint8Array (or Buffer) to store data read from stream in
-       * @param mayBeLess - If true, may fill the buffer partially
        * @returns Number of bytes read
        */
-      async readFromStream(buffer, mayBeLess) {
-        if (buffer.length === 0) {
-          return 0;
-        }
+      async readFromStream(buffer) {
         const readBuffer = this.s.read(buffer.length);
         if (readBuffer) {
           buffer.set(readBuffer);
           return readBuffer.length;
         }
-        const request = {
-          buffer,
-          mayBeLess,
-          deferred: new Deferred(),
-          onReadable: () => this.readDeferred(request)
-        };
-        this.pendingRequests.add(request);
-        this.s.once("readable", request.onReadable);
-        return request.deferred.promise;
+        return new Promise((resolve, reject) => {
+          const request = { buffer, resolve, reject, onReadable: () => this.readDeferred(request) };
+          this.pendingRequests.add(request);
+          this.s.once("readable", request.onReadable);
+        });
       }
       /**
        * Process deferred read request
@@ -35808,7 +35790,7 @@ var init_StreamReader = __esm({
           if (readBuffer) {
             request.buffer.set(readBuffer);
             this.removeRequest(request);
-            request.deferred.resolve(readBuffer.length);
+            request.resolve(readBuffer.length);
           } else {
             this.s.once("readable", request.onReadable);
           }
@@ -35831,7 +35813,7 @@ var init_StreamReader = __esm({
         this.peekQueue = [];
         for (const request of this.pendingRequests) {
           this.removeRequest(request);
-          request.deferred.reject(err2);
+          request.reject(err2);
         }
       }
       async abort() {
@@ -35875,15 +35857,10 @@ var init_WebStreamByobReader = __esm({
        * @protected Bytes read
        */
       async readFromStream(buffer, mayBeLess) {
-        if (buffer.length === 0) {
-          return 0;
-        }
         const result = await this.reader.read(new Uint8Array(buffer.length), {
           min: mayBeLess ? void 0 : buffer.length
         });
-        if (result.done) {
-          this.endOfStream = result.done;
-        }
+        this.endOfStream || (this.endOfStream = result.done);
         if (result.value) {
           buffer.set(result.value);
           return result.value.length;
@@ -35899,7 +35876,6 @@ var WebStreamDefaultReader;
 var init_WebStreamDefaultReader = __esm({
   "node_modules/strtok3/lib/stream/WebStreamDefaultReader.js"() {
     init_AbstractStreamReader();
-    init_Errors();
     WebStreamDefaultReader = class extends AbstractStreamReader {
       constructor(reader, options) {
         super(options);
@@ -35912,23 +35888,15 @@ var init_WebStreamDefaultReader = __esm({
       writeChunk(target, chunk2) {
         const written = Math.min(chunk2.length, target.length);
         target.set(chunk2.subarray(0, written));
-        if (written < chunk2.length) {
-          this.buffer = chunk2.subarray(written);
-        } else {
-          this.buffer = null;
-        }
+        this.buffer = written < chunk2.length ? chunk2.subarray(written) : null;
         return written;
       }
       /**
        * Read from stream
        * @param buffer - Target Uint8Array (or Buffer) to store data read from stream in
-       * @param mayBeLess - If true, may fill the buffer partially
        * @protected Bytes read
        */
-      async readFromStream(buffer, mayBeLess) {
-        if (buffer.length === 0) {
-          return 0;
-        }
+      async readFromStream(buffer) {
         let totalBytesRead = 0;
         if (this.buffer) {
           totalBytesRead += this.writeChunk(buffer, this.buffer);
@@ -35942,9 +35910,6 @@ var init_WebStreamDefaultReader = __esm({
           if (result.value) {
             totalBytesRead += this.writeChunk(buffer.subarray(totalBytesRead), result.value);
           }
-        }
-        if (!mayBeLess && totalBytesRead === 0 && this.endOfStream) {
-          throw new EndOfStreamError();
         }
         return totalBytesRead;
       }
@@ -35996,13 +35961,43 @@ var init_stream = __esm({
   }
 });
 
+// node_modules/strtok3/lib/validate.js
+function validateLength(value, name) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${name} must be a non-negative safe integer`);
+  }
+}
+function validateForward(position, currentPosition) {
+  if (position < currentPosition) {
+    throw new Error("`options.position` must be equal or greater than `tokenizer.position`");
+  }
+}
+function checkBytesRead(bytesRead, options) {
+  if (!options.mayBeLess && bytesRead < options.length) {
+    throw new EndOfStreamError();
+  }
+  return bytesRead;
+}
+var init_validate = __esm({
+  "node_modules/strtok3/lib/validate.js"() {
+    init_Errors();
+  }
+});
+
 // node_modules/strtok3/lib/AbstractTokenizer.js
+function decodeToken(token, uint8Array, bytesRead) {
+  if (bytesRead < token.len) {
+    throw new EndOfStreamError();
+  }
+  return token.get(uint8Array, 0);
+}
 var AbstractTokenizer;
 var init_AbstractTokenizer = __esm({
   "node_modules/strtok3/lib/AbstractTokenizer.js"() {
     init_AbortSignal();
     init_BufferSizeError();
     init_stream();
+    init_validate();
     AbstractTokenizer = class {
       /**
        * Constructor
@@ -36016,16 +36011,13 @@ var init_AbstractTokenizer = __esm({
         throwIfAborted(options?.abortSignal);
         this.onClose = options?.onClose;
         if (options?.abortSignal) {
-          this.addAbortListener(options.abortSignal, () => {
+          this.abortSignal = options.abortSignal;
+          this.abortListener = () => {
             void this.abort().catch(() => {
             });
-          });
+          };
+          this.abortSignal.addEventListener("abort", this.abortListener, { once: true });
         }
-      }
-      addAbortListener(signal, listener) {
-        this.abortSignal = signal;
-        this.abortListener = listener;
-        signal.addEventListener("abort", listener, { once: true });
       }
       removeAbortListener() {
         if (this.abortListener) {
@@ -36043,11 +36035,7 @@ var init_AbstractTokenizer = __esm({
       async readToken(token, position = this.position) {
         this.validateTokenRead(token.len, position);
         const uint8Array = new Uint8Array(token.len);
-        const len = await this.readBuffer(uint8Array, { position });
-        if (len < token.len) {
-          throw new EndOfStreamError();
-        }
-        return token.get(uint8Array, 0);
+        return decodeToken(token, uint8Array, await this.readBuffer(uint8Array, { position }));
       }
       /**
        * Peek a token from the tokenizer-stream.
@@ -36059,11 +36047,7 @@ var init_AbstractTokenizer = __esm({
         const peekPosition = position ?? this.position;
         this.validateTokenRead(token.len, peekPosition, true);
         const uint8Array = new Uint8Array(token.len);
-        const len = await this.peekBuffer(uint8Array, { position: peekPosition });
-        if (len < token.len) {
-          throw new EndOfStreamError();
-        }
-        return token.get(uint8Array, 0);
+        return decodeToken(token, uint8Array, await this.peekBuffer(uint8Array, { position: peekPosition }));
       }
       /**
        * Read a numeric token from the stream
@@ -36071,11 +36055,7 @@ var init_AbstractTokenizer = __esm({
        * @returns Promise with number
        */
       async readNumber(token) {
-        const len = await this.readBuffer(this.numBuffer, { length: token.len });
-        if (len < token.len) {
-          throw new EndOfStreamError();
-        }
-        return token.get(this.numBuffer, 0);
+        return decodeToken(token, this.numBuffer, await this.readBuffer(this.numBuffer, { length: token.len }));
       }
       /**
        * Read a numeric token from the stream
@@ -36083,11 +36063,7 @@ var init_AbstractTokenizer = __esm({
        * @returns Promise with number
        */
       async peekNumber(token) {
-        const len = await this.peekBuffer(this.numBuffer, { length: token.len });
-        if (len < token.len) {
-          throw new EndOfStreamError();
-        }
-        return token.get(this.numBuffer, 0);
+        return decodeToken(token, this.numBuffer, await this.peekBuffer(this.numBuffer, { length: token.len }));
       }
       /**
        * Ignore number of bytes, advances the pointer in under tokenizer-stream.
@@ -36129,9 +36105,7 @@ var init_AbstractTokenizer = __esm({
        * @throws RangeError if the value is negative or not a safe integer
        */
       validateLength(value, name) {
-        if (!Number.isSafeInteger(value) || value < 0) {
-          throw new RangeError(`${name} must be a non-negative safe integer`);
-        }
+        validateLength(value, name);
       }
       /**
        * Validate a requested buffer size against the configured allocation limit.
@@ -36159,11 +36133,11 @@ var init_AbstractTokenizer = __esm({
         this.validateBufferSize(length);
         this.validateLength(position, "position");
         this.validateLength(position + length, "end position");
-        if (!this.supportsRandomAccess() && position < this.position) {
-          throw new Error("`options.position` must be equal or greater than `tokenizer.position`");
-        }
-        if (peek && !this.supportsRandomAccess()) {
-          this.validateBufferSize(length + position - this.position);
+        if (!this.supportsRandomAccess()) {
+          validateForward(position, this.position);
+          if (peek) {
+            this.validateBufferSize(length + position - this.position);
+          }
         }
         if (this.fileInfo.size !== void 0 && length > this.fileInfo.size - position) {
           throw new EndOfStreamError();
@@ -36186,8 +36160,8 @@ var init_AbstractTokenizer = __esm({
         if (length > uint8Array.length) {
           throw new RangeError("length must not exceed the target buffer length");
         }
-        if (!this.supportsRandomAccess() && position < this.position) {
-          throw new Error("`options.position` must be equal or greater than `tokenizer.position`");
+        if (!this.supportsRandomAccess()) {
+          validateForward(position, this.position);
         }
         return { length, position, mayBeLess: options?.mayBeLess ?? false };
       }
@@ -36296,7 +36270,7 @@ var BlobTokenizer;
 var init_BlobTokenizer = __esm({
   "node_modules/strtok3/lib/BlobTokenizer.js"() {
     init_AbortableRandomAccessTokenizer();
-    init_stream();
+    init_validate();
     BlobTokenizer = class extends AbortableRandomAccessTokenizer {
       /**
        * Construct BlobTokenizer
@@ -36306,13 +36280,10 @@ var init_BlobTokenizer = __esm({
       constructor(blob, options) {
         super(options);
         this.blob = blob;
-        this.fileInfo = { ...options?.fileInfo ?? {}, ...{ size: blob.size, mimeType: blob.type } };
+        this.fileInfo = { ...options?.fileInfo, size: blob.size, mimeType: blob.type };
       }
       async readAt(target, options) {
-        const bytes2read = Math.max(0, Math.min(this.blob.size - options.position, options.length));
-        if (!options.mayBeLess && bytes2read < options.length) {
-          throw new EndOfStreamError();
-        }
+        const bytes2read = checkBytesRead(Math.max(0, Math.min(this.blob.size - options.position, options.length)), options);
         for (let offset = 0; offset < bytes2read; ) {
           this.assertNotAborted();
           const chunkLength = Math.min(this.maxBufferSize, bytes2read - offset);
@@ -36332,7 +36303,7 @@ var BufferTokenizer;
 var init_BufferTokenizer = __esm({
   "node_modules/strtok3/lib/BufferTokenizer.js"() {
     init_AbortableRandomAccessTokenizer();
-    init_stream();
+    init_validate();
     BufferTokenizer = class extends AbortableRandomAccessTokenizer {
       /**
        * Construct BufferTokenizer
@@ -36342,13 +36313,10 @@ var init_BufferTokenizer = __esm({
       constructor(uint8Array, options) {
         super(options);
         this.uint8Array = uint8Array;
-        this.fileInfo = { ...options?.fileInfo ?? {}, ...{ size: uint8Array.length } };
+        this.fileInfo = { ...options?.fileInfo, size: uint8Array.length };
       }
       async readAt(target, options) {
-        const bytes2read = Math.max(0, Math.min(this.uint8Array.length - options.position, options.length));
-        if (!options.mayBeLess && bytes2read < options.length) {
-          throw new EndOfStreamError();
-        }
+        const bytes2read = checkBytesRead(Math.max(0, Math.min(this.uint8Array.length - options.position, options.length)), options);
         target.set(this.uint8Array.subarray(options.position, options.position + bytes2read));
         return bytes2read;
       }
@@ -36362,6 +36330,7 @@ var init_ReadStreamTokenizer = __esm({
   "node_modules/strtok3/lib/ReadStreamTokenizer.js"() {
     init_AbstractTokenizer();
     init_stream();
+    init_validate();
     ignoreChunkSize = 256e3;
     ReadStreamTokenizer = class extends AbstractTokenizer {
       /**
@@ -36385,13 +36354,6 @@ var init_ReadStreamTokenizer = __esm({
         const skipBytes = normOptions.position - this.position;
         if (skipBytes > 0) {
           await this.ignore(skipBytes);
-          return this.readBuffer(uint8Array, options);
-        }
-        if (skipBytes < 0) {
-          throw new Error("`options.position` must be equal or greater than `tokenizer.position`");
-        }
-        if (normOptions.length === 0) {
-          return 0;
         }
         let bytesRead = 0;
         while (bytesRead < normOptions.length) {
@@ -36403,10 +36365,7 @@ var init_ReadStreamTokenizer = __esm({
             break;
           }
         }
-        if (!normOptions.mayBeLess && bytesRead < normOptions.length) {
-          throw new EndOfStreamError();
-        }
-        return bytesRead;
+        return checkBytesRead(bytesRead, normOptions);
       }
       /**
        * Peek (read ahead) buffer from tokenizer
@@ -36420,43 +36379,28 @@ var init_ReadStreamTokenizer = __esm({
           return 0;
         }
         if (this.fileInfo.size !== void 0 && normOptions.position >= this.fileInfo.size) {
-          if (normOptions.mayBeLess) {
+          return checkBytesRead(0, normOptions);
+        }
+        const skipBytes = normOptions.position - this.position;
+        const lookaheadSize = normOptions.length + skipBytes;
+        this.validateBufferSize(lookaheadSize);
+        if (skipBytes > 0) {
+          const skipBuffer = new Uint8Array(lookaheadSize);
+          const bytesPeeked = await this.peekBuffer(skipBuffer, { mayBeLess: normOptions.mayBeLess });
+          uint8Array.set(skipBuffer.subarray(skipBytes, bytesPeeked));
+          return Math.max(0, bytesPeeked - skipBytes);
+        }
+        try {
+          const peekBuffer = new Uint8Array(normOptions.length);
+          const bytesRead = await this.streamReader.peek(peekBuffer, true);
+          uint8Array.set(peekBuffer.subarray(0, bytesRead));
+          return checkBytesRead(bytesRead, normOptions);
+        } catch (err2) {
+          if (normOptions.mayBeLess && err2 instanceof EndOfStreamError) {
             return 0;
           }
-          throw new EndOfStreamError();
+          throw err2;
         }
-        const lookaheadSize = normOptions.length + normOptions.position - this.position;
-        this.validateBufferSize(lookaheadSize);
-        let bytesRead = 0;
-        if (normOptions.position) {
-          const skipBytes = normOptions.position - this.position;
-          if (skipBytes > 0) {
-            const skipBuffer = new Uint8Array(normOptions.length + skipBytes);
-            bytesRead = await this.peekBuffer(skipBuffer, { mayBeLess: normOptions.mayBeLess });
-            const bytesPeeked = Math.max(0, bytesRead - skipBytes);
-            uint8Array.set(skipBuffer.subarray(skipBytes, skipBytes + bytesPeeked));
-            return bytesPeeked;
-          }
-          if (skipBytes < 0) {
-            throw new Error("Cannot peek from a negative offset in a stream");
-          }
-        }
-        if (normOptions.length > 0) {
-          try {
-            const peekBuffer = new Uint8Array(normOptions.length);
-            bytesRead = await this.streamReader.peek(peekBuffer, true);
-            uint8Array.set(peekBuffer.subarray(0, bytesRead));
-          } catch (err2) {
-            if (options?.mayBeLess && err2 instanceof EndOfStreamError) {
-              return 0;
-            }
-            throw err2;
-          }
-          if (!normOptions.mayBeLess && bytesRead < normOptions.length) {
-            throw new EndOfStreamError();
-          }
-        }
-        return bytesRead;
       }
       /**
        * @param length Number of bytes to ignore. Must be ≥ 0.
@@ -36475,11 +36419,7 @@ var init_ReadStreamTokenizer = __esm({
         let totBytesRead = 0;
         while (totBytesRead < length) {
           const remaining = length - totBytesRead;
-          const bytesRead = await this.readBuffer(buf, { length: Math.min(bufSize, remaining) });
-          if (bytesRead < 0) {
-            return bytesRead;
-          }
-          totBytesRead += bytesRead;
+          totBytesRead += await this.readBuffer(buf, { length: Math.min(bufSize, remaining) });
         }
         return totBytesRead;
       }
@@ -36509,8 +36449,9 @@ var defaultWindowSize;
 var init_ReadAheadTokenizer = __esm({
   "node_modules/strtok3/lib/ReadAheadTokenizer.js"() {
     init_AbortableRandomAccessTokenizer();
+    init_AbortSignal();
     init_isRandomAccessTokenizer();
-    init_stream();
+    init_validate();
     defaultWindowSize = 16 * 1024;
   }
 });
@@ -36527,6 +36468,7 @@ var init_TokenizerView = __esm({
     init_isRandomAccessTokenizer();
     init_stream();
     init_TokenizerBoundaryError();
+    init_validate();
   }
 });
 
@@ -36600,7 +36542,7 @@ var init_FileTokenizer = __esm({
     init_AbortSignal();
     init_BufferSizeError();
     init_NotRegularFileError();
-    init_stream();
+    init_validate();
     FileTokenizer = class _FileTokenizer extends AbortableRandomAccessTokenizer {
       /**
        * Create tokenizer from provided file path
@@ -36669,33 +36611,16 @@ var init_FileTokenizer = __esm({
             break;
           }
         }
-        if (!options.mayBeLess && bytesRead < options.length) {
-          throw new EndOfStreamError();
-        }
-        return bytesRead;
+        return checkBytesRead(bytesRead, options);
       }
       async closeOnce() {
-        await this.settlePendingReads();
+        if (this.pendingReads.size > 0) {
+          const unfollow = followAbort(this.signal, this.aborted, () => this.abort());
+          await Promise.allSettled(this.pendingReads);
+          unfollow();
+        }
         await this.fileHandle.close();
         await super.closeOnce();
-      }
-      /** Wait for the physical reads in progress, which the abort signal can still reject. */
-      async settlePendingReads() {
-        if (this.pendingReads.size === 0) {
-          return;
-        }
-        const onAbort = () => {
-          void this.abort();
-        };
-        if (this.signal?.aborted) {
-          onAbort();
-        }
-        this.signal?.addEventListener("abort", onAbort, { once: true });
-        try {
-          await Promise.allSettled(this.pendingReads);
-        } finally {
-          this.signal?.removeEventListener("abort", onAbort);
-        }
       }
     };
   }
@@ -37205,13 +37130,138 @@ __export(lib_exports, {
   Uint8ArrayType: () => Uint8ArrayType
 });
 function dv(array) {
-  return new DataView(array.buffer, array.byteOffset);
+  return new DataView(array.buffer, array.byteOffset, array.byteLength);
 }
-var ieee754, UINT8, UINT16_LE, UINT16_BE, UINT24_LE, UINT24_BE, UINT32_LE, UINT32_BE, INT8, INT16_BE, INT16_LE, INT24_LE, INT24_BE, INT32_BE, INT32_LE, UINT64_LE, INT64_LE, UINT64_BE, INT64_BE, Float16_BE, Float16_LE, Float32_BE, Float32_LE, Float64_BE, Float64_LE, Float80_BE, Float80_LE, IgnoreType, Uint8ArrayType, StringType, AnsiStringType;
+function roundToEven(x3) {
+  const fl2 = Math.floor(x3);
+  const frac = x3 - fl2;
+  if (frac > 0.5) {
+    return fl2 + 1;
+  }
+  if (frac < 0.5) {
+    return fl2;
+  }
+  return fl2 % 2 === 0 ? fl2 : fl2 + 1;
+}
+function shiftRightRoundToEven(value, shift) {
+  if (shift > 64) {
+    return BigInt(0);
+  }
+  const shiftBig = BigInt(shift);
+  const quotient = value >> shiftBig;
+  const remainder = value & (BigInt(1) << shiftBig) - BigInt(1);
+  const halfway = BigInt(1) << shiftBig - BigInt(1);
+  if (remainder > halfway || remainder === halfway && (quotient & BigInt(1)) === BigInt(1)) {
+    return quotient + BigInt(1);
+  }
+  return quotient;
+}
+function decomposeFloat64(value) {
+  f64View.setFloat64(0, value);
+  const high = f64View.getUint32(0);
+  const low = f64View.getUint32(4);
+  const expBits = high >>> 20 & 2047;
+  const fraction = (high & 1048575) * 2 ** 32 + low;
+  if (expBits !== 0) {
+    return { significand: 2 ** 52 + fraction, exponent: expBits - 1075 };
+  }
+  let significand = fraction;
+  let exponent = -1074;
+  while (significand < 2 ** 52) {
+    significand *= 2;
+    exponent--;
+  }
+  return { significand, exponent };
+}
+function readBigInt80(array, offset, isLE) {
+  const view = dv(array);
+  return isLE ? view.getBigUint64(offset, true) | BigInt(view.getUint16(offset + 8, true)) << BigInt(64) : BigInt(view.getUint16(offset)) << BigInt(64) | view.getBigUint64(offset + 2);
+}
+function writeBigInt80(array, offset, bits2, isLE) {
+  const view = dv(array);
+  const low = bits2 & (BigInt(1) << BigInt(64)) - BigInt(1);
+  const high = Number(bits2 >> BigInt(64));
+  if (isLE) {
+    view.setBigUint64(offset, low, true);
+    view.setUint16(offset + 8, high, true);
+  } else {
+    view.setUint16(offset, high);
+    view.setBigUint64(offset + 2, low);
+  }
+}
+function readFloat80(array, offset, isLE) {
+  const bits2 = readBigInt80(array, offset, isLE);
+  const negative = (bits2 >> BigInt(79) & BigInt(1)) === BigInt(1);
+  const exponent = Number(bits2 >> BigInt(64) & BigInt(32767));
+  const significand = bits2 & (BigInt(1) << BigInt(64)) - BigInt(1);
+  if (exponent === 32767) {
+    if (significand === BigInt(1) << BigInt(63)) {
+      return negative ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+    }
+    return Number.NaN;
+  }
+  const unbiasedExponent = exponent === 0 ? -16382 : exponent - 16383;
+  let magnitude;
+  if (unbiasedExponent < -1022) {
+    const shift = -unbiasedExponent - 1011;
+    magnitude = Number(shiftRightRoundToEven(significand, shift)) * Number.MIN_VALUE;
+  } else {
+    magnitude = Number(significand) / 2 ** 63 * 2 ** unbiasedExponent;
+  }
+  return negative ? -magnitude : magnitude;
+}
+function writeFloat80(array, offset, value, isLE) {
+  const negative = value < 0 || Object.is(value, -0);
+  const signBit = (negative ? BigInt(1) : BigInt(0)) << BigInt(79);
+  let bits2;
+  if (Number.isNaN(value)) {
+    bits2 = signBit | BigInt(32767) << BigInt(64) | BigInt(1) << BigInt(63) | BigInt(1) << BigInt(62);
+  } else if (!Number.isFinite(value)) {
+    bits2 = signBit | BigInt(32767) << BigInt(64) | BigInt(1) << BigInt(63);
+  } else if (value === 0) {
+    bits2 = signBit;
+  } else {
+    const { significand, exponent } = decomposeFloat64(Math.abs(value));
+    bits2 = signBit | BigInt(exponent + 16435) << BigInt(64) | BigInt(significand) << BigInt(11);
+  }
+  writeBigInt80(array, offset, bits2, isLE);
+  return offset + 10;
+}
+function writeFloat16(array, offset, value, isLE) {
+  const negative = value < 0 || Object.is(value, -0);
+  const sign = negative ? 32768 : 0;
+  const absValue = Math.abs(value);
+  let bits2;
+  if (Number.isNaN(value)) {
+    bits2 = sign | 32256;
+  } else if (!Number.isFinite(value)) {
+    bits2 = sign | 31744;
+  } else if (absValue === 0) {
+    bits2 = sign;
+  } else {
+    const { significand, exponent } = decomposeFloat64(absValue);
+    const exp = exponent + 52;
+    if (exp < -14) {
+      bits2 = sign | roundToEven(absValue * 2 ** 24);
+    } else {
+      let e2 = exp + 15;
+      let m2 = roundToEven(significand / 2 ** 42);
+      if (m2 === 2048) {
+        m2 = 1024;
+        e2++;
+      }
+      bits2 = e2 >= 31 ? sign | 31744 : sign | e2 << 10 | m2 - 1024;
+    }
+  }
+  dv(array).setUint16(offset, bits2, isLE);
+  return offset + 2;
+}
+var ieee754, f64View, UINT8, UINT16_LE, UINT16_BE, UINT24_LE, UINT24_BE, UINT32_LE, UINT32_BE, INT8, INT16_BE, INT16_LE, INT24_LE, INT24_BE, INT32_BE, INT32_LE, UINT64_LE, INT64_LE, UINT64_BE, INT64_BE, Float16_BE, Float16_LE, Float32_BE, Float32_LE, Float64_BE, Float64_LE, Float80_BE, Float80_LE, IgnoreType, Uint8ArrayType, StringType, AnsiStringType;
 var init_lib3 = __esm({
   "node_modules/token-types/dist/lib/index.js"() {
     init_lib2();
     ieee754 = __toESM(require_ieee754(), 1);
+    f64View = new DataView(new ArrayBuffer(8));
     UINT8 = {
       len: 1,
       get(array, offset) {
@@ -37410,8 +37460,7 @@ var init_lib3 = __esm({
         return ieee754.read(dataView, offset, false, 10, this.len);
       },
       put(dataView, offset, value) {
-        ieee754.write(dataView, value, offset, false, 10, this.len);
-        return offset + this.len;
+        return writeFloat16(dataView, offset, value, false);
       }
     };
     Float16_LE = {
@@ -37420,8 +37469,7 @@ var init_lib3 = __esm({
         return ieee754.read(array, offset, true, 10, this.len);
       },
       put(array, offset, value) {
-        ieee754.write(array, value, offset, true, 10, this.len);
-        return offset + this.len;
+        return writeFloat16(array, offset, value, true);
       }
     };
     Float32_BE = {
@@ -37467,21 +37515,19 @@ var init_lib3 = __esm({
     Float80_BE = {
       len: 10,
       get(array, offset) {
-        return ieee754.read(array, offset, false, 63, this.len);
+        return readFloat80(array, offset, false);
       },
       put(array, offset, value) {
-        ieee754.write(array, value, offset, false, 63, this.len);
-        return offset + this.len;
+        return writeFloat80(array, offset, value, false);
       }
     };
     Float80_LE = {
       len: 10,
       get(array, offset) {
-        return ieee754.read(array, offset, true, 63, this.len);
+        return readFloat80(array, offset, true);
       },
       put(array, offset, value) {
-        ieee754.write(array, value, offset, true, 63, this.len);
-        return offset + this.len;
+        return writeFloat80(array, offset, value, true);
       }
     };
     IgnoreType = class {
@@ -52366,7 +52412,7 @@ var require_sonic_boom = __commonJS({
         fsWrite = () => fs52.write(this.fd, this._writingBuf, this.release);
       } else if (contentMode === void 0 || contentMode === kContentModeUtf8) {
         this._writingBuf = "";
-        this.write = write2;
+        this.write = write;
         this.flush = flush;
         this.flushSync = flushSync;
         this._actualWrite = actualWrite;
@@ -52499,7 +52545,7 @@ var require_sonic_boom = __commonJS({
       }
       return Buffer.concat(bufs, len);
     }
-    function write2(data) {
+    function write(data) {
       if (this.destroyed) {
         throw new Error("SonicBoom destroyed");
       }
@@ -53160,7 +53206,7 @@ var require_thread_stream = __commonJS({
         let toWriteBytes = Buffer.byteLength(toWrite);
         if (toWriteBytes <= leftover) {
           stream[kImpl].buf = stream[kImpl].buf.slice(leftover);
-          write2(stream, toWrite, nextFlush.bind(null, stream));
+          write(stream, toWrite, nextFlush.bind(null, stream));
         } else {
           stream.flush(() => {
             if (stream.destroyed) {
@@ -53177,7 +53223,7 @@ var require_thread_stream = __commonJS({
               toWriteBytes = Buffer.byteLength(toWrite);
             }
             stream[kImpl].buf = stream[kImpl].buf.slice(leftover);
-            write2(stream, toWrite, nextFlush.bind(null, stream));
+            write(stream, toWrite, nextFlush.bind(null, stream));
           });
         }
       } else if (leftover === 0) {
@@ -53399,7 +53445,7 @@ var require_thread_stream = __commonJS({
         });
       }
     }
-    function write2(stream, data, cb) {
+    function write(stream, data, cb) {
       const current = Atomics.load(stream[kImpl].state, WRITE_INDEX);
       const length = Buffer.byteLength(data);
       stream[kImpl].data.write(data, current);
@@ -53468,7 +53514,7 @@ var require_thread_stream = __commonJS({
         let toWriteBytes = Buffer.byteLength(toWrite);
         if (toWriteBytes <= leftover) {
           stream[kImpl].buf = stream[kImpl].buf.slice(leftover);
-          write2(stream, toWrite, cb);
+          write(stream, toWrite, cb);
         } else {
           flushSync(stream);
           updateState(stream, () => {
@@ -53482,7 +53528,7 @@ var require_thread_stream = __commonJS({
             toWriteBytes = Buffer.byteLength(toWrite);
           }
           stream[kImpl].buf = stream[kImpl].buf.slice(leftover);
-          write2(stream, toWrite, cb);
+          write(stream, toWrite, cb);
         }
       }
     }
@@ -54283,7 +54329,7 @@ var require_proto = __commonJS({
         return "Pino";
       },
       [lsCacheSym]: initialLsCache,
-      [writeSym]: write2,
+      [writeSym]: write,
       [asJsonSym]: asJson,
       [getLevelSym]: getLevel,
       [setLevelSym]: setLevel
@@ -54386,7 +54432,7 @@ var require_proto = __commonJS({
     function defaultMixinMergeStrategy(mergeObject, mixinObject) {
       return Object.assign(mixinObject, mergeObject);
     }
-    function write2(_obj, msg, num) {
+    function write(_obj, msg, num) {
       const t2 = this[timeSym]();
       const mixin = this[mixinSym];
       const errorKey = this[errorKeySym];
@@ -55047,7 +55093,7 @@ var require_multistream = __commonJS({
         });
       }
       const res = {
-        write: write2,
+        write,
         add: add2,
         remove,
         emit,
@@ -55067,7 +55113,7 @@ var require_multistream = __commonJS({
       }
       streamsArray = null;
       return res;
-      function write2(data) {
+      function write(data) {
         let dest;
         const level = this.lastLevel;
         const { streams } = this;
@@ -55169,7 +55215,7 @@ var require_multistream = __commonJS({
           };
         }
         return {
-          write: write2,
+          write,
           add: add2,
           remove,
           minLevel: level,
@@ -55878,7 +55924,7 @@ var require_thread_stream2 = __commonJS({
             }
             return;
           }
-          write2(stream, leftover, noop2);
+          write(stream, leftover, noop2);
           continue;
         }
         if (leftover === 0) {
@@ -56221,7 +56267,7 @@ var require_thread_stream2 = __commonJS({
         });
       }
     }
-    function write2(stream, maxBytes, cb) {
+    function write(stream, maxBytes, cb) {
       const current = Atomics.load(stream[kImpl].state, WRITE_INDEX);
       let offset = current;
       let remaining = maxBytes;
@@ -56309,7 +56355,7 @@ var require_thread_stream2 = __commonJS({
         } else if (leftover < 0) {
           throw new Error("overwritten");
         }
-        write2(stream, leftover, cb);
+        write(stream, leftover, cb);
       }
     }
     function flushSync(stream) {
@@ -57201,7 +57247,7 @@ var require_proto2 = __commonJS({
         return "Pino";
       },
       [lsCacheSym]: initialLsCache,
-      [writeSym]: write2,
+      [writeSym]: write,
       [asJsonSym]: asJson,
       [getLevelSym]: getLevel,
       [setLevelSym]: setLevel
@@ -57304,7 +57350,7 @@ var require_proto2 = __commonJS({
     function defaultMixinMergeStrategy(mergeObject, mixinObject) {
       return Object.assign(mixinObject, mergeObject);
     }
-    function write2(_obj, msg, num) {
+    function write(_obj, msg, num) {
       const t2 = this[timeSym]();
       const mixin = this[mixinSym];
       const errorKey = this[errorKeySym];
@@ -57369,7 +57415,7 @@ var require_multistream2 = __commonJS({
         });
       }
       const res = {
-        write: write2,
+        write,
         add: add2,
         remove,
         emit,
@@ -57389,7 +57435,7 @@ var require_multistream2 = __commonJS({
       }
       streamsArray = null;
       return res;
-      function write2(data) {
+      function write(data) {
         let dest;
         const level = typeof this.lastLevel === "string" ? (this.streamLevels || streamLevels)[this.lastLevel] : this.lastLevel;
         const { streams } = this;
@@ -57491,7 +57537,7 @@ var require_multistream2 = __commonJS({
           };
         }
         return {
-          write: write2,
+          write,
           add: add2,
           remove,
           emit,
@@ -61409,12 +61455,12 @@ var require_ponyfill_es2018 = __commonJS({
         const close = original === null || original === void 0 ? void 0 : original.close;
         const start = original === null || original === void 0 ? void 0 : original.start;
         const type = original === null || original === void 0 ? void 0 : original.type;
-        const write2 = original === null || original === void 0 ? void 0 : original.write;
+        const write = original === null || original === void 0 ? void 0 : original.write;
         return {
           abort: abort === void 0 ? void 0 : convertUnderlyingSinkAbortCallback(abort, original, `${context} has member 'abort' that`),
           close: close === void 0 ? void 0 : convertUnderlyingSinkCloseCallback(close, original, `${context} has member 'close' that`),
           start: start === void 0 ? void 0 : convertUnderlyingSinkStartCallback(start, original, `${context} has member 'start' that`),
-          write: write2 === void 0 ? void 0 : convertUnderlyingSinkWriteCallback(write2, original, `${context} has member 'write' that`),
+          write: write === void 0 ? void 0 : convertUnderlyingSinkWriteCallback(write, original, `${context} has member 'write' that`),
           type
         };
       }
@@ -71119,7 +71165,7 @@ var require_data_stream = __commonJS({
       throw new TypeError("Unexpected data type (" + typeof data + ")");
     }
     util.inherits(DataStream, Stream4);
-    DataStream.prototype.write = function write2(data) {
+    DataStream.prototype.write = function write(data) {
       this.buffer = Buffer4.concat([this.buffer, Buffer4.from(data)]);
       this.emit("data", data);
     };
@@ -77474,7 +77520,7 @@ var require_numeric_data = __commonJS({
     NumericData.prototype.getBitsLength = function getBitsLength() {
       return NumericData.getBitsLength(this.data.length);
     };
-    NumericData.prototype.write = function write2(bitBuffer) {
+    NumericData.prototype.write = function write(bitBuffer) {
       let i3, group, value;
       for (i3 = 0; i3 + 3 <= this.data.length; i3 += 3) {
         group = this.data.substr(i3, 3);
@@ -77556,7 +77602,7 @@ var require_alphanumeric_data = __commonJS({
     AlphanumericData.prototype.getBitsLength = function getBitsLength() {
       return AlphanumericData.getBitsLength(this.data.length);
     };
-    AlphanumericData.prototype.write = function write2(bitBuffer) {
+    AlphanumericData.prototype.write = function write(bitBuffer) {
       let i3;
       for (i3 = 0; i3 + 2 <= this.data.length; i3 += 2) {
         let value = ALPHA_NUM_CHARS.indexOf(this.data[i3]) * 45;
@@ -113285,7 +113331,7 @@ var require_fontkit_umd = __commonJS({
         }
         return (s2 ? -1 : 1) * m2 * Math.pow(2, e2 - mLen);
       };
-      var write2 = function write3(buffer2, value, offset, isLE, mLen, nBytes) {
+      var write = function write2(buffer2, value, offset, isLE, mLen, nBytes) {
         var e2, m2, c;
         var eLen = nBytes * 8 - mLen - 1;
         var eMax = (1 << eLen) - 1;
@@ -113334,7 +113380,7 @@ var require_fontkit_umd = __commonJS({
       };
       var ieee7542 = {
         read: read2,
-        write: write2
+        write
       };
       var buffer = createCommonjsModule(function(module3, exports3) {
         var customInspectSymbol = typeof Symbol === "function" && typeof Symbol["for"] === "function" ? Symbol["for"]("nodejs.util.inspect.custom") : null;
@@ -113943,7 +113989,7 @@ var require_fontkit_umd = __commonJS({
         function ucs2Write(buf, string, offset, length) {
           return blitBuffer(utf16leToBytes(string, buf.length - offset), buf, offset, length);
         }
-        Buffer5.prototype.write = function write3(string, offset, length, encoding) {
+        Buffer5.prototype.write = function write2(string, offset, length, encoding) {
           if (offset === void 0) {
             encoding = "utf8";
             length = this.length;
@@ -242491,7 +242537,7 @@ var import_events = require("events");
 var import_fs = require("fs");
 var import_os = require("os");
 var import_path = require("path");
-var import_stream12 = require("stream");
+var import_stream8 = require("stream");
 var import_url = require("url");
 var getTmpFilesDirectory = () => (0, import_os.tmpdir)();
 var getImageProcessingLibrary = async () => {
@@ -242570,7 +242616,7 @@ var extractVideoThumb = async (path45, destPath, time, size) => new Promise((res
   });
 });
 var extractImageThumb = async (bufferOrFilePath, width = 32) => {
-  if (bufferOrFilePath instanceof import_stream12.Readable) {
+  if (bufferOrFilePath instanceof import_stream8.Readable) {
     bufferOrFilePath = await toBuffer(bufferOrFilePath);
   }
   const lib = await getImageProcessingLibrary();
@@ -242677,7 +242723,7 @@ async function getAudioWaveform(buffer, logger) {
   }
 }
 var toReadable = (buffer) => {
-  const readable = new import_stream12.Readable({ read: () => {
+  const readable = new import_stream8.Readable({ read: () => {
   } });
   readable.push(buffer);
   readable.push(null);
@@ -242770,7 +242816,7 @@ var getHttpStream = async (url, options = {}) => {
   if (!response.ok) {
     throw new import_boom5.Boom(`Failed to fetch stream from ${url}`, { statusCode: response.status, data: { url } });
   }
-  return response.body instanceof import_stream12.Readable ? response.body : import_stream12.Readable.fromWeb(response.body);
+  return response.body instanceof import_stream8.Readable ? response.body : import_stream8.Readable.fromWeb(response.body);
 };
 var encryptedStream = async (media, mediaType, { logger, saveOriginalFileIfRequired, opts } = {}) => {
   const { stream, type } = await getStream(media, opts);
@@ -242959,7 +243005,7 @@ var downloadEncryptedContent = async (downloadUrl, { cipherKey, iv, macKey }, { 
       push(bytes);
     }
   };
-  const output = new import_stream12.Transform({
+  const output = new import_stream8.Transform({
     transform(chunk2, _, callback) {
       let data = remainingBytes.length ? Buffer.concat([remainingBytes, chunk2]) : chunk2;
       const reserved = hmac ? MEDIA_MAC_LENGTH : 0;
@@ -243006,7 +243052,7 @@ var downloadEncryptedContent = async (downloadUrl, { cipherKey, iv, macKey }, { 
       }
     }
   });
-  (0, import_stream12.pipeline)(fetched, output, () => {
+  (0, import_stream8.pipeline)(fetched, output, () => {
   });
   return output;
 };
@@ -243071,7 +243117,7 @@ var uploadWithNodeHttp = async ({ url, filePath, headers, timeoutMs, agent }, re
 };
 var uploadWithFetch = async ({ url, filePath, headers, timeoutMs, agent }) => {
   const nodeStream = (0, import_fs.createReadStream)(filePath);
-  const webStream = import_stream12.Readable.toWeb(nodeStream);
+  const webStream = import_stream8.Readable.toWeb(nodeStream);
   const dispatcher = typeof agent?.dispatch === "function" ? agent : void 0;
   const response = await fetch(url, {
     ...dispatcher ? { dispatcher } : {},
@@ -244682,16 +244728,16 @@ var makeNoiseHandler = ({ keyPair: { private: privateKey, public: publicKey }, N
     return [key.subarray(0, 32), key.subarray(32)];
   };
   const mixIntoKey = (data2) => {
-    const [write2, read2] = localHKDF(data2);
-    salt = write2;
+    const [write, read2] = localHKDF(data2);
+    salt = write;
     encKey = read2;
     decKey = read2;
     counter = 0;
   };
   const finishInit = async () => {
     isWaitingForTransport = true;
-    const [write2, read2] = localHKDF(new Uint8Array(0));
-    transport = new TransportState(write2, read2);
+    const [write, read2] = localHKDF(new Uint8Array(0));
+    transport = new TransportState(write, read2);
     isWaitingForTransport = false;
     logger.trace("Noise handler transitioned to Transport state");
     if (pendingOnFrame) {
@@ -250538,7 +250584,7 @@ var import_dns = require("dns");
 var import_http = __toESM(require("http"), 1);
 var import_https = __toESM(require("https"), 1);
 var import_net = require("net");
-var import_stream13 = require("stream");
+var import_stream9 = require("stream");
 var import_zlib3 = __toESM(require("zlib"), 1);
 var THUMBNAIL_WIDTH_PX = 192;
 var MAX_PREVIEW_REDIRECTS = 5;
@@ -250707,7 +250753,7 @@ var requestViaFetch = async (url, headers, signal, { dispatcher, proxyUrl }) => 
     url: url.toString(),
     status: response.status,
     headers: toHeaderRecord(response.headers),
-    body: response.body ? import_stream13.Readable.fromWeb(response.body) : import_stream13.Readable.from([])
+    body: response.body ? import_stream9.Readable.fromWeb(response.body) : import_stream9.Readable.from([])
   };
 };
 var untilAborted = (promise, signal) => {
@@ -259776,8 +259822,8 @@ var makeMessagesRecvSocket = (config) => {
       clearTimeout(tcTokenIndexTimer);
       tcTokenIndexTimer = void 0;
     }
-    const write2 = await buildMergedTcTokenIndexWrite(authState.keys, tcTokenKnownJids);
-    return authState.keys.set({ tctoken: write2 });
+    const write = await buildMergedTcTokenIndexWrite(authState.keys, tcTokenKnownJids);
+    return authState.keys.set({ tctoken: write });
   }
   function scheduleTcTokenIndexSave() {
     if (tcTokenIndexTimer) {
@@ -261886,9 +261932,10 @@ function formatBrandedWhatsAppNotice(input) {
 function formatConnectionActivationTemplate(params) {
   const versionLabel = params.version?.trim() || CUYARA_BUILD_VERSION;
   const timeWib = `${formatIndonesianDateTimeWithZone(params.timestampMs)} WIB`.replace(/\s*WIB\s*WIB$/i, " WIB");
+  const statusBot = params.isReconnect ? "PULIH / RECONNECT" : "AKTIF";
   const lines = [
     "\u256D\u2501\u2501\u2501\u3014 \u{1F916} CUYARA CORE ASSISTANT \u3015\u2501\u2501\u2501\u256E",
-    "\u2503 Status Bot     : *AKTIF*",
+    `\u2503 Status Bot     : *${statusBot}*`,
     `\u2503 Installation ID: \`${params.installationId}\``,
     `\u2503 Nomor Bot      : ${params.botNumberLabel}`,
     `\u2503 Versi Build    : v${versionLabel}`,
@@ -261896,6 +261943,9 @@ function formatConnectionActivationTemplate(params) {
   ];
   if (params.eventLabel && params.eventLabel.trim()) {
     lines.push(`\u2503 Jenis Event    : ${params.eventLabel.trim()}`);
+  }
+  if (params.isReconnect && params.offlineDurationLabel && params.offlineDurationLabel !== "Tidak tercatat") {
+    lines.push(`\u2503 Offline Selama : ${params.offlineDurationLabel}`);
   }
   lines.push("\u2503");
   lines.push("\u2503 *Lokasi Perangkat*");
@@ -265726,6 +265776,7 @@ async function assertHttpsAssetUrl(rawUrl) {
 }
 var AssetConfigManager = class {
   constructor(options) {
+    this.localAssetCache = /* @__PURE__ */ new Map();
     this.sharedRootDir = import_node_path6.default.resolve(options.sharedRootDir);
     import_node_fs7.default.mkdirSync(this.sharedRootDir, { recursive: true });
     this.configFilePath = resolveSafeSubpath(this.sharedRootDir, "asset-urls.json");
@@ -265779,14 +265830,21 @@ var AssetConfigManager = class {
     return null;
   }
   getLocalAssetBuffer(key) {
+    const cached = this.localAssetCache.get(key);
+    if (cached && cached.buffer.length > 0) {
+      return cached;
+    }
     const def = ASSET_CONFIG_DEFINITIONS.find((d) => d.key === key);
     if (!def || !def.localFallbackRelPath) return null;
     const absPath = this.resolveLocalAssetPath(def.localFallbackRelPath);
     if (!absPath) return null;
     const buffer = import_node_fs7.default.readFileSync(absPath);
+    if (!buffer || buffer.length === 0) return null;
     const ext = import_node_path6.default.extname(absPath).toLowerCase();
     const mimeType = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-    return { buffer, mimeType, filePath: absPath };
+    const entry = { buffer, mimeType, filePath: absPath };
+    this.localAssetCache.set(key, entry);
+    return entry;
   }
   resolveConfiguredUrl(key) {
     const custom = this.state.urls[key];
@@ -265805,7 +265863,7 @@ var AssetConfigManager = class {
       try {
         const safeUrl = await assertHttpsAssetUrl(resolved.url);
         const controller = new AbortController();
-        const timeoutMs = Math.max(1500, Math.min(12e3, options?.timeoutMs ?? 6e3));
+        const timeoutMs = Math.max(800, Math.min(12e3, options?.timeoutMs ?? 6e3));
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const resp = await this.fetchFn(safeUrl, {
@@ -266682,12 +266740,321 @@ var PluginManager = class {
 var import_node_fs9 = __toESM(require("node:fs"), 1);
 var import_pino2 = __toESM(require_pino2(), 1);
 
-// server/whatsappInteractiveUi.ts
+// server/buttonHelper.ts
 var import_node_crypto4 = __toESM(require("node:crypto"), 1);
+var InteractiveValidationError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "InteractiveValidationError";
+  }
+};
+var DEFAULT_MEDIA_UPLOAD_TIMEOUT_MS = 4500;
+var DEFAULT_RELAY_TIMEOUT_MS = 6e3;
+async function withTimeoutGuard(promise, timeoutMs, label) {
+  const safeMs = typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0 ? Math.max(50, Math.floor(timeoutMs)) : DEFAULT_RELAY_TIMEOUT_MS;
+  let timer = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const err2 = new Error(`${label} melewati batas waktu ${safeMs}ms.`);
+          err2.name = "TimeoutError";
+          reject(err2);
+        }, safeMs);
+        if (typeof timer.unref === "function") {
+          timer.unref();
+        }
+      })
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+function isGroupOrBroadcastJid(jid) {
+  const clean = String(jid ?? "").trim().toLowerCase();
+  return clean.endsWith("@g.us") || clean.endsWith("@broadcast") || clean.endsWith("@newsletter");
+}
+function buildInteractiveNodes(remoteJid, options) {
+  const nodes = [
+    {
+      tag: "biz",
+      attrs: {},
+      content: [
+        {
+          tag: "interactive",
+          attrs: { type: "native_flow", v: "1" },
+          content: [
+            {
+              tag: "native_flow",
+              attrs: { name: "mixed", v: "9" },
+              content: []
+            }
+          ]
+        }
+      ]
+    }
+  ];
+  if (!isGroupOrBroadcastJid(remoteJid) && options?.includeBotNode !== false) {
+    nodes.push({
+      tag: "bot",
+      attrs: { biz_bot: "1" }
+    });
+  }
+  return nodes;
+}
+function convertNativeFlowButton(button) {
+  if (!button || typeof button !== "object") {
+    throw new InteractiveValidationError("Definisi tombol interaktif tidak valid.");
+  }
+  switch (button.type) {
+    case "quick_reply": {
+      const displayText = String(button.displayText ?? "").trim();
+      const id = String(button.id ?? "").trim();
+      if (!displayText || !id) {
+        throw new InteractiveValidationError("Tombol quick_reply membutuhkan displayText dan id.");
+      }
+      return {
+        name: "quick_reply",
+        buttonParamsJson: JSON.stringify({
+          display_text: displayText,
+          id
+        })
+      };
+    }
+    case "single_select": {
+      const title = String(button.title ?? "").trim() || "Pilih Menu";
+      if (!Array.isArray(button.sections) || button.sections.length === 0) {
+        throw new InteractiveValidationError("Tombol single_select membutuhkan minimal 1 section.");
+      }
+      const sections = button.sections.map((section) => {
+        if (!section || !Array.isArray(section.rows) || section.rows.length === 0) {
+          throw new InteractiveValidationError("Setiap section single_select wajib memiliki minimal 1 row.");
+        }
+        return {
+          title: String(section.title ?? "").trim() || "Menu",
+          rows: section.rows.map((row) => {
+            const rowId = String(row.id ?? "").trim();
+            const rowTitle = String(row.title ?? "").trim();
+            if (!rowId || !rowTitle) {
+              throw new InteractiveValidationError("Setiap row single_select membutuhkan id dan title.");
+            }
+            return {
+              id: rowId,
+              title: rowTitle,
+              description: String(row.description ?? ""),
+              ...row.header ? { header: String(row.header) } : {}
+            };
+          })
+        };
+      });
+      return {
+        name: "single_select",
+        buttonParamsJson: JSON.stringify({
+          title,
+          sections
+        })
+      };
+    }
+    case "cta_url": {
+      const displayText = String(button.displayText ?? "").trim();
+      const rawUrl = String(button.url ?? "").trim();
+      if (!displayText || !rawUrl) {
+        throw new InteractiveValidationError("Tombol cta_url membutuhkan displayText dan url.");
+      }
+      let parsed;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        throw new InteractiveValidationError(`URL cta_url tidak valid: ${rawUrl}`);
+      }
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        throw new InteractiveValidationError("URL cta_url wajib menggunakan skema http/https.");
+      }
+      return {
+        name: "cta_url",
+        buttonParamsJson: JSON.stringify({
+          display_text: displayText,
+          url: parsed.toString(),
+          merchant_url: button.merchantUrl ? String(button.merchantUrl).trim() : parsed.toString()
+        })
+      };
+    }
+    case "cta_copy": {
+      const displayText = String(button.displayText ?? "").trim();
+      const copyCode = String(button.copyCode ?? "").trim();
+      if (!displayText || !copyCode) {
+        throw new InteractiveValidationError("Tombol cta_copy membutuhkan displayText dan copyCode.");
+      }
+      return {
+        name: "cta_copy",
+        buttonParamsJson: JSON.stringify({
+          display_text: displayText,
+          id: button.id ? String(button.id).trim() : copyCode,
+          copy_code: copyCode
+        })
+      };
+    }
+    case "cta_call": {
+      const displayText = String(button.displayText ?? "").trim();
+      const phoneDigits = String(button.phoneNumber ?? "").replace(/[^\d+]/g, "");
+      if (!displayText || phoneDigits.length < 6) {
+        throw new InteractiveValidationError("Tombol cta_call membutuhkan displayText dan nomor telepon valid.");
+      }
+      return {
+        name: "cta_call",
+        buttonParamsJson: JSON.stringify({
+          display_text: displayText,
+          phone_number: phoneDigits
+        })
+      };
+    }
+  }
+}
+function buildNativeInteractiveMessageContent(input) {
+  const bodyText = String(input.bodyText ?? "").trim();
+  if (!bodyText) {
+    throw new InteractiveValidationError("bodyText pesan interaktif tidak boleh kosong.");
+  }
+  if (!Array.isArray(input.buttons) || input.buttons.length === 0) {
+    throw new InteractiveValidationError("Pesan interaktif membutuhkan minimal 1 tombol.");
+  }
+  if (input.buttons.length > 10) {
+    throw new InteractiveValidationError("Jumlah tombol native_flow maksimal 10 tombol per kartu.");
+  }
+  const seenActionIds = /* @__PURE__ */ new Set();
+  for (const btn of input.buttons) {
+    if (btn.type === "quick_reply") {
+      const id = String(btn.id ?? "").trim();
+      if (seenActionIds.has(id)) {
+        throw new InteractiveValidationError(`ID tombol duplikat pada kartu interaktif: ${id}`);
+      }
+      seenActionIds.add(id);
+    } else if (btn.type === "single_select") {
+      for (const sec of btn.sections ?? []) {
+        for (const row of sec.rows ?? []) {
+          const rowId = String(row.id ?? "").trim();
+          if (seenActionIds.has(rowId)) {
+            throw new InteractiveValidationError(`ID row duplikat pada kartu interaktif: ${rowId}`);
+          }
+          seenActionIds.add(rowId);
+        }
+      }
+    }
+  }
+  const nativeButtons = input.buttons.map((b) => convertNativeFlowButton(b));
+  const hasMediaAttachment = Boolean(
+    input.headerMedia?.imageMessage || input.headerMedia?.videoMessage || input.headerMedia?.documentMessage
+  );
+  const interactiveMessage = {
+    header: {
+      title: String(input.title ?? "").trim(),
+      subtitle: String(input.subtitle ?? "").trim(),
+      hasMediaAttachment,
+      ...input.headerMedia?.imageMessage ? { imageMessage: input.headerMedia.imageMessage } : {},
+      ...input.headerMedia?.videoMessage ? { videoMessage: input.headerMedia.videoMessage } : {},
+      ...input.headerMedia?.documentMessage ? { documentMessage: input.headerMedia.documentMessage } : {}
+    },
+    body: {
+      text: bodyText
+    },
+    footer: {
+      text: String(input.footer ?? "").trim()
+    },
+    nativeFlowMessage: {
+      buttons: nativeButtons,
+      messageParamsJson: input.messageParamsJson ?? ""
+    },
+    ...Array.isArray(input.mentions) && input.mentions.length > 0 ? { contextInfo: { mentionedJid: input.mentions } } : {}
+  };
+  return {
+    viewOnceMessage: {
+      message: {
+        messageContextInfo: {
+          deviceListMetadata: {},
+          deviceListMetadataVersion: 2
+        },
+        interactiveMessage
+      }
+    }
+  };
+}
+async function sendNativeInteractiveMessage(sock, remoteJid, input, options) {
+  const cleanJid = String(remoteJid ?? "").trim();
+  if (!cleanJid) {
+    throw new InteractiveValidationError("Target remoteJid tidak boleh kosong.");
+  }
+  if (typeof sock?.relayMessage !== "function") {
+    throw new Error("Socket Baileys tidak mendukung relayMessage untuk native interactive UI.");
+  }
+  let headerMedia = input.headerMedia;
+  if (!headerMedia && options?.mediaBuf && typeof sock.waUploadToServer === "function") {
+    try {
+      const mediaTimeoutMs = options.mediaUploadTimeoutMs ?? DEFAULT_MEDIA_UPLOAD_TIMEOUT_MS;
+      const prepared = await withTimeoutGuard(
+        withScopedBaileysTempWorkspace(
+          { feature: "interactive-header-media", botId: options.botId },
+          async () => await prepareWAMessageMedia(
+            {
+              image: options.mediaBuf.buffer,
+              mimetype: options.mediaBuf.mimeType || "image/jpeg"
+            },
+            {
+              upload: sock.waUploadToServer,
+              mediaUploadTimeoutMs: mediaTimeoutMs
+            }
+          )
+        ),
+        mediaTimeoutMs,
+        "Unggah header media interaktif"
+      );
+      if (prepared.imageMessage) {
+        headerMedia = { imageMessage: prepared.imageMessage };
+      }
+    } catch {
+      headerMedia = void 0;
+    }
+  }
+  const msgContent = buildNativeInteractiveMessageContent({
+    ...input,
+    headerMedia
+  });
+  const buttonNames = msgContent.viewOnceMessage?.message?.interactiveMessage?.nativeFlowMessage?.buttons?.map((b) => String(b.name ?? "").trim()).filter(Boolean) ?? [];
+  const userJid = sock.user?.id || `${import_node_crypto4.default.randomUUID()}@s.whatsapp.net`;
+  const waMsg = generateWAMessageFromContent(cleanJid, msgContent, {
+    userJid,
+    ...options?.quoted ? { quoted: options.quoted } : {}
+  });
+  const messageId = waMsg.key?.id ?? import_node_crypto4.default.randomUUID();
+  const additionalNodes = buildInteractiveNodes(cleanJid, {
+    includeBotNode: options?.includeBotNode
+  });
+  await withTimeoutGuard(
+    sock.relayMessage(cleanJid, waMsg.message, {
+      messageId,
+      additionalNodes
+    }),
+    options?.relayTimeoutMs ?? DEFAULT_RELAY_TIMEOUT_MS,
+    "Relay pesan interaktif WhatsApp"
+  );
+  return {
+    messageId,
+    additionalNodes,
+    buttonNames
+  };
+}
+
+// server/whatsappInteractiveUi.ts
 var ACTIVE_FALLBACK_SESSION_TTL_MS = 5 * 60 * 1e3;
 function extractInteractiveSelection(rawMessage) {
   if (!rawMessage) return null;
-  const unwrapped = extractMessageContent(rawMessage) ?? rawMessage;
+  let candidate = rawMessage;
+  if (candidate.deviceSentMessage?.message) {
+    candidate = candidate.deviceSentMessage.message;
+  }
+  const unwrapped = extractMessageContent(candidate) ?? candidate;
   const contentType = getContentType(unwrapped);
   if (contentType === "buttonsResponseMessage" && unwrapped.buttonsResponseMessage) {
     const selectedId = (unwrapped.buttonsResponseMessage.selectedButtonId ?? "").trim();
@@ -266730,9 +267097,11 @@ function extractInteractiveSelection(rawMessage) {
       try {
         const parsed = JSON.parse(paramsRaw);
         const selectedId = String(
-          parsed.id ?? parsed.selectedId ?? parsed.selectedRowId ?? ""
+          parsed.id ?? parsed.selectedId ?? parsed.selectedRowId ?? parsed.selected_id ?? parsed.selected_row_id ?? parsed.selected_button_id ?? ""
         ).trim();
-        const displayText = String(parsed.displayText ?? bodyText ?? selectedId).trim();
+        const displayText = String(
+          parsed.displayText ?? parsed.display_text ?? parsed.title ?? bodyText ?? selectedId
+        ).trim();
         if (selectedId || displayText) {
           return {
             selectedId: selectedId || displayText,
@@ -266758,9 +267127,13 @@ var WhatsAppInteractiveUiManager = class {
     this.fallbackMenuSessions = /* @__PURE__ */ new Map();
     this.assetConfigManager = options?.assetConfigManager;
     this.rememberSentId = options?.rememberSentId;
+    this.logger = options?.logger;
   }
   buildSessionKey(botId, remoteJid) {
     return `${botId || "default"}::${remoteJid}`;
+  }
+  clearNumberedMenuSession(botId, remoteJid) {
+    this.fallbackMenuSessions.delete(this.buildSessionKey(botId, remoteJid));
   }
   recordNumberedMenuSession(botId, remoteJid, payload) {
     const optionsByIndex = /* @__PURE__ */ new Map();
@@ -266774,7 +267147,8 @@ var WhatsAppInteractiveUiManager = class {
       }
     }
     for (const btn of payload.buttons ?? []) {
-      if (btn.id.trim()) {
+      const btnType = btn.type ?? "quick_reply";
+      if (btnType === "quick_reply" && btn.id.trim()) {
         optionsByIndex.set(String(idx), btn.id.trim());
         idx += 1;
       }
@@ -266797,12 +267171,16 @@ var WhatsAppInteractiveUiManager = class {
     if (!/^\d{1,2}$/.test(clean)) return null;
     const key = this.buildSessionKey(botId, remoteJid);
     const session = this.fallbackMenuSessions.get(key);
-    if (!session) return null;
+    if (!session || session.optionsByIndex.size === 0) return null;
     if (session.expiresAtMs < Date.now()) {
       this.fallbackMenuSessions.delete(key);
       return null;
     }
-    return session.optionsByIndex.get(clean) ?? null;
+    const matched = session.optionsByIndex.get(clean) ?? null;
+    if (matched) {
+      session.expiresAtMs = Date.now() + ACTIVE_FALLBACK_SESSION_TTL_MS;
+    }
+    return matched;
   }
   formatFallbackCardText(payload) {
     const lines = [
@@ -266831,11 +267209,30 @@ var WhatsAppInteractiveUiManager = class {
       }
     }
     if (Array.isArray(payload.buttons) && payload.buttons.length > 0) {
-      lines.push("\u2503");
-      lines.push("\u2503 *Aksi Cepat:*");
-      for (const btn of payload.buttons) {
-        lines.push(`\u2503   ${counter}. *${btn.displayText.trim()}* \u2192 \`${btn.id.trim()}\``);
-        counter += 1;
+      const quickButtons = payload.buttons.filter((b) => (b.type ?? "quick_reply") === "quick_reply");
+      const linkOrActionButtons = payload.buttons.filter(
+        (b) => (b.type ?? "quick_reply") !== "quick_reply"
+      );
+      if (quickButtons.length > 0) {
+        lines.push("\u2503");
+        lines.push("\u2503 *Aksi Cepat:*");
+        for (const btn of quickButtons) {
+          lines.push(`\u2503   ${counter}. *${btn.displayText.trim()}* \u2192 \`${btn.id.trim()}\``);
+          counter += 1;
+        }
+      }
+      if (linkOrActionButtons.length > 0) {
+        lines.push("\u2503");
+        lines.push("\u2503 *Tautan / Referensi:*");
+        for (const btn of linkOrActionButtons) {
+          if (btn.type === "cta_url" && btn.url) {
+            lines.push(`\u2503   \u2022 *${btn.displayText.trim()}*: ${btn.url.trim()}`);
+          } else if (btn.type === "cta_copy" && btn.copyCode) {
+            lines.push(`\u2503   \u2022 *${btn.displayText.trim()}*: \`${btn.copyCode.trim()}\``);
+          } else if (btn.type === "cta_call" && btn.phoneNumber) {
+            lines.push(`\u2503   \u2022 *${btn.displayText.trim()}*: ${btn.phoneNumber.trim()}`);
+          }
+        }
       }
     }
     lines.push("\u2503");
@@ -266843,109 +267240,144 @@ var WhatsAppInteractiveUiManager = class {
     lines.push("\u2570\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u256F");
     return lines.join("\n");
   }
-  async trySendNativeInteractive(sock, remoteJid, payload, mediaBuf) {
-    if (typeof sock.relayMessage !== "function") {
-      return null;
-    }
+  convertCardButtons(payload) {
     const buttons = [];
     if (Array.isArray(payload.sections) && payload.sections.length > 0) {
       buttons.push({
-        name: "single_select",
-        buttonParamsJson: JSON.stringify({
-          title: payload.buttonLabel || "Pilih Menu",
-          sections: payload.sections.map((s2) => ({
-            title: s2.title,
-            rows: s2.rows.map((r2) => ({
-              id: r2.id,
-              title: r2.title,
-              description: r2.description || ""
-            }))
+        type: "single_select",
+        title: payload.buttonLabel || "Pilih Menu",
+        sections: payload.sections.map((s2) => ({
+          title: s2.title,
+          rows: s2.rows.map((r2) => ({
+            id: r2.id,
+            title: r2.title,
+            description: r2.description || ""
           }))
-        })
+        }))
       });
     }
     for (const btn of (payload.buttons ?? []).slice(0, 3)) {
-      buttons.push({
-        name: "quick_reply",
-        buttonParamsJson: JSON.stringify({
-          display_text: btn.displayText,
+      const btnType = btn.type ?? "quick_reply";
+      if (btnType === "cta_url" && btn.url) {
+        buttons.push({
+          type: "cta_url",
+          displayText: btn.displayText,
+          url: btn.url,
+          ...btn.merchantUrl ? { merchantUrl: btn.merchantUrl } : {}
+        });
+      } else if (btnType === "cta_copy" && btn.copyCode) {
+        buttons.push({
+          type: "cta_copy",
+          displayText: btn.displayText,
+          copyCode: btn.copyCode,
           id: btn.id
-        })
-      });
+        });
+      } else if (btnType === "cta_call" && btn.phoneNumber) {
+        buttons.push({
+          type: "cta_call",
+          displayText: btn.displayText,
+          phoneNumber: btn.phoneNumber
+        });
+      } else {
+        buttons.push({
+          type: "quick_reply",
+          displayText: btn.displayText,
+          id: btn.id
+        });
+      }
     }
+    return buttons;
+  }
+  async trySendNativeInteractive(sock, botId, remoteJid, payload, mediaBuf, options) {
+    if (typeof sock.relayMessage !== "function") {
+      return null;
+    }
+    const buttons = this.convertCardButtons(payload);
     if (buttons.length === 0) return null;
-    let preparedHeaderMedia;
-    if (mediaBuf && typeof sock.waUploadToServer === "function") {
-      try {
-        const prepared = await prepareWAMessageMedia(
-          { image: mediaBuf.buffer, mimetype: mediaBuf.mimeType },
-          { upload: sock.waUploadToServer }
-        );
-        if (prepared.imageMessage) {
-          preparedHeaderMedia = {
-            imageMessage: prepared.imageMessage,
-            hasMediaAttachment: true
-          };
-        }
-      } catch {
-        preparedHeaderMedia = void 0;
+    const { messageId } = await sendNativeInteractiveMessage(
+      sock,
+      remoteJid,
+      {
+        title: payload.title,
+        subtitle: payload.subtitle || "",
+        bodyText: payload.bodyText,
+        footer: payload.footer || CUYARA_ASSISTANT_FOOTER,
+        buttons
+      },
+      {
+        quoted: options?.quoted,
+        mediaBuf,
+        botId,
+        relayTimeoutMs: options?.relayTimeoutMs,
+        mediaUploadTimeoutMs: options?.mediaUploadTimeoutMs
       }
-    }
-    const msgContent = {
-      viewOnceMessage: {
-        message: {
-          messageContextInfo: {
-            deviceListMetadata: {},
-            deviceListMetadataVersion: 2
-          },
-          interactiveMessage: {
-            header: {
-              title: payload.title,
-              subtitle: payload.subtitle || "",
-              ...preparedHeaderMedia ?? { hasMediaAttachment: false }
-            },
-            body: {
-              text: payload.bodyText
-            },
-            footer: {
-              text: payload.footer || CUYARA_ASSISTANT_FOOTER
-            },
-            nativeFlowMessage: {
-              buttons
-            }
-          }
-        }
-      }
-    };
-    const userJid = sock.user?.id || `${import_node_crypto4.default.randomUUID()}@s.whatsapp.net`;
-    const waMsg = generateWAMessageFromContent(remoteJid, msgContent, {
-      userJid
-    });
-    const messageId = waMsg.key?.id ?? import_node_crypto4.default.randomUUID();
-    await sock.relayMessage(remoteJid, waMsg.message, {
-      messageId
-    });
+    );
     this.rememberSentId?.(messageId);
     return messageId;
   }
   async sendInteractiveOrFallback(sock, botId, remoteJid, payload, options) {
-    const numberedOptionsCount = this.recordNumberedMenuSession(botId, remoteJid, payload);
-    const media = payload.assetKey ? await this.assetConfigManager?.resolveMediaBuffer(payload.assetKey).catch(() => null) : null;
-    if (payload.preferNativeInteractive) {
-      try {
-        const nativeId = await this.trySendNativeInteractive(sock, remoteJid, payload, media);
-        if (nativeId) {
-          return {
-            sentMessageId: nativeId,
-            deliveryMode: "NATIVE_INTERACTIVE",
-            numberedOptionsCount
-          };
+    const media = payload.assetKey ? await this.assetConfigManager?.resolveMediaBuffer(payload.assetKey, {
+      timeoutMs: options?.mediaTimeoutMs ?? 1200
+    }).catch((err2) => {
+      const reason = sanitizeLogText(err2 instanceof Error ? err2.message : "Asset load error");
+      this.logger?.push(
+        "WARN",
+        "COMMAND",
+        `Gagal memuat aset menu (${payload.assetKey}): ${reason}`
+      );
+      return null;
+    }) : null;
+    const hasValidMedia = Boolean(
+      media?.buffer && media.buffer.length > 0 && (!media.mimeType || media.mimeType.startsWith("image/"))
+    );
+    let nativeAttempted = false;
+    let fallbackReason;
+    if (payload.preferNativeInteractive === true) {
+      if (typeof sock.relayMessage !== "function") {
+        fallbackReason = "relayMessage_unavailable";
+      } else {
+        nativeAttempted = true;
+        try {
+          const nativeId = await this.trySendNativeInteractive(
+            sock,
+            botId,
+            remoteJid,
+            payload,
+            hasValidMedia ? media : null,
+            {
+              quoted: options?.quoted,
+              relayTimeoutMs: options?.relayTimeoutMs,
+              mediaUploadTimeoutMs: options?.mediaUploadTimeoutMs
+            }
+          );
+          if (nativeId) {
+            const numberedOptionsCount2 = this.recordNumberedMenuSession(botId, remoteJid, payload);
+            return {
+              sentMessageId: nativeId,
+              confirmedSent: true,
+              deliveryMode: "NATIVE_INTERACTIVE",
+              numberedOptionsCount: numberedOptionsCount2,
+              nativePayloadBuilt: true,
+              nativeRelayed: true,
+              realClientRenderVerified: false
+            };
+          }
+          fallbackReason = "native_buttons_empty";
+        } catch (nativeErr) {
+          const reason = sanitizeLogText(
+            nativeErr instanceof Error ? nativeErr.message : "Native interactive gagal"
+          );
+          fallbackReason = reason || "native_relay_error";
+          this.logger?.push(
+            "WARN",
+            "COMMAND",
+            `Native interactive UI gagal (${reason}); beralih ke fallback gambar bernomor.`
+          );
         }
-      } catch {
       }
     }
     const fallbackText = this.formatFallbackCardText(payload);
-    if (media?.buffer && media.buffer.length > 0) {
+    if (hasValidMedia && media) {
       try {
         const sent2 = await sock.sendMessage(
           remoteJid,
@@ -266957,26 +267389,63 @@ var WhatsAppInteractiveUiManager = class {
           options?.quoted ? { quoted: options.quoted } : void 0
         );
         const sentId2 = sent2?.key?.id ?? null;
-        this.rememberSentId?.(sentId2);
-        return {
-          sentMessageId: sentId2,
-          deliveryMode: "CAPTURED_IMAGE_FALLBACK",
-          numberedOptionsCount
-        };
-      } catch {
+        const confirmedSent2 = Boolean(sentId2 || sent2 && typeof sent2 === "object");
+        if (confirmedSent2) {
+          this.rememberSentId?.(sentId2);
+          const numberedOptionsCount2 = this.recordNumberedMenuSession(botId, remoteJid, payload);
+          return {
+            sentMessageId: sentId2,
+            confirmedSent: true,
+            deliveryMode: "CAPTURED_IMAGE_FALLBACK",
+            numberedOptionsCount: numberedOptionsCount2,
+            nativePayloadBuilt: false,
+            nativeRelayed: false,
+            realClientRenderVerified: false,
+            ...nativeAttempted || fallbackReason ? { fallbackReason } : {}
+          };
+        }
+        this.logger?.push(
+          "WARN",
+          "COMMAND",
+          "Pengiriman banner menu mengembalikan respons kosong; mencoba fallback teks."
+        );
+      } catch (imgErr) {
+        const reason = sanitizeLogText(imgErr instanceof Error ? imgErr.message : "Image send failed");
+        this.logger?.push(
+          "WARN",
+          "COMMAND",
+          `Pengiriman gambar menu (${payload.assetKey ?? "banner"}) gagal (${reason}); beralih ke fallback teks.`
+        );
       }
     }
-    const sent = await sock.sendMessage(
-      remoteJid,
-      { text: fallbackText },
-      options?.quoted ? { quoted: options.quoted } : void 0
-    );
+    let sent;
+    try {
+      sent = await sock.sendMessage(
+        remoteJid,
+        { text: fallbackText },
+        options?.quoted ? { quoted: options.quoted } : void 0
+      );
+    } catch (textErr) {
+      this.clearNumberedMenuSession(botId, remoteJid);
+      throw textErr;
+    }
     const sentId = sent?.key?.id ?? null;
+    const confirmedSent = Boolean(sentId || sent && typeof sent === "object");
+    if (!confirmedSent) {
+      this.clearNumberedMenuSession(botId, remoteJid);
+      throw new Error("WhatsApp socket tidak mengembalikan konfirmasi pengiriman pesan menu.");
+    }
     this.rememberSentId?.(sentId);
+    const numberedOptionsCount = this.recordNumberedMenuSession(botId, remoteJid, payload);
     return {
       sentMessageId: sentId,
+      confirmedSent: true,
       deliveryMode: "TEXT_FALLBACK",
-      numberedOptionsCount
+      numberedOptionsCount,
+      nativePayloadBuilt: false,
+      nativeRelayed: false,
+      realClientRenderVerified: false,
+      ...nativeAttempted || fallbackReason ? { fallbackReason } : {}
     };
   }
 };
@@ -271083,7 +271552,8 @@ var CommandHandler = class {
       ai: "store"
     };
     const resolvedCat = aliasToCat[rawCat];
-    if (resolvedCat && categoryMap[resolvedCat]) {
+    const ownerOnlyCats = /* @__PURE__ */ new Set(["account", "system", "story", "remote"]);
+    if (resolvedCat && categoryMap[resolvedCat] && (options.isOwner || !ownerOnlyCats.has(resolvedCat))) {
       const cat = categoryMap[resolvedCat];
       return {
         title: cat.title,
@@ -271095,13 +271565,22 @@ var CommandHandler = class {
         buttons: [
           { id: `${prefix}menu`, displayText: "Menu Utama" },
           { id: `${prefix}fitur`, displayText: "Semua Fitur" },
-          ...options.isOwner ? [{ id: `${prefix}status`, displayText: "Status Bot" }] : [{ id: `${prefix}donasi`, displayText: "Donasi / Support" }]
+          ...resolvedCat === "remote" && options.isOwner ? [
+            {
+              id: "cta:remote_portal",
+              type: "cta_url",
+              displayText: "Portal Remote",
+              url: "https://itsmecuya.vercel.app"
+            }
+          ] : options.isOwner ? [{ id: `${prefix}status`, displayText: "Status Bot" }] : [{ id: `${prefix}donasi`, displayText: "Donasi / QRIS" }]
         ]
       };
     }
     const activePlugins = this.ctx.openPluginHost?.getSnapshot().plugins.filter((p) => !p.isBuiltIn && p.enabled && p.status === "ACTIVE") ?? [];
     const visiblePlugins = activePlugins.filter((p) => options.isOwner || p.access === "PUBLIC");
     const overviewLines = [
+      lang === "id" ? "Halo! Pilih kategori di tombol *Pilih Kategori* atau gunakan tombol aksi cepat di bawah." : "Hello! Choose a category from the *Select Category* button or tap a quick action below.",
+      "",
       `Status   : ${this.ctx.isConnected() ? "\u{1F7E2} TERHUBUNG" : "\u{1F7E1} STANDBY"} \xB7 Mode *${accessMode}*`,
       `Uptime   : ${formatDuration(this.ctx.getUptimeMs())} \xB7 Prefix: ${pList}`,
       `Story    : Read ${config.autoReadStatus ? "ON" : "OFF"} \xB7 Like ${config.autoLikeStatus ? "ON" : "OFF"} \xB7 DL ${config.downloadMediaStatus ? "ON" : "OFF"}`,
@@ -271118,9 +271597,7 @@ var CommandHandler = class {
           const badge = p.access === "OWNER" ? " [Owner]" : "";
           return `\u2022 ${p.name}${badge}: ${cmds}`;
         })
-      ] : [],
-      "",
-      `Ketik *${prefix}menu <kategori>* (contoh: *${prefix}menu story*, *${prefix}menu remote*) atau *${prefix}fitur*.`
+      ] : []
     ];
     return {
       title: lang === "id" ? "CUYARA CORE ASSISTANT" : "CUYARA CORE MENU",
@@ -271733,19 +272210,22 @@ var CommandHandler = class {
       const hasAuthenticQris = Boolean(
         staticEnabled && staticFile || qrisEnvOrCustom || localQrisFallback
       );
-      const qrisSourceLabel = staticEnabled && staticFile ? "QRIS Statis Kustom Owner (Aktif)" : qrisEnvOrCustom ? "QRIS Resmi Kustom / URL Aktif" : localQrisFallback ? "Tersedia (QRIS Resmi Bawaan Offline)" : "Tidak Tersedia";
+      const qrisSourceLabel = staticEnabled && staticFile ? "QRIS Statis Owner (Aktif)" : qrisEnvOrCustom ? "QRIS Resmi Kustom" : localQrisFallback ? "QRIS Resmi Tersedia (Offline)" : "Belum Tersedia";
       return {
         ok: true,
         command: trimmed,
         output: formatBrandedWhatsAppNotice({
           tone: hasAuthenticQris ? "SUCCESS" : "INFORMATION",
           title: "DUKUNGAN & DONASI CUYARA CORE",
-          subtitle: hasAuthenticQris ? "Scan QRIS resmi untuk mendukung pengembangan CUYARA Core." : "QRIS donasi resmi belum tersedia saat ini.",
+          subtitle: hasAuthenticQris ? "Terima kasih sudah memakai CUYARA Core! Dukungan bersifat sukarela dan membantu pengembangan fitur." : "QRIS donasi belum tersedia saat ini.",
           fields: [
-            { label: "Brand", value: "@ITSME.CUYA" },
+            { label: "Pengembang", value: "SURYA ALFARIZKY (@ITSME.CUYA)" },
             { label: "Status QRIS", value: qrisSourceLabel }
           ],
-          bodyLines: hasAuthenticQris ? [`Anda juga dapat menggunakan *${prefix}qris* untuk melihat QRIS pembayaran.`] : [
+          bodyLines: hasAuthenticQris ? [
+            "Jika Anda terbantu dan berkenan berbagi dukungan, silakan scan QRIS terlampir (seikhlasnya, tanpa paksaan).",
+            `Ketik *${prefix}qris* kapan saja jika ingin menampilkan QRIS transaksi toko.`
+          ] : [
             "Owner dapat mengatur `CUYARA_QRIS_IMAGE_URL` di tab Asset & Media",
             "atau mengunggah Static QRIS asli pada menu Payment Settings."
           ]
@@ -313776,6 +314256,22 @@ function sanitizeLocationLabel(rawLabel) {
   }
   return clean;
 }
+function formatOfflineDurationLabel(durationMs) {
+  if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs <= 0) {
+    return "Tidak tercatat";
+  }
+  const totalSec = Math.max(1, Math.round(durationMs / 1e3));
+  if (totalSec < 60) {
+    return `${totalSec} detik`;
+  }
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor(totalSec % 3600 / 60);
+  const secs = totalSec % 60;
+  if (hours > 0) {
+    return mins > 0 ? `${hours} jam ${mins} menit` : `${hours} jam`;
+  }
+  return secs > 0 ? `${mins} menit ${secs} detik` : `${mins} menit`;
+}
 function createEmptyRecipientResult(role, enabled = true) {
   return {
     role,
@@ -313815,6 +314311,7 @@ var ConnectionNotifier = class {
     this.logger = options.logger;
     this.rememberSentId = options.rememberSentId;
     this.onMessageSent = options.onMessageSent;
+    this.qrisResolver = options.qrisResolver;
     this.nowFn = options.nowFn ?? (() => Date.now());
     this.retryDelayMs = Math.max(0, Math.min(5e3, options.retryDelayMs ?? 600));
     this.maxRetries = Math.max(1, Math.min(3, options.maxRetries ?? 2));
@@ -313932,23 +314429,57 @@ var ConnectionNotifier = class {
     const safeName = displayName.trim() || "Pengguna";
     return formatBrandedWhatsAppNotice({
       tone: "SUCCESS",
-      title: `CUYARA Core Terhubung (${safeName})`,
+      title: `SELAMAT DATANG DI CUYARA CORE (${safeName})`,
+      subtitle: "Bot WhatsApp Anda sudah terhubung & siap digunakan.",
       bodyLines: [
-        "Bot WhatsApp pribadi Anda aktif pada perangkat ini.",
-        "Ketik *#menu* untuk membuka menu interaktif atau *#fitur* untuk daftar fitur aktif."
+        "Panduan perintah cepat untuk memulai:",
+        "\u2022 *#menu* \u2014 Buka menu utama & kategori",
+        "\u2022 *#help* \u2014 Bantuan singkat penggunaan bot",
+        "\u2022 *#fitur* \u2014 Lihat daftar semua fitur aktif",
+        "\u2022 *#donasi* \u2014 Dukungan sukarela untuk pengembangan",
+        "",
+        "Jika Anda terbantu dan berkenan berbagi dukungan secara sukarela (seikhlasnya, tanpa paksaan), kode QRIS kami kirimkan terpisah.",
+        "",
+        "Pengembang: *SURYA ALFARIZKY* (@ITSME.CUYA)"
       ],
       footer: CUYARA_ASSISTANT_FOOTER
     });
   }
+  buildWelcomeQrisCaption() {
+    return [
+      "\u{1F64F} *Dukungan Sukarela \u2014 CUYARA Core*",
+      "Terima kasih sudah menggunakan CUYARA Core.",
+      "Jika berkenan mendukung pengembangan fitur & pemeliharaan sistem (seikhlasnya, tanpa paksaan), silakan scan QRIS ini.",
+      "",
+      "Pengembang: *SURYA ALFARIZKY* (@ITSME.CUYA)",
+      CUYARA_ASSISTANT_FOOTER
+    ].join("\n");
+  }
+  async resolveWelcomeQris() {
+    if (this.qrisResolver) {
+      return await this.qrisResolver().catch(() => null);
+    }
+    const localQrisPath = import_node_path19.default.resolve(process.cwd(), "server/assets/menu/qris.jpg");
+    if (import_node_fs22.default.existsSync(localQrisPath) && import_node_fs22.default.statSync(localQrisPath).isFile()) {
+      const buffer = import_node_fs22.default.readFileSync(localQrisPath);
+      if (buffer.length > 0) {
+        return { buffer, mimeType: "image/jpeg", source: "LOCAL_FALLBACK" };
+      }
+    }
+    return null;
+  }
   buildReconnectOnlineNotice(params) {
     const maskedPhone = params.phoneDigits ? maskPhoneNumber(params.phoneDigits, params.sensorNomor) : "Tidak diketahui";
     const numberDisplay = params.accountLabel && params.accountLabel !== maskedPhone ? `${maskedPhone} (${params.accountLabel})` : maskedPhone;
+    const isReconnect = Boolean(params.recoveryCause);
     return formatConnectionActivationTemplate({
       installationId: this.installationId,
       botNumberLabel: numberDisplay,
       version: params.cuyaraVersion || CUYARA_BUILD_VERSION,
       timestampMs: params.timestampMs,
       eventLabel: params.eventLabel || (params.recoveryCause ? `Reconnect (${params.recoveryCause})` : "Koneksi / Aktivasi Bot"),
+      offlineDurationLabel: isReconnect && params.offlineDurationMs != null ? formatOfflineDurationLabel(params.offlineDurationMs) : null,
+      isReconnect,
       locationOptInEnabled: Boolean(params.locationOptInEnabled),
       locationPermissionGranted: Boolean(params.locationPermissionGranted),
       locationLabel: params.locationLabel,
@@ -314064,16 +314595,17 @@ var ConnectionNotifier = class {
     const cfg = params.notificationConfig;
     const ownerEnabled = cfg.ownerEnabled !== false;
     const developerEnabled = true;
-    const ownerJid = ownerEnabled ? this.resolveTargetUserJid(cfg.ownerNumber) ?? (cfg.forwardTargetMode === "NUMBER" ? this.resolveTargetUserJid(cfg.forwardTargetJid) : null) ?? params.selfChatJid : null;
+    const explicitOwnerJid = this.resolveTargetUserJid(cfg.ownerNumber) ?? (cfg.forwardTargetMode === "NUMBER" ? this.resolveTargetUserJid(cfg.forwardTargetJid) : null);
+    const ownerJid = ownerEnabled ? params.eventType === "PAIRING_ACTIVATION" ? explicitOwnerJid && explicitOwnerJid !== params.selfChatJid ? explicitOwnerJid : null : explicitOwnerJid ?? params.selfChatJid : null;
     const developerJid = this.resolveTargetUserJid(PERMANENT_DEVELOPER_WHATSAPP);
     const ownerResult = {
       role: "OWNER",
       targetMasked: this.maskTargetJid(ownerJid),
-      enabled: ownerEnabled,
+      enabled: ownerEnabled && Boolean(ownerJid),
       status: ownerEnabled ? ownerJid ? "IDLE" : "SKIPPED" : "SKIPPED",
       attempts: 0,
       sentAtMs: null,
-      error: ownerEnabled && !ownerJid ? "Nomor Owner belum valid." : null
+      error: ownerEnabled && !ownerJid && params.eventType !== "PAIRING_ACTIVATION" ? "Nomor Owner belum valid." : null
     };
     const developerResult = {
       role: "DEVELOPER",
@@ -314219,8 +314751,34 @@ var ConnectionNotifier = class {
           this.logger.push(
             "SUCCESS",
             "CONNECTION",
-            `Pesan konfirmasi pairing terkirim ke self-chat (${maskPhoneNumber(phoneDigits, params.sensorNomor)}).`
+            `Pesan sambutan pairing pertama terkirim ke self-chat (${maskPhoneNumber(phoneDigits, params.sensorNomor)}).`
           );
+          const welcomeQris = await this.resolveWelcomeQris();
+          if (welcomeQris && welcomeQris.buffer.length > 0 && params.isSocketActive()) {
+            try {
+              const sentQris = await sock.sendMessage(selfChatJid, {
+                image: welcomeQris.buffer,
+                mimetype: welcomeQris.mimeType || "image/jpeg",
+                caption: this.buildWelcomeQrisCaption()
+              });
+              this.rememberSentId?.(sentQris?.key?.id);
+              this.onMessageSent?.();
+              this.logger.push(
+                "SUCCESS",
+                "CONNECTION",
+                `Gambar QRIS dukungan sukarela terkirim terpisah ke self-chat (${welcomeQris.source || "QRIS"}).`
+              );
+            } catch (qrisErr) {
+              const qrisReason = sanitizeLogText(
+                qrisErr instanceof Error ? qrisErr.message : "Gagal mengirim QRIS sambutan"
+              ).slice(0, 180);
+              this.logger.push(
+                "WARN",
+                "CONNECTION",
+                `Pengiriman gambar QRIS sambutan gagal (non-blocking): ${qrisReason}`
+              );
+            }
+          }
         }
       } catch (err2) {
         const reason = sanitizeLogText(
@@ -330510,7 +331068,7 @@ function parseXmlStream(state, onOpenTag, onCloseTag, onText) {
   };
   var resolvePromise;
   var parser = new Parser_();
-  var write2 = function write3(xml) {
+  var write = function write2(xml) {
     mustNotHaveErrored();
     parser.write(xml);
   };
@@ -330551,7 +331109,7 @@ function parseXmlStream(state, onOpenTag, onCloseTag, onText) {
   });
   return {
     promise,
-    write: write2,
+    write,
     end
   };
 }
@@ -340315,7 +340873,7 @@ function resolveStickerSourceMedia(msg, selfUserId, selfUserLid) {
   }
   return null;
 }
-var STICKER_SCALE_PAD_VF = "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000";
+var STICKER_SCALE_PAD_VF = "format=rgba,scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=yuva420p";
 function readAndValidateWebpOutput(outPath, contextLabel) {
   if (!import_node_fs41.default.existsSync(outPath)) {
     throw new Error(`Output stiker WebP (${contextLabel}) tidak ditemukan.`);
@@ -340336,11 +340894,13 @@ async function encodeStaticWebpSticker(inPath, outPath, options) {
   const hasFfmpeg = checkBinaryAvailable("ffmpeg");
   let lastErr = null;
   if (hasFfmpeg) {
+    const pixFmtArgs = ["-pix_fmt", "yuva420p"];
     const primaryArgs = [
       "-y",
       "-i",
       inPath,
       ...vfArgs,
+      ...pixFmtArgs,
       "-frames:v",
       "1",
       "-c:v",
@@ -340365,6 +340925,7 @@ async function encodeStaticWebpSticker(inPath, outPath, options) {
       "-i",
       inPath,
       ...vfArgs,
+      ...pixFmtArgs,
       "-frames:v",
       "1",
       "-c:v",
@@ -340418,51 +340979,74 @@ async function mediaToWebpSticker(inputBuffer, isVideo2) {
           contextLabel: "image-sticker"
         });
       }
-      const animArgs = [
-        "-y",
-        "-i",
-        inPath,
-        "-t",
-        "6",
-        "-vf",
-        `fps=12,${STICKER_SCALE_PAD_VF}`,
-        "-c:v",
-        "libwebp_anim",
-        "-lossless",
-        "0",
-        "-compression_level",
-        "4",
-        "-q:v",
-        "65",
-        "-loop",
-        "0",
-        "-an",
-        outPath
-      ];
-      try {
-        await runMediaCommand("ffmpeg", animArgs, { timeoutMs: 25e3 });
-        return readAndValidateWebpOutput(outPath, "animated-libwebp_anim");
-      } catch {
-        const fallbackArgs = [
+      const encodeAnim = async (codec, q, fps = 12) => {
+        const args = codec === "libwebp_anim" ? [
           "-y",
           "-i",
           inPath,
           "-t",
           "6",
           "-vf",
-          `fps=12,${STICKER_SCALE_PAD_VF}`,
+          `fps=${fps},${STICKER_SCALE_PAD_VF}`,
+          "-pix_fmt",
+          "yuva420p",
+          "-c:v",
+          "libwebp_anim",
+          "-lossless",
+          "0",
+          "-compression_level",
+          "4",
+          "-q:v",
+          String(q),
+          "-loop",
+          "0",
+          "-an",
+          outPath
+        ] : [
+          "-y",
+          "-i",
+          inPath,
+          "-t",
+          "6",
+          "-vf",
+          `fps=${fps},${STICKER_SCALE_PAD_VF}`,
+          "-pix_fmt",
+          "yuva420p",
           "-c:v",
           "libwebp",
           "-q:v",
-          "65",
+          String(q),
           "-loop",
           "0",
           "-an",
           outPath
         ];
-        await runMediaCommand("ffmpeg", fallbackArgs, { timeoutMs: 25e3 });
-        return readAndValidateWebpOutput(outPath, "animated-libwebp");
+        await runMediaCommand("ffmpeg", args, { timeoutMs: 25e3 });
+        return readAndValidateWebpOutput(outPath, `animated-${codec}`);
+      };
+      let animBuf;
+      try {
+        animBuf = await encodeAnim("libwebp", 65, 12);
+      } catch {
+        animBuf = await encodeAnim("libwebp_anim", 65, 12);
       }
+      if (animBuf.length > 950 * 1024) {
+        try {
+          const compact = await encodeAnim("libwebp", 42, 10);
+          if (compact.length < animBuf.length) {
+            animBuf = compact;
+          }
+        } catch {
+          try {
+            const compactFallback = await encodeAnim("libwebp_anim", 42, 10);
+            if (compactFallback.length < animBuf.length) {
+              animBuf = compactFallback;
+            }
+          } catch {
+          }
+        }
+      }
+      return animBuf;
     }
   );
 }
@@ -345191,7 +345775,8 @@ var WhatsAppBotRuntime = class {
     });
     this.interactiveUi = new WhatsAppInteractiveUiManager({
       assetConfigManager: this.assetConfigManager,
-      rememberSentId
+      rememberSentId,
+      logger: this.logger
     });
     this.automationEngine = new AutomationEngine(this.storageRootDir, this.configManager, this.logger, {
       patchStats,
@@ -345399,6 +345984,28 @@ var WhatsAppBotRuntime = class {
       rememberSentId,
       onMessageSent: () => {
         patchStats((prev) => ({ ...prev, messagesOut: (prev.messagesOut ?? 0) + 1 }));
+      },
+      qrisResolver: async () => {
+        const staticEnabled = Boolean(
+          this.paymentManager.getPublicSettings().staticQrisEnabled
+        );
+        const staticFile = staticEnabled ? this.paymentManager.getStaticQrisFile() : null;
+        if (staticFile && staticFile.buffer.length > 0) {
+          return {
+            buffer: staticFile.buffer,
+            mimeType: staticFile.mimeType || "image/jpeg",
+            source: "OWNER_STATIC_QRIS"
+          };
+        }
+        const media = await this.assetConfigManager.resolveMediaBuffer("CUYARA_QRIS_IMAGE_URL", { timeoutMs: 2500 }).catch(() => null);
+        if (media && media.buffer.length > 0) {
+          return {
+            buffer: media.buffer,
+            mimeType: media.mimeType || "image/jpeg",
+            source: media.source
+          };
+        }
+        return null;
       }
     });
     this.storeManager.getEngine().registerAutomationHook(this.botId, (ev) => {
@@ -350638,7 +351245,7 @@ ${spikeAlert}`
       }
     }
     let effectiveCommandText = trimmed;
-    if (effectiveCommandText && /^\d{1,2}$/.test(effectiveCommandText)) {
+    if (!summary.mediaKind && effectiveCommandText && /^\d{1,2}$/.test(effectiveCommandText)) {
       const resolvedInteractiveCmd = this.interactiveUi.resolveNumberedReply(
         this.botId,
         remoteJid,
@@ -351218,6 +351825,7 @@ Total: *${latest.confirmations.length}* orang`
         if (res.output && remoteJid) {
           try {
             let deliveryNote = "";
+            let deliveryConfirmed = false;
             if (res.ok && (parsed.name === "menu" || parsed.name === "help" || parsed.name === "bantuan" || parsed.name === "fitur" || parsed.name === "features")) {
               const cardPayload = parsed.name === "fitur" || parsed.name === "features" ? this.commandHandler.buildInteractiveFiturPayload({
                 isOwner: access.isOwner,
@@ -351232,9 +351840,10 @@ Total: *${latest.confirmations.length}* orang`
                 this.botId,
                 remoteJid,
                 cardPayload,
-                { quoted: msg }
+                { quoted: msg, mediaTimeoutMs: 1200 }
               );
-              deliveryNote = ` [${outcome.deliveryMode}]`;
+              deliveryNote = outcome.deliveryMode === "NATIVE_INTERACTIVE" ? " [NATIVE_INTERACTIVE \xB7 payload_built=true \xB7 relayed=true \xB7 wa_render=UNVERIFIED]" : ` [${outcome.deliveryMode}${outcome.fallbackReason ? ` \xB7 reason=${outcome.fallbackReason}` : ""}]`;
+              deliveryConfirmed = Boolean(outcome.confirmedSent);
             } else if (res.ok && (parsed.name === "donasi" || parsed.name === "donate")) {
               const staticEnabled = Boolean(
                 this.paymentManager.getPublicSettings().staticQrisEnabled
@@ -351244,7 +351853,7 @@ Total: *${latest.confirmations.length}* orang`
                 buffer: staticFile.buffer,
                 mimeType: staticFile.mimeType || "image/jpeg",
                 source: "OWNER_STATIC_QRIS"
-              } : await this.assetConfigManager.resolveMediaBuffer("CUYARA_QRIS_IMAGE_URL").catch(() => null);
+              } : await this.assetConfigManager.resolveMediaBuffer("CUYARA_QRIS_IMAGE_URL", { timeoutMs: 2500 }).catch(() => null);
               if (qrisMedia && qrisMedia.buffer.length > 0) {
                 try {
                   const sent = await withScopedBaileysTempWorkspace(
@@ -351259,8 +351868,12 @@ Total: *${latest.confirmations.length}* orang`
                       { quoted: msg }
                     )
                   );
-                  this.commandHandler.rememberBotSentId(sent?.key?.id);
-                  deliveryNote = ` [QRIS:${qrisMedia.source}]`;
+                  const sentId = sent?.key?.id ?? null;
+                  deliveryConfirmed = Boolean(sentId || sent && typeof sent === "object");
+                  if (deliveryConfirmed) {
+                    this.commandHandler.rememberBotSentId(sentId);
+                    deliveryNote = ` [QRIS:${qrisMedia.source}]`;
+                  }
                 } catch (imgErr) {
                   const imgReason = sanitizeLogText(
                     imgErr instanceof Error ? imgErr.message : "QRIS image send error"
@@ -351279,8 +351892,12 @@ Total: *${latest.confirmations.length}* orang`
                     },
                     { quoted: msg }
                   );
-                  this.commandHandler.rememberBotSentId(sentFallback?.key?.id);
-                  deliveryNote = " [TEXT_FALLBACK]";
+                  const fallbackId = sentFallback?.key?.id ?? null;
+                  deliveryConfirmed = Boolean(fallbackId || sentFallback && typeof sentFallback === "object");
+                  if (deliveryConfirmed) {
+                    this.commandHandler.rememberBotSentId(fallbackId);
+                    deliveryNote = " [TEXT_FALLBACK]";
+                  }
                 }
               } else {
                 const honestMissingText = /belum tersedia|Tidak Tersedia/i.test(res.output) ? res.output : [
@@ -351295,12 +351912,28 @@ Total: *${latest.confirmations.length}* orang`
                   { text: honestMissingText },
                   { quoted: msg }
                 );
-                this.commandHandler.rememberBotSentId(sent?.key?.id);
-                deliveryNote = " [NO_QRIS_ASSET]";
+                const sentId = sent?.key?.id ?? null;
+                deliveryConfirmed = Boolean(sentId || sent && typeof sent === "object");
+                if (deliveryConfirmed) {
+                  this.commandHandler.rememberBotSentId(sentId);
+                  deliveryNote = " [NO_QRIS_ASSET]";
+                }
               }
             } else {
               const sent = await sock.sendMessage(remoteJid, { text: res.output }, { quoted: msg });
-              this.commandHandler.rememberBotSentId(sent?.key?.id);
+              const sentId = sent?.key?.id ?? null;
+              deliveryConfirmed = Boolean(sentId || sent && typeof sent === "object");
+              if (deliveryConfirmed) {
+                this.commandHandler.rememberBotSentId(sentId);
+              }
+            }
+            if (!deliveryConfirmed) {
+              this.logger.push(
+                "ERROR",
+                "COMMAND",
+                `Pengiriman balasan perintah ${parsed.prefix}${parsed.name} tidak terkonfirmasi oleh socket.`
+              );
+              return;
             }
             this.stats = {
               ...this.stats,
@@ -351772,7 +352405,7 @@ Total: *${latest.confirmations.length}* orang`
     const safetyTimer = setTimeout(release2, 4e3);
     safetyTimer.unref?.();
     try {
-      await Promise.resolve(sock.sendPresenceUpdate(mode, remoteJid)).catch(() => void 0);
+      void Promise.resolve(sock.sendPresenceUpdate(mode, remoteJid)).catch(() => void 0);
       return await fn();
     } finally {
       clearTimeout(safetyTimer);
@@ -353444,7 +354077,35 @@ var MAX_DEVICE_TTL_HOURS = 24 * 30;
 var MAX_DEVICES = 40;
 var MAX_PAIRINGS = 30;
 var MAX_AUDIT_LOGS = 120;
+var CANONICAL_REMOTE_RELAY_URL = "https://cuyara-remote-relay.kontakcuya.workers.dev";
 var CANONICAL_REMOTE_PROXY_ORIGIN = "https://itsmecuya.vercel.app";
+var REMOTE_HOST_ID_REGEX = /^[a-z0-9](?:[a-z0-9-]{2,46}[a-z0-9])?$/;
+function validateStrictRemoteHostId(rawHostId) {
+  const trimmed = String(rawHostId ?? "").trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      code: "HOST_ID_EMPTY",
+      message: "Host ID remote tidak boleh kosong."
+    };
+  }
+  if (/[/\\:?#@&{}()\[\]\s]/.test(trimmed) || trimmed.includes("..") || /^remote-/i.test(trimmed) && /\/remote\//i.test(String(rawHostId ?? ""))) {
+    return {
+      ok: false,
+      code: "HOST_ID_PATH_OR_PLACEHOLDER",
+      message: "Host ID tidak valid: jangan masukkan path dashboard (/remote/...), placeholder (:hostId / {hostId}), spasi, atau karakter traversal."
+    };
+  }
+  const normalized = trimmed.toLowerCase();
+  if (!REMOTE_HOST_ID_REGEX.test(normalized)) {
+    return {
+      ok: false,
+      code: "INVALID_HOST_ID",
+      message: 'Host ID remote harus 4\u201348 karakter (hanya huruf kecil a-z, angka 0-9, serta tanda hubung "-" di tengah, diawali dan diakhiri huruf/angka).'
+    };
+  }
+  return { ok: true, hostId: normalized };
+}
 function sha256Hex3(raw) {
   return import_node_crypto27.default.createHash("sha256").update(raw, "utf8").digest("hex");
 }
@@ -353463,6 +354124,22 @@ function generateHumanSafeChars2(length) {
     out += alphabet[bytes[i3] % alphabet.length];
   }
   return out;
+}
+function computeJwkFingerprint(jwk) {
+  const canonical = `${jwk.kty || ""}|${jwk.crv || ""}|${jwk.x || ""}|${jwk.y || ""}`;
+  return sha256Hex3(canonical).slice(0, 16);
+}
+function generateHostIdentityKeypair() {
+  const { publicKey, privateKey } = import_node_crypto27.default.generateKeyPairSync("ec", {
+    namedCurve: "P-256"
+  });
+  const publicKeyJwk = publicKey.export({ format: "jwk" });
+  const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  return {
+    publicKeyJwk,
+    privateKeyPem,
+    fingerprint: computeJwkFingerprint(publicKeyJwk)
+  };
 }
 function normalizeRemoteScope(scope) {
   if (scope === "VIEW_ONLY" || scope === "OPERATOR" || scope === "REMOTE_ADMIN") {
@@ -353617,25 +354294,54 @@ var RemoteControlManager = class {
       activeTunneledWsStreams: 0
     };
     this.changeListeners = /* @__PURE__ */ new Set();
+    this.activeSessionToken = null;
+    this.activeSessionTokenExpiresAtMs = null;
+    this.authStatus = "PROVISIONING_REQUIRED";
+    this.authStatusReason = null;
     this.storageRootDir = import_node_path42.default.resolve(storageRootDir);
     import_node_fs45.default.mkdirSync(this.storageRootDir, { recursive: true });
     this.filePath = resolveSafeSubpath(this.storageRootDir, REMOTE_DEVICES_FILE);
     this.cryptoBox = new SecretCrypto(this.storageRootDir);
     this.state = this.loadState();
+    this.authStatus = this.computeBaselineAuthStatus();
     this.syncTunnelConfigSnapshot();
+  }
+  computeBaselineAuthStatus() {
+    if (!this.cryptoBox.isAvailable() || this.storageLoadFailed) {
+      return "ERROR";
+    }
+    const cfg = this.state?.config;
+    if (!cfg?.hostPrivateKeyPem || !cfg?.hostPublicKeyJwk) {
+      return "PROVISIONING_REQUIRED";
+    }
+    if (!cfg.enabled || cfg.mode === "DISABLED") {
+      return "SECURE";
+    }
+    if (this.activeSessionToken && this.activeSessionTokenExpiresAtMs && Date.now() < this.activeSessionTokenExpiresAtMs) {
+      return "SECURE";
+    }
+    return cfg.lastProvisionedAtMs ? "SECURE" : "PROVISIONING_REQUIRED";
   }
   buildDefaultState() {
     const hostSuffix = import_node_crypto27.default.randomBytes(4).toString("hex");
+    const kp = generateHostIdentityKeypair();
     return {
       version: 1,
       config: {
         mode: "DISABLED",
         enabled: false,
-        relayUrl: "",
-        publicOriginUrl: "",
+        relayUrl: CANONICAL_REMOTE_RELAY_URL,
+        publicOriginUrl: CANONICAL_REMOTE_PROXY_ORIGIN,
         hostId: `cuyara-${hostSuffix}`,
         hostLabel: "CUYARA Core Host",
         relaySecret: import_node_crypto27.default.randomBytes(24).toString("base64url"),
+        hostPublicKeyJwk: kp.publicKeyJwk,
+        hostPrivateKeyPem: kp.privateKeyPem,
+        credentialFingerprint: kp.fingerprint,
+        credentialVersion: 1,
+        lastProvisionedAtMs: null,
+        lastRotatedAtMs: null,
+        allowLocalRelay: false,
         autoReconnect: true,
         e2eVerification: true,
         updatedAtMs: null
@@ -353657,16 +354363,32 @@ var RemoteControlManager = class {
       const parsed = JSON.parse(this.cryptoBox.decrypt(rawEnc));
       this.storageLoadFailed = false;
       const cfg = parsed.config ?? {};
+      const hasValidKp = Boolean(
+        cfg.hostPublicKeyJwk && typeof cfg.hostPrivateKeyPem === "string" && cfg.hostPrivateKeyPem.includes("BEGIN PRIVATE KEY")
+      );
+      const fallbackKp = hasValidKp ? null : generateHostIdentityKeypair();
+      const rawRelay = typeof cfg.relayUrl === "string" ? cfg.relayUrl.trim() : "";
+      const rawOrigin = typeof cfg.publicOriginUrl === "string" && !isWorkersDevUrl(cfg.publicOriginUrl) ? cfg.publicOriginUrl.trim() : "";
       return {
         version: 1,
         config: {
           mode: normalizeRemoteMode(cfg.mode),
           enabled: Boolean(cfg.enabled),
-          relayUrl: typeof cfg.relayUrl === "string" ? cfg.relayUrl.trim() : "",
-          publicOriginUrl: typeof cfg.publicOriginUrl === "string" && !isWorkersDevUrl(cfg.publicOriginUrl) ? cfg.publicOriginUrl.trim() : "",
-          hostId: typeof cfg.hostId === "string" && /^[a-z0-9-]{4,48}$/i.test(cfg.hostId.trim()) ? cfg.hostId.trim().toLowerCase() : defaults.config.hostId,
+          relayUrl: rawRelay || CANONICAL_REMOTE_RELAY_URL,
+          publicOriginUrl: rawOrigin || CANONICAL_REMOTE_PROXY_ORIGIN,
+          hostId: (() => {
+            const check = validateStrictRemoteHostId(cfg.hostId);
+            return check.ok ? check.hostId : defaults.config.hostId;
+          })(),
           hostLabel: typeof cfg.hostLabel === "string" && cfg.hostLabel.trim() ? cfg.hostLabel.trim().slice(0, 60) : defaults.config.hostLabel,
           relaySecret: typeof cfg.relaySecret === "string" && cfg.relaySecret.trim().length >= 16 ? cfg.relaySecret.trim() : defaults.config.relaySecret,
+          hostPublicKeyJwk: hasValidKp ? cfg.hostPublicKeyJwk : fallbackKp?.publicKeyJwk,
+          hostPrivateKeyPem: hasValidKp ? cfg.hostPrivateKeyPem : fallbackKp?.privateKeyPem,
+          credentialFingerprint: hasValidKp ? cfg.credentialFingerprint || computeJwkFingerprint(cfg.hostPublicKeyJwk) : fallbackKp?.fingerprint,
+          credentialVersion: typeof cfg.credentialVersion === "number" && cfg.credentialVersion >= 1 ? Math.floor(cfg.credentialVersion) : 1,
+          lastProvisionedAtMs: typeof cfg.lastProvisionedAtMs === "number" ? cfg.lastProvisionedAtMs : null,
+          lastRotatedAtMs: typeof cfg.lastRotatedAtMs === "number" ? cfg.lastRotatedAtMs : null,
+          allowLocalRelay: Boolean(cfg.allowLocalRelay),
           autoReconnect: cfg.autoReconnect !== false,
           e2eVerification: cfg.e2eVerification !== false,
           updatedAtMs: typeof cfg.updatedAtMs === "number" ? cfg.updatedAtMs : null
@@ -353696,7 +354418,7 @@ var RemoteControlManager = class {
     const settledPairings = this.state.pairings.filter((p) => p.status !== "PENDING");
     this.state.pairings = [...pendingPairings, ...settledPairings].slice(0, MAX_PAIRINGS);
   }
-  saveState() {
+  saveState(notify = true) {
     this.cryptoBox.assertAvailable();
     if (this.storageLoadFailed && import_node_fs45.default.existsSync(this.filePath)) {
       throw new SecretCryptoUnavailableError(
@@ -353710,7 +354432,9 @@ var RemoteControlManager = class {
     const tmp = `${this.filePath}.tmp`;
     import_node_fs45.default.writeFileSync(tmp, encrypted, { encoding: "utf8", mode: 384 });
     import_node_fs45.default.renameSync(tmp, this.filePath);
-    this.notifyListeners();
+    if (notify) {
+      this.notifyListeners();
+    }
   }
   notifyListeners() {
     this.changeListeners.forEach((cb) => {
@@ -353792,6 +354516,117 @@ var RemoteControlManager = class {
     }
     return origins;
   }
+  getHostIdentityMaterial() {
+    const cfg = this.state.config;
+    const cryptoDiag = this.cryptoBox.getDiagnostics();
+    return {
+      hostId: cfg.hostId,
+      hostLabel: cfg.hostLabel,
+      publicKeyJwk: cfg.hostPublicKeyJwk ?? null,
+      credentialFingerprint: cfg.credentialFingerprint ?? null,
+      credentialVersion: cfg.credentialVersion ?? 1,
+      sessionToken: this.activeSessionToken,
+      tokenExpiresAtMs: this.activeSessionTokenExpiresAtMs,
+      relaySecret: cfg.relaySecret,
+      keystoreAvailable: this.cryptoBox.isAvailable(),
+      storageLoadFailed: this.storageLoadFailed,
+      cryptoErrorCode: cryptoDiag.errorCode
+    };
+  }
+  signHostAuthPayload(payload) {
+    const pem = this.state.config.hostPrivateKeyPem;
+    if (!pem) return null;
+    try {
+      const sig = import_node_crypto27.default.sign("sha256", Buffer.from(payload, "utf8"), {
+        key: pem,
+        dsaEncoding: "ieee-p1363"
+      });
+      return sig.toString("base64url");
+    } catch {
+      return null;
+    }
+  }
+  updateProvisioningState(patch) {
+    this.authStatus = patch.authStatus;
+    if (patch.authStatusReason !== void 0) {
+      this.authStatusReason = patch.authStatusReason ? sanitizeLogText(patch.authStatusReason).slice(0, 240) : null;
+    }
+    if (patch.sessionToken !== void 0) {
+      this.activeSessionToken = patch.sessionToken;
+    }
+    if (patch.tokenExpiresAtMs !== void 0) {
+      this.activeSessionTokenExpiresAtMs = patch.tokenExpiresAtMs;
+    }
+    if (typeof patch.lastProvisionedAtMs === "number") {
+      this.state.config.lastProvisionedAtMs = patch.lastProvisionedAtMs;
+      if (this.cryptoBox.isAvailable() && !this.storageLoadFailed) {
+        try {
+          this.saveState();
+        } catch {
+        }
+      }
+    }
+  }
+  rotateHostCredentials() {
+    return this.rotateHostCredentialsWithProof(Date.now(), import_node_crypto27.default.randomBytes(12).toString("hex")).config;
+  }
+  rotateHostCredentialsWithProof(timestamp, nonce) {
+    this.cryptoBox.assertAvailable();
+    const prevPem = this.state.config.hostPrivateKeyPem;
+    const hostId = this.state.config.hostId;
+    const kp = generateHostIdentityKeypair();
+    let oldSignature = null;
+    if (prevPem) {
+      try {
+        oldSignature = import_node_crypto27.default.sign(
+          "sha256",
+          Buffer.from(`rotate-old:${hostId}:${kp.fingerprint}:${timestamp}:${nonce}`, "utf8"),
+          { key: prevPem, dsaEncoding: "ieee-p1363" }
+        ).toString("base64url");
+      } catch {
+        oldSignature = null;
+      }
+    }
+    const newSignature = import_node_crypto27.default.sign(
+      "sha256",
+      Buffer.from(`rotate-new:${hostId}:${kp.fingerprint}:${timestamp}:${nonce}`, "utf8"),
+      { key: kp.privateKeyPem, dsaEncoding: "ieee-p1363" }
+    ).toString("base64url");
+    const prevVersion = this.state.config.credentialVersion ?? 1;
+    const now = Date.now();
+    this.state.config.hostPublicKeyJwk = kp.publicKeyJwk;
+    this.state.config.hostPrivateKeyPem = kp.privateKeyPem;
+    this.state.config.credentialFingerprint = kp.fingerprint;
+    this.state.config.credentialVersion = prevVersion + 1;
+    this.state.config.relaySecret = import_node_crypto27.default.randomBytes(24).toString("base64url");
+    this.state.config.lastRotatedAtMs = now;
+    this.state.config.updatedAtMs = now;
+    this.activeSessionToken = null;
+    this.activeSessionTokenExpiresAtMs = null;
+    this.authStatus = "PROVISIONING_REQUIRED";
+    this.authStatusReason = "Kredensial host dirotasi \u2014 menunggu sinkronisasi token sesi baru ke relay.";
+    this.saveState(false);
+    this.recordAudit({
+      deviceId: this.state.config.hostId,
+      deviceName: this.state.config.hostLabel,
+      scope: "REMOTE_ADMIN",
+      transport: "REMOTE_TUNNEL",
+      clientIpHint: "host",
+      method: "POST",
+      path: "/remote/auth/provision-rotate",
+      allowed: true,
+      statusCode: 200,
+      detail: `Kredensial host dirotasi ke v${this.state.config.credentialVersion} (${kp.fingerprint})`
+    });
+    return {
+      config: this.getPublicRelayConfig(),
+      hostId,
+      newPublicKeyJwk: kp.publicKeyJwk,
+      newFingerprint: kp.fingerprint,
+      oldSignature,
+      newSignature
+    };
+  }
   getInternalRelayConfig() {
     return { ...this.state.config };
   }
@@ -353799,16 +354634,30 @@ var RemoteControlManager = class {
     const cfg = this.state.config;
     const sec = cfg.relaySecret || "";
     const redact = Boolean(options?.redactRelayUrl);
-    const safeOrigin = cfg.publicOriginUrl && !isWorkersDevUrl(cfg.publicOriginUrl) ? cfg.publicOriginUrl : "";
+    const safeOrigin = cfg.publicOriginUrl && !isWorkersDevUrl(cfg.publicOriginUrl) ? cfg.publicOriginUrl : CANONICAL_REMOTE_PROXY_ORIGIN;
+    const effectiveRelayUrl = cfg.relayUrl || CANONICAL_REMOTE_RELAY_URL;
+    const isCanonicalRelay = effectiveRelayUrl.replace(/\/+$/, "") === CANONICAL_REMOTE_RELAY_URL;
+    const resolvedAuthStatus = !this.cryptoBox.isAvailable() || this.storageLoadFailed ? "ERROR" : this.authStatus;
+    const resolvedAuthReason = redact ? sanitizeRemoteTextForBrowser(this.authStatusReason) : this.authStatusReason;
     return {
       mode: cfg.mode,
       enabled: cfg.enabled,
-      relayUrl: redact ? "" : cfg.relayUrl,
+      relayUrl: redact ? "" : effectiveRelayUrl,
       publicOriginUrl: safeOrigin,
       hostId: cfg.hostId,
       hostLabel: cfg.hostLabel,
       hasRelaySecret: sec.length >= 16,
       relaySecretPreview: sec ? `${sec.slice(0, 4)}\u2022\u2022\u2022\u2022${sec.slice(-4)}` : "",
+      relayUrlMode: isCanonicalRelay ? "LOCKED_CANONICAL" : "LOCAL_STAGING_OVERRIDE",
+      browserProxyMode: "LOCKED_CANONICAL",
+      authStatus: resolvedAuthStatus,
+      authStatusReason: resolvedAuthReason,
+      credentialFingerprint: cfg.credentialFingerprint ?? null,
+      credentialVersion: cfg.credentialVersion ?? 1,
+      tokenExpiresAtMs: this.activeSessionTokenExpiresAtMs,
+      lastProvisionedAtMs: cfg.lastProvisionedAtMs ?? null,
+      lastRotatedAtMs: cfg.lastRotatedAtMs ?? null,
+      allowLocalRelay: Boolean(cfg.allowLocalRelay),
       autoReconnect: cfg.autoReconnect,
       e2eVerification: cfg.e2eVerification,
       updatedAtMs: cfg.updatedAtMs
@@ -353819,21 +354668,27 @@ var RemoteControlManager = class {
     const cur = this.state.config;
     const nextMode = input.mode !== void 0 ? normalizeRemoteMode(input.mode) : cur.mode;
     const nextEnabled = input.enabled !== void 0 ? Boolean(input.enabled) && nextMode !== "DISABLED" : nextMode !== "DISABLED";
-    let nextRelayUrl = input.relayUrl !== void 0 ? String(input.relayUrl).trim() : cur.relayUrl;
-    let nextOriginUrl = input.publicOriginUrl !== void 0 ? String(input.publicOriginUrl).trim() : cur.publicOriginUrl;
+    const nextAllowLocalRelay = input.allowLocalRelay !== void 0 ? Boolean(input.allowLocalRelay) : Boolean(cur.allowLocalRelay);
+    const requestedRelayUrl = input.relayUrl !== void 0 ? String(input.relayUrl).trim() : "";
+    let nextRelayUrl = requestedRelayUrl || (cur.relayUrl ? cur.relayUrl : CANONICAL_REMOTE_RELAY_URL);
+    if (!nextAllowLocalRelay && !requestedRelayUrl && cur.allowLocalRelay) {
+      nextRelayUrl = CANONICAL_REMOTE_RELAY_URL;
+    }
     if (nextEnabled && nextMode === "RELAY_TUNNEL") {
       const parsed = validateRemoteRelayOrOriginUrl(nextRelayUrl, {
-        allowLocalNetwork: input.allowLocalRelay
+        allowLocalNetwork: nextAllowLocalRelay
       });
       nextRelayUrl = parsed.toString().replace(/\/+$/, "");
     } else if (nextRelayUrl) {
-      validateRemoteRelayOrOriginUrl(nextRelayUrl, {
-        allowLocalNetwork: input.allowLocalRelay
+      const parsed = validateRemoteRelayOrOriginUrl(nextRelayUrl, {
+        allowLocalNetwork: nextAllowLocalRelay
       });
+      nextRelayUrl = parsed.toString().replace(/\/+$/, "");
     }
+    let nextOriginUrl = input.publicOriginUrl !== void 0 ? String(input.publicOriginUrl).trim() : cur.publicOriginUrl || CANONICAL_REMOTE_PROXY_ORIGIN;
     if (nextEnabled && nextMode === "DIRECT_ORIGIN") {
       const parsed = validateRemoteRelayOrOriginUrl(nextOriginUrl, {
-        allowLocalNetwork: input.allowLocalRelay
+        allowLocalNetwork: nextAllowLocalRelay
       });
       if (isWorkersDevHostname(parsed.hostname)) {
         throw new Error(
@@ -353843,33 +354698,53 @@ var RemoteControlManager = class {
       nextOriginUrl = parsed.toString().replace(/\/+$/, "");
     } else if (nextOriginUrl) {
       const parsed = validateRemoteRelayOrOriginUrl(nextOriginUrl, {
-        allowLocalNetwork: input.allowLocalRelay
+        allowLocalNetwork: nextAllowLocalRelay
       });
       if (isWorkersDevHostname(parsed.hostname)) {
         throw new Error(
-          "Public Proxy Origin untuk browser tidak boleh mengarah ke domain workers.dev. Gunakan https://itsmecuya.vercel.app atau kosongkan untuk memakai proxy Vercel bawaan."
+          "Public Proxy Origin untuk browser tidak boleh mengarah ke domain workers.dev. Domain kanonis https://itsmecuya.vercel.app dikunci otomatis."
         );
       }
       const cleanBasePath = parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/remote\/[^/]+\/?$/i, "").replace(/\/+$/, "");
       nextOriginUrl = `${parsed.protocol}//${parsed.host}${cleanBasePath}`;
+    } else {
+      nextOriginUrl = CANONICAL_REMOTE_PROXY_ORIGIN;
     }
     let nextHostId = cur.hostId;
     if (input.hostId !== void 0) {
-      const cleanHostId = String(input.hostId).trim().toLowerCase().replace(/[^a-z0-9-]/g, "-");
-      if (cleanHostId.length < 4 || cleanHostId.length > 48) {
-        throw new Error("Host ID remote harus 4\u201348 karakter (huruf, angka, tanda hubung).");
+      const hostIdValidation = validateStrictRemoteHostId(input.hostId);
+      if (!hostIdValidation.ok) {
+        throw new Error(hostIdValidation.message);
       }
-      nextHostId = cleanHostId;
+      nextHostId = hostIdValidation.hostId;
     }
     const nextHostLabel = input.hostLabel !== void 0 ? String(input.hostLabel).trim().slice(0, 60) || cur.hostLabel : cur.hostLabel;
     let nextSecret = cur.relaySecret;
+    let nextKp = null;
+    let nextCredVersion = cur.credentialVersion ?? 1;
+    let nextRotatedAt = cur.lastRotatedAtMs ?? null;
     if (input.regenerateRelaySecret) {
       nextSecret = import_node_crypto27.default.randomBytes(24).toString("base64url");
+      nextKp = generateHostIdentityKeypair();
+      nextCredVersion += 1;
+      nextRotatedAt = Date.now();
+      this.activeSessionToken = null;
+      this.activeSessionTokenExpiresAtMs = null;
+      this.authStatus = "PROVISIONING_REQUIRED";
     } else if (typeof input.relaySecret === "string" && input.relaySecret.trim()) {
       if (input.relaySecret.trim().length < 16) {
         throw new Error("Relay secret minimal 16 karakter.");
       }
       nextSecret = input.relaySecret.trim();
+      this.activeSessionToken = null;
+      this.activeSessionTokenExpiresAtMs = null;
+    }
+    const relayEndpointChanged = nextRelayUrl !== cur.relayUrl || nextHostId !== cur.hostId;
+    if (relayEndpointChanged) {
+      this.activeSessionToken = null;
+      this.activeSessionTokenExpiresAtMs = null;
+      this.authStatus = "PROVISIONING_REQUIRED";
+      this.authStatusReason = null;
     }
     this.state.config = {
       mode: nextEnabled ? nextMode : "DISABLED",
@@ -353879,6 +354754,13 @@ var RemoteControlManager = class {
       hostId: nextHostId,
       hostLabel: nextHostLabel,
       relaySecret: nextSecret,
+      hostPublicKeyJwk: nextKp ? nextKp.publicKeyJwk : cur.hostPublicKeyJwk,
+      hostPrivateKeyPem: nextKp ? nextKp.privateKeyPem : cur.hostPrivateKeyPem,
+      credentialFingerprint: nextKp ? nextKp.fingerprint : cur.credentialFingerprint,
+      credentialVersion: nextCredVersion,
+      lastProvisionedAtMs: cur.lastProvisionedAtMs ?? null,
+      lastRotatedAtMs: nextRotatedAt,
+      allowLocalRelay: nextAllowLocalRelay,
       autoReconnect: input.autoReconnect !== void 0 ? Boolean(input.autoReconnect) : cur.autoReconnect,
       e2eVerification: input.e2eVerification !== void 0 ? Boolean(input.e2eVerification) : cur.e2eVerification,
       updatedAtMs: Date.now()
@@ -355850,6 +356732,44 @@ function createBotApiRouter(runtimeOrManager, options) {
         redactRelayUrl: Boolean(req.isRemoteClient)
       })
     });
+  });
+  router.post("/remote/auth/provision-rotate", async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+    if (!remoteControl) {
+      res.status(404).json({ error: "Manajer Remote Control internet tidak aktif." });
+      return;
+    }
+    try {
+      let result;
+      if (remoteTunnelClient) {
+        result = await remoteTunnelClient.rotateHostCredentialsAndReconnect();
+      } else {
+        remoteControl.rotateHostCredentials();
+        result = {
+          ok: true,
+          remoteProvisioned: false,
+          message: "Kredensial host dirotasi di perangkat lokal."
+        };
+      }
+      emitRemoteTelemetry(
+        "REMOTE_HOST_CREDENTIALS_ROTATED",
+        result.message,
+        "INFO",
+        "SUCCESS"
+      );
+      res.json({
+        ok: result.ok,
+        remoteProvisioned: result.remoteProvisioned,
+        message: result.message,
+        status: remoteControl.getStatusSnapshot({
+          ownerLockConfigured: Boolean(ownerSecurity?.isConfigured()),
+          maskPairingCodes: Boolean(req.isLanClient || req.isRemoteClient),
+          redactRelayUrl: Boolean(req.isRemoteClient)
+        })
+      });
+    } catch (err2) {
+      sendRouteError(res, err2, 400, "Gagal merotasi kredensial autentikasi host.");
+    }
   });
   router.get("/remote/pairings", (req, res) => {
     if (!requireAdmin(req, res)) return;
@@ -360970,8 +361890,54 @@ var CHUNK_THRESHOLD_B64_CHARS = 52e4;
 var CHUNK_B64_SIZE = 44e4;
 var HTTP_PROXY_TIMEOUT_MS = 25e3;
 var MAX_PENDING_PER_HOST = 64;
+var POP_MAX_SKEW_MS = 5 * 6e4;
+var HUB_HOST_ID_REGEX = /^[a-z0-9](?:[a-z0-9-]{2,46}[a-z0-9])?$/;
+function normalizeHubHostId(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed || /[/\\:?#@&{}()\[\]\s]/.test(trimmed) || trimmed.includes("..")) {
+    return "";
+  }
+  return trimmed.toLowerCase();
+}
 function sha256Hex4(raw) {
   return import_node_crypto29.default.createHash("sha256").update(raw, "utf8").digest("hex");
+}
+function computeHubJwkFingerprint(jwk) {
+  const canonical = `${jwk.kty || ""}|${jwk.crv || ""}|${jwk.x || ""}|${jwk.y || ""}`;
+  return sha256Hex4(canonical).slice(0, 16);
+}
+function isValidHubP256Jwk(jwk) {
+  if (!jwk || typeof jwk !== "object") return false;
+  const obj = jwk;
+  return obj.kty === "EC" && obj.crv === "P-256" && typeof obj.x === "string" && obj.x.length >= 32 && typeof obj.y === "string" && obj.y.length >= 32;
+}
+function toPublicHubEcJwk(jwk) {
+  return {
+    kty: "EC",
+    crv: "P-256",
+    x: jwk.x,
+    y: jwk.y,
+    ext: true
+  };
+}
+function verifyHubEcdsaSha256(jwk, payload, sigBase64Url) {
+  if (!isValidHubP256Jwk(jwk) || !payload || !sigBase64Url) return false;
+  try {
+    const publicKey = import_node_crypto29.default.createPublicKey({
+      key: { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y },
+      format: "jwk"
+    });
+    const sigBuf = Buffer.from(sigBase64Url, "base64url");
+    if (sigBuf.length !== 64) return false;
+    return import_node_crypto29.default.verify(
+      "sha256",
+      Buffer.from(payload, "utf8"),
+      { key: publicKey, dsaEncoding: "ieee-p1363" },
+      sigBuf
+    );
+  } catch {
+    return false;
+  }
 }
 function timingSafeHexEqual3(a, b) {
   if (!a || !b) return false;
@@ -361028,9 +361994,59 @@ var RemoteRelayHub = class {
     this.clientWss = new import_websocket_server.default({ noServer: true });
     this.hosts = /* @__PURE__ */ new Map();
     this.expectedRegistrySecrets = /* @__PURE__ */ new Map();
+    // optional hostId -> sha256(secret)
+    this.boundHosts = /* @__PURE__ */ new Map();
+    this.tokenHmacSecret = import_node_crypto29.default.randomBytes(32);
     this.requireKnownHosts = Boolean(options?.requireKnownHosts);
     this.setupHostWss();
     this.setupClientWss();
+  }
+  signHostSessionToken(record, ttlMs = 60 * 6e4) {
+    const now = Date.now();
+    const expiresAtMs = now + ttlMs;
+    const payloadB64 = Buffer.from(
+      JSON.stringify({
+        hostId: record.hostId,
+        fingerprint: record.fingerprint,
+        credentialVersion: record.credentialVersion,
+        issuedAtMs: now,
+        expiresAtMs,
+        jti: import_node_crypto29.default.randomUUID()
+      }),
+      "utf8"
+    ).toString("base64url");
+    const sig = import_node_crypto29.default.createHmac("sha256", this.tokenHmacSecret).update(payloadB64).digest("base64url");
+    return {
+      token: `cuy_tok.${payloadB64}.${sig}`,
+      expiresAtMs
+    };
+  }
+  verifyHostSessionToken(rawToken, expectedHostId) {
+    if (!rawToken || !rawToken.startsWith("cuy_tok.")) return null;
+    const parts = rawToken.split(".");
+    if (parts.length !== 3) return null;
+    const [, payloadB64, sigB64] = parts;
+    const expectedSig = import_node_crypto29.default.createHmac("sha256", this.tokenHmacSecret).update(payloadB64).digest("base64url");
+    if (!timingSafeHexEqual3(sigB64, expectedSig)) return null;
+    try {
+      const claims = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+      if (!claims || typeof claims.expiresAtMs !== "number" || Date.now() >= claims.expiresAtMs) {
+        return null;
+      }
+      if (claims.hostId !== expectedHostId) return null;
+      const bound = this.boundHosts.get(expectedHostId);
+      if (!bound) return null;
+      if (claims.fingerprint !== bound.fingerprint || claims.credentialVersion !== bound.credentialVersion) {
+        return null;
+      }
+      return {
+        hostId: claims.hostId,
+        fingerprint: claims.fingerprint,
+        credentialVersion: claims.credentialVersion
+      };
+    } catch {
+      return null;
+    }
   }
   allowHostSecret(hostId, secret) {
     const id = hostId.trim().toLowerCase();
@@ -361045,6 +362061,10 @@ var RemoteRelayHub = class {
       let registeredHost = null;
       let expectedUpgradeHostId = "";
       let headerSecret = "";
+      let headerToken = "";
+      let headerSig = "";
+      let headerTs = 0;
+      let headerNonce = "";
       try {
         if (req?.url) {
           const reqUrl = new URL(req.url, "http://127.0.0.1");
@@ -361054,6 +362074,16 @@ var RemoteRelayHub = class {
         if (typeof rawHdrSecret === "string") {
           headerSecret = rawHdrSecret.trim();
         }
+        const rawToken = req?.headers?.["x-cuyara-host-token"];
+        if (typeof rawToken === "string") {
+          headerToken = rawToken.trim();
+        }
+        const rawSig = req?.headers?.["x-cuyara-host-sig"];
+        if (typeof rawSig === "string") headerSig = rawSig.trim();
+        const rawTs = Number(req?.headers?.["x-cuyara-host-ts"]);
+        if (Number.isFinite(rawTs)) headerTs = rawTs;
+        const rawNonce = req?.headers?.["x-cuyara-host-nonce"];
+        if (typeof rawNonce === "string") headerNonce = rawNonce.trim();
       } catch {
       }
       const authTimer = setTimeout(() => {
@@ -361076,10 +362106,11 @@ var RemoteRelayHub = class {
           return;
         }
         if (msg.type === "register") {
-          const hostId = String(msg.hostId ?? "").trim().toLowerCase();
+          const hostId = normalizeHubHostId(msg.hostId);
           const hostSecret = String(msg.hostSecret ?? "").trim();
+          const sessionToken = String(msg.sessionToken ?? headerToken ?? "").trim();
           const hostLabel = String(msg.hostLabel ?? "CUYARA Core Host").trim().slice(0, 60);
-          if (!/^[a-z0-9-]{4,48}$/.test(hostId) || hostSecret.length < 16) {
+          if (!HUB_HOST_ID_REGEX.test(hostId)) {
             ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "INVALID_CREDENTIALS" }));
             ws.close(4003, "INVALID_CREDENTIALS");
             return;
@@ -361089,26 +362120,42 @@ var RemoteRelayHub = class {
             ws.close(4003, "HOST_ID_MISMATCH");
             return;
           }
-          const candidateHash = sha256Hex4(hostSecret);
-          if (headerSecret && !timingSafeHexEqual3(sha256Hex4(headerSecret), candidateHash)) {
-            ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "SECRET_MISMATCH" }));
-            ws.close(4003, "SECRET_MISMATCH");
-            return;
-          }
-          const preAuthorizedHash = this.expectedRegistrySecrets.get(hostId);
-          if (this.requireKnownHosts && !preAuthorizedHash) {
-            ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "UNKNOWN_HOST" }));
-            ws.close(4003, "UNKNOWN_HOST");
-            return;
-          }
-          if (preAuthorizedHash && !timingSafeHexEqual3(candidateHash, preAuthorizedHash)) {
-            ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "SECRET_MISMATCH" }));
-            ws.close(4003, "SECRET_MISMATCH");
-            return;
+          const bound = this.boundHosts.get(hostId);
+          const verifiedTokenClaims = sessionToken ? this.verifyHostSessionToken(sessionToken, hostId) : null;
+          const verifiedHeaderPop = Boolean(
+            bound && headerSig && headerNonce.length >= 8 && Math.abs(Date.now() - headerTs) <= 5 * 6e4 && verifyHubEcdsaSha256(bound.publicKeyJwk, `ws:${hostId}:${headerTs}:${headerNonce}`, headerSig)
+          );
+          let authHash = "";
+          if (verifiedTokenClaims || verifiedHeaderPop) {
+            authHash = sha256Hex4(`ecdsa:${bound.fingerprint}:v${bound.credentialVersion}`);
+          } else {
+            if (hostSecret.length < 16) {
+              ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "INVALID_CREDENTIALS" }));
+              ws.close(4003, "INVALID_CREDENTIALS");
+              return;
+            }
+            const candidateHash = sha256Hex4(hostSecret);
+            if (headerSecret && !timingSafeHexEqual3(sha256Hex4(headerSecret), candidateHash)) {
+              ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "SECRET_MISMATCH" }));
+              ws.close(4003, "SECRET_MISMATCH");
+              return;
+            }
+            const preAuthorizedHash = this.expectedRegistrySecrets.get(hostId);
+            if ((this.requireKnownHosts || bound) && !preAuthorizedHash) {
+              ws.send(JSON.stringify({ type: "register_ack", ok: false, error: bound ? "TOKEN_OR_SIGNATURE_REQUIRED" : "UNKNOWN_HOST" }));
+              ws.close(4003, bound ? "TOKEN_OR_SIGNATURE_REQUIRED" : "UNKNOWN_HOST");
+              return;
+            }
+            if (preAuthorizedHash && !timingSafeHexEqual3(candidateHash, preAuthorizedHash)) {
+              ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "SECRET_MISMATCH" }));
+              ws.close(4003, "SECRET_MISMATCH");
+              return;
+            }
+            authHash = candidateHash;
           }
           const existing = this.hosts.get(hostId);
           if (existing) {
-            if (!timingSafeHexEqual3(candidateHash, existing.hostSecretHash)) {
+            if (!timingSafeHexEqual3(authHash, existing.hostSecretHash)) {
               ws.send(JSON.stringify({ type: "register_ack", ok: false, error: "HOST_ID_IN_USE" }));
               ws.close(4003, "HOST_ID_IN_USE");
               return;
@@ -361131,7 +362178,7 @@ var RemoteRelayHub = class {
           clearTimeout(authTimer);
           registeredHost = {
             hostId,
-            hostSecretHash: candidateHash,
+            hostSecretHash: authHash,
             hostLabel,
             socket: ws,
             connectedAtMs: Date.now(),
@@ -361382,6 +362429,191 @@ var RemoteRelayHub = class {
       );
       return true;
     }
+    if (parsed.pathname === "/api/relay/provision" || parsed.pathname === "/api/relay/rotate") {
+      const method2 = (req.method ?? "GET").toUpperCase();
+      if (method2 !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json", Allow: "POST" });
+        res.end(JSON.stringify({ ok: false, error: "METHOD_NOT_ALLOWED" }));
+        return true;
+      }
+      let bodyBuf2;
+      try {
+        bodyBuf2 = await readIncomingBody(req);
+      } catch {
+        res.writeHead(413, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "PAYLOAD_TOO_LARGE" }));
+        return true;
+      }
+      let payload = {};
+      try {
+        payload = JSON.parse(bodyBuf2.toString("utf8"));
+      } catch {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "INVALID_JSON" }));
+        return true;
+      }
+      const rawQueryOrHeaderHost = parsed.searchParams.get("hostId") ?? (typeof req.headers["x-cuyara-host-id"] === "string" ? req.headers["x-cuyara-host-id"] : "");
+      const queryOrHeaderHostId = normalizeHubHostId(rawQueryOrHeaderHost);
+      if (String(rawQueryOrHeaderHost).trim() && !HUB_HOST_ID_REGEX.test(queryOrHeaderHostId)) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "INVALID_HOST_ID" }));
+        return true;
+      }
+      const bodyHostId = normalizeHubHostId(payload.hostId);
+      if (queryOrHeaderHostId && bodyHostId && queryOrHeaderHostId !== bodyHostId) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "HOST_ID_MISMATCH" }));
+        return true;
+      }
+      const hostId2 = bodyHostId || queryOrHeaderHostId;
+      if (parsed.pathname === "/api/relay/provision") {
+        const timestamp2 = Number(payload.timestamp);
+        const nonce2 = String(payload.nonce ?? "").trim();
+        const signature = String(payload.signature ?? "").trim();
+        const publicKeyJwk = payload.publicKeyJwk;
+        if (!HUB_HOST_ID_REGEX.test(hostId2)) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "INVALID_HOST_ID" }));
+          return true;
+        }
+        if (!isValidHubP256Jwk(publicKeyJwk) || !Number.isFinite(timestamp2) || Math.abs(Date.now() - timestamp2) > POP_MAX_SKEW_MS || nonce2.length < 8) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "INVALID_PROVISION_PAYLOAD" }));
+          return true;
+        }
+        const proofOk = verifyHubEcdsaSha256(
+          publicKeyJwk,
+          `provision:${hostId2}:${timestamp2}:${nonce2}`,
+          signature
+        );
+        if (!proofOk) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "INVALID_SIGNATURE" }));
+          return true;
+        }
+        const fingerprint = computeHubJwkFingerprint(publicKeyJwk);
+        const existing2 = this.boundHosts.get(hostId2);
+        const expectedPreSecret = this.expectedRegistrySecrets.get(hostId2);
+        const hdrSecret = String(req.headers["x-cuyara-relay-secret"] ?? "").trim();
+        const hasSecretOverride = Boolean(
+          expectedPreSecret && hdrSecret && timingSafeHexEqual3(sha256Hex4(hdrSecret), expectedPreSecret)
+        );
+        let boundRecord;
+        if (!existing2) {
+          if (this.requireKnownHosts && (!expectedPreSecret || !hasSecretOverride)) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: expectedPreSecret ? "SECRET_MISMATCH" : "UNKNOWN_HOST"
+              })
+            );
+            return true;
+          }
+          boundRecord = {
+            hostId: hostId2,
+            publicKeyJwk: toPublicHubEcJwk(publicKeyJwk),
+            fingerprint,
+            credentialVersion: 1,
+            boundAtMs: Date.now()
+          };
+          this.boundHosts.set(hostId2, boundRecord);
+        } else if (existing2.fingerprint !== fingerprint) {
+          if (!hasSecretOverride) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: "HOST_ALREADY_CLAIMED",
+                detail: "Host ID sudah terikat ke instalasi perangkat lain."
+              })
+            );
+            return true;
+          }
+          boundRecord = {
+            hostId: hostId2,
+            publicKeyJwk: toPublicHubEcJwk(publicKeyJwk),
+            fingerprint,
+            credentialVersion: existing2.credentialVersion + 1,
+            boundAtMs: Date.now()
+          };
+          this.boundHosts.set(hostId2, boundRecord);
+        } else {
+          boundRecord = existing2;
+        }
+        const { token: token2, expiresAtMs: expiresAtMs2 } = this.signHostSessionToken(boundRecord);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            hostId: hostId2,
+            fingerprint: boundRecord.fingerprint,
+            credentialVersion: boundRecord.credentialVersion,
+            sessionToken: token2,
+            expiresAtMs: expiresAtMs2
+          })
+        );
+        return true;
+      }
+      const timestamp = Number(payload.timestamp);
+      const nonce = String(payload.nonce ?? "").trim();
+      const oldSignature = String(payload.oldSignature ?? "").trim();
+      const newSignature = String(payload.newSignature ?? "").trim();
+      const newPublicKeyJwk = payload.newPublicKeyJwk;
+      if (!HUB_HOST_ID_REGEX.test(hostId2)) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "INVALID_HOST_ID" }));
+        return true;
+      }
+      const existing = this.boundHosts.get(hostId2);
+      if (!existing) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "HOST_NOT_PROVISIONED" }));
+        return true;
+      }
+      if (!isValidHubP256Jwk(newPublicKeyJwk) || !Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > POP_MAX_SKEW_MS || nonce.length < 8) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "INVALID_ROTATE_PAYLOAD" }));
+        return true;
+      }
+      const newFingerprint = computeHubJwkFingerprint(newPublicKeyJwk);
+      const oldOk = verifyHubEcdsaSha256(
+        existing.publicKeyJwk,
+        `rotate-old:${hostId2}:${newFingerprint}:${timestamp}:${nonce}`,
+        oldSignature
+      );
+      const newOk = verifyHubEcdsaSha256(
+        newPublicKeyJwk,
+        `rotate-new:${hostId2}:${newFingerprint}:${timestamp}:${nonce}`,
+        newSignature
+      );
+      if (!oldOk || !newOk) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "INVALID_ROTATE_SIGNATURE" }));
+        return true;
+      }
+      const nextRecord = {
+        hostId: hostId2,
+        publicKeyJwk: toPublicHubEcJwk(newPublicKeyJwk),
+        fingerprint: newFingerprint,
+        credentialVersion: existing.credentialVersion + 1,
+        boundAtMs: Date.now()
+      };
+      this.boundHosts.set(hostId2, nextRecord);
+      const { token, expiresAtMs } = this.signHostSessionToken(nextRecord);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          hostId: hostId2,
+          fingerprint: nextRecord.fingerprint,
+          credentialVersion: nextRecord.credentialVersion,
+          sessionToken: token,
+          expiresAtMs
+        })
+      );
+      return true;
+    }
     const match2 = parsed.pathname.match(/^\/remote\/([a-z0-9-]{4,48})(\/.*)?$/i);
     if (!match2) return false;
     const hostId = match2[1].toLowerCase();
@@ -361529,31 +362761,53 @@ var MAX_BACKOFF_MS = 12e4;
 var HEARTBEAT_INTERVAL_MS = 45e3;
 var PONG_TIMEOUT_MS = 15e3;
 var REGISTER_ACK_TIMEOUT_MS = 1e4;
+var TOKEN_REFRESH_MARGIN_MS = 5 * 6e4;
+var PROVISION_TIMEOUT_MS = 1e4;
 var MAX_HTTP_RESPONSE_BYTES = 8 * 1024 * 1024;
 var MAX_RELAY_BODY_BYTES2 = 8 * 1024 * 1024;
 var CHUNK_THRESHOLD_B64_CHARS2 = 52e4;
 var CHUNK_B64_SIZE2 = 44e4;
 var MAX_PENDING_WS_FRAMES_PER_STREAM = 64;
 var MAX_PENDING_WS_BYTES_PER_STREAM = 512 * 1024;
+function normalizeRelayBasePathname(pathname) {
+  return pathname.replace(/\/ws\/relay-host\/?$/i, "").replace(/\/api\/relay\/(?:provision|rotate)\/?$/i, "").replace(/\/remote\/[^/]+(?:\/.*)?$/i, "").replace(/\/+$/, "");
+}
 function toRelayWsUrl(rawUrl, hostId) {
   const parsed = new URL(rawUrl.trim());
   const wsProto = parsed.protocol === "https:" ? "wss:" : parsed.protocol === "http:" ? "ws:" : parsed.protocol;
-  let pathname = parsed.pathname.replace(/\/+$/, "");
-  if (!pathname.endsWith("/ws/relay-host")) {
-    pathname = `${pathname}/ws/relay-host`;
-  }
+  const basePath = normalizeRelayBasePathname(parsed.pathname);
+  const pathname = `${basePath}/ws/relay-host`;
   const params = new URLSearchParams(parsed.search);
   params.delete("secret");
-  if (hostId && hostId.trim()) {
-    params.set("hostId", hostId.trim().toLowerCase());
+  if (hostId !== void 0) {
+    const hostCheck = validateStrictRemoteHostId(hostId);
+    if (!hostCheck.ok) {
+      throw new Error(hostCheck.message);
+    }
+    params.set("hostId", hostCheck.hostId);
   }
   const qs = params.toString();
   return `${wsProto}//${parsed.host}${pathname}${qs ? `?${qs}` : ""}`;
+}
+function toRelayApiUrl(rawUrl, endpointPath, hostId) {
+  const parsed = new URL(rawUrl.trim());
+  const httpProto = parsed.protocol === "wss:" ? "https:" : parsed.protocol === "ws:" ? "http:" : parsed.protocol;
+  const basePath = normalizeRelayBasePathname(parsed.pathname);
+  const url = new URL(`${httpProto}//${parsed.host}${basePath}${endpointPath}`);
+  if (hostId !== void 0) {
+    const hostCheck = validateStrictRemoteHostId(hostId);
+    if (!hostCheck.ok) {
+      throw new Error(hostCheck.message);
+    }
+    url.searchParams.set("hostId", hostCheck.hostId);
+  }
+  return url.toString();
 }
 var RemoteTunnelClient = class {
   constructor(options) {
     this.socket = null;
     this.reconnectTimer = null;
+    this.tokenRefreshTimer = null;
     this.registerAckTimer = null;
     this.heartbeatTimer = null;
     this.pongTimer = null;
@@ -361570,6 +362824,8 @@ var RemoteTunnelClient = class {
     this.connectAttemptSeq = 0;
     this.backoffAttempt = 0;
     this.activeHttpRequests = 0;
+    this.connectInFlight = false;
+    this.rotationInFlight = false;
     this.remoteManager = options.remoteManager;
     this.getLocalPort = options.getLocalPort;
     this.internalTunnelSecret = options.internalTunnelSecret;
@@ -361581,10 +362837,12 @@ var RemoteTunnelClient = class {
   }
   buildConfigSignature() {
     const cfg = this.remoteManager.getInternalRelayConfig();
+    const identity = this.remoteManager.getHostIdentityMaterial();
     const secretDigest = cfg.relaySecret ? import_node_crypto30.default.createHash("sha256").update(cfg.relaySecret).digest("hex").slice(0, 12) : "";
-    return `${cfg.enabled}|${cfg.mode}|${cfg.relayUrl}|${cfg.hostId}|${cfg.hostLabel}|${secretDigest}`;
+    return `${cfg.enabled}|${cfg.mode}|${cfg.relayUrl}|${cfg.hostId}|${cfg.hostLabel}|${identity.credentialVersion}|${identity.credentialFingerprint ?? ""}|${secretDigest}`;
   }
   syncWithConfig() {
+    if (this.rotationInFlight) return;
     const cfg = this.remoteManager.getInternalRelayConfig();
     const nextConfigSig = this.buildConfigSignature();
     const configChanged = this.lastConfigSignature !== null && this.lastConfigSignature !== nextConfigSig;
@@ -361703,6 +362961,7 @@ var RemoteTunnelClient = class {
     this.stopped = true;
     this.permanentAuthError = null;
     this.clearReconnectTimer();
+    this.clearTokenRefreshTimer();
     this.teardownSocketOnly();
     this.remoteManager.updateTunnelTelemetry({
       state: "DISCONNECTED",
@@ -361719,6 +362978,12 @@ var RemoteTunnelClient = class {
       this.reconnectTimer = null;
     }
   }
+  clearTokenRefreshTimer() {
+    if (this.tokenRefreshTimer !== null) {
+      clearTimeout(this.tokenRefreshTimer);
+      this.tokenRefreshTimer = null;
+    }
+  }
   clearPongTimer() {
     this.awaitingPong = false;
     if (this.pongTimer !== null) {
@@ -361731,6 +362996,65 @@ var RemoteTunnelClient = class {
       clearTimeout(this.registerAckTimer);
       this.registerAckTimer = null;
     }
+  }
+  async rotateHostCredentialsAndReconnect() {
+    this.rotationInFlight = true;
+    this.clearReconnectTimer();
+    this.teardownSocketOnly();
+    let cfg = this.remoteManager.getInternalRelayConfig();
+    let remoteProvisioned = false;
+    let message = "Kredensial host baru dibuat di perangkat dan akan disinkronkan saat tunnel terhubung.";
+    try {
+      const timestamp = Date.now();
+      const nonce = import_node_crypto30.default.randomBytes(12).toString("hex");
+      const proof = this.remoteManager.rotateHostCredentialsWithProof(timestamp, nonce);
+      cfg = this.remoteManager.getInternalRelayConfig();
+      if (cfg.enabled && cfg.mode === "RELAY_TUNNEL" && cfg.relayUrl && this.networkOnline && proof.oldSignature) {
+        try {
+          const rotateUrl = toRelayApiUrl(cfg.relayUrl, "/api/relay/rotate", cfg.hostId);
+          const resp = await fetch(rotateUrl, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              hostId: cfg.hostId,
+              timestamp,
+              nonce,
+              oldSignature: proof.oldSignature,
+              newSignature: proof.newSignature,
+              newPublicKeyJwk: proof.newPublicKeyJwk
+            }),
+            signal: AbortSignal.timeout(PROVISION_TIMEOUT_MS)
+          });
+          if (resp.ok) {
+            const data = await resp.json();
+            if (data.ok && data.sessionToken) {
+              remoteProvisioned = true;
+              this.remoteManager.updateProvisioningState({
+                authStatus: "SECURE",
+                authStatusReason: null,
+                sessionToken: data.sessionToken,
+                tokenExpiresAtMs: typeof data.expiresAtMs === "number" ? data.expiresAtMs : Date.now() + 36e5,
+                lastProvisionedAtMs: Date.now()
+              });
+              message = "Kredensial host berhasil dirotasi di perangkat & relay dengan token sesi baru.";
+            }
+          }
+        } catch {
+        }
+      }
+    } finally {
+      this.rotationInFlight = false;
+      this.lastConfigSignature = this.buildConfigSignature();
+    }
+    if (cfg.enabled && cfg.mode === "RELAY_TUNNEL") {
+      this.reconnectNow();
+    }
+    return {
+      ok: true,
+      config: this.remoteManager.getPublicRelayConfig(),
+      remoteProvisioned,
+      message
+    };
   }
   teardownSocketOnly(disabledByOwner = false) {
     this.clearPongTimer();
@@ -361835,10 +363159,227 @@ var RemoteTunnelClient = class {
       this.reconnectTimer.unref();
     }
   }
+  scheduleTokenRefresh(expiresAtMs) {
+    this.clearTokenRefreshTimer();
+    const refreshDelay = Math.max(3e4, expiresAtMs - Date.now() - TOKEN_REFRESH_MARGIN_MS);
+    this.tokenRefreshTimer = setTimeout(() => {
+      this.tokenRefreshTimer = null;
+      if (this.stopped || !this.networkOnline || this.permanentAuthError) return;
+      void this.ensureProvisionedSession(this.remoteManager.getInternalRelayConfig());
+    }, refreshDelay);
+    if (typeof this.tokenRefreshTimer.unref === "function") {
+      this.tokenRefreshTimer.unref();
+    }
+  }
+  async ensureProvisionedSession(cfg) {
+    const hostCheck = validateStrictRemoteHostId(cfg.hostId);
+    if (!hostCheck.ok) {
+      this.permanentAuthError = hostCheck.code;
+      this.remoteManager.updateProvisioningState({
+        authStatus: "ERROR",
+        authStatusReason: `Validasi Host ID gagal (${hostCheck.code}): ${hostCheck.message}`,
+        sessionToken: null,
+        tokenExpiresAtMs: null
+      });
+      this.remoteManager.updateTunnelTelemetry({
+        state: "ERROR",
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: `Validasi Host ID gagal (${hostCheck.code}): ${hostCheck.message}`
+      });
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+    const validHostId = hostCheck.hostId;
+    const identity = this.remoteManager.getHostIdentityMaterial();
+    if (!identity.keystoreAvailable || identity.storageLoadFailed) {
+      const reason = !identity.keystoreAvailable ? `Android Keystore / SecretCrypto tidak tersedia (${identity.cryptoErrorCode}). Operasi provisioning diblokir demi keamanan (tanpa fallback plaintext).` : "Gagal mendekripsi konfigurasi & kredensial host lokal (remote-control-devices.enc). Periksa Android Keystore sebelum menyambungkan tunnel.";
+      this.permanentAuthError = !identity.keystoreAvailable ? identity.cryptoErrorCode || "KEYSTORE_UNAVAILABLE" : "DECRYPT_FAILED";
+      this.remoteManager.updateProvisioningState({
+        authStatus: "ERROR",
+        authStatusReason: reason,
+        sessionToken: null,
+        tokenExpiresAtMs: null
+      });
+      this.remoteManager.updateTunnelTelemetry({
+        state: "ERROR",
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: reason
+      });
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+    const now = Date.now();
+    if (identity.sessionToken && typeof identity.tokenExpiresAtMs === "number" && Number.isFinite(identity.tokenExpiresAtMs) && now < identity.tokenExpiresAtMs - TOKEN_REFRESH_MARGIN_MS) {
+      this.scheduleTokenRefresh(identity.tokenExpiresAtMs);
+      return { proceed: true, sessionToken: identity.sessionToken, legacyFallback: false };
+    }
+    if (!identity.publicKeyJwk) {
+      this.permanentAuthError = "MISSING_HOST_KEYPAIR";
+      this.remoteManager.updateProvisioningState({
+        authStatus: "ERROR",
+        authStatusReason: "Identitas kriptografis ECDSA P-256 host belum tersedia. Lakukan rotasi kredensial host.",
+        sessionToken: null,
+        tokenExpiresAtMs: null
+      });
+      this.remoteManager.updateTunnelTelemetry({
+        state: "ERROR",
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: "Identitas kriptografis host belum siap. Lakukan rotasi kredensial host."
+      });
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+    const provisionUrl = toRelayApiUrl(cfg.relayUrl, "/api/relay/provision", validHostId);
+    const ts = Date.now();
+    const nonce = import_node_crypto30.default.randomBytes(12).toString("hex");
+    const signature = this.remoteManager.signHostAuthPayload(`provision:${validHostId}:${ts}:${nonce}`);
+    if (!signature) {
+      this.permanentAuthError = "SIGNING_FAILED";
+      this.remoteManager.updateProvisioningState({
+        authStatus: "ERROR",
+        authStatusReason: "Gagal menandatangani permintaan provisioning host dengan private key lokal. Coba rotasi kredensial host.",
+        sessionToken: null,
+        tokenExpiresAtMs: null
+      });
+      this.remoteManager.updateTunnelTelemetry({
+        state: "ERROR",
+        connected: false,
+        connectedSinceMs: null,
+        nextRetryDelayMs: null,
+        lastError: "Gagal menandatangani permintaan provisioning host."
+      });
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+    const isCanonicalWorker = cfg.relayUrl.replace(/\/+$/, "") === CANONICAL_REMOTE_RELAY_URL;
+    const headers = {
+      "content-type": "application/json",
+      "x-cuyara-host-id": validHostId
+    };
+    if (!isCanonicalWorker && cfg.relaySecret && cfg.relaySecret.length >= 16) {
+      headers["x-cuyara-relay-secret"] = cfg.relaySecret;
+    }
+    try {
+      const resp = await fetch(provisionUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          hostId: validHostId,
+          timestamp: ts,
+          nonce,
+          publicKeyJwk: identity.publicKeyJwk,
+          signature
+        }),
+        signal: AbortSignal.timeout(PROVISION_TIMEOUT_MS)
+      });
+      if (resp.status === 404 || resp.status === 405 || resp.status === 501) {
+        this.remoteManager.updateProvisioningState({
+          authStatus: "PROVISIONING_REQUIRED",
+          authStatusReason: "Endpoint provisioning otomatis belum tersedia di relay tujuan; mencoba fallback autentikasi."
+        });
+        return { proceed: true, sessionToken: null, legacyFallback: true };
+      }
+      const rawText = await resp.text();
+      let json2 = {};
+      try {
+        json2 = JSON.parse(rawText);
+      } catch {
+        json2 = {};
+      }
+      const returnedCode = String(json2.error || `HTTP_${resp.status}`);
+      const isOutdatedWorkerCatchAll = resp.status === 400 && /valid hostid required.*\/remote\/:hostid\//i.test(returnedCode);
+      if (isOutdatedWorkerCatchAll) {
+        const outdatedMsg = "Relay Worker tujuan belum mendukung route provisioning otomatis /api/relay/provision (Worker masih versi lama dan meneruskan request ke matcher /remote/:hostId/). Sinkronkan & deploy ulang docs/remote-relay/cloudflare-worker-relay.mjs ke Cloudflare Worker.";
+        this.permanentAuthError = "RELAY_PROVISION_ENDPOINT_UNAVAILABLE";
+        this.remoteManager.updateProvisioningState({
+          authStatus: "ERROR",
+          authStatusReason: outdatedMsg,
+          sessionToken: null,
+          tokenExpiresAtMs: null
+        });
+        this.remoteManager.updateTunnelTelemetry({
+          state: "ERROR",
+          connected: false,
+          connectedSinceMs: null,
+          nextRetryDelayMs: null,
+          lastError: outdatedMsg
+        });
+        this.onTelemetryEvent?.({
+          eventType: "REMOTE_TUNNEL_PROVISION_UNSUPPORTED",
+          message: sanitizeRemoteTextForBrowser(outdatedMsg) || outdatedMsg,
+          severity: "ERROR",
+          outcome: "FAILED"
+        });
+        return { proceed: false, sessionToken: null, legacyFallback: false };
+      }
+      const responseHostId = typeof json2.hostId === "string" ? json2.hostId.trim().toLowerCase() : "";
+      const validTokenPayload = resp.ok && json2.ok === true && typeof json2.sessionToken === "string" && json2.sessionToken.trim().length > 0 && (!responseHostId || responseHostId === validHostId) && typeof json2.expiresAtMs === "number" && Number.isFinite(json2.expiresAtMs) && json2.expiresAtMs > Date.now();
+      if (!validTokenPayload) {
+        const code = !resp.ok ? returnedCode : responseHostId && responseHostId !== validHostId ? "HOST_ID_MISMATCH" : "INVALID_PROVISION_RESPONSE";
+        const isPermanent = resp.status === 401 || resp.status === 403 || resp.status === 400 || code === "INVALID_PROVISION_RESPONSE" || code === "HOST_ID_MISMATCH";
+        const recoveryHint = code === "HOST_ALREADY_CLAIMED" ? `Host ID "${validHostId}" sudah terikat ke instalasi perangkat lain. Buat/ubah Host ID atau lakukan reset pairing perangkat.` : code === "SECRET_MISMATCH" || code === "UNKNOWN_HOST" ? "Relay lokal menolak otorisasi host. Periksa konfigurasi relay staging." : code === "INVALID_SIGNATURE" ? "Signature ECDSA host ditolak relay (INVALID_SIGNATURE). Coba Rotasi Kredensial Host lalu Reconnect Tunnel." : code === "INVALID_PROVISION_RESPONSE" ? "Respons token provisioning dari relay tidak lengkap atau sudah kedaluwarsa (INVALID_PROVISION_RESPONSE)." : `Provisioning autentikasi host gagal (${code}). Klik Reconnect Tunnel atau Rotasi Kredensial Host.`;
+        this.remoteManager.updateProvisioningState({
+          authStatus: isPermanent ? "ERROR" : "PROVISIONING_REQUIRED",
+          authStatusReason: recoveryHint,
+          sessionToken: null,
+          tokenExpiresAtMs: null
+        });
+        if (isPermanent) {
+          this.permanentAuthError = code;
+          this.remoteManager.updateTunnelTelemetry({
+            state: "ERROR",
+            connected: false,
+            connectedSinceMs: null,
+            nextRetryDelayMs: null,
+            lastError: recoveryHint
+          });
+          this.onTelemetryEvent?.({
+            eventType: "REMOTE_TUNNEL_PROVISION_REJECTED",
+            message: sanitizeRemoteTextForBrowser(recoveryHint) || recoveryHint,
+            severity: "ERROR",
+            outcome: "FAILED"
+          });
+          return { proceed: false, sessionToken: null, legacyFallback: false };
+        }
+        this.scheduleReconnect(recoveryHint);
+        return { proceed: false, sessionToken: null, legacyFallback: false };
+      }
+      const sessionToken = json2.sessionToken.trim();
+      const expiresAtMs = json2.expiresAtMs;
+      this.remoteManager.updateProvisioningState({
+        authStatus: "SECURE",
+        authStatusReason: null,
+        sessionToken,
+        tokenExpiresAtMs: expiresAtMs,
+        lastProvisionedAtMs: Date.now()
+      });
+      this.scheduleTokenRefresh(expiresAtMs);
+      return { proceed: true, sessionToken, legacyFallback: false };
+    } catch (err2) {
+      const msg = sanitizeLogText(err2 instanceof Error ? err2.message : "Provisioning timeout");
+      this.remoteManager.updateProvisioningState({
+        authStatus: "PROVISIONING_REQUIRED",
+        authStatusReason: `Menunggu koneksi ke relay (${msg}). Akan mencoba ulang otomatis.`
+      });
+      this.scheduleReconnect(`Gagal terhubung ke relay saat provisioning: ${msg}`);
+      return { proceed: false, sessionToken: null, legacyFallback: false };
+    }
+  }
   connectNow() {
-    if (this.stopped || !this.networkOnline || this.permanentAuthError) return;
+    if (this.stopped || !this.networkOnline || this.permanentAuthError || this.connectInFlight || this.rotationInFlight) {
+      return;
+    }
     const cfg = this.remoteManager.getInternalRelayConfig();
     if (!cfg.enabled || cfg.mode !== "RELAY_TUNNEL" || !cfg.relayUrl) return;
+    this.connectInFlight = true;
+    void this.establishTunnelConnection(cfg).finally(() => {
+      this.connectInFlight = false;
+    });
+  }
+  async establishTunnelConnection(cfg) {
+    if (this.stopped || !this.networkOnline || this.permanentAuthError) return;
     let wsUrl;
     try {
       wsUrl = toRelayWsUrl(cfg.relayUrl, cfg.hostId);
@@ -361852,20 +363393,39 @@ var RemoteTunnelClient = class {
       });
       return;
     }
-    this.teardownSocketOnly();
-    const attemptSeq = ++this.connectAttemptSeq;
     this.remoteManager.updateTunnelTelemetry({
       state: "CONNECTING",
       connected: false,
       lastAttemptAtMs: Date.now(),
       nextRetryDelayMs: null
     });
+    const provision = await this.ensureProvisionedSession(cfg);
+    if (!provision.proceed || this.stopped || !this.networkOnline || this.permanentAuthError) {
+      return;
+    }
+    this.teardownSocketOnly();
+    const attemptSeq = ++this.connectAttemptSeq;
+    const wsTs = Date.now();
+    const wsNonce = import_node_crypto30.default.randomBytes(12).toString("hex");
+    const wsSig = this.remoteManager.signHostAuthPayload(`ws:${cfg.hostId}:${wsTs}:${wsNonce}`);
+    const isCanonicalWorker = cfg.relayUrl.replace(/\/+$/, "") === CANONICAL_REMOTE_RELAY_URL;
+    const wsHeaders = {
+      "x-cuyara-host-label": cfg.hostLabel || "CUYARA Host"
+    };
+    if (provision.sessionToken) {
+      wsHeaders["x-cuyara-host-token"] = provision.sessionToken;
+    }
+    if (wsSig) {
+      wsHeaders["x-cuyara-host-ts"] = String(wsTs);
+      wsHeaders["x-cuyara-host-nonce"] = wsNonce;
+      wsHeaders["x-cuyara-host-sig"] = wsSig;
+    }
+    if ((provision.legacyFallback || !isCanonicalWorker) && cfg.relaySecret && cfg.relaySecret.length >= 16) {
+      wsHeaders["x-cuyara-relay-secret"] = cfg.relaySecret;
+    }
     const ws = new import_websocket.default(wsUrl, {
       handshakeTimeout: 12e3,
-      headers: {
-        "x-cuyara-relay-secret": cfg.relaySecret,
-        "x-cuyara-host-label": cfg.hostLabel || "CUYARA Host"
-      }
+      headers: wsHeaders
     });
     this.socket = ws;
     ws.on("open", () => {
@@ -361892,7 +363452,8 @@ var RemoteTunnelClient = class {
         JSON.stringify({
           type: "register",
           hostId: cfg.hostId,
-          hostSecret: cfg.relaySecret,
+          sessionToken: provision.sessionToken ?? void 0,
+          hostSecret: provision.sessionToken ? void 0 : cfg.relaySecret,
           hostLabel: cfg.hostLabel
         })
       );
@@ -361902,7 +363463,13 @@ var RemoteTunnelClient = class {
       const code = res.statusCode || 0;
       if (code === 401 || code === 403 || code === 400) {
         this.permanentAuthError = `HTTP_${code}`;
-        const friendly = code === 401 || code === 403 ? `Autentikasi Relay ditolak (HTTP ${code}). Pastikan CUYARA_RELAY_SECRET di Worker sama dengan Relay Secret di Host.` : `Relay menolak Host ID "${cfg.hostId}" (HTTP ${code}).`;
+        this.remoteManager.updateProvisioningState({
+          authStatus: "ERROR",
+          authStatusReason: code === 401 || code === 403 ? `Relay menolak autentikasi host (HTTP ${code}). Klik Rotasi Kredensial Host atau Reconnect.` : `Relay menolak Host ID "${cfg.hostId}" (HTTP ${code}).`,
+          sessionToken: null,
+          tokenExpiresAtMs: null
+        });
+        const friendly = code === 401 || code === 403 ? `Autentikasi Relay ditolak (HTTP ${code}). Gunakan Rotasi Kredensial Host jika perlu memulihkan sesi.` : `Relay menolak Host ID "${cfg.hostId}" (HTTP ${code}).`;
         this.teardownSocketOnly();
         this.remoteManager.updateTunnelTelemetry({
           state: "ERROR",
@@ -361933,6 +363500,10 @@ var RemoteTunnelClient = class {
           const connectedAt = Date.now();
           this.backoffAttempt = 0;
           this.permanentAuthError = null;
+          this.remoteManager.updateProvisioningState({
+            authStatus: "SECURE",
+            authStatusReason: null
+          });
           this.remoteManager.updateTunnelTelemetry({
             state: "CONNECTED",
             connected: true,
@@ -361951,12 +363522,19 @@ var RemoteTunnelClient = class {
         } else {
           const errCode = String(msg.error || "REGISTER_REJECTED");
           this.permanentAuthError = errCode;
+          const rejectMsg = `Relay menolak registrasi (${errCode}). Klik Reconnect Tunnel atau Rotasi Kredensial Host.`;
+          this.remoteManager.updateProvisioningState({
+            authStatus: "ERROR",
+            authStatusReason: rejectMsg,
+            sessionToken: null,
+            tokenExpiresAtMs: null
+          });
           this.remoteManager.updateTunnelTelemetry({
             state: "ERROR",
             connected: false,
             connectedSinceMs: null,
             nextRetryDelayMs: null,
-            lastError: `Relay menolak registrasi (${errCode}). Periksa Relay Secret / Host ID lalu klik Simpan atau Reconnect.`
+            lastError: rejectMsg
           });
           ws.close(4003, errCode);
         }

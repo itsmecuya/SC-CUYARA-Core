@@ -28,7 +28,57 @@ const MAX_DEVICE_TTL_HOURS = 24 * 30; // 30 days
 const MAX_DEVICES = 40;
 const MAX_PAIRINGS = 30;
 const MAX_AUDIT_LOGS = 120;
+export const CANONICAL_REMOTE_RELAY_URL = 'https://cuyara-remote-relay.kontakcuya.workers.dev';
 export const CANONICAL_REMOTE_PROXY_ORIGIN = 'https://itsmecuya.vercel.app';
+export const REMOTE_HOST_ID_REGEX = /^[a-z0-9](?:[a-z0-9-]{2,46}[a-z0-9])?$/;
+
+export type HostIdValidationErrorCode =
+  | 'HOST_ID_EMPTY'
+  | 'HOST_ID_PATH_OR_PLACEHOLDER'
+  | 'INVALID_HOST_ID';
+
+export function validateStrictRemoteHostId(
+  rawHostId: unknown
+):
+  | { ok: true; hostId: string }
+  | { ok: false; code: HostIdValidationErrorCode; message: string } {
+  const trimmed = String(rawHostId ?? '').trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      code: 'HOST_ID_EMPTY',
+      message: 'Host ID remote tidak boleh kosong.',
+    };
+  }
+  if (
+    /[/\\:?#@&{}()\[\]\s]/.test(trimmed) ||
+    trimmed.includes('..') ||
+    /^remote-/i.test(trimmed) && /\/remote\//i.test(String(rawHostId ?? ''))
+  ) {
+    return {
+      ok: false,
+      code: 'HOST_ID_PATH_OR_PLACEHOLDER',
+      message:
+        'Host ID tidak valid: jangan masukkan path dashboard (/remote/...), placeholder (:hostId / {hostId}), spasi, atau karakter traversal.',
+    };
+  }
+  const normalized = trimmed.toLowerCase();
+  if (!REMOTE_HOST_ID_REGEX.test(normalized)) {
+    return {
+      ok: false,
+      code: 'INVALID_HOST_ID',
+      message:
+        'Host ID remote harus 4–48 karakter (hanya huruf kecil a-z, angka 0-9, serta tanda hubung "-" di tengah, diawali dan diakhiri huruf/angka).',
+    };
+  }
+  return { ok: true, hostId: normalized };
+}
+
+interface HostIdentityKeypair {
+  publicKeyJwk: JsonWebKey;
+  privateKeyPem: string;
+  fingerprint: string;
+}
 
 interface StoredRemoteRelayConfig {
   mode: RemoteTransportMode;
@@ -38,6 +88,13 @@ interface StoredRemoteRelayConfig {
   hostId: string;
   hostLabel: string;
   relaySecret: string;
+  hostPublicKeyJwk?: JsonWebKey;
+  hostPrivateKeyPem?: string;
+  credentialFingerprint?: string;
+  credentialVersion?: number;
+  lastProvisionedAtMs?: number | null;
+  lastRotatedAtMs?: number | null;
+  allowLocalRelay?: boolean;
   autoReconnect: boolean;
   e2eVerification: boolean;
   updatedAtMs: number | null;
@@ -100,6 +157,24 @@ function generateHumanSafeChars(length: number): string {
     out += alphabet[bytes[i] % alphabet.length];
   }
   return out;
+}
+
+export function computeJwkFingerprint(jwk: JsonWebKey): string {
+  const canonical = `${jwk.kty || ''}|${jwk.crv || ''}|${jwk.x || ''}|${jwk.y || ''}`;
+  return sha256Hex(canonical).slice(0, 16);
+}
+
+function generateHostIdentityKeypair(): HostIdentityKeypair {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', {
+    namedCurve: 'P-256',
+  });
+  const publicKeyJwk = publicKey.export({ format: 'jwk' }) as JsonWebKey;
+  const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  return {
+    publicKeyJwk,
+    privateKeyPem,
+    fingerprint: computeJwkFingerprint(publicKeyJwk),
+  };
 }
 
 export function normalizeRemoteScope(scope: unknown): RemotePermissionScope {
@@ -335,27 +410,58 @@ export class RemoteControlManager {
   };
   private readonly changeListeners = new Set<() => void>();
 
+  private activeSessionToken: string | null = null;
+  private activeSessionTokenExpiresAtMs: number | null = null;
+  private authStatus: 'SECURE' | 'PROVISIONING_REQUIRED' | 'ERROR' = 'PROVISIONING_REQUIRED';
+  private authStatusReason: string | null = null;
+
   constructor(storageRootDir: string) {
     this.storageRootDir = path.resolve(storageRootDir);
     fs.mkdirSync(this.storageRootDir, { recursive: true });
     this.filePath = resolveSafeSubpath(this.storageRootDir, REMOTE_DEVICES_FILE);
     this.cryptoBox = new SecretCrypto(this.storageRootDir);
     this.state = this.loadState();
+    this.authStatus = this.computeBaselineAuthStatus();
     this.syncTunnelConfigSnapshot();
+  }
+
+  private computeBaselineAuthStatus(): 'SECURE' | 'PROVISIONING_REQUIRED' | 'ERROR' {
+    if (!this.cryptoBox.isAvailable() || this.storageLoadFailed) {
+      return 'ERROR';
+    }
+    const cfg = this.state?.config;
+    if (!cfg?.hostPrivateKeyPem || !cfg?.hostPublicKeyJwk) {
+      return 'PROVISIONING_REQUIRED';
+    }
+    if (!cfg.enabled || cfg.mode === 'DISABLED') {
+      return 'SECURE';
+    }
+    if (this.activeSessionToken && this.activeSessionTokenExpiresAtMs && Date.now() < this.activeSessionTokenExpiresAtMs) {
+      return 'SECURE';
+    }
+    return cfg.lastProvisionedAtMs ? 'SECURE' : 'PROVISIONING_REQUIRED';
   }
 
   private buildDefaultState(): StoredRemoteStateFile {
     const hostSuffix = crypto.randomBytes(4).toString('hex');
+    const kp = generateHostIdentityKeypair();
     return {
       version: 1,
       config: {
         mode: 'DISABLED',
         enabled: false,
-        relayUrl: '',
-        publicOriginUrl: '',
+        relayUrl: CANONICAL_REMOTE_RELAY_URL,
+        publicOriginUrl: CANONICAL_REMOTE_PROXY_ORIGIN,
         hostId: `cuyara-${hostSuffix}`,
         hostLabel: 'CUYARA Core Host',
         relaySecret: crypto.randomBytes(24).toString('base64url'),
+        hostPublicKeyJwk: kp.publicKeyJwk,
+        hostPrivateKeyPem: kp.privateKeyPem,
+        credentialFingerprint: kp.fingerprint,
+        credentialVersion: 1,
+        lastProvisionedAtMs: null,
+        lastRotatedAtMs: null,
+        allowLocalRelay: false,
         autoReconnect: true,
         e2eVerification: true,
         updatedAtMs: null,
@@ -378,20 +484,28 @@ export class RemoteControlManager {
       const parsed = JSON.parse(this.cryptoBox.decrypt(rawEnc)) as Partial<StoredRemoteStateFile>;
       this.storageLoadFailed = false;
       const cfg = parsed.config ?? ({} as Partial<StoredRemoteRelayConfig>);
+      const hasValidKp = Boolean(
+        cfg.hostPublicKeyJwk &&
+          typeof cfg.hostPrivateKeyPem === 'string' &&
+          cfg.hostPrivateKeyPem.includes('BEGIN PRIVATE KEY')
+      );
+      const fallbackKp = hasValidKp ? null : generateHostIdentityKeypair();
+      const rawRelay = typeof cfg.relayUrl === 'string' ? cfg.relayUrl.trim() : '';
+      const rawOrigin =
+        typeof cfg.publicOriginUrl === 'string' && !isWorkersDevUrl(cfg.publicOriginUrl)
+          ? cfg.publicOriginUrl.trim()
+          : '';
       return {
         version: 1,
         config: {
           mode: normalizeRemoteMode(cfg.mode),
           enabled: Boolean(cfg.enabled),
-          relayUrl: typeof cfg.relayUrl === 'string' ? cfg.relayUrl.trim() : '',
-          publicOriginUrl:
-            typeof cfg.publicOriginUrl === 'string' && !isWorkersDevUrl(cfg.publicOriginUrl)
-              ? cfg.publicOriginUrl.trim()
-              : '',
-          hostId:
-            typeof cfg.hostId === 'string' && /^[a-z0-9-]{4,48}$/i.test(cfg.hostId.trim())
-              ? cfg.hostId.trim().toLowerCase()
-              : defaults.config.hostId,
+          relayUrl: rawRelay || CANONICAL_REMOTE_RELAY_URL,
+          publicOriginUrl: rawOrigin || CANONICAL_REMOTE_PROXY_ORIGIN,
+          hostId: (() => {
+            const check = validateStrictRemoteHostId(cfg.hostId);
+            return check.ok ? check.hostId : defaults.config.hostId;
+          })(),
           hostLabel:
             typeof cfg.hostLabel === 'string' && cfg.hostLabel.trim()
               ? cfg.hostLabel.trim().slice(0, 60)
@@ -400,6 +514,20 @@ export class RemoteControlManager {
             typeof cfg.relaySecret === 'string' && cfg.relaySecret.trim().length >= 16
               ? cfg.relaySecret.trim()
               : defaults.config.relaySecret,
+          hostPublicKeyJwk: hasValidKp ? cfg.hostPublicKeyJwk : fallbackKp?.publicKeyJwk,
+          hostPrivateKeyPem: hasValidKp ? cfg.hostPrivateKeyPem : fallbackKp?.privateKeyPem,
+          credentialFingerprint: hasValidKp
+            ? cfg.credentialFingerprint || computeJwkFingerprint(cfg.hostPublicKeyJwk!)
+            : fallbackKp?.fingerprint,
+          credentialVersion:
+            typeof cfg.credentialVersion === 'number' && cfg.credentialVersion >= 1
+              ? Math.floor(cfg.credentialVersion)
+              : 1,
+          lastProvisionedAtMs:
+            typeof cfg.lastProvisionedAtMs === 'number' ? cfg.lastProvisionedAtMs : null,
+          lastRotatedAtMs:
+            typeof cfg.lastRotatedAtMs === 'number' ? cfg.lastRotatedAtMs : null,
+          allowLocalRelay: Boolean(cfg.allowLocalRelay),
           autoReconnect: cfg.autoReconnect !== false,
           e2eVerification: cfg.e2eVerification !== false,
           updatedAtMs: typeof cfg.updatedAtMs === 'number' ? cfg.updatedAtMs : null,
@@ -434,7 +562,7 @@ export class RemoteControlManager {
     this.state.pairings = [...pendingPairings, ...settledPairings].slice(0, MAX_PAIRINGS);
   }
 
-  private saveState(): void {
+  private saveState(notify = true): void {
     this.cryptoBox.assertAvailable();
     if (this.storageLoadFailed && fs.existsSync(this.filePath)) {
       throw new SecretCryptoUnavailableError(
@@ -448,7 +576,9 @@ export class RemoteControlManager {
     const tmp = `${this.filePath}.tmp`;
     fs.writeFileSync(tmp, encrypted, { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, this.filePath);
-    this.notifyListeners();
+    if (notify) {
+      this.notifyListeners();
+    }
   }
 
   private notifyListeners(): void {
@@ -547,6 +677,160 @@ export class RemoteControlManager {
     return origins;
   }
 
+  getHostIdentityMaterial(): {
+    hostId: string;
+    hostLabel: string;
+    publicKeyJwk: JsonWebKey | null;
+    credentialFingerprint: string | null;
+    credentialVersion: number;
+    sessionToken: string | null;
+    tokenExpiresAtMs: number | null;
+    relaySecret: string;
+    keystoreAvailable: boolean;
+    storageLoadFailed: boolean;
+    cryptoErrorCode: string;
+  } {
+    const cfg = this.state.config;
+    const cryptoDiag = this.cryptoBox.getDiagnostics();
+    return {
+      hostId: cfg.hostId,
+      hostLabel: cfg.hostLabel,
+      publicKeyJwk: cfg.hostPublicKeyJwk ?? null,
+      credentialFingerprint: cfg.credentialFingerprint ?? null,
+      credentialVersion: cfg.credentialVersion ?? 1,
+      sessionToken: this.activeSessionToken,
+      tokenExpiresAtMs: this.activeSessionTokenExpiresAtMs,
+      relaySecret: cfg.relaySecret,
+      keystoreAvailable: this.cryptoBox.isAvailable(),
+      storageLoadFailed: this.storageLoadFailed,
+      cryptoErrorCode: cryptoDiag.errorCode,
+    };
+  }
+
+  signHostAuthPayload(payload: string): string | null {
+    const pem = this.state.config.hostPrivateKeyPem;
+    if (!pem) return null;
+    try {
+      const sig = crypto.sign('sha256', Buffer.from(payload, 'utf8'), {
+        key: pem,
+        dsaEncoding: 'ieee-p1363',
+      });
+      return sig.toString('base64url');
+    } catch {
+      return null;
+    }
+  }
+
+  updateProvisioningState(patch: {
+    authStatus: 'SECURE' | 'PROVISIONING_REQUIRED' | 'ERROR';
+    authStatusReason?: string | null;
+    sessionToken?: string | null;
+    tokenExpiresAtMs?: number | null;
+    lastProvisionedAtMs?: number | null;
+  }): void {
+    this.authStatus = patch.authStatus;
+    if (patch.authStatusReason !== undefined) {
+      this.authStatusReason = patch.authStatusReason
+        ? sanitizeLogText(patch.authStatusReason).slice(0, 240)
+        : null;
+    }
+    if (patch.sessionToken !== undefined) {
+      this.activeSessionToken = patch.sessionToken;
+    }
+    if (patch.tokenExpiresAtMs !== undefined) {
+      this.activeSessionTokenExpiresAtMs = patch.tokenExpiresAtMs;
+    }
+    if (typeof patch.lastProvisionedAtMs === 'number') {
+      this.state.config.lastProvisionedAtMs = patch.lastProvisionedAtMs;
+      if (this.cryptoBox.isAvailable() && !this.storageLoadFailed) {
+        try {
+          this.saveState();
+        } catch {
+          // Non-fatal
+        }
+      }
+    }
+  }
+
+  rotateHostCredentials(): RemoteRelayConfigPublic {
+    return this.rotateHostCredentialsWithProof(Date.now(), crypto.randomBytes(12).toString('hex')).config;
+  }
+
+  rotateHostCredentialsWithProof(
+    timestamp: number,
+    nonce: string
+  ): {
+    config: RemoteRelayConfigPublic;
+    hostId: string;
+    newPublicKeyJwk: JsonWebKey;
+    newFingerprint: string;
+    oldSignature: string | null;
+    newSignature: string;
+  } {
+    this.cryptoBox.assertAvailable();
+    const prevPem = this.state.config.hostPrivateKeyPem;
+    const hostId = this.state.config.hostId;
+    const kp = generateHostIdentityKeypair();
+
+    let oldSignature: string | null = null;
+    if (prevPem) {
+      try {
+        oldSignature = crypto
+          .sign(
+            'sha256',
+            Buffer.from(`rotate-old:${hostId}:${kp.fingerprint}:${timestamp}:${nonce}`, 'utf8'),
+            { key: prevPem, dsaEncoding: 'ieee-p1363' }
+          )
+          .toString('base64url');
+      } catch {
+        oldSignature = null;
+      }
+    }
+
+    const newSignature = crypto
+      .sign(
+        'sha256',
+        Buffer.from(`rotate-new:${hostId}:${kp.fingerprint}:${timestamp}:${nonce}`, 'utf8'),
+        { key: kp.privateKeyPem, dsaEncoding: 'ieee-p1363' }
+      )
+      .toString('base64url');
+
+    const prevVersion = this.state.config.credentialVersion ?? 1;
+    const now = Date.now();
+    this.state.config.hostPublicKeyJwk = kp.publicKeyJwk;
+    this.state.config.hostPrivateKeyPem = kp.privateKeyPem;
+    this.state.config.credentialFingerprint = kp.fingerprint;
+    this.state.config.credentialVersion = prevVersion + 1;
+    this.state.config.relaySecret = crypto.randomBytes(24).toString('base64url');
+    this.state.config.lastRotatedAtMs = now;
+    this.state.config.updatedAtMs = now;
+    this.activeSessionToken = null;
+    this.activeSessionTokenExpiresAtMs = null;
+    this.authStatus = 'PROVISIONING_REQUIRED';
+    this.authStatusReason = 'Kredensial host dirotasi — menunggu sinkronisasi token sesi baru ke relay.';
+    this.saveState(false);
+    this.recordAudit({
+      deviceId: this.state.config.hostId,
+      deviceName: this.state.config.hostLabel,
+      scope: 'REMOTE_ADMIN',
+      transport: 'REMOTE_TUNNEL',
+      clientIpHint: 'host',
+      method: 'POST',
+      path: '/remote/auth/provision-rotate',
+      allowed: true,
+      statusCode: 200,
+      detail: `Kredensial host dirotasi ke v${this.state.config.credentialVersion} (${kp.fingerprint})`,
+    });
+    return {
+      config: this.getPublicRelayConfig(),
+      hostId,
+      newPublicKeyJwk: kp.publicKeyJwk,
+      newFingerprint: kp.fingerprint,
+      oldSignature,
+      newSignature,
+    };
+  }
+
   getInternalRelayConfig(): {
     mode: RemoteTransportMode;
     enabled: boolean;
@@ -565,16 +849,38 @@ export class RemoteControlManager {
     const sec = cfg.relaySecret || '';
     const redact = Boolean(options?.redactRelayUrl);
     const safeOrigin =
-      cfg.publicOriginUrl && !isWorkersDevUrl(cfg.publicOriginUrl) ? cfg.publicOriginUrl : '';
+      cfg.publicOriginUrl && !isWorkersDevUrl(cfg.publicOriginUrl)
+        ? cfg.publicOriginUrl
+        : CANONICAL_REMOTE_PROXY_ORIGIN;
+    const effectiveRelayUrl = cfg.relayUrl || CANONICAL_REMOTE_RELAY_URL;
+    const isCanonicalRelay =
+      effectiveRelayUrl.replace(/\/+$/, '') === CANONICAL_REMOTE_RELAY_URL;
+    const resolvedAuthStatus =
+      !this.cryptoBox.isAvailable() || this.storageLoadFailed
+        ? 'ERROR'
+        : this.authStatus;
+    const resolvedAuthReason = redact
+      ? sanitizeRemoteTextForBrowser(this.authStatusReason)
+      : this.authStatusReason;
     return {
       mode: cfg.mode,
       enabled: cfg.enabled,
-      relayUrl: redact ? '' : cfg.relayUrl,
+      relayUrl: redact ? '' : effectiveRelayUrl,
       publicOriginUrl: safeOrigin,
       hostId: cfg.hostId,
       hostLabel: cfg.hostLabel,
       hasRelaySecret: sec.length >= 16,
       relaySecretPreview: sec ? `${sec.slice(0, 4)}••••${sec.slice(-4)}` : '',
+      relayUrlMode: isCanonicalRelay ? 'LOCKED_CANONICAL' : 'LOCAL_STAGING_OVERRIDE',
+      browserProxyMode: 'LOCKED_CANONICAL',
+      authStatus: resolvedAuthStatus,
+      authStatusReason: resolvedAuthReason,
+      credentialFingerprint: cfg.credentialFingerprint ?? null,
+      credentialVersion: cfg.credentialVersion ?? 1,
+      tokenExpiresAtMs: this.activeSessionTokenExpiresAtMs,
+      lastProvisionedAtMs: cfg.lastProvisionedAtMs ?? null,
+      lastRotatedAtMs: cfg.lastRotatedAtMs ?? null,
+      allowLocalRelay: Boolean(cfg.allowLocalRelay),
       autoReconnect: cfg.autoReconnect,
       e2eVerification: cfg.e2eVerification,
       updatedAtMs: cfg.updatedAtMs,
@@ -604,25 +910,39 @@ export class RemoteControlManager {
         ? Boolean(input.enabled) && nextMode !== 'DISABLED'
         : nextMode !== 'DISABLED';
 
+    const nextAllowLocalRelay =
+      input.allowLocalRelay !== undefined ? Boolean(input.allowLocalRelay) : Boolean(cur.allowLocalRelay);
+
+    const requestedRelayUrl =
+      input.relayUrl !== undefined ? String(input.relayUrl).trim() : '';
     let nextRelayUrl =
-      input.relayUrl !== undefined ? String(input.relayUrl).trim() : cur.relayUrl;
-    let nextOriginUrl =
-      input.publicOriginUrl !== undefined ? String(input.publicOriginUrl).trim() : cur.publicOriginUrl;
+      requestedRelayUrl ||
+      (cur.relayUrl ? cur.relayUrl : CANONICAL_REMOTE_RELAY_URL);
+
+    if (!nextAllowLocalRelay && !requestedRelayUrl && cur.allowLocalRelay) {
+      nextRelayUrl = CANONICAL_REMOTE_RELAY_URL;
+    }
 
     if (nextEnabled && nextMode === 'RELAY_TUNNEL') {
       const parsed = validateRemoteRelayOrOriginUrl(nextRelayUrl, {
-        allowLocalNetwork: input.allowLocalRelay,
+        allowLocalNetwork: nextAllowLocalRelay,
       });
       nextRelayUrl = parsed.toString().replace(/\/+$/, '');
     } else if (nextRelayUrl) {
-      validateRemoteRelayOrOriginUrl(nextRelayUrl, {
-        allowLocalNetwork: input.allowLocalRelay,
+      const parsed = validateRemoteRelayOrOriginUrl(nextRelayUrl, {
+        allowLocalNetwork: nextAllowLocalRelay,
       });
+      nextRelayUrl = parsed.toString().replace(/\/+$/, '');
     }
+
+    let nextOriginUrl =
+      input.publicOriginUrl !== undefined
+        ? String(input.publicOriginUrl).trim()
+        : cur.publicOriginUrl || CANONICAL_REMOTE_PROXY_ORIGIN;
 
     if (nextEnabled && nextMode === 'DIRECT_ORIGIN') {
       const parsed = validateRemoteRelayOrOriginUrl(nextOriginUrl, {
-        allowLocalNetwork: input.allowLocalRelay,
+        allowLocalNetwork: nextAllowLocalRelay,
       });
       if (isWorkersDevHostname(parsed.hostname)) {
         throw new Error(
@@ -632,11 +952,11 @@ export class RemoteControlManager {
       nextOriginUrl = parsed.toString().replace(/\/+$/, '');
     } else if (nextOriginUrl) {
       const parsed = validateRemoteRelayOrOriginUrl(nextOriginUrl, {
-        allowLocalNetwork: input.allowLocalRelay,
+        allowLocalNetwork: nextAllowLocalRelay,
       });
       if (isWorkersDevHostname(parsed.hostname)) {
         throw new Error(
-          'Public Proxy Origin untuk browser tidak boleh mengarah ke domain workers.dev. Gunakan https://itsmecuya.vercel.app atau kosongkan untuk memakai proxy Vercel bawaan.'
+          'Public Proxy Origin untuk browser tidak boleh mengarah ke domain workers.dev. Domain kanonis https://itsmecuya.vercel.app dikunci otomatis.'
         );
       }
       const cleanBasePath =
@@ -644,15 +964,17 @@ export class RemoteControlManager {
           ? ''
           : parsed.pathname.replace(/\/remote\/[^/]+\/?$/i, '').replace(/\/+$/, '');
       nextOriginUrl = `${parsed.protocol}//${parsed.host}${cleanBasePath}`;
+    } else {
+      nextOriginUrl = CANONICAL_REMOTE_PROXY_ORIGIN;
     }
 
     let nextHostId = cur.hostId;
     if (input.hostId !== undefined) {
-      const cleanHostId = String(input.hostId).trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
-      if (cleanHostId.length < 4 || cleanHostId.length > 48) {
-        throw new Error('Host ID remote harus 4–48 karakter (huruf, angka, tanda hubung).');
+      const hostIdValidation = validateStrictRemoteHostId(input.hostId);
+      if (!hostIdValidation.ok) {
+        throw new Error(hostIdValidation.message);
       }
-      nextHostId = cleanHostId;
+      nextHostId = hostIdValidation.hostId;
     }
 
     const nextHostLabel =
@@ -661,13 +983,32 @@ export class RemoteControlManager {
         : cur.hostLabel;
 
     let nextSecret = cur.relaySecret;
+    let nextKp: HostIdentityKeypair | null = null;
+    let nextCredVersion = cur.credentialVersion ?? 1;
+    let nextRotatedAt = cur.lastRotatedAtMs ?? null;
     if (input.regenerateRelaySecret) {
       nextSecret = crypto.randomBytes(24).toString('base64url');
+      nextKp = generateHostIdentityKeypair();
+      nextCredVersion += 1;
+      nextRotatedAt = Date.now();
+      this.activeSessionToken = null;
+      this.activeSessionTokenExpiresAtMs = null;
+      this.authStatus = 'PROVISIONING_REQUIRED';
     } else if (typeof input.relaySecret === 'string' && input.relaySecret.trim()) {
       if (input.relaySecret.trim().length < 16) {
         throw new Error('Relay secret minimal 16 karakter.');
       }
       nextSecret = input.relaySecret.trim();
+      this.activeSessionToken = null;
+      this.activeSessionTokenExpiresAtMs = null;
+    }
+
+    const relayEndpointChanged = nextRelayUrl !== cur.relayUrl || nextHostId !== cur.hostId;
+    if (relayEndpointChanged) {
+      this.activeSessionToken = null;
+      this.activeSessionTokenExpiresAtMs = null;
+      this.authStatus = 'PROVISIONING_REQUIRED';
+      this.authStatusReason = null;
     }
 
     this.state.config = {
@@ -678,6 +1019,13 @@ export class RemoteControlManager {
       hostId: nextHostId,
       hostLabel: nextHostLabel,
       relaySecret: nextSecret,
+      hostPublicKeyJwk: nextKp ? nextKp.publicKeyJwk : cur.hostPublicKeyJwk,
+      hostPrivateKeyPem: nextKp ? nextKp.privateKeyPem : cur.hostPrivateKeyPem,
+      credentialFingerprint: nextKp ? nextKp.fingerprint : cur.credentialFingerprint,
+      credentialVersion: nextCredVersion,
+      lastProvisionedAtMs: cur.lastProvisionedAtMs ?? null,
+      lastRotatedAtMs: nextRotatedAt,
+      allowLocalRelay: nextAllowLocalRelay,
       autoReconnect:
         input.autoReconnect !== undefined ? Boolean(input.autoReconnect) : cur.autoReconnect,
       e2eVerification:

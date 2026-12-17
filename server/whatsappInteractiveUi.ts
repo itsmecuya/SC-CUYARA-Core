@@ -1,13 +1,15 @@
-import crypto from 'node:crypto';
 import {
   extractMessageContent,
-  generateWAMessageFromContent,
   getContentType,
-  prepareWAMessageMedia,
   type WAMessage,
   type WASocket,
   type proto,
 } from '@whiskeysockets/baileys';
+import {
+  sendNativeInteractiveMessage,
+  type NativeFlowButtonInput,
+} from './buttonHelper.ts';
+import { sanitizeLogText, type StructuredBotLogger } from './logger.ts';
 import { CUYARA_ASSISTANT_FOOTER } from './messageFormatter.ts';
 import type { AssetConfigKey, AssetConfigManager } from './assetConfigManager.ts';
 
@@ -25,6 +27,11 @@ export interface InteractiveMenuSection {
 export interface InteractiveButtonOption {
   id: string;
   displayText: string;
+  type?: 'quick_reply' | 'cta_url' | 'cta_copy' | 'cta_call';
+  url?: string;
+  merchantUrl?: string;
+  copyCode?: string;
+  phoneNumber?: string;
 }
 
 export interface InteractiveCardPayload {
@@ -41,8 +48,13 @@ export interface InteractiveCardPayload {
 
 export interface InteractiveSendOutcome {
   sentMessageId: string | null;
+  confirmedSent: boolean;
   deliveryMode: 'NATIVE_INTERACTIVE' | 'CAPTURED_IMAGE_FALLBACK' | 'TEXT_FALLBACK';
   numberedOptionsCount: number;
+  nativePayloadBuilt?: boolean;
+  nativeRelayed?: boolean;
+  realClientRenderVerified?: boolean;
+  fallbackReason?: string;
 }
 
 export interface ExtractedInteractiveCallback {
@@ -61,7 +73,11 @@ export function extractInteractiveSelection(
   rawMessage: proto.IMessage | null | undefined
 ): ExtractedInteractiveCallback | null {
   if (!rawMessage) return null;
-  const unwrapped = extractMessageContent(rawMessage) ?? rawMessage;
+  let candidate: proto.IMessage | null | undefined = rawMessage;
+  if (candidate.deviceSentMessage?.message) {
+    candidate = candidate.deviceSentMessage.message;
+  }
+  const unwrapped = extractMessageContent(candidate) ?? candidate;
   const contentType = getContentType(unwrapped);
 
   if (contentType === 'buttonsResponseMessage' && unwrapped.buttonsResponseMessage) {
@@ -112,12 +128,25 @@ export function extractInteractiveSelection(
           id?: unknown;
           selectedId?: unknown;
           selectedRowId?: unknown;
+          selected_id?: unknown;
+          selected_row_id?: unknown;
+          selected_button_id?: unknown;
           displayText?: unknown;
+          display_text?: unknown;
+          title?: unknown;
         };
         const selectedId = String(
-          parsed.id ?? parsed.selectedId ?? parsed.selectedRowId ?? ''
+          parsed.id ??
+            parsed.selectedId ??
+            parsed.selectedRowId ??
+            parsed.selected_id ??
+            parsed.selected_row_id ??
+            parsed.selected_button_id ??
+            ''
         ).trim();
-        const displayText = String(parsed.displayText ?? bodyText ?? selectedId).trim();
+        const displayText = String(
+          parsed.displayText ?? parsed.display_text ?? parsed.title ?? bodyText ?? selectedId
+        ).trim();
         if (selectedId || displayText) {
           return {
             selectedId: selectedId || displayText,
@@ -144,6 +173,7 @@ export function extractInteractiveSelection(
 export class WhatsAppInteractiveUiManager {
   private readonly assetConfigManager?: AssetConfigManager;
   private readonly rememberSentId?: (id: string | undefined | null) => void;
+  private readonly logger?: StructuredBotLogger;
   private readonly fallbackMenuSessions = new Map<
     string,
     { expiresAtMs: number; optionsByIndex: Map<string, string> }
@@ -152,13 +182,19 @@ export class WhatsAppInteractiveUiManager {
   constructor(options?: {
     assetConfigManager?: AssetConfigManager;
     rememberSentId?: (id: string | undefined | null) => void;
+    logger?: StructuredBotLogger;
   }) {
     this.assetConfigManager = options?.assetConfigManager;
     this.rememberSentId = options?.rememberSentId;
+    this.logger = options?.logger;
   }
 
   private buildSessionKey(botId: string, remoteJid: string): string {
     return `${botId || 'default'}::${remoteJid}`;
+  }
+
+  clearNumberedMenuSession(botId: string, remoteJid: string): void {
+    this.fallbackMenuSessions.delete(this.buildSessionKey(botId, remoteJid));
   }
 
   recordNumberedMenuSession(
@@ -177,7 +213,8 @@ export class WhatsAppInteractiveUiManager {
       }
     }
     for (const btn of payload.buttons ?? []) {
-      if (btn.id.trim()) {
+      const btnType = btn.type ?? 'quick_reply';
+      if (btnType === 'quick_reply' && btn.id.trim()) {
         optionsByIndex.set(String(idx), btn.id.trim());
         idx += 1;
       }
@@ -201,12 +238,16 @@ export class WhatsAppInteractiveUiManager {
     if (!/^\d{1,2}$/.test(clean)) return null;
     const key = this.buildSessionKey(botId, remoteJid);
     const session = this.fallbackMenuSessions.get(key);
-    if (!session) return null;
+    if (!session || session.optionsByIndex.size === 0) return null;
     if (session.expiresAtMs < Date.now()) {
       this.fallbackMenuSessions.delete(key);
       return null;
     }
-    return session.optionsByIndex.get(clean) ?? null;
+    const matched = session.optionsByIndex.get(clean) ?? null;
+    if (matched) {
+      session.expiresAtMs = Date.now() + ACTIVE_FALLBACK_SESSION_TTL_MS;
+    }
+    return matched;
   }
 
   formatFallbackCardText(payload: InteractiveCardPayload): string {
@@ -238,11 +279,30 @@ export class WhatsAppInteractiveUiManager {
     }
 
     if (Array.isArray(payload.buttons) && payload.buttons.length > 0) {
-      lines.push('┃');
-      lines.push('┃ *Aksi Cepat:*');
-      for (const btn of payload.buttons) {
-        lines.push(`┃   ${counter}. *${btn.displayText.trim()}* → \`${btn.id.trim()}\``);
-        counter += 1;
+      const quickButtons = payload.buttons.filter((b) => (b.type ?? 'quick_reply') === 'quick_reply');
+      const linkOrActionButtons = payload.buttons.filter(
+        (b) => (b.type ?? 'quick_reply') !== 'quick_reply'
+      );
+      if (quickButtons.length > 0) {
+        lines.push('┃');
+        lines.push('┃ *Aksi Cepat:*');
+        for (const btn of quickButtons) {
+          lines.push(`┃   ${counter}. *${btn.displayText.trim()}* → \`${btn.id.trim()}\``);
+          counter += 1;
+        }
+      }
+      if (linkOrActionButtons.length > 0) {
+        lines.push('┃');
+        lines.push('┃ *Tautan / Referensi:*');
+        for (const btn of linkOrActionButtons) {
+          if (btn.type === 'cta_url' && btn.url) {
+            lines.push(`┃   • *${btn.displayText.trim()}*: ${btn.url.trim()}`);
+          } else if (btn.type === 'cta_copy' && btn.copyCode) {
+            lines.push(`┃   • *${btn.displayText.trim()}*: \`${btn.copyCode.trim()}\``);
+          } else if (btn.type === 'cta_call' && btn.phoneNumber) {
+            lines.push(`┃   • *${btn.displayText.trim()}*: ${btn.phoneNumber.trim()}`);
+          }
+        }
       }
     }
 
@@ -252,96 +312,87 @@ export class WhatsAppInteractiveUiManager {
     return lines.join('\n');
   }
 
+  private convertCardButtons(payload: InteractiveCardPayload): NativeFlowButtonInput[] {
+    const buttons: NativeFlowButtonInput[] = [];
+    if (Array.isArray(payload.sections) && payload.sections.length > 0) {
+      buttons.push({
+        type: 'single_select',
+        title: payload.buttonLabel || 'Pilih Menu',
+        sections: payload.sections.map((s) => ({
+          title: s.title,
+          rows: s.rows.map((r) => ({
+            id: r.id,
+            title: r.title,
+            description: r.description || '',
+          })),
+        })),
+      });
+    }
+    for (const btn of (payload.buttons ?? []).slice(0, 3)) {
+      const btnType = btn.type ?? 'quick_reply';
+      if (btnType === 'cta_url' && btn.url) {
+        buttons.push({
+          type: 'cta_url',
+          displayText: btn.displayText,
+          url: btn.url,
+          ...(btn.merchantUrl ? { merchantUrl: btn.merchantUrl } : {}),
+        });
+      } else if (btnType === 'cta_copy' && btn.copyCode) {
+        buttons.push({
+          type: 'cta_copy',
+          displayText: btn.displayText,
+          copyCode: btn.copyCode,
+          id: btn.id,
+        });
+      } else if (btnType === 'cta_call' && btn.phoneNumber) {
+        buttons.push({
+          type: 'cta_call',
+          displayText: btn.displayText,
+          phoneNumber: btn.phoneNumber,
+        });
+      } else {
+        buttons.push({
+          type: 'quick_reply',
+          displayText: btn.displayText,
+          id: btn.id,
+        });
+      }
+    }
+    return buttons;
+  }
+
   private async trySendNativeInteractive(
     sock: WASocket,
+    botId: string,
     remoteJid: string,
     payload: InteractiveCardPayload,
-    mediaBuf?: { buffer: Buffer; mimeType: string } | null
+    mediaBuf?: { buffer: Buffer; mimeType: string } | null,
+    options?: { quoted?: WAMessage; relayTimeoutMs?: number; mediaUploadTimeoutMs?: number }
   ): Promise<string | null> {
     if (typeof sock.relayMessage !== 'function') {
       return null;
     }
-    const buttons: Array<{ name: string; buttonParamsJson: string }> = [];
-    if (Array.isArray(payload.sections) && payload.sections.length > 0) {
-      buttons.push({
-        name: 'single_select',
-        buttonParamsJson: JSON.stringify({
-          title: payload.buttonLabel || 'Pilih Menu',
-          sections: payload.sections.map((s) => ({
-            title: s.title,
-            rows: s.rows.map((r) => ({
-              id: r.id,
-              title: r.title,
-              description: r.description || '',
-            })),
-          })),
-        }),
-      });
-    }
-    for (const btn of (payload.buttons ?? []).slice(0, 3)) {
-      buttons.push({
-        name: 'quick_reply',
-        buttonParamsJson: JSON.stringify({
-          display_text: btn.displayText,
-          id: btn.id,
-        }),
-      });
-    }
+    const buttons = this.convertCardButtons(payload);
     if (buttons.length === 0) return null;
 
-    let preparedHeaderMedia: Record<string, unknown> | undefined;
-    if (mediaBuf && typeof sock.waUploadToServer === 'function') {
-      try {
-        const prepared = await prepareWAMessageMedia(
-          { image: mediaBuf.buffer, mimetype: mediaBuf.mimeType },
-          { upload: sock.waUploadToServer }
-        );
-        if (prepared.imageMessage) {
-          preparedHeaderMedia = {
-            imageMessage: prepared.imageMessage,
-            hasMediaAttachment: true,
-          };
-        }
-      } catch {
-        preparedHeaderMedia = undefined;
-      }
-    }
-
-    const msgContent: proto.IMessage = {
-      viewOnceMessage: {
-        message: {
-          messageContextInfo: {
-            deviceListMetadata: {},
-            deviceListMetadataVersion: 2,
-          },
-          interactiveMessage: {
-            header: {
-              title: payload.title,
-              subtitle: payload.subtitle || '',
-              ...(preparedHeaderMedia ?? { hasMediaAttachment: false }),
-            },
-            body: {
-              text: payload.bodyText,
-            },
-            footer: {
-              text: payload.footer || CUYARA_ASSISTANT_FOOTER,
-            },
-            nativeFlowMessage: {
-              buttons,
-            },
-          },
-        },
+    const { messageId } = await sendNativeInteractiveMessage(
+      sock,
+      remoteJid,
+      {
+        title: payload.title,
+        subtitle: payload.subtitle || '',
+        bodyText: payload.bodyText,
+        footer: payload.footer || CUYARA_ASSISTANT_FOOTER,
+        buttons,
       },
-    };
-
-    const userJid = sock.user?.id || `${crypto.randomUUID()}@s.whatsapp.net`;
-    const waMsg = generateWAMessageFromContent(remoteJid, msgContent, {
-      userJid,
-    });
-    const messageId = waMsg.key?.id ?? crypto.randomUUID();
-    await sock.relayMessage(remoteJid, waMsg.message!, {
-      messageId,
-    });
+      {
+        quoted: options?.quoted,
+        mediaBuf,
+        botId,
+        relayTimeoutMs: options?.relayTimeoutMs,
+        mediaUploadTimeoutMs: options?.mediaUploadTimeoutMs,
+      }
+    );
     this.rememberSentId?.(messageId);
     return messageId;
   }
@@ -351,31 +402,85 @@ export class WhatsAppInteractiveUiManager {
     botId: string,
     remoteJid: string,
     payload: InteractiveCardPayload,
-    options?: { quoted?: WAMessage }
+    options?: {
+      quoted?: WAMessage;
+      mediaTimeoutMs?: number;
+      relayTimeoutMs?: number;
+      mediaUploadTimeoutMs?: number;
+    }
   ): Promise<InteractiveSendOutcome> {
-    const numberedOptionsCount = this.recordNumberedMenuSession(botId, remoteJid, payload);
     const media = payload.assetKey
-      ? await this.assetConfigManager?.resolveMediaBuffer(payload.assetKey).catch(() => null)
+      ? await this.assetConfigManager
+          ?.resolveMediaBuffer(payload.assetKey, {
+            timeoutMs: options?.mediaTimeoutMs ?? 1200,
+          })
+          .catch((err) => {
+            const reason = sanitizeLogText(err instanceof Error ? err.message : 'Asset load error');
+            this.logger?.push(
+              'WARN',
+              'COMMAND',
+              `Gagal memuat aset menu (${payload.assetKey}): ${reason}`
+            );
+            return null;
+          })
       : null;
+    const hasValidMedia = Boolean(
+      media?.buffer &&
+        media.buffer.length > 0 &&
+        (!media.mimeType || media.mimeType.startsWith('image/'))
+    );
 
-    if (payload.preferNativeInteractive) {
-      try {
-        const nativeId = await this.trySendNativeInteractive(sock, remoteJid, payload, media);
-        if (nativeId) {
-          return {
-            sentMessageId: nativeId,
-            deliveryMode: 'NATIVE_INTERACTIVE',
-            numberedOptionsCount,
-          };
+    let nativeAttempted = false;
+    let fallbackReason: string | undefined;
+
+    if (payload.preferNativeInteractive === true) {
+      if (typeof sock.relayMessage !== 'function') {
+        fallbackReason = 'relayMessage_unavailable';
+      } else {
+        nativeAttempted = true;
+        try {
+          const nativeId = await this.trySendNativeInteractive(
+            sock,
+            botId,
+            remoteJid,
+            payload,
+            hasValidMedia ? media : null,
+            {
+              quoted: options?.quoted,
+              relayTimeoutMs: options?.relayTimeoutMs,
+              mediaUploadTimeoutMs: options?.mediaUploadTimeoutMs,
+            }
+          );
+          if (nativeId) {
+            const numberedOptionsCount = this.recordNumberedMenuSession(botId, remoteJid, payload);
+            return {
+              sentMessageId: nativeId,
+              confirmedSent: true,
+              deliveryMode: 'NATIVE_INTERACTIVE',
+              numberedOptionsCount,
+              nativePayloadBuilt: true,
+              nativeRelayed: true,
+              realClientRenderVerified: false,
+            };
+          }
+          fallbackReason = 'native_buttons_empty';
+        } catch (nativeErr) {
+          const reason = sanitizeLogText(
+            nativeErr instanceof Error ? nativeErr.message : 'Native interactive gagal'
+          );
+          fallbackReason = reason || 'native_relay_error';
+          this.logger?.push(
+            'WARN',
+            'COMMAND',
+            `Native interactive UI gagal (${reason}); beralih ke fallback gambar bernomor.`
+          );
         }
-      } catch {
-        // Auto-fallback to clean captioned image / numbered text menu below
       }
     }
 
     const fallbackText = this.formatFallbackCardText(payload);
 
-    if (media?.buffer && media.buffer.length > 0) {
+    if (hasValidMedia && media) {
       try {
         const sent = await sock.sendMessage(
           remoteJid,
@@ -387,28 +492,64 @@ export class WhatsAppInteractiveUiManager {
           options?.quoted ? { quoted: options.quoted } : undefined
         );
         const sentId = sent?.key?.id ?? null;
-        this.rememberSentId?.(sentId);
-        return {
-          sentMessageId: sentId,
-          deliveryMode: 'CAPTURED_IMAGE_FALLBACK',
-          numberedOptionsCount,
-        };
-      } catch {
-        // Fallback smoothly to plain text card below
+        const confirmedSent = Boolean(sentId || (sent && typeof sent === 'object'));
+        if (confirmedSent) {
+          this.rememberSentId?.(sentId);
+          const numberedOptionsCount = this.recordNumberedMenuSession(botId, remoteJid, payload);
+          return {
+            sentMessageId: sentId,
+            confirmedSent: true,
+            deliveryMode: 'CAPTURED_IMAGE_FALLBACK',
+            numberedOptionsCount,
+            nativePayloadBuilt: false,
+            nativeRelayed: false,
+            realClientRenderVerified: false,
+            ...(nativeAttempted || fallbackReason ? { fallbackReason } : {}),
+          };
+        }
+        this.logger?.push(
+          'WARN',
+          'COMMAND',
+          'Pengiriman banner menu mengembalikan respons kosong; mencoba fallback teks.'
+        );
+      } catch (imgErr) {
+        const reason = sanitizeLogText(imgErr instanceof Error ? imgErr.message : 'Image send failed');
+        this.logger?.push(
+          'WARN',
+          'COMMAND',
+          `Pengiriman gambar menu (${payload.assetKey ?? 'banner'}) gagal (${reason}); beralih ke fallback teks.`
+        );
       }
     }
 
-    const sent = await sock.sendMessage(
-      remoteJid,
-      { text: fallbackText },
-      options?.quoted ? { quoted: options.quoted } : undefined
-    );
+    let sent: Awaited<ReturnType<WASocket['sendMessage']>>;
+    try {
+      sent = await sock.sendMessage(
+        remoteJid,
+        { text: fallbackText },
+        options?.quoted ? { quoted: options.quoted } : undefined
+      );
+    } catch (textErr) {
+      this.clearNumberedMenuSession(botId, remoteJid);
+      throw textErr;
+    }
     const sentId = sent?.key?.id ?? null;
+    const confirmedSent = Boolean(sentId || (sent && typeof sent === 'object'));
+    if (!confirmedSent) {
+      this.clearNumberedMenuSession(botId, remoteJid);
+      throw new Error('WhatsApp socket tidak mengembalikan konfirmasi pengiriman pesan menu.');
+    }
     this.rememberSentId?.(sentId);
+    const numberedOptionsCount = this.recordNumberedMenuSession(botId, remoteJid, payload);
     return {
       sentMessageId: sentId,
+      confirmedSent: true,
       deliveryMode: 'TEXT_FALLBACK',
       numberedOptionsCount,
+      nativePayloadBuilt: false,
+      nativeRelayed: false,
+      realClientRenderVerified: false,
+      ...(nativeAttempted || fallbackReason ? { fallbackReason } : {}),
     };
   }
 }

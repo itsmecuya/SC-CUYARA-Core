@@ -2658,6 +2658,9 @@ export interface RemoteAuditEntry {
   detail: string;
 }
 
+export type RemoteRelayAuthStatus = 'SECURE' | 'PROVISIONING_REQUIRED' | 'ERROR';
+export type RemoteRelayEndpointMode = 'LOCKED_CANONICAL' | 'LOCAL_STAGING_OVERRIDE';
+
 export interface RemoteRelayConfigPublic {
   mode: RemoteTransportMode;
   enabled: boolean;
@@ -2667,6 +2670,16 @@ export interface RemoteRelayConfigPublic {
   hostLabel: string;
   hasRelaySecret: boolean;
   relaySecretPreview: string;
+  relayUrlMode?: RemoteRelayEndpointMode;
+  browserProxyMode?: 'LOCKED_CANONICAL';
+  authStatus?: RemoteRelayAuthStatus;
+  authStatusReason?: string | null;
+  credentialFingerprint?: string | null;
+  credentialVersion?: number;
+  tokenExpiresAtMs?: number | null;
+  lastProvisionedAtMs?: number | null;
+  lastRotatedAtMs?: number | null;
+  allowLocalRelay?: boolean;
   autoReconnect: boolean;
   e2eVerification: boolean;
   updatedAtMs: number | null;

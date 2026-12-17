@@ -37,10 +37,16 @@ const CHUNK_THRESHOLD_B64_CHARS = 520_000; // ~390 KiB binary -> safely < 1 MiB 
 const CHUNK_B64_SIZE = 440_000;
 const HTTP_PROXY_TIMEOUT_MS = 25_000;
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
-const HOST_ID_REGEX = /^[a-z0-9-]{4,48}$/;
+const HOST_ID_REGEX = /^[a-z0-9](?:[a-z0-9-]{2,46}[a-z0-9])?$/;
+const TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour short-lived host tunnel token
+const POP_MAX_SKEW_MS = 5 * 60 * 1000;
 
 function normalizeHostId(raw) {
-  return String(raw || '').trim().toLowerCase();
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || /[/\\:?#@&{}()\[\]\s]/.test(trimmed) || trimmed.includes('..')) {
+    return '';
+  }
+  return trimmed.toLowerCase();
 }
 
 function timingSafeEqualString(a, b) {
@@ -53,6 +59,128 @@ function timingSafeEqualString(a, b) {
     diff |= ab[i] ^ bb[i];
   }
   return diff === 0;
+}
+
+function base64UrlEncodeBytes(bytes) {
+  const bin = [];
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin.push(String.fromCharCode(bytes[i]));
+  }
+  return btoa(bin.join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlDecodeToBytes(b64u) {
+  const clean = String(b64u || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = clean + '='.repeat((4 - (clean.length % 4)) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+function isValidP256Jwk(jwk) {
+  return Boolean(
+    jwk &&
+      typeof jwk === 'object' &&
+      jwk.kty === 'EC' &&
+      jwk.crv === 'P-256' &&
+      typeof jwk.x === 'string' &&
+      jwk.x.length >= 32 &&
+      typeof jwk.y === 'string' &&
+      jwk.y.length >= 32
+  );
+}
+
+function toPublicEcJwk(jwk) {
+  return {
+    kty: 'EC',
+    crv: 'P-256',
+    x: String(jwk.x),
+    y: String(jwk.y),
+    ext: true,
+  };
+}
+
+async function computeJwkFingerprint(jwk) {
+  const canonical = `${jwk.kty || ''}|${jwk.crv || ''}|${jwk.x || ''}|${jwk.y || ''}`;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+  const bytes = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex.slice(0, 16);
+}
+
+async function verifyEcdsaSha256(jwk, payloadStr, sigBase64Url) {
+  if (!isValidP256Jwk(jwk) || !payloadStr || !sigBase64Url) return false;
+  try {
+    const cryptoKey = await crypto.subtle.importKey(
+      'jwk',
+      toPublicEcJwk(jwk),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify']
+    );
+    const sigBytes = base64UrlDecodeToBytes(sigBase64Url);
+    if (sigBytes.length !== 64) return false;
+    return await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      cryptoKey,
+      sigBytes,
+      new TextEncoder().encode(payloadStr)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function signRoomToken(hmacSecretHex, claims) {
+  const keyBytes = new TextEncoder().encode(hmacSecretHex);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    keyBytes,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const payloadB64 = base64UrlEncodeBytes(new TextEncoder().encode(JSON.stringify(claims)));
+  const sigBuf = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payloadB64));
+  const sigB64 = base64UrlEncodeBytes(new Uint8Array(sigBuf));
+  return `cuy_tok.${payloadB64}.${sigB64}`;
+}
+
+async function verifyRoomToken(hmacSecretHex, tokenStr) {
+  if (!hmacSecretHex || !tokenStr || !tokenStr.startsWith('cuy_tok.')) return null;
+  const parts = tokenStr.split('.');
+  if (parts.length !== 3) return null;
+  const [, payloadB64, sigB64] = parts;
+  try {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(hmacSecretHex),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['verify']
+    );
+    const sigBytes = base64UrlDecodeToBytes(sigB64);
+    const ok = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      sigBytes,
+      new TextEncoder().encode(payloadB64)
+    );
+    if (!ok) return null;
+    const claims = JSON.parse(new TextDecoder().decode(base64UrlDecodeToBytes(payloadB64)));
+    if (!claims || typeof claims.expiresAtMs !== 'number' || Date.now() >= claims.expiresAtMs) {
+      return null;
+    }
+    return claims;
+  } catch {
+    return null;
+  }
 }
 
 function arrayBufferToBase64(buffer) {
@@ -108,6 +236,8 @@ export class RelayHostRoom {
     this.pendingChunkedResponses = new Map();
     this.legacyHostSocket = null;
     this.legacyClientWs = new Map();
+    this.memoryBoundHost = null;
+    this.memoryHmacSecret = null;
 
     // Auto-reply static heartbeat `{"type":"ping"}` -> `{"type":"pong"}` without waking the DO
     if (
@@ -123,6 +253,47 @@ export class RelayHostRoom {
         // Non-fatal if environment lacks WebSocketRequestResponsePair
       }
     }
+  }
+
+  async getBoundHost() {
+    if (this.memoryBoundHost) return this.memoryBoundHost;
+    if (this.state?.storage && typeof this.state.storage.get === 'function') {
+      const stored = await this.state.storage.get('boundHost');
+      if (stored) {
+        this.memoryBoundHost = stored;
+        return stored;
+      }
+    }
+    return null;
+  }
+
+  async setBoundHost(record) {
+    this.memoryBoundHost = record;
+    if (this.state?.storage && typeof this.state.storage.put === 'function') {
+      await this.state.storage.put('boundHost', record);
+    }
+  }
+
+  async getOrCreateHmacSecret(forceRotate = false) {
+    if (!forceRotate && this.memoryHmacSecret) return this.memoryHmacSecret;
+    if (!forceRotate && this.state?.storage && typeof this.state.storage.get === 'function') {
+      const stored = await this.state.storage.get('roomHmacSecret');
+      if (typeof stored === 'string' && stored.length >= 32) {
+        this.memoryHmacSecret = stored;
+        return stored;
+      }
+    }
+    const rand = new Uint8Array(32);
+    crypto.getRandomValues(rand);
+    let hex = '';
+    for (let i = 0; i < rand.length; i += 1) {
+      hex += rand[i].toString(16).padStart(2, '0');
+    }
+    this.memoryHmacSecret = hex;
+    if (this.state?.storage && typeof this.state.storage.put === 'function') {
+      await this.state.storage.put('roomHmacSecret', hex);
+    }
+    return hex;
   }
 
   usesHibernationApi() {
@@ -197,6 +368,216 @@ export class RelayHostRoom {
     const url = new URL(request.url);
     const pathname = url.pathname;
 
+    if (pathname === '/api/relay/provision' && request.method === 'POST') {
+      let body = null;
+      try {
+        body = await request.json();
+      } catch {
+        return new Response(JSON.stringify({ ok: false, error: 'INVALID_JSON' }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      const headerOrQueryHostId = normalizeHostId(
+        url.searchParams.get('hostId') || request.headers.get('x-cuyara-host-id') || ''
+      );
+      const hostId = normalizeHostId(body?.hostId);
+      if (headerOrQueryHostId && hostId && headerOrQueryHostId !== hostId) {
+        return new Response(JSON.stringify({ ok: false, error: 'HOST_ID_MISMATCH' }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      const timestamp = Number(body?.timestamp);
+      const nonce = String(body?.nonce || '').trim();
+      const signature = String(body?.signature || '').trim();
+      const jwk = body?.publicKeyJwk;
+      if (
+        !HOST_ID_REGEX.test(hostId) ||
+        !isValidP256Jwk(jwk) ||
+        !Number.isFinite(timestamp) ||
+        Math.abs(Date.now() - timestamp) > POP_MAX_SKEW_MS ||
+        nonce.length < 8
+      ) {
+        return new Response(JSON.stringify({ ok: false, error: 'INVALID_PROVISION_PAYLOAD' }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      const proofOk = await verifyEcdsaSha256(
+        jwk,
+        `provision:${hostId}:${timestamp}:${nonce}`,
+        signature
+      );
+      if (!proofOk) {
+        return new Response(JSON.stringify({ ok: false, error: 'INVALID_SIGNATURE' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      const fingerprint = await computeJwkFingerprint(jwk);
+      const existing = await this.getBoundHost();
+      const expectedSecret = String(this.env.CUYARA_RELAY_SECRET || '').trim();
+      const providedSecret = request.headers.get('x-cuyara-relay-secret') || '';
+      const hasSecretOverride = Boolean(expectedSecret && timingSafeEqualString(providedSecret, expectedSecret));
+
+      let boundRecord = existing;
+      if (!existing) {
+        boundRecord = {
+          hostId,
+          publicKeyJwk: toPublicEcJwk(jwk),
+          fingerprint,
+          credentialVersion: 1,
+          boundAtMs: Date.now(),
+        };
+        await this.setBoundHost(boundRecord);
+      } else if (existing.fingerprint !== fingerprint) {
+        if (!hasSecretOverride) {
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error: 'HOST_ALREADY_CLAIMED',
+              detail: 'Host ID sudah terikat ke instalasi perangkat lain.',
+            }),
+            { status: 403, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        boundRecord = {
+          hostId,
+          publicKeyJwk: toPublicEcJwk(jwk),
+          fingerprint,
+          credentialVersion: (existing.credentialVersion || 1) + 1,
+          boundAtMs: Date.now(),
+        };
+        await this.setBoundHost(boundRecord);
+      }
+
+      const hmacKey = await this.getOrCreateHmacSecret(false);
+      const now = Date.now();
+      const expiresAtMs = now + TOKEN_TTL_MS;
+      const sessionToken = await signRoomToken(hmacKey, {
+        hostId,
+        fingerprint: boundRecord.fingerprint,
+        credentialVersion: boundRecord.credentialVersion,
+        issuedAtMs: now,
+        expiresAtMs,
+        jti: crypto.randomUUID(),
+      });
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          hostId,
+          fingerprint: boundRecord.fingerprint,
+          credentialVersion: boundRecord.credentialVersion,
+          sessionToken,
+          expiresAtMs,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    if (pathname === '/api/relay/rotate' && request.method === 'POST') {
+      let body = null;
+      try {
+        body = await request.json();
+      } catch {
+        return new Response(JSON.stringify({ ok: false, error: 'INVALID_JSON' }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      const headerOrQueryHostId = normalizeHostId(
+        url.searchParams.get('hostId') || request.headers.get('x-cuyara-host-id') || ''
+      );
+      const hostId = normalizeHostId(body?.hostId);
+      if (!HOST_ID_REGEX.test(hostId)) {
+        return new Response(JSON.stringify({ ok: false, error: 'INVALID_HOST_ID' }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (headerOrQueryHostId && headerOrQueryHostId !== hostId) {
+        return new Response(JSON.stringify({ ok: false, error: 'HOST_ID_MISMATCH' }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      const timestamp = Number(body?.timestamp);
+      const nonce = String(body?.nonce || '').trim();
+      const oldSig = String(body?.oldSignature || '').trim();
+      const newSig = String(body?.newSignature || '').trim();
+      const newJwk = body?.newPublicKeyJwk;
+      const existing = await this.getBoundHost();
+      if (!existing || existing.hostId !== hostId) {
+        return new Response(JSON.stringify({ ok: false, error: 'HOST_NOT_PROVISIONED' }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (
+        !isValidP256Jwk(newJwk) ||
+        !Number.isFinite(timestamp) ||
+        Math.abs(Date.now() - timestamp) > POP_MAX_SKEW_MS ||
+        nonce.length < 8
+      ) {
+        return new Response(JSON.stringify({ ok: false, error: 'INVALID_ROTATE_PAYLOAD' }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      const newFingerprint = await computeJwkFingerprint(newJwk);
+      const oldOk = await verifyEcdsaSha256(
+        existing.publicKeyJwk,
+        `rotate-old:${hostId}:${newFingerprint}:${timestamp}:${nonce}`,
+        oldSig
+      );
+      const newOk = await verifyEcdsaSha256(
+        newJwk,
+        `rotate-new:${hostId}:${newFingerprint}:${timestamp}:${nonce}`,
+        newSig
+      );
+      if (!oldOk || !newOk) {
+        return new Response(JSON.stringify({ ok: false, error: 'INVALID_ROTATE_SIGNATURE' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      const nextRecord = {
+        hostId,
+        publicKeyJwk: toPublicEcJwk(newJwk),
+        fingerprint: newFingerprint,
+        credentialVersion: (existing.credentialVersion || 1) + 1,
+        boundAtMs: Date.now(),
+      };
+      await this.setBoundHost(nextRecord);
+      const hmacKey = await this.getOrCreateHmacSecret(true);
+      const now = Date.now();
+      const expiresAtMs = now + TOKEN_TTL_MS;
+      const sessionToken = await signRoomToken(hmacKey, {
+        hostId,
+        fingerprint: nextRecord.fingerprint,
+        credentialVersion: nextRecord.credentialVersion,
+        issuedAtMs: now,
+        expiresAtMs,
+        jti: crypto.randomUUID(),
+      });
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          hostId,
+          fingerprint: nextRecord.fingerprint,
+          credentialVersion: nextRecord.credentialVersion,
+          sessionToken,
+          expiresAtMs,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
     if (pathname === '/ws/relay-host') {
       if ((request.headers.get('upgrade') || '').toLowerCase() !== 'websocket') {
         return new Response('WebSocket upgrade required', { status: 426 });
@@ -213,9 +594,52 @@ export class RelayHostRoom {
       const expectedSecret = String(this.env.CUYARA_RELAY_SECRET || '').trim();
       const providedSecret =
         request.headers.get('x-cuyara-relay-secret') || url.searchParams.get('secret') || '';
-      if (!expectedSecret || !timingSafeEqualString(providedSecret, expectedSecret)) {
+      const secretMatch = Boolean(expectedSecret && timingSafeEqualString(providedSecret, expectedSecret));
+
+      let authMethod = '';
+      const boundHost = await this.getBoundHost();
+      const hostToken = request.headers.get('x-cuyara-host-token') || '';
+      if (hostToken && boundHost) {
+        const hmacKey = await this.getOrCreateHmacSecret(false);
+        const claims = await verifyRoomToken(hmacKey, hostToken);
+        if (
+          claims &&
+          claims.hostId === hostId &&
+          claims.fingerprint === boundHost.fingerprint &&
+          claims.credentialVersion === boundHost.credentialVersion
+        ) {
+          authMethod = 'SESSION_TOKEN';
+        }
+      }
+
+      if (!authMethod && boundHost) {
+        const sigTs = Number(request.headers.get('x-cuyara-host-ts'));
+        const sigNonce = String(request.headers.get('x-cuyara-host-nonce') || '').trim();
+        const sigVal = String(request.headers.get('x-cuyara-host-sig') || '').trim();
+        if (
+          Number.isFinite(sigTs) &&
+          Math.abs(Date.now() - sigTs) <= POP_MAX_SKEW_MS &&
+          sigNonce.length >= 8 &&
+          sigVal
+        ) {
+          const sigOk = await verifyEcdsaSha256(
+            boundHost.publicKeyJwk,
+            `ws:${hostId}:${sigTs}:${sigNonce}`,
+            sigVal
+          );
+          if (sigOk) {
+            authMethod = 'ECDSA_POP';
+          }
+        }
+      }
+
+      if (!authMethod && secretMatch) {
+        authMethod = 'LEGACY_SECRET';
+      }
+
+      if (!authMethod) {
         return new Response(
-          JSON.stringify({ ok: false, error: 'Unauthorized relay secret' }),
+          JSON.stringify({ ok: false, error: 'Unauthorized relay credentials' }),
           { status: 401, headers: { 'content-type': 'application/json' } }
         );
       }
@@ -228,6 +652,7 @@ export class RelayHostRoom {
         hostId,
         hostLabel: (request.headers.get('x-cuyara-host-label') || url.searchParams.get('hostLabel') || 'CUYARA Host').slice(0, 60),
         registered: false,
+        authMethod,
         connectedAtMs: Date.now(),
       };
 
@@ -506,14 +931,18 @@ export class RelayHostRoom {
         }
         return;
       }
-      if (!expectedSecret || !timingSafeEqualString(msgSecret, expectedSecret)) {
-        this.sendToHost(ws, { type: 'register_ack', ok: false, error: 'SECRET_MISMATCH' });
-        try {
-          ws.close(4003, 'SECRET_MISMATCH');
-        } catch {
-          // Ignore
+      const isCryptographicAuth =
+        meta.authMethod === 'SESSION_TOKEN' || meta.authMethod === 'ECDSA_POP';
+      if (!isCryptographicAuth) {
+        if (!expectedSecret || !timingSafeEqualString(msgSecret, expectedSecret)) {
+          this.sendToHost(ws, { type: 'register_ack', ok: false, error: 'SECRET_MISMATCH' });
+          try {
+            ws.close(4003, 'SECRET_MISMATCH');
+          } catch {
+            // Ignore
+          }
+          return;
         }
-        return;
       }
 
       // Mark new host socket registered BEFORE closing replaced sockets so getActiveHostSocket() never drops active streams
@@ -699,6 +1128,7 @@ export default {
           ok: true,
           service: 'cuyara-cloudflare-relay',
           protocolVersion: 2,
+          capabilities: ['ecdsa-provision-v1', 'ws-hibernation-v2'],
           freeTierModel: 'Cloudflare Workers + Durable Objects (WebSocket Hibernation)',
           limits: '100,000 req/day · 10ms CPU/invocation (Free Plan)',
         }),
@@ -707,21 +1137,63 @@ export default {
     }
 
     let hostId = '';
-    if (url.pathname === '/ws/relay-host') {
+    if (url.pathname === '/api/relay/provision' || url.pathname === '/api/relay/rotate') {
+      if (request.method !== 'POST') {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'METHOD_NOT_ALLOWED' }),
+          { status: 405, headers: { 'content-type': 'application/json', allow: 'POST' } }
+        );
+      }
+      hostId = normalizeHostId(
+        url.searchParams.get('hostId') || request.headers.get('x-cuyara-host-id') || ''
+      );
+      if (!hostId) {
+        try {
+          const parsedBody = await request.clone().json();
+          hostId = normalizeHostId(parsedBody?.hostId);
+        } catch {
+          hostId = '';
+        }
+      }
+      if (!hostId || !HOST_ID_REGEX.test(hostId)) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'INVALID_HOST_ID' }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        );
+      }
+    } else if (url.pathname === '/ws/relay-host') {
       hostId = normalizeHostId(url.searchParams.get('hostId'));
-      // Verifikasi secret sebelum membangunkan Durable Object agar scanning traffic tidak memakan kuota DO
       const expectedSecret = String(env.CUYARA_RELAY_SECRET || '').trim();
       const providedSecret =
         request.headers.get('x-cuyara-relay-secret') || url.searchParams.get('secret') || '';
-      if (!expectedSecret || !timingSafeEqualString(providedSecret, expectedSecret)) {
+      const hasLegacySecret = Boolean(
+        expectedSecret && timingSafeEqualString(providedSecret, expectedSecret)
+      );
+      const hasSessionToken = Boolean(
+        (request.headers.get('x-cuyara-host-token') || '').trim().includes('.')
+      );
+      const hasPopHeaders = Boolean(
+        (request.headers.get('x-cuyara-host-ts') || '').trim() &&
+          (request.headers.get('x-cuyara-host-nonce') || '').trim().length >= 8 &&
+          (request.headers.get('x-cuyara-host-sig') || '').trim()
+      );
+      if (!hasLegacySecret && !hasSessionToken && !hasPopHeaders) {
         return new Response(
-          JSON.stringify({ ok: false, error: 'Unauthorized relay secret' }),
+          JSON.stringify({ ok: false, error: 'Unauthorized relay credentials' }),
           { status: 401, headers: { 'content-type': 'application/json' } }
         );
       }
     } else {
       const match = /^\/remote\/([^/]+)(?:\/|$)/.exec(url.pathname);
-      hostId = match ? normalizeHostId(decodeURIComponent(match[1])) : '';
+      if (match) {
+        try {
+          hostId = normalizeHostId(decodeURIComponent(match[1]));
+        } catch {
+          hostId = '';
+        }
+      } else {
+        hostId = '';
+      }
     }
 
     if (!hostId || !HOST_ID_REGEX.test(hostId)) {

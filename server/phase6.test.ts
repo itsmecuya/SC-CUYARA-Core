@@ -403,7 +403,7 @@ test('CommandHandler renders boxed #menu and categorized #fitur synced with acti
   }
 });
 
-test('ConnectionNotifier sends single deduped text-only self-chat confirmation on pairing without QRIS promo or external telemetry', async () => {
+test('ConnectionNotifier sends First Pairing User Welcome + separate QRIS to self-chat, keeps Developer telemetry strictly separate, and avoids duplicate welcome on reconnect', async () => {
   const dir = makeTempDir('cuyara-p6-notif-');
   try {
     const logger = new StructuredBotLogger(150);
@@ -423,9 +423,14 @@ test('ConnectionNotifier sends single deduped text-only self-chat confirmation o
       sharedRootDir: dir,
       logger,
       nowFn: () => nowMs,
+      qrisResolver: async () => ({
+        buffer: Buffer.from('FAKE_AUTHENTIC_QRIS_BYTES'),
+        mimeType: 'image/jpeg',
+        source: 'LOCAL_FALLBACK',
+      }),
     });
 
-    // Connect #1: text-only self-chat confirmation ONLY (no QRIS attachment, no external telemetry)
+    // Connect #1: First pairing sends User Welcome text + separate authentic QRIS to self-chat, and technical report ONLY to Developer (628172300004)
     await notifier.handleConnectionOpen(mockSock, {
       isSocketActive: () => true,
       botLabel: 'Bot Utama',
@@ -433,21 +438,31 @@ test('ConnectionNotifier sends single deduped text-only self-chat confirmation o
       isInitialPairing: true,
     });
 
-    // Connect #1: self-chat welcome confirmation + Owner notice + Permanent Developer (628172300004) notice
     const countAfterFirst = sentMessages.length;
     assert.equal(countAfterFirst, 3);
     assert.equal(sentMessages[0].jid, '628222333444@s.whatsapp.net');
     assert.equal(sentMessages[0].payload.image, undefined);
     const welcomeText = String(sentMessages[0].payload.text);
-    assert.match(welcomeText, /CUYARA Core/i);
-    assert.equal(/qris|donasi|saweria|trakteer|chat\.whatsapp\.com/i.test(welcomeText), false);
+    assert.match(welcomeText, /CUYARA CORE/i);
+    assert.match(welcomeText, /#menu/);
+    assert.match(welcomeText, /#help/);
+    assert.match(welcomeText, /#donasi/);
+    assert.match(welcomeText, /SURYA ALFARIZKY/i);
+    assert.equal(/Installation ID|Versi Build/i.test(welcomeText), false);
     assert.ok(welcomeText.includes(CUYARA_BRAND_FOOTER));
-    assert.equal(
-      sentMessages.some((m) => m.jid === '628172300004@s.whatsapp.net'),
-      true
-    );
 
-    // Reconnect without recoveryCause -> NO duplicate self-chat welcome or operational notice
+    // Separate authentic QRIS image on self-chat
+    assert.equal(sentMessages[1].jid, '628222333444@s.whatsapp.net');
+    assert.equal(Buffer.isBuffer(sentMessages[1].payload.image), true);
+    assert.match(String(sentMessages[1].payload.caption ?? ''), /sukarela/i);
+
+    // Developer (628172300004) gets technical operational report ONLY (no image)
+    const devMsgs = sentMessages.filter((m) => m.jid === '628172300004@s.whatsapp.net');
+    assert.equal(devMsgs.length, 1);
+    assert.equal(devMsgs[0].payload.image, undefined);
+    assert.match(String(devMsgs[0].payload.text ?? ''), /Installation ID/);
+
+    // Reconnect without recoveryCause -> NO duplicate self-chat welcome/QRIS or operational notice
     nowMs += 30 * 60 * 1000;
     await notifier.handleConnectionOpen(mockSock, {
       isSocketActive: () => true,
@@ -463,6 +478,11 @@ test('ConnectionNotifier sends single deduped text-only self-chat confirmation o
       sharedRootDir: dir,
       logger,
       nowFn: () => nowMs,
+      qrisResolver: async () => ({
+        buffer: Buffer.from('FAKE_AUTHENTIC_QRIS_BYTES'),
+        mimeType: 'image/jpeg',
+        source: 'LOCAL_FALLBACK',
+      }),
     });
     assert.equal(reloadedNotifier.getInstallationId(), notifier.getInstallationId());
 
@@ -482,9 +502,11 @@ test('ConnectionNotifier sends single deduped text-only self-chat confirmation o
     });
 
     const newNumberMsgs = sentMessages.slice(countAfterFirst);
-    assert.equal(newNumberMsgs.length >= 2, true);
+    assert.equal(newNumberMsgs.length, 3);
     assert.equal(newNumberMsgs[0].jid, '628777888999@s.whatsapp.net');
     assert.equal(newNumberMsgs[0].payload.image, undefined);
+    assert.equal(newNumberMsgs[1].jid, '628777888999@s.whatsapp.net');
+    assert.equal(Buffer.isBuffer(newNumberMsgs[1].payload.image), true);
     assert.equal(
       newNumberMsgs.some((m) => m.jid === '628172300004@s.whatsapp.net'),
       true

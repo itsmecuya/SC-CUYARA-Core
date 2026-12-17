@@ -8,12 +8,30 @@ const CHUNK_THRESHOLD_B64_CHARS = 520_000;
 const CHUNK_B64_SIZE = 440_000;
 const HTTP_PROXY_TIMEOUT_MS = 25_000;
 const MAX_PENDING_PER_HOST = 64;
+const POP_MAX_SKEW_MS = 5 * 60_000;
+const HUB_HOST_ID_REGEX = /^[a-z0-9](?:[a-z0-9-]{2,46}[a-z0-9])?$/;
+
+function normalizeHubHostId(raw: unknown): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed || /[/\\:?#@&{}()\[\]\s]/.test(trimmed) || trimmed.includes('..')) {
+    return '';
+  }
+  return trimmed.toLowerCase();
+}
 
 interface ChunkedHttpResponseBuffer {
   status: number;
   headers: Record<string, string>;
   chunks: string[];
   totalB64Len: number;
+}
+
+interface BoundRelayHostRecord {
+  hostId: string;
+  publicKeyJwk: JsonWebKey;
+  fingerprint: string;
+  credentialVersion: number;
+  boundAtMs: number;
 }
 
 interface RegisteredRelayHost {
@@ -55,6 +73,54 @@ export interface RelayHttpResponsePayload {
 
 function sha256Hex(raw: string): string {
   return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
+}
+
+function computeHubJwkFingerprint(jwk: JsonWebKey): string {
+  const canonical = `${jwk.kty || ''}|${jwk.crv || ''}|${jwk.x || ''}|${jwk.y || ''}`;
+  return sha256Hex(canonical).slice(0, 16);
+}
+
+function isValidHubP256Jwk(jwk: unknown): jwk is JsonWebKey {
+  if (!jwk || typeof jwk !== 'object') return false;
+  const obj = jwk as JsonWebKey;
+  return (
+    obj.kty === 'EC' &&
+    obj.crv === 'P-256' &&
+    typeof obj.x === 'string' &&
+    obj.x.length >= 32 &&
+    typeof obj.y === 'string' &&
+    obj.y.length >= 32
+  );
+}
+
+function toPublicHubEcJwk(jwk: JsonWebKey): JsonWebKey {
+  return {
+    kty: 'EC',
+    crv: 'P-256',
+    x: jwk.x,
+    y: jwk.y,
+    ext: true,
+  };
+}
+
+function verifyHubEcdsaSha256(jwk: JsonWebKey, payload: string, sigBase64Url: string): boolean {
+  if (!isValidHubP256Jwk(jwk) || !payload || !sigBase64Url) return false;
+  try {
+    const publicKey = crypto.createPublicKey({
+      key: { kty: 'EC', crv: 'P-256', x: jwk.x!, y: jwk.y! },
+      format: 'jwk',
+    });
+    const sigBuf = Buffer.from(sigBase64Url, 'base64url');
+    if (sigBuf.length !== 64) return false;
+    return crypto.verify(
+      'sha256',
+      Buffer.from(payload, 'utf8'),
+      { key: publicKey, dsaEncoding: 'ieee-p1363' },
+      sigBuf
+    );
+  } catch {
+    return false;
+  }
 }
 
 function timingSafeHexEqual(a: string, b: string): boolean {
@@ -121,12 +187,83 @@ export class RemoteRelayHub {
   private readonly clientWss = new WebSocketServer({ noServer: true });
   private readonly hosts = new Map<string, RegisteredRelayHost>();
   private readonly expectedRegistrySecrets = new Map<string, string>(); // optional hostId -> sha256(secret)
+  private readonly boundHosts = new Map<string, BoundRelayHostRecord>();
+  private readonly tokenHmacSecret = crypto.randomBytes(32);
   private readonly requireKnownHosts: boolean;
 
   constructor(options?: { requireKnownHosts?: boolean }) {
     this.requireKnownHosts = Boolean(options?.requireKnownHosts);
     this.setupHostWss();
     this.setupClientWss();
+  }
+
+  private signHostSessionToken(record: BoundRelayHostRecord, ttlMs = 60 * 60_000): {
+    token: string;
+    expiresAtMs: number;
+  } {
+    const now = Date.now();
+    const expiresAtMs = now + ttlMs;
+    const payloadB64 = Buffer.from(
+      JSON.stringify({
+        hostId: record.hostId,
+        fingerprint: record.fingerprint,
+        credentialVersion: record.credentialVersion,
+        issuedAtMs: now,
+        expiresAtMs,
+        jti: crypto.randomUUID(),
+      }),
+      'utf8'
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', this.tokenHmacSecret)
+      .update(payloadB64)
+      .digest('base64url');
+    return {
+      token: `cuy_tok.${payloadB64}.${sig}`,
+      expiresAtMs,
+    };
+  }
+
+  private verifyHostSessionToken(
+    rawToken: string,
+    expectedHostId: string
+  ): { hostId: string; fingerprint: string; credentialVersion: number } | null {
+    if (!rawToken || !rawToken.startsWith('cuy_tok.')) return null;
+    const parts = rawToken.split('.');
+    if (parts.length !== 3) return null;
+    const [, payloadB64, sigB64] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', this.tokenHmacSecret)
+      .update(payloadB64)
+      .digest('base64url');
+    if (!timingSafeHexEqual(sigB64, expectedSig)) return null;
+    try {
+      const claims = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+        hostId?: string;
+        fingerprint?: string;
+        credentialVersion?: number;
+        expiresAtMs?: number;
+      };
+      if (!claims || typeof claims.expiresAtMs !== 'number' || Date.now() >= claims.expiresAtMs) {
+        return null;
+      }
+      if (claims.hostId !== expectedHostId) return null;
+      const bound = this.boundHosts.get(expectedHostId);
+      if (!bound) return null;
+      if (
+        claims.fingerprint !== bound.fingerprint ||
+        claims.credentialVersion !== bound.credentialVersion
+      ) {
+        return null;
+      }
+      return {
+        hostId: claims.hostId,
+        fingerprint: claims.fingerprint,
+        credentialVersion: claims.credentialVersion,
+      };
+    } catch {
+      return null;
+    }
   }
 
   allowHostSecret(hostId: string, secret: string): void {
@@ -144,6 +281,10 @@ export class RemoteRelayHub {
       let registeredHost: RegisteredRelayHost | null = null;
       let expectedUpgradeHostId = '';
       let headerSecret = '';
+      let headerToken = '';
+      let headerSig = '';
+      let headerTs = 0;
+      let headerNonce = '';
       try {
         if (req?.url) {
           const reqUrl = new URL(req.url, 'http://127.0.0.1');
@@ -155,6 +296,16 @@ export class RemoteRelayHub {
         if (typeof rawHdrSecret === 'string') {
           headerSecret = rawHdrSecret.trim();
         }
+        const rawToken = req?.headers?.['x-cuyara-host-token'];
+        if (typeof rawToken === 'string') {
+          headerToken = rawToken.trim();
+        }
+        const rawSig = req?.headers?.['x-cuyara-host-sig'];
+        if (typeof rawSig === 'string') headerSig = rawSig.trim();
+        const rawTs = Number(req?.headers?.['x-cuyara-host-ts']);
+        if (Number.isFinite(rawTs)) headerTs = rawTs;
+        const rawNonce = req?.headers?.['x-cuyara-host-nonce'];
+        if (typeof rawNonce === 'string') headerNonce = rawNonce.trim();
       } catch {
         // Ignore parse error
       }
@@ -181,11 +332,12 @@ export class RemoteRelayHub {
         }
 
         if (msg.type === 'register') {
-          const hostId = String(msg.hostId ?? '').trim().toLowerCase();
+          const hostId = normalizeHubHostId(msg.hostId);
           const hostSecret = String(msg.hostSecret ?? '').trim();
+          const sessionToken = String(msg.sessionToken ?? headerToken ?? '').trim();
           const hostLabel = String(msg.hostLabel ?? 'CUYARA Core Host').trim().slice(0, 60);
 
-          if (!/^[a-z0-9-]{4,48}$/.test(hostId) || hostSecret.length < 16) {
+          if (!HUB_HOST_ID_REGEX.test(hostId)) {
             ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'INVALID_CREDENTIALS' }));
             ws.close(4003, 'INVALID_CREDENTIALS');
             return;
@@ -197,28 +349,50 @@ export class RemoteRelayHub {
             return;
           }
 
-          const candidateHash = sha256Hex(hostSecret);
-          if (headerSecret && !timingSafeHexEqual(sha256Hex(headerSecret), candidateHash)) {
-            ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'SECRET_MISMATCH' }));
-            ws.close(4003, 'SECRET_MISMATCH');
-            return;
-          }
+          const bound = this.boundHosts.get(hostId);
+          const verifiedTokenClaims = sessionToken
+            ? this.verifyHostSessionToken(sessionToken, hostId)
+            : null;
+          const verifiedHeaderPop = Boolean(
+            bound &&
+              headerSig &&
+              headerNonce.length >= 8 &&
+              Math.abs(Date.now() - headerTs) <= 5 * 60_000 &&
+              verifyHubEcdsaSha256(bound.publicKeyJwk, `ws:${hostId}:${headerTs}:${headerNonce}`, headerSig)
+          );
 
-          const preAuthorizedHash = this.expectedRegistrySecrets.get(hostId);
-          if (this.requireKnownHosts && !preAuthorizedHash) {
-            ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'UNKNOWN_HOST' }));
-            ws.close(4003, 'UNKNOWN_HOST');
-            return;
-          }
-          if (preAuthorizedHash && !timingSafeHexEqual(candidateHash, preAuthorizedHash)) {
-            ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'SECRET_MISMATCH' }));
-            ws.close(4003, 'SECRET_MISMATCH');
-            return;
+          let authHash = '';
+          if (verifiedTokenClaims || verifiedHeaderPop) {
+            authHash = sha256Hex(`ecdsa:${bound!.fingerprint}:v${bound!.credentialVersion}`);
+          } else {
+            if (hostSecret.length < 16) {
+              ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'INVALID_CREDENTIALS' }));
+              ws.close(4003, 'INVALID_CREDENTIALS');
+              return;
+            }
+            const candidateHash = sha256Hex(hostSecret);
+            if (headerSecret && !timingSafeHexEqual(sha256Hex(headerSecret), candidateHash)) {
+              ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'SECRET_MISMATCH' }));
+              ws.close(4003, 'SECRET_MISMATCH');
+              return;
+            }
+            const preAuthorizedHash = this.expectedRegistrySecrets.get(hostId);
+            if ((this.requireKnownHosts || bound) && !preAuthorizedHash) {
+              ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: bound ? 'TOKEN_OR_SIGNATURE_REQUIRED' : 'UNKNOWN_HOST' }));
+              ws.close(4003, bound ? 'TOKEN_OR_SIGNATURE_REQUIRED' : 'UNKNOWN_HOST');
+              return;
+            }
+            if (preAuthorizedHash && !timingSafeHexEqual(candidateHash, preAuthorizedHash)) {
+              ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'SECRET_MISMATCH' }));
+              ws.close(4003, 'SECRET_MISMATCH');
+              return;
+            }
+            authHash = candidateHash;
           }
 
           const existing = this.hosts.get(hostId);
           if (existing) {
-            if (!timingSafeHexEqual(candidateHash, existing.hostSecretHash)) {
+            if (!timingSafeHexEqual(authHash, existing.hostSecretHash)) {
               ws.send(JSON.stringify({ type: 'register_ack', ok: false, error: 'HOST_ID_IN_USE' }));
               ws.close(4003, 'HOST_ID_IN_USE');
               return;
@@ -244,7 +418,7 @@ export class RemoteRelayHub {
           clearTimeout(authTimer);
           registeredHost = {
             hostId,
-            hostSecretHash: candidateHash,
+            hostSecretHash: authHash,
             hostLabel,
             socket: ws,
             connectedAtMs: Date.now(),
@@ -522,6 +696,207 @@ export class RemoteRelayHub {
           ok: true,
           service: 'cuyara-remote-relay-hub',
           connectedHosts: this.hosts.size,
+        })
+      );
+      return true;
+    }
+
+    if (parsed.pathname === '/api/relay/provision' || parsed.pathname === '/api/relay/rotate') {
+      const method = (req.method ?? 'GET').toUpperCase();
+      if (method !== 'POST') {
+        res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'POST' });
+        res.end(JSON.stringify({ ok: false, error: 'METHOD_NOT_ALLOWED' }));
+        return true;
+      }
+      let bodyBuf: Buffer;
+      try {
+        bodyBuf = await readIncomingBody(req);
+      } catch {
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'PAYLOAD_TOO_LARGE' }));
+        return true;
+      }
+      let payload: Record<string, unknown> = {};
+      try {
+        payload = JSON.parse(bodyBuf.toString('utf8')) as Record<string, unknown>;
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'INVALID_JSON' }));
+        return true;
+      }
+
+      const rawQueryOrHeaderHost =
+        parsed.searchParams.get('hostId') ??
+        (typeof req.headers['x-cuyara-host-id'] === 'string' ? req.headers['x-cuyara-host-id'] : '');
+      const queryOrHeaderHostId = normalizeHubHostId(rawQueryOrHeaderHost);
+      if (String(rawQueryOrHeaderHost).trim() && !HUB_HOST_ID_REGEX.test(queryOrHeaderHostId)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'INVALID_HOST_ID' }));
+        return true;
+      }
+      const bodyHostId = normalizeHubHostId(payload.hostId);
+      if (queryOrHeaderHostId && bodyHostId && queryOrHeaderHostId !== bodyHostId) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'HOST_ID_MISMATCH' }));
+        return true;
+      }
+      const hostId = bodyHostId || queryOrHeaderHostId;
+
+      if (parsed.pathname === '/api/relay/provision') {
+        const timestamp = Number(payload.timestamp);
+        const nonce = String(payload.nonce ?? '').trim();
+        const signature = String(payload.signature ?? '').trim();
+        const publicKeyJwk = payload.publicKeyJwk as JsonWebKey | undefined;
+        if (!HUB_HOST_ID_REGEX.test(hostId)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'INVALID_HOST_ID' }));
+          return true;
+        }
+        if (
+          !isValidHubP256Jwk(publicKeyJwk) ||
+          !Number.isFinite(timestamp) ||
+          Math.abs(Date.now() - timestamp) > POP_MAX_SKEW_MS ||
+          nonce.length < 8
+        ) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'INVALID_PROVISION_PAYLOAD' }));
+          return true;
+        }
+      const proofOk = verifyHubEcdsaSha256(
+        publicKeyJwk,
+        `provision:${hostId}:${timestamp}:${nonce}`,
+        signature
+      );
+      if (!proofOk) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'INVALID_SIGNATURE' }));
+        return true;
+      }
+      const fingerprint = computeHubJwkFingerprint(publicKeyJwk);
+      const existing = this.boundHosts.get(hostId);
+      const expectedPreSecret = this.expectedRegistrySecrets.get(hostId);
+      const hdrSecret = String(req.headers['x-cuyara-relay-secret'] ?? '').trim();
+      const hasSecretOverride = Boolean(
+        expectedPreSecret && hdrSecret && timingSafeHexEqual(sha256Hex(hdrSecret), expectedPreSecret)
+      );
+      let boundRecord: BoundRelayHostRecord;
+      if (!existing) {
+        if (this.requireKnownHosts && (!expectedPreSecret || !hasSecretOverride)) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: expectedPreSecret ? 'SECRET_MISMATCH' : 'UNKNOWN_HOST',
+            })
+          );
+          return true;
+        }
+        boundRecord = {
+          hostId,
+          publicKeyJwk: toPublicHubEcJwk(publicKeyJwk),
+          fingerprint,
+          credentialVersion: 1,
+          boundAtMs: Date.now(),
+        };
+        this.boundHosts.set(hostId, boundRecord);
+      } else if (existing.fingerprint !== fingerprint) {
+        if (!hasSecretOverride) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: 'HOST_ALREADY_CLAIMED',
+              detail: 'Host ID sudah terikat ke instalasi perangkat lain.',
+            })
+          );
+          return true;
+        }
+        boundRecord = {
+          hostId,
+          publicKeyJwk: toPublicHubEcJwk(publicKeyJwk),
+          fingerprint,
+          credentialVersion: existing.credentialVersion + 1,
+          boundAtMs: Date.now(),
+        };
+        this.boundHosts.set(hostId, boundRecord);
+      } else {
+        boundRecord = existing;
+      }
+      const { token, expiresAtMs } = this.signHostSessionToken(boundRecord);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          hostId,
+          fingerprint: boundRecord.fingerprint,
+          credentialVersion: boundRecord.credentialVersion,
+          sessionToken: token,
+          expiresAtMs,
+        })
+      );
+      return true;
+    }
+
+      const timestamp = Number(payload.timestamp);
+      const nonce = String(payload.nonce ?? '').trim();
+      const oldSignature = String(payload.oldSignature ?? '').trim();
+      const newSignature = String(payload.newSignature ?? '').trim();
+      const newPublicKeyJwk = payload.newPublicKeyJwk as JsonWebKey | undefined;
+      if (!HUB_HOST_ID_REGEX.test(hostId)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'INVALID_HOST_ID' }));
+        return true;
+      }
+      const existing = this.boundHosts.get(hostId);
+      if (!existing) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'HOST_NOT_PROVISIONED' }));
+        return true;
+      }
+      if (
+        !isValidHubP256Jwk(newPublicKeyJwk) ||
+        !Number.isFinite(timestamp) ||
+        Math.abs(Date.now() - timestamp) > POP_MAX_SKEW_MS ||
+        nonce.length < 8
+      ) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'INVALID_ROTATE_PAYLOAD' }));
+        return true;
+      }
+      const newFingerprint = computeHubJwkFingerprint(newPublicKeyJwk);
+      const oldOk = verifyHubEcdsaSha256(
+        existing.publicKeyJwk,
+        `rotate-old:${hostId}:${newFingerprint}:${timestamp}:${nonce}`,
+        oldSignature
+      );
+      const newOk = verifyHubEcdsaSha256(
+        newPublicKeyJwk,
+        `rotate-new:${hostId}:${newFingerprint}:${timestamp}:${nonce}`,
+        newSignature
+      );
+      if (!oldOk || !newOk) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'INVALID_ROTATE_SIGNATURE' }));
+        return true;
+      }
+      const nextRecord: BoundRelayHostRecord = {
+        hostId,
+        publicKeyJwk: toPublicHubEcJwk(newPublicKeyJwk),
+        fingerprint: newFingerprint,
+        credentialVersion: existing.credentialVersion + 1,
+        boundAtMs: Date.now(),
+      };
+      this.boundHosts.set(hostId, nextRecord);
+      const { token, expiresAtMs } = this.signHostSessionToken(nextRecord);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          hostId,
+          fingerprint: nextRecord.fingerprint,
+          credentialVersion: nextRecord.credentialVersion,
+          sessionToken: token,
+          expiresAtMs,
         })
       );
       return true;

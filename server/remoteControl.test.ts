@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,8 +10,15 @@ import { startCuyaraServer } from '../server.ts';
 import {
   RemoteControlManager,
   validateRemoteRelayOrOriginUrl,
+  validateStrictRemoteHostId,
 } from './remoteControlManager.ts';
-import { toRelayWsUrl } from './remoteTunnelClient.ts';
+import { RemoteRelayHub } from './remoteRelayHub.ts';
+import {
+  RemoteTunnelClient,
+  toRelayApiUrl,
+  toRelayWsUrl,
+} from './remoteTunnelClient.ts';
+import workerModule, { RelayHostRoom } from '../docs/remote-relay/cloudflare-worker-relay.mjs';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -1863,5 +1871,847 @@ test('Regression: browser/controller URLs use Vercel proxy while Host outbound t
     }
   );
 });
+
+test('Step 1 Master Remediation: automatic ECDSA provisioning, token rotation, fail-closed claim rejection, and secret-free host snapshot', async () => {
+  await withEnv(
+    {
+      CUYARA_REQUIRE_AUTH: 'true',
+      CUYARA_ALLOW_LOCAL_RELAY: '1',
+      CUYARA_ANDROID_LOCAL_RUNTIME: '1',
+      CUYARA_KEYSTORE_MASTER_KEY: crypto.randomBytes(32).toString('base64'),
+    },
+    async () => {
+      const hub = new RemoteRelayHub();
+      const hubServer = http.createServer(async (req, res) => {
+        const handled = await hub.handleHttpRequest(req, res);
+        if (!handled) {
+          res.writeHead(404);
+          res.end('not found');
+        }
+      });
+      hubServer.on('upgrade', (req, socket, head) => {
+        if (!hub.handleUpgrade(req, socket, head)) socket.destroy();
+      });
+      await new Promise<void>((resolve) => hubServer.listen(0, '127.0.0.1', () => resolve()));
+      const hubAddr = hubServer.address() as { port: number };
+      const hubUrl = `http://127.0.0.1:${hubAddr.port}`;
+
+      const hostDir = makeTempDir('cuyara-host-autoprovision-');
+      const attackerDir = makeTempDir('cuyara-attacker-claim-');
+      const localRpcToken = crypto.randomBytes(16).toString('hex');
+      const prevLocalToken = process.env.CUYARA_LOCAL_RPC_TOKEN;
+      process.env.CUYARA_LOCAL_RPC_TOKEN = localRpcToken;
+
+      const hostServer = await startCuyaraServer({
+        port: 0,
+        host: '127.0.0.1',
+        storageDir: hostDir,
+        skipViteMiddleware: true,
+      });
+      const hostBase = `http://127.0.0.1:${hostServer.port}`;
+      const localHeaders = {
+        'Content-Type': 'application/json',
+        'x-cuyara-local-token': localRpcToken,
+      };
+
+      try {
+        // 1. Default config locks canonical Worker + Browser Proxy without user entering secret
+        const bootRes = await fetch(`${hostBase}/api/auth/bootstrap-admin`, {
+          method: 'POST',
+          headers: localHeaders,
+          body: JSON.stringify({
+            username: 'ownerauto',
+            displayName: 'Owner Auto',
+            password: 'MasterPassword#2026',
+            pin: '135790',
+          }),
+        });
+        assert.equal(bootRes.status, 200);
+        const bootJson = (await bootRes.json()) as {
+          token: string;
+          ownerToken: string;
+          reauthToken: string;
+        };
+        const hostAdminHeaders = {
+          ...localHeaders,
+          Authorization: `Bearer ${bootJson.token}`,
+          'x-cuyara-owner-token': bootJson.ownerToken,
+          'x-cuyara-owner-reauth': bootJson.reauthToken,
+        };
+
+        const initialStatus = await (
+          await fetch(`${hostBase}/api/remote/status`, { headers: hostAdminHeaders })
+        ).json() as {
+          config: {
+            relayUrlMode: string;
+            browserProxyMode: string;
+            publicOriginUrl: string;
+            relayUrl: string;
+          };
+        };
+        assert.equal(initialStatus.config.relayUrlMode, 'LOCKED_CANONICAL');
+        assert.equal(initialStatus.config.browserProxyMode, 'LOCKED_CANONICAL');
+        assert.equal(initialStatus.config.publicOriginUrl, 'https://itsmecuya.vercel.app');
+        assert.equal(
+          initialStatus.config.relayUrl,
+          'https://cuyara-remote-relay.kontakcuya.workers.dev'
+        );
+
+        // 2. Enable relay tunnel pointing to local staging hub WITHOUT entering any manual secret
+        const cfgRes = await fetch(`${hostBase}/api/remote/relay/config`, {
+          method: 'POST',
+          headers: hostAdminHeaders,
+          body: JSON.stringify({
+            mode: 'RELAY_TUNNEL',
+            enabled: true,
+            allowLocalRelay: true,
+            relayUrl: hubUrl,
+            hostId: 'auto-host-01',
+          }),
+        });
+        assert.equal(cfgRes.status, 200);
+
+        // Wait for automatic ECDSA provision + tunnel connect
+        let connected = false;
+        for (let i = 0; i < 40; i += 1) {
+          if (hub.hasConnectedHost('auto-host-01') && hostServer.remoteControl.getTunnelStatus().connected) {
+            connected = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        assert.equal(connected, true, 'Tunnel should auto-provision and connect without manual relay secret');
+
+        const provisionedStatus = await (
+          await fetch(`${hostBase}/api/remote/status`, { headers: hostAdminHeaders })
+        ).json() as {
+          config: {
+            authStatus: string;
+            credentialFingerprint: string | null;
+            credentialVersion: number;
+            relaySecret?: string;
+          };
+        };
+        assert.equal(provisionedStatus.config.authStatus, 'SECURE');
+        assert.ok(provisionedStatus.config.credentialFingerprint);
+        assert.equal(provisionedStatus.config.credentialVersion, 1);
+        assert.equal(provisionedStatus.config.relaySecret, undefined);
+
+        // Capture old session token to verify invalidation after rotation
+        const oldToken = hostServer.remoteControl.getHostIdentityMaterial().sessionToken;
+        assert.ok(oldToken && oldToken.startsWith('cuy_tok.'));
+
+        // 3. Another unauthenticated installation trying to claim/provision 'auto-host-01' MUST fail closed (403)
+        const attackerMgr = new RemoteControlManager(attackerDir);
+        attackerMgr.updateRelayConfig({
+          mode: 'RELAY_TUNNEL',
+          enabled: true,
+          allowLocalRelay: true,
+          relayUrl: hubUrl,
+          hostId: 'auto-host-01',
+        });
+        const attackerMaterial = attackerMgr.getHostIdentityMaterial();
+        const attTs = Date.now();
+        const attNonce = 'attack-nonce-1234';
+        const attSig = attackerMgr.signHostAuthPayload(
+          `provision:auto-host-01:${attTs}:${attNonce}`
+        );
+        const stealAttemptRes = await fetch(`${hubUrl}/api/relay/provision`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hostId: 'auto-host-01',
+            publicKeyJwk: attackerMaterial.publicKeyJwk,
+            timestamp: attTs,
+            nonce: attNonce,
+            signature: attSig,
+          }),
+        });
+        assert.equal(stealAttemptRes.status, 403);
+        const stealJson = (await stealAttemptRes.json()) as { error: string };
+        assert.equal(stealJson.error, 'HOST_ALREADY_CLAIMED');
+
+        // 4. Unauthenticated legacy WebSocket register against already-claimed host MUST fail closed
+        const attackerWs = new WebSocket(`${hubUrl.replace('http://', 'ws://')}/ws/relay-host?hostId=auto-host-01`);
+        const attackerCloseCode = await new Promise<number>((resolve) => {
+          attackerWs.on('open', () => {
+            attackerWs.send(
+              JSON.stringify({
+                type: 'register',
+                hostId: 'auto-host-01',
+                hostSecret: 'legacy-spoofed-secret-0000',
+              })
+            );
+          });
+          attackerWs.on('close', (code) => resolve(code));
+        });
+        assert.equal(attackerCloseCode, 4003);
+
+        // 5. Rotate host credentials via POST /api/remote/auth/provision-rotate -> bumps version & reconnects
+        const rotateRes = await fetch(`${hostBase}/api/remote/auth/provision-rotate`, {
+          method: 'POST',
+          headers: hostAdminHeaders,
+          body: JSON.stringify({}),
+        });
+        assert.equal(rotateRes.status, 200);
+        const rotateJson = (await rotateRes.json()) as {
+          ok: boolean;
+          remoteProvisioned: boolean;
+          status: {
+            config: { credentialVersion: number; authStatus: string };
+          };
+        };
+        assert.equal(rotateJson.ok, true);
+        assert.equal(rotateJson.remoteProvisioned, true);
+        assert.equal(rotateJson.status.config.credentialVersion, 2);
+        assert.equal(rotateJson.status.config.authStatus, 'SECURE');
+
+        // Wait for tunnel to settle back into connected state with rotated token
+        let reconnected = false;
+        for (let i = 0; i < 40; i += 1) {
+          if (hub.hasConnectedHost('auto-host-01') && hostServer.remoteControl.getTunnelStatus().connected) {
+            reconnected = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        assert.equal(reconnected, true);
+
+        const newToken = hostServer.remoteControl.getHostIdentityMaterial().sessionToken;
+        assert.ok(newToken && newToken !== oldToken);
+
+        // Old rotated-out session token MUST be rejected by Hub
+        const staleTokenWs = new WebSocket(`${hubUrl.replace('http://', 'ws://')}/ws/relay-host?hostId=auto-host-01`);
+        const staleCloseCode = await new Promise<number>((resolve) => {
+          staleTokenWs.on('open', () => {
+            staleTokenWs.send(
+              JSON.stringify({
+                type: 'register',
+                hostId: 'auto-host-01',
+                sessionToken: oldToken,
+                hostSecret: 'x'.repeat(24),
+              })
+            );
+          });
+          staleTokenWs.on('close', (code) => resolve(code));
+        });
+        assert.equal(staleCloseCode, 4003);
+      } finally {
+        if (prevLocalToken === undefined) delete process.env.CUYARA_LOCAL_RPC_TOKEN;
+        else process.env.CUYARA_LOCAL_RPC_TOKEN = prevLocalToken;
+        await hostServer.close();
+        hub.close();
+        await new Promise<void>((resolve) => hubServer.close(() => resolve()));
+        fs.rmSync(hostDir, { recursive: true, force: true });
+        fs.rmSync(attackerDir, { recursive: true, force: true });
+      }
+    }
+  );
+});
+
+test('P0 Remote Auth Recovery: strict hostId validation rejects empty, /remote/:hostId/ path, literal placeholders, and traversal while preserving cuyara-3bc2122a', () => {
+  const valid = validateStrictRemoteHostId('cuyara-3bc2122a');
+  assert.equal(valid.ok, true);
+  if (valid.ok) assert.equal(valid.hostId, 'cuyara-3bc2122a');
+
+  // Empty / whitespace
+  const emptyCheck = validateStrictRemoteHostId('   ');
+  assert.equal(emptyCheck.ok, false);
+  if (!emptyCheck.ok) assert.equal(emptyCheck.code, 'HOST_ID_EMPTY');
+
+  // Dashboard path, literal placeholders, and traversal MUST be rejected (never silently mangled into hyphens)
+  for (const bad of [
+    '/remote/cuyara-3bc2122a/',
+    'remote/cuyara-3bc2122a',
+    ':hostId',
+    '{hostId}',
+    '/remote/:hostId/',
+    '../evil-host',
+    'cuyara host',
+    'cuyara@bad',
+    '-leading-dash',
+    'trailing-dash-',
+    'ab',
+  ]) {
+    const res = validateStrictRemoteHostId(bad);
+    assert.equal(res.ok, false, `Expected hostId "${bad}" to be rejected`);
+  }
+
+  // Manager.updateRelayConfig must throw on path/placeholder hostId rather than silently stripping slashes into "-remote-cuyara-3bc2122a-"
+  const dir = makeTempDir('cuyara-hostid-strict-');
+  try {
+    const mgr = new RemoteControlManager(dir);
+    assert.throws(
+      () => mgr.updateRelayConfig({ hostId: '/remote/cuyara-3bc2122a/' }),
+      /Host ID tidak valid/
+    );
+    assert.throws(() => mgr.updateRelayConfig({ hostId: ':hostId' }), /Host ID tidak valid/);
+    assert.throws(() => mgr.updateRelayConfig({ hostId: '../escape' }), /Host ID tidak valid/);
+    assert.throws(() => mgr.updateRelayConfig({ hostId: '   ' }), /tidak boleh kosong/);
+
+    const updated = mgr.updateRelayConfig({ hostId: 'CUYARA-3BC2122A' });
+    assert.equal(updated.hostId, 'cuyara-3bc2122a');
+
+    // URL builders strip stray /remote/:hostId or /api/relay/* paths from relayUrl and enforce strict hostId
+    assert.equal(
+      toRelayApiUrl(
+        'https://cuyara-remote-relay.kontakcuya.workers.dev/remote/cuyara-3bc2122a/',
+        '/api/relay/provision',
+        'cuyara-3bc2122a'
+      ),
+      'https://cuyara-remote-relay.kontakcuya.workers.dev/api/relay/provision?hostId=cuyara-3bc2122a'
+    );
+    assert.equal(
+      toRelayWsUrl(
+        'https://cuyara-remote-relay.kontakcuya.workers.dev/api/relay/provision',
+        'cuyara-3bc2122a'
+      ),
+      'wss://cuyara-remote-relay.kontakcuya.workers.dev/ws/relay-host?hostId=cuyara-3bc2122a'
+    );
+    assert.throws(
+      () =>
+        toRelayApiUrl(
+          'https://cuyara-remote-relay.kontakcuya.workers.dev',
+          '/api/relay/provision',
+          '/remote/cuyara-3bc2122a/'
+        ),
+      /Host ID tidak valid/
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('P0 Remote Auth Recovery: fail-closed diagnostics separate outdated Worker catch-all, malformed provision token, Keystore unavailable, corrupt decrypt, and network offline', async () => {
+  const dirA = makeTempDir('cuyara-p0-outdated-worker-');
+  const dirB = makeTempDir('cuyara-p0-malformed-token-');
+  const dirC = makeTempDir('cuyara-p0-keystore-');
+  const dirD = makeTempDir('cuyara-p0-decrypt-');
+  const dirE = makeTempDir('cuyara-p0-network-');
+
+  // 1. Outdated Cloudflare Worker returning HTTP 400 "Valid hostId required (/remote/:hostId/)" on /api/relay/provision
+  const outdatedWorkerServer = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (reqUrl.pathname === '/api/relay/provision') {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Valid hostId required (/remote/:hostId/)' }));
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+
+  // 2. Relay returning HTTP 200 with missing/expired token fields
+  let malformedMode: 'missing_token' | 'expired_token' | 'mismatch_host' = 'missing_token';
+  const malformedRelayServer = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (reqUrl.pathname === '/api/relay/provision') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (malformedMode === 'missing_token') {
+        res.end(JSON.stringify({ ok: true, hostId: 'cuyara-3bc2122a', expiresAtMs: Date.now() + 60_000 }));
+      } else if (malformedMode === 'expired_token') {
+        res.end(
+          JSON.stringify({
+            ok: true,
+            hostId: 'cuyara-3bc2122a',
+            sessionToken: 'cuy_tok.expired',
+            expiresAtMs: Date.now() - 10_000,
+          })
+        );
+      } else {
+        res.end(
+          JSON.stringify({
+            ok: true,
+            hostId: 'different-host-id',
+            sessionToken: 'cuy_tok.wronghost',
+            expiresAtMs: Date.now() + 60_000,
+          })
+        );
+      }
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await Promise.all([
+    new Promise<void>((r) => outdatedWorkerServer.listen(0, '127.0.0.1', () => r())),
+    new Promise<void>((r) => malformedRelayServer.listen(0, '127.0.0.1', () => r())),
+  ]);
+  const outdatedPort = (outdatedWorkerServer.address() as { port: number }).port;
+  const malformedPort = (malformedRelayServer.address() as { port: number }).port;
+
+  try {
+    // Case A: Outdated Worker diagnostic is explicitly distinct from hostId validation
+    await withEnv(
+      {
+        CUYARA_ALLOW_LOCAL_RELAY: '1',
+        CUYARA_KEYSTORE_MASTER_KEY: crypto.randomBytes(32).toString('base64'),
+      },
+      async () => {
+        const mgr = new RemoteControlManager(dirA);
+        mgr.updateRelayConfig({
+          mode: 'RELAY_TUNNEL',
+          enabled: true,
+          allowLocalRelay: true,
+          relayUrl: `http://127.0.0.1:${outdatedPort}`,
+          hostId: 'cuyara-3bc2122a',
+        });
+        const client = new RemoteTunnelClient({
+          remoteManager: mgr,
+          getLocalPort: () => 3000,
+          internalTunnelSecret: 'internal-test-secret',
+        });
+        client.start();
+        for (let i = 0; i < 40; i += 1) {
+          if (mgr.getPublicRelayConfig().authStatus === 'ERROR') break;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        const cfg = mgr.getPublicRelayConfig();
+        const tunnel = mgr.getTunnelStatus();
+        assert.equal(cfg.authStatus, 'ERROR');
+        assert.equal(tunnel.state, 'ERROR');
+        assert.equal(tunnel.connected, false);
+        assert.match(cfg.authStatusReason || '', /\/api\/relay\/provision/i);
+        assert.match(cfg.authStatusReason || '', /cloudflare-worker-relay\.mjs/i);
+        client.stop();
+      }
+    );
+
+    // Case B: Incomplete / expired / mismatched 200 payload rejected fail-closed
+    for (const mode of ['missing_token', 'expired_token', 'mismatch_host'] as const) {
+      malformedMode = mode;
+      await withEnv(
+        {
+          CUYARA_ALLOW_LOCAL_RELAY: '1',
+          CUYARA_KEYSTORE_MASTER_KEY: crypto.randomBytes(32).toString('base64'),
+        },
+        async () => {
+          const caseDir = fs.mkdtempSync(path.join(dirB, `${mode}-`));
+          const mgr = new RemoteControlManager(caseDir);
+          mgr.updateRelayConfig({
+            mode: 'RELAY_TUNNEL',
+            enabled: true,
+            allowLocalRelay: true,
+            relayUrl: `http://127.0.0.1:${malformedPort}`,
+            hostId: 'cuyara-3bc2122a',
+          });
+          const client = new RemoteTunnelClient({
+            remoteManager: mgr,
+            getLocalPort: () => 3000,
+            internalTunnelSecret: 'internal-test-secret',
+          });
+          client.start();
+          for (let i = 0; i < 40; i += 1) {
+            if (mgr.getPublicRelayConfig().authStatus === 'ERROR') break;
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          const cfg = mgr.getPublicRelayConfig();
+          const tunnel = mgr.getTunnelStatus();
+          assert.equal(cfg.authStatus, 'ERROR', `Expected ERROR for mode ${mode}`);
+          assert.equal(tunnel.connected, false);
+          assert.equal(mgr.getHostIdentityMaterial().sessionToken, null);
+          client.stop();
+        }
+      );
+    }
+
+    // Case C: Android Keystore unavailable (strict keystore enabled without master key) -> fail closed with KEYSTORE error
+    await withEnv(
+      {
+        CUYARA_ALLOW_LOCAL_RELAY: '1',
+        CUYARA_STRICT_KEYSTORE: '1',
+        CUYARA_KEYSTORE_MASTER_KEY: undefined,
+      },
+      async () => {
+        const mgr = new RemoteControlManager(dirC);
+        const identity = mgr.getHostIdentityMaterial();
+        assert.equal(identity.keystoreAvailable, false);
+        assert.throws(() => mgr.updateRelayConfig({ hostId: 'cuyara-3bc2122a' }));
+        const client = new RemoteTunnelClient({
+          remoteManager: mgr,
+          getLocalPort: () => 3000,
+          internalTunnelSecret: 'internal-test-secret',
+        });
+        const res = await (
+          client as unknown as {
+            ensureProvisionedSession: (
+              cfg: ReturnType<RemoteControlManager['getInternalRelayConfig']>
+            ) => Promise<{ proceed: boolean; sessionToken: string | null }>;
+          }
+        ).ensureProvisionedSession({
+          ...mgr.getInternalRelayConfig(),
+          mode: 'RELAY_TUNNEL',
+          enabled: true,
+          relayUrl: `http://127.0.0.1:${malformedPort}`,
+          hostId: 'cuyara-3bc2122a',
+        });
+        assert.equal(res.proceed, false);
+        assert.equal(res.sessionToken, null);
+        assert.equal(mgr.getPublicRelayConfig().authStatus, 'ERROR');
+        assert.equal(mgr.getTunnelStatus().connected, false);
+        assert.notEqual(mgr.getTunnelStatus().state, 'CONNECTED');
+        assert.match(mgr.getPublicRelayConfig().authStatusReason || '', /Keystore/i);
+        client.stop();
+      }
+    );
+
+    // Case D: Corrupted remote-control-devices.enc fails decrypt check cleanly without HTTP provision
+    let provisionHitOnCorrupt = false;
+    const probeServer = http.createServer((req, res) => {
+      if ((req.url || '').includes('/api/relay/provision')) {
+        provisionHitOnCorrupt = true;
+      }
+      res.writeHead(500);
+      res.end();
+    });
+    await new Promise<void>((r) => probeServer.listen(0, '127.0.0.1', () => r()));
+    const probePort = (probeServer.address() as { port: number }).port;
+    try {
+      await withEnv(
+        {
+          CUYARA_ALLOW_LOCAL_RELAY: '1',
+          CUYARA_KEYSTORE_MASTER_KEY: crypto.randomBytes(32).toString('base64'),
+        },
+        async () => {
+          fs.writeFileSync(
+            path.join(dirD, 'remote-control-devices.enc'),
+            Buffer.from('corrupt-encrypted-payload-!@#')
+          );
+          const mgr = new RemoteControlManager(dirD);
+          assert.equal(mgr.getHostIdentityMaterial().storageLoadFailed, true);
+          const client = new RemoteTunnelClient({
+            remoteManager: mgr,
+            getLocalPort: () => 3000,
+            internalTunnelSecret: 'internal-test-secret',
+          });
+          const res = await (
+            client as unknown as {
+              ensureProvisionedSession: (
+                cfg: ReturnType<RemoteControlManager['getInternalRelayConfig']>
+              ) => Promise<{ proceed: boolean; sessionToken: string | null }>;
+            }
+          ).ensureProvisionedSession({
+            ...mgr.getInternalRelayConfig(),
+            mode: 'RELAY_TUNNEL',
+            enabled: true,
+            relayUrl: `http://127.0.0.1:${probePort}`,
+            hostId: 'cuyara-3bc2122a',
+          });
+          assert.equal(res.proceed, false);
+          assert.equal(res.sessionToken, null);
+          assert.equal(provisionHitOnCorrupt, false);
+          assert.equal(mgr.getPublicRelayConfig().authStatus, 'ERROR');
+          assert.equal(mgr.getTunnelStatus().connected, false);
+          assert.notEqual(mgr.getTunnelStatus().state, 'CONNECTED');
+          assert.match(mgr.getPublicRelayConfig().authStatusReason || '', /mendekripsi/i);
+          client.stop();
+        }
+      );
+    } finally {
+      await new Promise<void>((r) => probeServer.close(() => r()));
+    }
+
+    // Case E: Network/relay unreachable during provisioning stays transient (PROVISIONING_REQUIRED + RECONNECTING), distinct from ERROR
+    const closedPortServer = http.createServer();
+    await new Promise<void>((r) => closedPortServer.listen(0, '127.0.0.1', () => r()));
+    const closedPort = (closedPortServer.address() as { port: number }).port;
+    await new Promise<void>((r) => closedPortServer.close(() => r()));
+
+    await withEnv(
+      {
+        CUYARA_ALLOW_LOCAL_RELAY: '1',
+        CUYARA_KEYSTORE_MASTER_KEY: crypto.randomBytes(32).toString('base64'),
+      },
+      async () => {
+        const mgr = new RemoteControlManager(dirE);
+        mgr.updateRelayConfig({
+          mode: 'RELAY_TUNNEL',
+          enabled: true,
+          allowLocalRelay: true,
+          relayUrl: `http://127.0.0.1:${closedPort}`,
+          hostId: 'cuyara-3bc2122a',
+        });
+        const client = new RemoteTunnelClient({
+          remoteManager: mgr,
+          getLocalPort: () => 3000,
+          internalTunnelSecret: 'internal-test-secret',
+        });
+        client.start();
+        for (let i = 0; i < 40; i += 1) {
+          if (mgr.getTunnelStatus().state === 'RECONNECTING') break;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        assert.equal(mgr.getPublicRelayConfig().authStatus, 'PROVISIONING_REQUIRED');
+        assert.equal(mgr.getTunnelStatus().state, 'RECONNECTING');
+        assert.equal(mgr.getTunnelStatus().connected, false);
+        client.stop();
+      }
+    );
+  } finally {
+    await new Promise<void>((r) => outdatedWorkerServer.close(() => r()));
+    await new Promise<void>((r) => malformedRelayServer.close(() => r()));
+    for (const d of [dirA, dirB, dirC, dirD, dirE]) {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  }
+});
+
+test('P0 Remote Auth Recovery: tunnel never reports CONNECTED before register_ack, rejects expired tokens, and recovers after disconnect', async () => {
+  await withEnv(
+    {
+      CUYARA_ALLOW_LOCAL_RELAY: '1',
+      CUYARA_KEYSTORE_MASTER_KEY: crypto.randomBytes(32).toString('base64'),
+    },
+    async () => {
+      // 1. Verify CONNECTED is never reported before register_ack (hold register_ack deliberately)
+      const ackHoldDir = makeTempDir('cuyara-ack-gate-');
+      const holdHub = new RemoteRelayHub();
+      let holdAck = true;
+      const holdServer = http.createServer(async (req, res) => {
+        if (!(await holdHub.handleHttpRequest(req, res))) {
+          res.writeHead(404);
+          res.end();
+        }
+      });
+      const { WebSocketServer } = await import('ws');
+      const manualWss = new WebSocketServer({ noServer: true });
+      let heldWs: WebSocket | null = null;
+      holdServer.on('upgrade', (req, socket, head) => {
+        if (holdAck) {
+          manualWss.handleUpgrade(req, socket, head, (ws) => {
+            heldWs = ws;
+          });
+          return;
+        }
+        if (!holdHub.handleUpgrade(req, socket, head)) socket.destroy();
+      });
+      await new Promise<void>((r) => holdServer.listen(0, '127.0.0.1', () => r()));
+      const holdUrl = `http://127.0.0.1:${(holdServer.address() as { port: number }).port}`;
+
+      try {
+        const mgr = new RemoteControlManager(ackHoldDir);
+        mgr.updateRelayConfig({
+          mode: 'RELAY_TUNNEL',
+          enabled: true,
+          allowLocalRelay: true,
+          relayUrl: holdUrl,
+          hostId: 'cuyara-3bc2122a',
+        });
+        const client = new RemoteTunnelClient({
+          remoteManager: mgr,
+          getLocalPort: () => 3000,
+          internalTunnelSecret: 'internal-secret',
+        });
+        client.start();
+
+        // Wait until WebSocket upgrade succeeded & register frame would have been sent, while register_ack is withheld
+        for (let i = 0; i < 40; i += 1) {
+          if (heldWs) break;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        assert.ok(heldWs, 'WebSocket upgrade should complete');
+        await new Promise((r) => setTimeout(r, 60));
+        const preAckStatus = mgr.getTunnelStatus();
+        assert.equal(preAckStatus.connected, false);
+        assert.notEqual(preAckStatus.state, 'CONNECTED');
+        assert.equal(preAckStatus.state, 'CONNECTING');
+
+        // Now send register_ack and verify state flips to CONNECTED
+        heldWs!.send(JSON.stringify({ type: 'register_ack', ok: true, hostId: 'cuyara-3bc2122a' }));
+        for (let i = 0; i < 30; i += 1) {
+          if (mgr.getTunnelStatus().connected) break;
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        assert.equal(mgr.getTunnelStatus().connected, true);
+        assert.equal(mgr.getTunnelStatus().state, 'CONNECTED');
+
+        // 2. Disconnect & recover via onNetworkStateChange
+        client.onNetworkStateChange({ online: false, transport: 'NONE' });
+        assert.equal(mgr.getTunnelStatus().connected, false);
+        assert.equal(mgr.getTunnelStatus().state, 'DISCONNECTED');
+
+        holdAck = false;
+        client.onNetworkStateChange({ online: true, transport: 'WIFI' });
+        for (let i = 0; i < 40; i += 1) {
+          if (mgr.getTunnelStatus().connected && holdHub.hasConnectedHost('cuyara-3bc2122a')) break;
+          await new Promise((r) => setTimeout(r, 35));
+        }
+        assert.equal(mgr.getTunnelStatus().connected, true);
+        assert.equal(mgr.getTunnelStatus().state, 'CONNECTED');
+
+        // 3. Reject invalid/tampered sessionToken against /ws/relay-host on RemoteRelayHub (4003 close)
+        const forgedTokenCloseCode = await new Promise<number>((resolve) => {
+          const validToken = mgr.getHostIdentityMaterial().sessionToken || '';
+          const tampered = `${validToken.slice(0, -4)}AAAA`;
+          const ws = new WebSocket(
+            `${holdUrl.replace('http://', 'ws://')}/ws/relay-host?hostId=cuyara-3bc2122a`,
+            { headers: { 'x-cuyara-host-token': tampered } }
+          );
+          ws.on('open', () => {
+            ws.send(
+              JSON.stringify({
+                type: 'register',
+                hostId: 'cuyara-3bc2122a',
+                sessionToken: tampered,
+              })
+            );
+          });
+          ws.on('close', (code) => resolve(code));
+        });
+        assert.equal(forgedTokenCloseCode, 4003);
+
+        client.stop();
+      } finally {
+        holdHub.close();
+        manualWss.close();
+        await new Promise<void>((r) => holdServer.close(() => r()));
+        fs.rmSync(ackHoldDir, { recursive: true, force: true });
+      }
+    }
+  );
+});
+
+test('P0 Remote Auth Recovery: cloudflare-worker-relay.mjs v2 serves /relay/health capabilities, ECDSA /api/relay/provision for cuyara-3bc2122a, 405 on GET, and rejects malformed/mismatched hostId', async () => {
+  // Minimal Durable Object storage/state harness using Node WebCrypto
+  const makeMockState = () => {
+    const store = new Map<string, unknown>();
+    return {
+      storage: {
+        get: async (k: string) => store.get(k),
+        put: async (k: string, v: unknown) => {
+          store.set(k, v);
+        },
+        delete: async (k: string) => {
+          store.delete(k);
+        },
+      },
+      getWebSockets: () => [],
+    };
+  };
+
+  const rooms = new Map<string, InstanceType<typeof RelayHostRoom>>();
+  const env = {
+    RELAY_HOST_ROOM: {
+      idFromName: (name: string) => name,
+      get: (id: string) => {
+        let room = rooms.get(id);
+        if (!room) {
+          room = new RelayHostRoom(makeMockState(), {});
+          rooms.set(id, room);
+        }
+        return {
+          fetch: (req: Request) => room!.fetch(req),
+        };
+      },
+    },
+  };
+
+  // 1. /relay/health returns capability flags proving ECDSA provision route exists
+  const healthResp = await workerModule.fetch(
+    new Request('https://cuyara-remote-relay.kontakcuya.workers.dev/relay/health'),
+    env
+  );
+  assert.equal(healthResp.status, 200);
+  const healthJson = (await healthResp.json()) as {
+    ok: boolean;
+    protocolVersion: number;
+    capabilities?: string[];
+  };
+  assert.equal(healthJson.ok, true);
+  assert.equal(healthJson.protocolVersion, 2);
+  assert.equal(healthJson.capabilities?.includes('ecdsa-provision-v1'), true);
+
+  // 2. GET /api/relay/provision returns explicit 405 METHOD_NOT_ALLOWED (never falls through to /remote/:hostId/)
+  const getProvResp = await workerModule.fetch(
+    new Request('https://cuyara-remote-relay.kontakcuya.workers.dev/api/relay/provision?hostId=cuyara-3bc2122a'),
+    env
+  );
+  assert.equal(getProvResp.status, 405);
+  assert.equal(((await getProvResp.json()) as { error: string }).error, 'METHOD_NOT_ALLOWED');
+
+  // 3. Malformed percent encoding in /remote/%ZZ/ returns clean 400 instead of throwing 500
+  const badUriResp = await workerModule.fetch(
+    new Request('https://cuyara-remote-relay.kontakcuya.workers.dev/remote/%ZZ/'),
+    env
+  );
+  assert.equal(badUriResp.status, 400);
+
+  // 4. Valid ECDSA P-256 provision request for cuyara-3bc2122a succeeds with short-lived token
+  const keypair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const pubJwk = keypair.publicKey.export({ format: 'jwk' });
+  const ts = Date.now();
+  const nonce = 'nonce-worker-test-1234';
+  const payload = `provision:cuyara-3bc2122a:${ts}:${nonce}`;
+  const signer = crypto.createSign('SHA256');
+  signer.update(payload);
+  signer.end();
+  const sig = signer.sign({ key: keypair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+
+  // 4a. Mismatched query vs body hostId must be rejected cleanly
+  const mismatchResp = await workerModule.fetch(
+    new Request(
+      'https://cuyara-remote-relay.kontakcuya.workers.dev/api/relay/provision?hostId=cuyara-3bc2122a',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          hostId: 'other-host-99',
+          timestamp: ts,
+          nonce,
+          publicKeyJwk: pubJwk,
+          signature: sig,
+        }),
+      }
+    ),
+    env
+  );
+  assert.equal(mismatchResp.status, 400);
+  assert.equal(((await mismatchResp.json()) as { error: string }).error, 'HOST_ID_MISMATCH');
+
+  // 4b. Matching hostId provisions cleanly
+  const okProvResp = await workerModule.fetch(
+    new Request(
+      'https://cuyara-remote-relay.kontakcuya.workers.dev/api/relay/provision?hostId=cuyara-3bc2122a',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          hostId: 'cuyara-3bc2122a',
+          timestamp: ts,
+          nonce,
+          publicKeyJwk: pubJwk,
+          signature: sig,
+        }),
+      }
+    ),
+    env
+  );
+  assert.equal(okProvResp.status, 200);
+  const okProvJson = (await okProvResp.json()) as {
+    ok: boolean;
+    hostId: string;
+    sessionToken: string;
+    expiresAtMs: number;
+    credentialVersion: number;
+  };
+  assert.equal(okProvJson.ok, true);
+  assert.equal(okProvJson.hostId, 'cuyara-3bc2122a');
+  assert.equal(okProvJson.sessionToken.startsWith('cuy_tok.'), true);
+  assert.ok(okProvJson.expiresAtMs > Date.now());
+  assert.equal(okProvJson.credentialVersion, 1);
+
+  // 5. Reject unauthorized WebSocket upgrade on /ws/relay-host with HTTP 401
+  const wsUnauthResp = await workerModule.fetch(
+    new Request(
+      'https://cuyara-remote-relay.kontakcuya.workers.dev/ws/relay-host?hostId=cuyara-3bc2122a',
+      { headers: { upgrade: 'websocket' } }
+    ),
+    env
+  );
+  assert.equal(wsUnauthResp.status, 401);
+});
+
+
 
 

@@ -165,11 +165,11 @@ android {
 
     defaultConfig {
         applicationId = "com.cuyara.core"
-        // Catatan audit minSdk = 26 (Android 8.0):
-        // Pilihan kebijakan kompatibilitas (NotificationChannel native, TLS modern, WebView terisolasi),
-        // BUKAN paksaan teknis AndroidX (Core/Activity/WebKit minimum API 23; AppCompat minimum API 21)
-        // dan BUKAN paksaan perangkat uji Redmi Note 8 Pro (Android 13 / API 33).
-        // Nilai akhir wajib diaudit ulang saat binary native Javet (.so) dikunci.
+        // Audit minSdk = 26 (Android 8.0 Oreo):
+        // AAR Javet 6.0.4, FFmpegKit 8.1.9, & WebKit 1.18.0 mendukung minimum API 24,
+        // namun minSdk = 26 tetap dipertahankan secara sengaja sesuai baseline v1.0.0 karena:
+        // (1) ikon launcher memakai res/mipmap-anydpi-v26 (adaptive-icon API 26+ tanpa fallback raster <26),
+        // (2) NotificationChannel native, SafeBrowsing, & Hardware-backed Keystore AES-GCM v26+ tersedia konsisten.
         minSdk = 26
         targetSdk = 36
         versionCode = 1

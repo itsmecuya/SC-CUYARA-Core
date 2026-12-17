@@ -63,6 +63,8 @@ export interface ActivationNotificationTemplateParams {
   version?: string;
   timestampMs: number;
   eventLabel?: string;
+  offlineDurationLabel?: string | null;
+  isReconnect?: boolean;
   locationPermissionGranted: boolean;
   locationOptInEnabled: boolean;
   locationLabel?: string | null;
@@ -75,10 +77,11 @@ export function formatConnectionActivationTemplate(
   const versionLabel = params.version?.trim() || CUYARA_BUILD_VERSION;
   const timeWib = `${formatIndonesianDateTimeWithZone(params.timestampMs)} WIB`
     .replace(/\s*WIB\s*WIB$/i, ' WIB');
+  const statusBot = params.isReconnect ? 'PULIH / RECONNECT' : 'AKTIF';
 
   const lines: string[] = [
     '╭━━━〔 🤖 CUYARA CORE ASSISTANT 〕━━━╮',
-    '┃ Status Bot     : *AKTIF*',
+    `┃ Status Bot     : *${statusBot}*`,
     `┃ Installation ID: \`${params.installationId}\``,
     `┃ Nomor Bot      : ${params.botNumberLabel}`,
     `┃ Versi Build    : v${versionLabel}`,
@@ -87,6 +90,9 @@ export function formatConnectionActivationTemplate(
 
   if (params.eventLabel && params.eventLabel.trim()) {
     lines.push(`┃ Jenis Event    : ${params.eventLabel.trim()}`);
+  }
+  if (params.isReconnect && params.offlineDurationLabel && params.offlineDurationLabel !== 'Tidak tercatat') {
+    lines.push(`┃ Offline Selama : ${params.offlineDurationLabel}`);
   }
 
   lines.push('┃');

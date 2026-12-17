@@ -115,13 +115,13 @@ export const AppPermissionsPanel: React.FC<AppPermissionsPanelProps> = ({ isId }
     },
     {
       key: 'location',
-      title: isId ? 'Lokasi Perangkat (Opsional)' : 'Device Location (Optional)',
+      title: isId ? 'Lokasi / GPS Perangkat (Opsional)' : 'Device Location / GPS (Optional)',
       status: snapshot.location,
       icon: MapPin,
       purpose: isId
-        ? 'Opsional & hanya diminta saat Anda menekan tombol. Dipakai hanya untuk menampilkan label lokasi perangkat pada notifikasi pairing.'
-        : 'Optional and only requested when you tap the button. Used solely for device location label in pairing notifications.',
-      actionLabel: isId ? 'Minta Izin Lokasi' : 'Request Location',
+        ? 'Opsional & hanya diminta saat Anda menekan tombol. Dipakai untuk status lokasi perangkat (opt-in) tanpa mencuri lokasi di latar belakang.'
+        : 'Optional and only requested when you tap the button. Used solely for opt-in device location status without background tracking.',
+      actionLabel: isId ? 'Minta Izin Lokasi / GPS' : 'Request Location / GPS',
       onRequest: () => {
         requestNativeLocationPermission();
         setTimeout(refresh, 300);
@@ -226,7 +226,13 @@ export const AppPermissionsPanel: React.FC<AppPermissionsPanelProps> = ({ isId }
                 {isGranted ? (
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
                     <CheckCircle2 className="h-4 w-4" />
-                    {isId ? 'Aktif & siap digunakan' : 'Active and ready'}
+                    {item.key === 'location' && snapshot.isNativeAndroid
+                      ? isId
+                        ? `Aktif (${item.status.fineGranted ? 'GPS Presisi' : 'Lokasi Perkiraan'})`
+                        : `Active (${item.status.fineGranted ? 'Precise GPS' : 'Approximate'})`
+                      : isId
+                        ? 'Aktif & siap digunakan'
+                        : 'Active and ready'}
                   </span>
                 ) : isBlocked ? (
                   <button
@@ -238,14 +244,26 @@ export const AppPermissionsPanel: React.FC<AppPermissionsPanelProps> = ({ isId }
                     {isId ? 'Izinkan di Pengaturan Android' : 'Allow in Android Settings'}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={!snapshot.isNativeAndroid}
-                    onClick={item.onRequest}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {item.actionLabel}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={!snapshot.isNativeAndroid}
+                      onClick={item.onRequest}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {item.actionLabel}
+                    </button>
+                    {snapshot.isNativeAndroid && item.status.state === 'DENIED' && (
+                      <button
+                        type="button"
+                        onClick={() => bridge.openAppPermissionsSettings()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#334155] bg-[#162033] px-3 py-1.5 text-xs font-semibold text-[#CBD5E1] transition hover:border-emerald-500/40"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        {isId ? 'Pengaturan' : 'Settings'}
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>

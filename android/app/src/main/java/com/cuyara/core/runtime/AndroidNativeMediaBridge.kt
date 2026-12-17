@@ -317,7 +317,10 @@ class AndroidNativeMediaBridge(
                 ?: return JSONObject().put("ok", false).put("error", "Bitmap gagal mendekode gambar input").toString()
 
             val finalBitmap = if (squareSize in 64..1024 && (decoded.width != squareSize || decoded.height != squareSize)) {
-                val canvasBitmap = Bitmap.createBitmap(squareSize, squareSize, Bitmap.Config.ARGB_8888)
+                val canvasBitmap = Bitmap.createBitmap(squareSize, squareSize, Bitmap.Config.ARGB_8888).apply {
+                    setHasAlpha(true)
+                    eraseColor(android.graphics.Color.TRANSPARENT)
+                }
                 val canvas = Canvas(canvasBitmap)
                 val scale = minOf(
                     squareSize.toFloat() / decoded.width.coerceAtLeast(1),

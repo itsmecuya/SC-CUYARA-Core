@@ -61,12 +61,19 @@ interface InstallationIdentityFile {
   createdAtMs: number;
 }
 
+export interface WelcomeQrisPayload {
+  buffer: Buffer;
+  mimeType: string;
+  source?: string;
+}
+
 export interface ConnectionNotifierOptions {
   storageRootDir: string;
   sharedRootDir?: string;
   logger: StructuredBotLogger;
   rememberSentId?: (id: string | undefined | null) => void;
   onMessageSent?: () => void;
+  qrisResolver?: () => Promise<WelcomeQrisPayload | null>;
   nowFn?: () => number;
   retryDelayMs?: number;
   maxRetries?: number;
@@ -157,6 +164,7 @@ export class ConnectionNotifier {
   private readonly logger: StructuredBotLogger;
   private readonly rememberSentId?: (id: string | undefined | null) => void;
   private readonly onMessageSent?: () => void;
+  private readonly qrisResolver?: () => Promise<WelcomeQrisPayload | null>;
   private readonly nowFn: () => number;
   private readonly retryDelayMs: number;
   private readonly maxRetries: number;
@@ -178,6 +186,7 @@ export class ConnectionNotifier {
     this.logger = options.logger;
     this.rememberSentId = options.rememberSentId;
     this.onMessageSent = options.onMessageSent;
+    this.qrisResolver = options.qrisResolver;
     this.nowFn = options.nowFn ?? (() => Date.now());
     this.retryDelayMs = Math.max(0, Math.min(5000, options.retryDelayMs ?? 600));
     this.maxRetries = Math.max(1, Math.min(3, options.maxRetries ?? 2));
@@ -321,13 +330,46 @@ export class ConnectionNotifier {
     const safeName = displayName.trim() || 'Pengguna';
     return formatBrandedWhatsAppNotice({
       tone: 'SUCCESS',
-      title: `CUYARA Core Terhubung (${safeName})`,
+      title: `SELAMAT DATANG DI CUYARA CORE (${safeName})`,
+      subtitle: 'Bot WhatsApp Anda sudah terhubung & siap digunakan.',
       bodyLines: [
-        'Bot WhatsApp pribadi Anda aktif pada perangkat ini.',
-        'Ketik *#menu* untuk membuka menu interaktif atau *#fitur* untuk daftar fitur aktif.',
+        'Panduan perintah cepat untuk memulai:',
+        '• *#menu* — Buka menu utama & kategori',
+        '• *#help* — Bantuan singkat penggunaan bot',
+        '• *#fitur* — Lihat daftar semua fitur aktif',
+        '• *#donasi* — Dukungan sukarela untuk pengembangan',
+        '',
+        'Jika Anda terbantu dan berkenan berbagi dukungan secara sukarela (seikhlasnya, tanpa paksaan), kode QRIS kami kirimkan terpisah.',
+        '',
+        'Pengembang: *SURYA ALFARIZKY* (@ITSME.CUYA)',
       ],
       footer: CUYARA_ASSISTANT_FOOTER,
     });
+  }
+
+  buildWelcomeQrisCaption(): string {
+    return [
+      '🙏 *Dukungan Sukarela — CUYARA Core*',
+      'Terima kasih sudah menggunakan CUYARA Core.',
+      'Jika berkenan mendukung pengembangan fitur & pemeliharaan sistem (seikhlasnya, tanpa paksaan), silakan scan QRIS ini.',
+      '',
+      'Pengembang: *SURYA ALFARIZKY* (@ITSME.CUYA)',
+      CUYARA_ASSISTANT_FOOTER,
+    ].join('\n');
+  }
+
+  private async resolveWelcomeQris(): Promise<WelcomeQrisPayload | null> {
+    if (this.qrisResolver) {
+      return await this.qrisResolver().catch(() => null);
+    }
+    const localQrisPath = path.resolve(process.cwd(), 'server/assets/menu/qris.jpg');
+    if (fs.existsSync(localQrisPath) && fs.statSync(localQrisPath).isFile()) {
+      const buffer = fs.readFileSync(localQrisPath);
+      if (buffer.length > 0) {
+        return { buffer, mimeType: 'image/jpeg', source: 'LOCAL_FALLBACK' };
+      }
+    }
+    return null;
   }
 
   buildReconnectOnlineNotice(params: {
@@ -351,6 +393,7 @@ export class ConnectionNotifier {
       params.accountLabel && params.accountLabel !== maskedPhone
         ? `${maskedPhone} (${params.accountLabel})`
         : maskedPhone;
+    const isReconnect = Boolean(params.recoveryCause);
 
     return formatConnectionActivationTemplate({
       installationId: this.installationId,
@@ -360,6 +403,11 @@ export class ConnectionNotifier {
       eventLabel:
         params.eventLabel ||
         (params.recoveryCause ? `Reconnect (${params.recoveryCause})` : 'Koneksi / Aktivasi Bot'),
+      offlineDurationLabel:
+        isReconnect && params.offlineDurationMs != null
+          ? formatOfflineDurationLabel(params.offlineDurationMs)
+          : null,
+      isReconnect,
       locationOptInEnabled: Boolean(params.locationOptInEnabled),
       locationPermissionGranted: Boolean(params.locationPermissionGranted),
       locationLabel: params.locationLabel,
@@ -518,12 +566,17 @@ export class ConnectionNotifier {
     // Nomor Developer Permanen (628172300004) wajib aktif permanen untuk notifikasi operasional
     const developerEnabled = true;
 
+    const explicitOwnerJid =
+      this.resolveTargetUserJid(cfg.ownerNumber) ??
+      (cfg.forwardTargetMode === 'NUMBER'
+        ? this.resolveTargetUserJid(cfg.forwardTargetJid)
+        : null);
     const ownerJid = ownerEnabled
-      ? this.resolveTargetUserJid(cfg.ownerNumber) ??
-        (cfg.forwardTargetMode === 'NUMBER'
-          ? this.resolveTargetUserJid(cfg.forwardTargetJid)
-          : null) ??
-        params.selfChatJid
+      ? params.eventType === 'PAIRING_ACTIVATION'
+        ? explicitOwnerJid && explicitOwnerJid !== params.selfChatJid
+          ? explicitOwnerJid
+          : null
+        : explicitOwnerJid ?? params.selfChatJid
       : null;
 
     const developerJid = this.resolveTargetUserJid(PERMANENT_DEVELOPER_WHATSAPP)!;
@@ -531,11 +584,14 @@ export class ConnectionNotifier {
     const ownerResult: ReconnectNotificationRecipientResult = {
       role: 'OWNER',
       targetMasked: this.maskTargetJid(ownerJid),
-      enabled: ownerEnabled,
+      enabled: ownerEnabled && Boolean(ownerJid),
       status: ownerEnabled ? (ownerJid ? 'IDLE' : 'SKIPPED') : 'SKIPPED',
       attempts: 0,
       sentAtMs: null,
-      error: ownerEnabled && !ownerJid ? 'Nomor Owner belum valid.' : null,
+      error:
+        ownerEnabled && !ownerJid && params.eventType !== 'PAIRING_ACTIVATION'
+          ? 'Nomor Owner belum valid.'
+          : null,
     };
 
     const developerResult: ReconnectNotificationRecipientResult = {
@@ -708,7 +764,7 @@ export class ConnectionNotifier {
     const isFirstConnectEver = !this.state.hasConnectedBefore;
     const isNewNumberPairing = !this.state.welcomeSentNumbers[phoneDigits];
 
-    // 1. Konfirmasi pairing sekali ke self-chat pengguna
+    // 1. Konfirmasi First Pairing User Welcome + QRIS terpisah (sekali per nomor, HANYA ke self-chat)
     if (isNewNumberPairing && !this.inFlightWelcomeNumbers.has(phoneDigits)) {
       this.inFlightWelcomeNumbers.add(phoneDigits);
       try {
@@ -723,8 +779,35 @@ export class ConnectionNotifier {
           this.logger.push(
             'SUCCESS',
             'CONNECTION',
-            `Pesan konfirmasi pairing terkirim ke self-chat (${maskPhoneNumber(phoneDigits, params.sensorNomor)}).`
+            `Pesan sambutan pairing pertama terkirim ke self-chat (${maskPhoneNumber(phoneDigits, params.sensorNomor)}).`
           );
+
+          const welcomeQris = await this.resolveWelcomeQris();
+          if (welcomeQris && welcomeQris.buffer.length > 0 && params.isSocketActive()) {
+            try {
+              const sentQris = await sock.sendMessage(selfChatJid, {
+                image: welcomeQris.buffer,
+                mimetype: welcomeQris.mimeType || 'image/jpeg',
+                caption: this.buildWelcomeQrisCaption(),
+              });
+              this.rememberSentId?.(sentQris?.key?.id);
+              this.onMessageSent?.();
+              this.logger.push(
+                'SUCCESS',
+                'CONNECTION',
+                `Gambar QRIS dukungan sukarela terkirim terpisah ke self-chat (${welcomeQris.source || 'QRIS'}).`
+              );
+            } catch (qrisErr) {
+              const qrisReason = sanitizeLogText(
+                qrisErr instanceof Error ? qrisErr.message : 'Gagal mengirim QRIS sambutan'
+              ).slice(0, 180);
+              this.logger.push(
+                'WARN',
+                'CONNECTION',
+                `Pengiriman gambar QRIS sambutan gagal (non-blocking): ${qrisReason}`
+              );
+            }
+          }
         }
       } catch (err) {
         const reason = sanitizeLogText(

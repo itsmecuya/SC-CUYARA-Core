@@ -443,7 +443,7 @@ export function resolveStickerSourceMedia(
 }
 
 const STICKER_SCALE_PAD_VF =
-  'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000';
+  'format=rgba,scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=yuva420p';
 
 function readAndValidateWebpOutput(outPath: string, contextLabel: string): Buffer {
   if (!fs.existsSync(outPath)) {
@@ -471,12 +471,14 @@ async function encodeStaticWebpSticker(
   let lastErr: unknown = null;
 
   if (hasFfmpeg) {
+    const pixFmtArgs = ['-pix_fmt', 'yuva420p'];
     // Primary FFmpeg command: no -preset (not supported uniformly in FFmpegKit libwebp) and no -vsync
     const primaryArgs = [
       '-y',
       '-i',
       inPath,
       ...vfArgs,
+      ...pixFmtArgs,
       '-frames:v',
       '1',
       '-c:v',
@@ -503,6 +505,7 @@ async function encodeStaticWebpSticker(
       '-i',
       inPath,
       ...vfArgs,
+      ...pixFmtArgs,
       '-frames:v',
       '1',
       '-c:v',
@@ -563,51 +566,81 @@ export async function mediaToWebpSticker(inputBuffer: Buffer, isVideo: boolean):
         });
       }
 
-      const animArgs = [
-        '-y',
-        '-i',
-        inPath,
-        '-t',
-        '6',
-        '-vf',
-        `fps=12,${STICKER_SCALE_PAD_VF}`,
-        '-c:v',
-        'libwebp_anim',
-        '-lossless',
-        '0',
-        '-compression_level',
-        '4',
-        '-q:v',
-        '65',
-        '-loop',
-        '0',
-        '-an',
-        outPath,
-      ];
+      const encodeAnim = async (codec: 'libwebp_anim' | 'libwebp', q: number, fps = 12): Promise<Buffer> => {
+        const args =
+          codec === 'libwebp_anim'
+            ? [
+                '-y',
+                '-i',
+                inPath,
+                '-t',
+                '6',
+                '-vf',
+                `fps=${fps},${STICKER_SCALE_PAD_VF}`,
+                '-pix_fmt',
+                'yuva420p',
+                '-c:v',
+                'libwebp_anim',
+                '-lossless',
+                '0',
+                '-compression_level',
+                '4',
+                '-q:v',
+                String(q),
+                '-loop',
+                '0',
+                '-an',
+                outPath,
+              ]
+            : [
+                '-y',
+                '-i',
+                inPath,
+                '-t',
+                '6',
+                '-vf',
+                `fps=${fps},${STICKER_SCALE_PAD_VF}`,
+                '-pix_fmt',
+                'yuva420p',
+                '-c:v',
+                'libwebp',
+                '-q:v',
+                String(q),
+                '-loop',
+                '0',
+                '-an',
+                outPath,
+              ];
+        await runMediaCommand('ffmpeg', args, { timeoutMs: 25_000 });
+        return readAndValidateWebpOutput(outPath, `animated-${codec}`);
+      };
+
+      let animBuf: Buffer;
       try {
-        await runMediaCommand('ffmpeg', animArgs, { timeoutMs: 25_000 });
-        return readAndValidateWebpOutput(outPath, 'animated-libwebp_anim');
+        animBuf = await encodeAnim('libwebp', 65, 12);
       } catch {
-        const fallbackArgs = [
-          '-y',
-          '-i',
-          inPath,
-          '-t',
-          '6',
-          '-vf',
-          `fps=12,${STICKER_SCALE_PAD_VF}`,
-          '-c:v',
-          'libwebp',
-          '-q:v',
-          '65',
-          '-loop',
-          '0',
-          '-an',
-          outPath,
-        ];
-        await runMediaCommand('ffmpeg', fallbackArgs, { timeoutMs: 25_000 });
-        return readAndValidateWebpOutput(outPath, 'animated-libwebp');
+        animBuf = await encodeAnim('libwebp_anim', 65, 12);
       }
+
+      // Adaptive re-encode if animated sticker exceeds WhatsApp 950 KB limit
+      if (animBuf.length > 950 * 1024) {
+        try {
+          const compact = await encodeAnim('libwebp', 42, 10);
+          if (compact.length < animBuf.length) {
+            animBuf = compact;
+          }
+        } catch {
+          try {
+            const compactFallback = await encodeAnim('libwebp_anim', 42, 10);
+            if (compactFallback.length < animBuf.length) {
+              animBuf = compactFallback;
+            }
+          } catch {
+            // Keep original validated animated buffer if compact pass fails
+          }
+        }
+      }
+      return animBuf;
     }
   );
 }

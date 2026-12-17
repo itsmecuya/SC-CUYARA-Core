@@ -64,7 +64,7 @@ test('P0 Privacy: ConfigManager locks permanent developer notification recipient
   }
 });
 
-test('P0 Telemetry & Pairing: ConnectionNotifier notifies owner and permanent developer without QRIS promo during pairing', async () => {
+test('P0 Telemetry & Pairing: ConnectionNotifier sends User Welcome + separate QRIS to self-chat and technical telemetry only to permanent developer', async () => {
   const dir = makeTempDir('cuyara-p0-notif-');
   try {
     const logger = new StructuredBotLogger(50);
@@ -72,6 +72,11 @@ test('P0 Telemetry & Pairing: ConnectionNotifier notifies owner and permanent de
       storageRootDir: dir,
       sharedRootDir: dir,
       logger,
+      qrisResolver: async () => ({
+        buffer: Buffer.from('FAKE_QRIS_P0'),
+        mimeType: 'image/jpeg',
+        source: 'LOCAL_FALLBACK',
+      }),
     });
 
     const sent: Array<{ jid: string; payload: Record<string, unknown> }> = [];
@@ -96,15 +101,22 @@ test('P0 Telemetry & Pairing: ConnectionNotifier notifies owner and permanent de
       },
     });
 
-    // Self-chat welcome confirmation + Owner operational notice + Permanent Developer (628172300004) operational notice
-    const ownerMsgs = sent.filter((m) => m.jid === '628550001122@s.whatsapp.net');
+    // Self-chat receives User Welcome + separate QRIS image ONLY (never Developer technical telemetry)
+    const selfChatMsgs = sent.filter((m) => m.jid === '628550001122@s.whatsapp.net');
     const devMsgs = sent.filter((m) => m.jid === '628172300004@s.whatsapp.net');
-    assert.equal(ownerMsgs.length >= 1, true);
-    assert.equal(devMsgs.length, 1);
-    for (const msg of sent) {
-      assert.equal(msg.payload.image, undefined);
-      assert.equal(/qris|donasi|saweria|trakteer/i.test(String(msg.payload.text ?? '')), false);
+    assert.equal(selfChatMsgs.length, 2);
+    assert.equal(selfChatMsgs[0].payload.image, undefined);
+    assert.equal(Buffer.isBuffer(selfChatMsgs[1].payload.image), true);
+    for (const msg of selfChatMsgs) {
+      const content = String(msg.payload.text ?? msg.payload.caption ?? '');
+      assert.equal(/Installation ID|Versi Build|Status Bot/i.test(content), false);
     }
+
+    // Permanent Developer (628172300004) receives technical telemetry text ONLY
+    assert.equal(devMsgs.length, 1);
+    assert.equal(devMsgs[0].payload.image, undefined);
+    assert.match(String(devMsgs[0].payload.text ?? ''), /Installation ID/);
+    assert.equal(/qris|donasi|saweria|trakteer/i.test(String(devMsgs[0].payload.text ?? '')), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
