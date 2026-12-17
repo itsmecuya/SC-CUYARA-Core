@@ -51,6 +51,7 @@ import {
   formatBrandedWhatsAppNotice,
 } from './messageFormatter.ts';
 import type { InteractiveCardPayload } from './whatsappInteractiveUi.ts';
+import { NATIVE_QUICK_REPLY_TEST_BODY } from './nativeQuickReplyTest.ts';
 import type {
   AutoReadStoryConfig,
   CommandDefinitionInfo,
@@ -156,6 +157,15 @@ export const REGISTERED_COMMANDS: CommandDefinitionInfo[] = [
     descriptionId: 'Ringkasan status bot, tujuan penerusan aktif, daftar prioritas & plugin',
     descriptionEn: 'Bot summary, active forward target, priority numbers & plugins',
     usage: '#status',
+  },
+  {
+    name: 'testbutton',
+    aliases: ['testbutton'],
+    descriptionId:
+      'Uji coba terisolasi Native WhatsApp Quick Reply (khusus private chat saat nativeQuickReplyTestEnabled=true)',
+    descriptionEn:
+      'Isolated Native WhatsApp Quick Reply test (private chat only when nativeQuickReplyTestEnabled=true)',
+    usage: '#testbutton',
   },
   {
     name: 'dasbor',
@@ -1602,6 +1612,55 @@ export class CommandHandler {
       const output = `pong! CUYARA Core (${statusText} · Uptime ${formatDuration(this.ctx.getUptimeMs())})`;
       this.ctx.logger.push('INFO', 'COMMAND', `[${source}] ${trimmed} -> ${output}`);
       return { ok: true, command: trimmed, output };
+    }
+
+    if (name === 'testbutton') {
+      if (config.nativeQuickReplyTestEnabled !== true) {
+        return {
+          ok: false,
+          command: trimmed,
+          output:
+            lang === 'id'
+              ? 'Eksperimen #testbutton saat ini nonaktif (nativeQuickReplyTestEnabled=false).'
+              : 'The #testbutton experiment is currently disabled (nativeQuickReplyTestEnabled=false).',
+        };
+      }
+      if (!this.ctx.isConnected()) {
+        return {
+          ok: false,
+          command: trimmed,
+          output:
+            lang === 'id'
+              ? 'Perintah #testbutton hanya tersedia ketika bot WhatsApp sudah terhubung.'
+              : 'The #testbutton command is only available when the WhatsApp bot is connected.',
+        };
+      }
+      const remoteLower = String(msgContext?.remoteJid ?? '').trim().toLowerCase();
+      if (
+        msgContext?.targetGroupJid ||
+        isGroupTransportJid(remoteLower) ||
+        remoteLower.endsWith('@broadcast') ||
+        remoteLower.endsWith('@newsletter')
+      ) {
+        return {
+          ok: false,
+          command: trimmed,
+          output:
+            lang === 'id'
+              ? 'Perintah #testbutton hanya diizinkan pada private chat (bukan grup/broadcast).'
+              : 'The #testbutton command is only allowed in private chats.',
+        };
+      }
+      this.ctx.logger.push(
+        'INFO',
+        'COMMAND',
+        `[NATIVE_QUICK_REPLY_TEST] [${source}] ${trimmed} -> disiapkan untuk uji quick_reply`
+      );
+      return {
+        ok: true,
+        command: trimmed,
+        output: NATIVE_QUICK_REPLY_TEST_BODY,
+      };
     }
 
     if (name === 'status') {

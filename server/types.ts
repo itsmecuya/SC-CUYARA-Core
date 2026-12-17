@@ -236,6 +236,7 @@ export interface AutoReadStoryConfig {
   reconnectNotifyDeveloperNumber?: string;
   additionalOwnerNumbers?: AdditionalOwnerRecipient[];
   nativeInteractiveEnabled?: boolean;
+  nativeQuickReplyTestEnabled?: boolean;
 }
 
 export interface AdditionalOwnerRecipient {

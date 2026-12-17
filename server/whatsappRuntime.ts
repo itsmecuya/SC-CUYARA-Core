@@ -198,6 +198,10 @@ import {
   WhatsAppInteractiveUiManager,
   type InteractiveDeliveryAckResult,
 } from './whatsappInteractiveUi.ts';
+import {
+  NativeQuickReplyTestController,
+  type QuickReplySendOutcome,
+} from './nativeQuickReplyTest.ts';
 import type {
   AnalyticsSnapshot,
   AndroidThermalStatus,
@@ -326,6 +330,7 @@ export interface WhatsAppBotRuntimeOptions {
   pairingCodeRequestTimeoutMs?: number;
   connectingTimeoutMs?: number;
   interactiveAckTimeoutMs?: number;
+  quickReplyAckTimeoutMs?: number;
 }
 
 export class PairingCodeInProgressError extends Error {
@@ -659,6 +664,8 @@ export class WhatsAppBotRuntime {
   private readonly qrPdfPlugin: QrPdfPlugin;
   private readonly assetConfigManager: AssetConfigManager;
   private readonly interactiveUi: WhatsAppInteractiveUiManager;
+  private readonly nativeQuickReplyTest: NativeQuickReplyTestController;
+  private lastQuickReplyTestOutcome: QuickReplySendOutcome | null = null;
   private readonly automationEngine: AutomationEngine;
   private readonly commandHandler: CommandHandler;
   private readonly secretCrypto: SecretCrypto;
@@ -1116,6 +1123,13 @@ export class WhatsAppBotRuntime {
       assetConfigManager: this.assetConfigManager,
       rememberSentId,
       logger: this.logger,
+    });
+    this.nativeQuickReplyTest = new NativeQuickReplyTestController({
+      storageRootDir: this.storageRootDir,
+      botId: this.botId,
+      logger: this.logger,
+      rememberSentId,
+      ackTimeoutMs: options?.quickReplyAckTimeoutMs ?? this.interactiveAckTimeoutMs,
     });
 
     this.automationEngine = new AutomationEngine(this.storageRootDir, this.configManager, this.logger, {
@@ -5354,8 +5368,17 @@ export class WhatsAppBotRuntime {
     });
   }
 
+  getNativeQuickReplyTestController(): NativeQuickReplyTestController {
+    return this.nativeQuickReplyTest;
+  }
+
+  getLastQuickReplyTestOutcome(): QuickReplySendOutcome | null {
+    return this.lastQuickReplyTestOutcome;
+  }
+
   private disposeSocketListeners(sock: WASocket | null | undefined): void {
     this.attachedListenersCount = 0;
+    this.nativeQuickReplyTest.abortPendingAckWaiters('socket_disposed');
     if (!sock?.ev) return;
     try {
       sock.ev.removeAllListeners('connection.update');
@@ -5383,6 +5406,7 @@ export class WhatsAppBotRuntime {
     this.pairingSocketPendingCode = false;
     this.clearTimers();
     this.newsletterAutoFollow.abortPendingWait();
+    this.nativeQuickReplyTest.abortPendingAckWaiters('socket_disposed');
     const sock = this.activeSocket;
     this.activeSocket = null;
     if (sock) {
@@ -6866,15 +6890,27 @@ export class WhatsAppBotRuntime {
         const cfg = this.configManager.get();
         const receivedAtMs = Date.now();
         for (const item of updates) {
-          if (item?.key?.fromMe && item.key?.id && typeof item.update?.status === 'number') {
-            const stubArr = (item.update as { messageStubParameters?: unknown[] }).messageStubParameters;
+          if (item?.key?.id && item.key.fromMe !== false) {
+            const stubArr = (item.update as { messageStubParameters?: unknown[] } | undefined)
+              ?.messageStubParameters;
             const errParam =
               Array.isArray(stubArr) && stubArr.length > 0 ? String(stubArr[0] ?? '') : undefined;
-            this.recordOutgoingAck(item.key.id, {
-              status: item.update.status,
-              errorCode:
-                item.update.status === WAMessageStatus.ERROR ? errParam || 'ERROR' : undefined,
-            });
+            const statusNum =
+              typeof item.update?.status === 'number' ? item.update.status : undefined;
+            if (typeof statusNum === 'number' || errParam) {
+              this.nativeQuickReplyTest.recordAckUpdate(item.key.id, {
+                status: statusNum,
+                errorCode:
+                  statusNum === WAMessageStatus.ERROR ? errParam || 'ERROR' : errParam,
+              });
+            }
+            if (item.key.fromMe && typeof statusNum === 'number') {
+              this.recordOutgoingAck(item.key.id, {
+                status: statusNum,
+                errorCode:
+                  statusNum === WAMessageStatus.ERROR ? errParam || 'ERROR' : undefined,
+              });
+            }
           }
           if (!item || !item.key || item.key.remoteJid !== 'status@broadcast') continue;
           const updatedMessage = item.update?.message;
@@ -7125,8 +7161,11 @@ export class WhatsAppBotRuntime {
       try {
         if (!Array.isArray(receipts)) return;
         for (const item of receipts) {
-          if (item?.key?.fromMe && item.key?.id) {
-            this.recordOutgoingAck(item.key.id, { deliveryReceipt: true });
+          if (item?.key?.id && item.key.fromMe !== false) {
+            this.nativeQuickReplyTest.recordReceiptUpdate(item.key.id);
+            if (item.key.fromMe) {
+              this.recordOutgoingAck(item.key.id, { deliveryReceipt: true });
+            }
           }
         }
       } catch {
@@ -7740,6 +7779,30 @@ export class WhatsAppBotRuntime {
     const trimmed = summary.text.trim();
     const isGroup = isGroupTransportJid(remoteJid);
     const cfg = this.configManager.get();
+
+    const quickReplyInteraction = await this.nativeQuickReplyTest.handleIncomingInteraction(
+      sock,
+      msg,
+      {
+        isConnected: this.connectionState === 'CONNECTED',
+        nativeQuickReplyTestEnabled: cfg.nativeQuickReplyTestEnabled === true,
+        accessMode: cfg.accessMode ?? 'SELF',
+        uptimeMs:
+          this.connectionState === 'CONNECTED' && this.connectedSinceMs
+            ? Math.max(0, Date.now() - this.connectedSinceMs)
+            : 0,
+      }
+    );
+    if (quickReplyInteraction.handled) {
+      if (quickReplyInteraction.replyMessageId) {
+        this.stats = {
+          ...this.stats,
+          messagesOut: (this.stats.messagesOut ?? 0) + 1,
+        };
+        this.emitStatusUpdate();
+      }
+      return;
+    }
 
     if (!msg.key.fromMe) {
       this.stats = {
@@ -8751,6 +8814,41 @@ export class WhatsAppBotRuntime {
               ].join(' · ');
               deliveryNote = ` [${outcome.deliveryMode} · ${statusFlags}${outcome.fallbackReason ? ` · reason=${outcome.fallbackReason}` : ''}]`;
               deliveryConfirmed = Boolean(outcome.confirmedSent);
+            } else if (res.ok && parsed.name === 'testbutton') {
+              const isPrivateEligible =
+                !isGroup &&
+                !remoteJid.toLowerCase().endsWith('@broadcast') &&
+                !remoteJid.toLowerCase().endsWith('@newsletter') &&
+                this.connectionState === 'CONNECTED' &&
+                cfg.nativeQuickReplyTestEnabled === true;
+              if (!isPrivateEligible) {
+                this.logger.push(
+                  'WARN',
+                  'COMMAND',
+                  '[NATIVE_QUICK_REPLY_TEST] Pengiriman #testbutton ditolak oleh guard runtime (harus private chat & connected & enabled).'
+                );
+                return;
+              }
+              const qrOutcome = await this.nativeQuickReplyTest.sendTestMessage(sock, {
+                remoteJid,
+                inboundMsg: msg,
+              });
+              this.lastQuickReplyTestOutcome = qrOutcome;
+              const statusFlags = [
+                `payload_built=${String(qrOutcome.payloadBuilt)}`,
+                `relay_attempted=${String(qrOutcome.relayAttempted)}`,
+                `relay_completed=${String(qrOutcome.relayCompleted)}`,
+                `server_ack_received=${String(qrOutcome.serverAckReceived)}`,
+                `delivery_ack_received=${String(qrOutcome.deliveryAckReceived)}`,
+                `nack_received=${String(qrOutcome.nackReceived)}`,
+                `timed_out=${String(qrOutcome.timedOut)}`,
+                `fallback_count=${String(qrOutcome.fallbackCount)}`,
+                `delivery_status=${qrOutcome.deliveryStatus}`,
+                `real_client_render_verified=false`,
+              ].join(' · ');
+              deliveryNote = ` [NATIVE_QUICK_REPLY_TEST · ${statusFlags}${qrOutcome.fallbackReason ? ` · reason=${qrOutcome.fallbackReason}` : ''}]`;
+              deliveryConfirmed =
+                qrOutcome.nativeDeliveryConfirmed || qrOutcome.fallbackCount > 0;
             } else if (res.ok && (parsed.name === 'donasi' || parsed.name === 'donate')) {
               const staticEnabled = Boolean(
                 this.paymentManager.getPublicSettings().staticQrisEnabled

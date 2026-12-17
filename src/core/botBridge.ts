@@ -61,6 +61,7 @@ export const DEFAULT_AUTOREADSTORY_CONFIG: AutoReadStoryConfig = {
   reconnectNotifyDeveloperNumber: '628172300004',
   additionalOwnerNumbers: [],
   nativeInteractiveEnabled: false,
+  nativeQuickReplyTestEnabled: false,
 };
 
 const SENSITIVE_PATTERNS: RegExp[] = [

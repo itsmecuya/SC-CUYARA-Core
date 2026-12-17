@@ -139,6 +139,7 @@ export const DEFAULT_SERVER_CONFIG: AutoReadStoryConfig = {
   reconnectNotifyDeveloperNumber: PERMANENT_DEVELOPER_WHATSAPP,
   additionalOwnerNumbers: [],
   nativeInteractiveEnabled: false,
+  nativeQuickReplyTestEnabled: false,
 };
 
 export function sanitizeForwardTargetJid(raw: string): string {
@@ -329,6 +330,10 @@ export class ConfigManager {
         typeof raw.nativeInteractiveEnabled === 'boolean'
           ? raw.nativeInteractiveEnabled
           : (base.nativeInteractiveEnabled ?? false),
+      nativeQuickReplyTestEnabled:
+        typeof raw.nativeQuickReplyTestEnabled === 'boolean'
+          ? raw.nativeQuickReplyTestEnabled
+          : (base.nativeQuickReplyTestEnabled ?? false),
     };
   }
 
