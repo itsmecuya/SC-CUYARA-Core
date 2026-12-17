@@ -1425,6 +1425,11 @@ export class RemoteTunnelClient {
     };
     for (const copyHeader of [
       'authorization',
+      'cookie',
+      'origin',
+      'sec-fetch-site',
+      'x-forwarded-proto',
+      'x-forwarded-host',
       'x-cuyara-remote-token',
       'x-cuyara-owner-token',
       'user-agent',

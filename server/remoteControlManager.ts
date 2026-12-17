@@ -443,7 +443,7 @@ export class RemoteControlManager {
   }
 
   private buildDefaultState(): StoredRemoteStateFile {
-    const hostSuffix = crypto.randomBytes(4).toString('hex');
+    const hostSuffix = crypto.randomBytes(6).toString('hex');
     const kp = generateHostIdentityKeypair();
     return {
       version: 1,
@@ -1068,6 +1068,7 @@ export class RemoteControlManager {
       (activeWsCount > 0 || (dev.lastSeenAtMs !== null && now - dev.lastSeenAtMs <= 45_000));
     return {
       deviceId: dev.deviceId,
+      hostId: this.state.config.hostId,
       deviceName: dev.deviceName,
       platform: dev.platform,
       browserHint: dev.browserHint,
@@ -1161,6 +1162,7 @@ export class RemoteControlManager {
       pairingCode,
       qrDataUrl,
       claimUrl,
+      hostId: this.state.config.hostId,
       deviceLabel:
         String(options?.deviceLabel ?? '').trim().slice(0, 60) || 'Perangkat Remote Baru',
       scope: normalizeRemoteScope(options?.scope),
@@ -1182,6 +1184,7 @@ export class RemoteControlManager {
 
   claimPairingChallenge(input: {
     pairingCode: string;
+    expectedHostId?: string;
     deviceName?: string;
     clientIp?: string | null;
     userAgent?: string | null;
@@ -1193,6 +1196,12 @@ export class RemoteControlManager {
     pairing: RemotePairingChallengeInfo;
   } {
     this.cryptoBox.assertAvailable();
+    if (input.expectedHostId !== undefined && String(input.expectedHostId).trim()) {
+      const checkExpected = validateStrictRemoteHostId(input.expectedHostId);
+      if (!checkExpected.ok || checkExpected.hostId !== this.state.config.hostId) {
+        throw new Error('Kode pairing ditolak: Host ID tidak cocok dengan instalasi target.');
+      }
+    }
     const ipHint = maskClientIpHint(input.clientIp);
     const now = Date.now();
 
@@ -1218,6 +1227,9 @@ export class RemoteControlManager {
       if (p.status === 'PENDING' && now >= p.expiresAtMs) {
         p.status = 'EXPIRED';
         expiredMutated = true;
+        continue;
+      }
+      if (p.hostId && p.hostId !== this.state.config.hostId) {
         continue;
       }
       const pClean = p.pairingCode.replace(/[^A-Z0-9]/g, '').toUpperCase();
@@ -1402,6 +1414,39 @@ export class RemoteControlManager {
       return false;
     }
     return true;
+  }
+
+  verifyActiveDeviceById(
+    deviceId: string | undefined | null,
+    expectedTokenVersion?: number,
+    ctx?: {
+      clientIp?: string | null;
+      transport?: 'REMOTE_TUNNEL' | 'REMOTE_DIRECT' | 'LOCAL';
+      userAgent?: string | null;
+    }
+  ): TrustedRemoteDeviceInfo | null {
+    const id = String(deviceId ?? '').trim();
+    if (!id) return null;
+    const dev = this.state.devices.find((d) => d.deviceId === id);
+    if (!dev) return null;
+    const now = Date.now();
+    if (dev.revokedAtMs !== null || now >= dev.expiresAtMs) return null;
+    if (typeof expectedTokenVersion === 'number' && dev.tokenVersion !== expectedTokenVersion) {
+      return null;
+    }
+    dev.lastSeenAtMs = now;
+    if (ctx?.clientIp) {
+      dev.lastIpHint = maskClientIpHint(ctx.clientIp);
+    }
+    if (ctx?.transport) {
+      dev.transportLastUsed = ctx.transport;
+    }
+    if (ctx?.userAgent) {
+      const hints = parseUserAgentHints(ctx.userAgent);
+      dev.platform = hints.platform;
+      dev.browserHint = hints.browserHint;
+    }
+    return this.toPublicDevice(dev);
   }
 
   revokePairing(pairingId: string): boolean {

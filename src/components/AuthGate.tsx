@@ -98,8 +98,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     hasAnyCredential ? 'login' : 'register'
   );
   const [loginMethod, setLoginMethod] = useState<LoginMethod>(() =>
-    hasExistingAccount ? 'password' : 'pin'
+    (isRemoteClient && hasLocalPin) || !hasExistingAccount ? 'pin' : 'password'
   );
+  const [loginMethodTouched, setLoginMethodTouched] = useState(false);
   const [registerFlavor, setRegisterFlavor] = useState<RegisterFlavor>('account');
   const [forgotVerifyMethod, setForgotVerifyMethod] = useState<ForgotVerifyMethod>('code');
 
@@ -112,12 +113,34 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     } else if (!hasAnyCredential && activeTab === 'login') {
       setActiveTab('register');
     }
-    if (!hasExistingAccount && hasLocalPin && loginMethod === 'password') {
-      setLoginMethod('pin');
-    } else if (hasExistingAccount && !hasLocalPin && loginMethod === 'pin') {
-      setLoginMethod('password');
+    if (!loginMethodTouched) {
+      if (!hasExistingAccount && hasLocalPin) {
+        setLoginMethod('pin');
+      } else if (hasExistingAccount && !hasLocalPin) {
+        setLoginMethod('password');
+      } else if (
+        ownerSecurity?.unlocked &&
+        authStatus?.authEnforced &&
+        !authStatus?.user &&
+        hasExistingAccount
+      ) {
+        setLoginMethod('password');
+      } else if (isRemoteClient && hasLocalPin && !ownerSecurity?.unlocked) {
+        setLoginMethod('pin');
+      }
     }
-  }, [checking, hasAnyCredential, hasExistingAccount, hasLocalPin, canSelfRegister]);
+  }, [
+    authStatus?.authEnforced,
+    authStatus?.user,
+    checking,
+    hasAnyCredential,
+    hasExistingAccount,
+    hasLocalPin,
+    canSelfRegister,
+    isRemoteClient,
+    loginMethodTouched,
+    ownerSecurity?.unlocked,
+  ]);
 
   // Account login / registration state
   const [username, setUsername] = useState('');
@@ -206,7 +229,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
       setPassword('');
       onAuthenticated(res.user, res.token, res.ownerToken);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Username atau kata sandi salah.');
+      const msg = err instanceof Error ? err.message : 'Username atau kata sandi salah.';
+      setErrorMsg(msg);
     } finally {
       setBusy(false);
     }
@@ -229,7 +253,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         onOwnerUnlocked();
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'PIN Owner lokal salah.');
+      const msg = err instanceof Error ? err.message : 'PIN Owner lokal salah.';
+      setErrorMsg(msg);
     } finally {
       setBusy(false);
     }
@@ -1019,6 +1044,22 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 </div>
               )}
 
+              {ownerSecurity?.unlocked &&
+                authStatus?.authEnforced &&
+                !authStatus?.user &&
+                hasExistingAccount && (
+                  <div className="rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/10 p-3 text-xs space-y-1">
+                    <p className="font-semibold text-[#FBBF24]">
+                      PIN Owner Terverifikasi — Sesi Akun Diperlukan
+                    </p>
+                    <p className="text-[#94A3B8] leading-relaxed">
+                      Cookie sesi akun tidak terbaca pada permintaan berikutnya (periksa apakah
+                      proxy mengizinkan cookie HttpOnly), atau silakan masuk menggunakan{' '}
+                      <strong>Username &amp; Sandi</strong> akun Owner.
+                    </p>
+                  </div>
+                )}
+
               {lockFileUnreadable && (
                 <div className="rounded-xl border border-[#F43F5E]/45 bg-[#F43F5E]/10 p-3.5 text-xs space-y-1.5">
                   <p className="font-semibold text-[#FB7185] flex items-center gap-2">
@@ -1121,6 +1162,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                           <button
                             type="button"
                             onClick={() => {
+                              setLoginMethodTouched(true);
                               setLoginMethod('password');
                               setErrorMsg(null);
                             }}
@@ -1135,6 +1177,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                           <button
                             type="button"
                             onClick={() => {
+                              setLoginMethodTouched(true);
                               setLoginMethod('pin');
                               setErrorMsg(null);
                             }}

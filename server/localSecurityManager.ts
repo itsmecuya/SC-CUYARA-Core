@@ -18,6 +18,8 @@ import type {
 } from './types.ts';
 
 const OWNER_LOCK_FILE = 'owner-lock.enc';
+const OWNER_SESSION_KEY_FILE = 'owner-session-key.enc';
+const OWNER_REVOKED_SESSIONS_FILE = 'owner-revoked-sessions.json';
 const LAN_TOKENS_FILE = 'lan-dashboard-tokens.enc';
 const RECOVERY_CODE_COUNT = 6;
 const OWNER_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
@@ -366,6 +368,7 @@ function fromBase64Url(input: string): Buffer {
 interface SignedOwnerTokenClaims {
   sid: string;
   scope: 'owner_session' | 'owner_reauth';
+  hid?: string;
   iat: number;
   exp: number;
   pv: number; // pinChangedAtMs version so PIN change revokes all previous tokens
@@ -374,6 +377,8 @@ interface SignedOwnerTokenClaims {
 export class LocalOwnerSecurityManager {
   private readonly storageRootDir: string;
   private readonly lockFilePath: string;
+  private readonly signingKeyFilePath: string;
+  private readonly revokedSidsFilePath: string;
   private readonly cryptoBox: SecretCrypto;
   private readonly signingKey: Buffer;
   private readonly revokedSids = new Map<string, number>();
@@ -385,16 +390,101 @@ export class LocalOwnerSecurityManager {
   private recoveryFailedAttempts = 0;
   private recoveryLockoutUntilMs: number | null = null;
   private waRecoveryOtp: PersistedWaRecoveryOtp | null = null;
+  private hostIdResolver: (() => string) | null = null;
 
   constructor(storageRootDir: string) {
     this.storageRootDir = path.resolve(storageRootDir);
     fs.mkdirSync(this.storageRootDir, { recursive: true });
     this.lockFilePath = resolveSafeSubpath(this.storageRootDir, OWNER_LOCK_FILE);
+    this.signingKeyFilePath = resolveSafeSubpath(this.storageRootDir, OWNER_SESSION_KEY_FILE);
+    this.revokedSidsFilePath = resolveSafeSubpath(
+      this.storageRootDir,
+      OWNER_REVOKED_SESSIONS_FILE
+    );
     this.cryptoBox = new SecretCrypto(this.storageRootDir);
-    this.signingKey = crypto.randomBytes(32);
+    this.signingKey = this.loadOrInitSigningKey();
+    this.loadRevokedSids();
     this.state = this.loadState();
     if (this.state?.waRecoveryOtp && !this.state.waRecoveryOtp.used && Date.now() < this.state.waRecoveryOtp.expiresAtMs) {
       this.waRecoveryOtp = { ...this.state.waRecoveryOtp };
+    }
+  }
+
+  setHostIdResolver(resolver: (() => string) | null): void {
+    this.hostIdResolver = resolver;
+  }
+
+  private resolveHostId(): string {
+    return String(this.hostIdResolver?.() ?? '').trim().toLowerCase();
+  }
+
+  private loadOrInitSigningKey(): Buffer {
+    if (fs.existsSync(this.signingKeyFilePath) && this.cryptoBox.isAvailable()) {
+      try {
+        const encrypted = fs.readFileSync(this.signingKeyFilePath, 'utf8').trim();
+        if (encrypted) {
+          const hex = this.cryptoBox.decrypt(encrypted).trim();
+          if (/^[a-f0-9]{64}$/i.test(hex)) {
+            return Buffer.from(hex, 'hex');
+          }
+        }
+      } catch {
+        // Fall through to re-generate if corrupted
+      }
+    }
+    const generated = crypto.randomBytes(32);
+    if (this.cryptoBox.isAvailable()) {
+      try {
+        const encrypted = this.cryptoBox.encrypt(generated.toString('hex'));
+        const tmp = `${this.signingKeyFilePath}.tmp`;
+        fs.writeFileSync(tmp, encrypted, { encoding: 'utf8', mode: 0o600 });
+        fs.renameSync(tmp, this.signingKeyFilePath);
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+    return generated;
+  }
+
+  private loadRevokedSids(): void {
+    if (!fs.existsSync(this.revokedSidsFilePath)) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.revokedSidsFilePath, 'utf8')) as {
+        revoked?: Array<[string, number]>;
+      };
+      const now = Date.now();
+      if (Array.isArray(parsed?.revoked)) {
+        for (const entry of parsed.revoked) {
+          if (
+            Array.isArray(entry) &&
+            typeof entry[0] === 'string' &&
+            typeof entry[1] === 'number' &&
+            entry[1] > now
+          ) {
+            this.revokedSids.set(entry[0], entry[1]);
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupted revocation file
+    }
+  }
+
+  private saveRevokedSids(): void {
+    const now = Date.now();
+    for (const [sid, exp] of this.revokedSids.entries()) {
+      if (exp <= now) this.revokedSids.delete(sid);
+    }
+    try {
+      const entries = Array.from(this.revokedSids.entries()).slice(-2000);
+      const tmp = `${this.revokedSidsFilePath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, revoked: entries }, null, 2), {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
+      fs.renameSync(tmp, this.revokedSidsFilePath);
+    } catch {
+      // Non-fatal
     }
   }
 
@@ -539,6 +629,8 @@ export class LocalOwnerSecurityManager {
     try {
       const claims = JSON.parse(fromBase64Url(body).toString('utf8')) as SignedOwnerTokenClaims;
       if (claims.scope !== expectedScope) return null;
+      const expectedHid = this.resolveHostId();
+      if (expectedHid && claims.hid !== expectedHid) return null;
       if (typeof claims.exp !== 'number' || Date.now() >= claims.exp) return null;
       if (claims.pv !== this.state.pinChangedAtMs) return null;
       if (this.revokedSids.has(claims.sid)) return null;
@@ -606,9 +698,11 @@ export class LocalOwnerSecurityManager {
   private issueOwnerToken(): { token: string; expiresAtMs: number } {
     const now = Date.now();
     const exp = now + OWNER_SESSION_TTL_MS;
+    const hid = this.resolveHostId();
     const claims: SignedOwnerTokenClaims = {
       sid: crypto.randomBytes(12).toString('hex'),
       scope: 'owner_session',
+      ...(hid ? { hid } : {}),
       iat: now,
       exp,
       pv: this.state!.pinChangedAtMs,
@@ -619,9 +713,11 @@ export class LocalOwnerSecurityManager {
   private issueReauthToken(): { reauthToken: string; expiresAtMs: number } {
     const now = Date.now();
     const exp = now + OWNER_REAUTH_TTL_MS;
+    const hid = this.resolveHostId();
     const claims: SignedOwnerTokenClaims = {
       sid: crypto.randomBytes(12).toString('hex'),
       scope: 'owner_reauth',
+      ...(hid ? { hid } : {}),
       iat: now,
       exp,
       pv: this.state!.pinChangedAtMs,
@@ -670,11 +766,7 @@ export class LocalOwnerSecurityManager {
       this.verifySignedToken(rawToken, 'owner_reauth');
     if (claims) {
       this.revokedSids.set(claims.sid, claims.exp);
-      // Prune expired
-      const now = Date.now();
-      for (const [sid, exp] of this.revokedSids.entries()) {
-        if (exp <= now) this.revokedSids.delete(sid);
-      }
+      this.saveRevokedSids();
     }
   }
 
@@ -846,6 +938,7 @@ export class LocalOwnerSecurityManager {
     });
     this.clearFailures();
     this.revokedSids.clear();
+    this.saveRevokedSids();
 
     const session = this.issueOwnerToken();
     const reauth = this.issueReauthToken();
@@ -1055,6 +1148,7 @@ export class LocalOwnerSecurityManager {
     });
     this.clearFailures();
     this.revokedSids.clear();
+    this.saveRevokedSids();
 
     const session = this.issueOwnerToken();
     const reauth = this.issueReauthToken();

@@ -5,6 +5,7 @@ import {
   getDashboardToken,
   getLocalEmbeddedUnavailableError,
   getLocalRuntimeStatus,
+  getOwnerToken,
   getRemoteToken,
   getSessionToken,
   isLocalEmbeddedAndroidMode,
@@ -467,6 +468,7 @@ async function executeControlApiRequest<T>(params: {
     try {
       const res = await fetch(getApiUrl(url), {
         ...fetchInit,
+        credentials: fetchInit.credentials ?? 'include',
         signal: attemptController.signal,
         headers: {
           'Content-Type': 'application/json',
@@ -701,7 +703,7 @@ async function apiJson<T>(url: string, init?: ApiJsonRequestOptions, allowAuth40
     !isHealthCheck;
 
   if (canDeduplicateGet) {
-    const tokenKey = `${getSessionToken() ?? ''}|${getRemoteToken() ?? ''}|${getDashboardToken() ?? ''}`;
+    const tokenKey = `${getSessionToken() ?? ''}|${getOwnerToken() ?? ''}|${getRemoteToken() ?? ''}|${getDashboardToken() ?? ''}`;
     const dedupeKey = `${requestBotId}::${requestEpoch}::${requestRole}::${tokenKey}::${timeoutMs}::${maxAttempts}::${allowAuth401 ? '1' : '0'}::${url}`;
     const existing = inFlightControlGets.get(dedupeKey) as InFlightControlGetEntry<T> | undefined;
     if (existing && !existing.settled && !existing.controller.signal.aborted) {
@@ -1239,6 +1241,7 @@ export const controlApiClient = {
     }),
   downloadCashCsv: async (): Promise<string> => {
     const res = await fetch(getApiUrl('/api/bot/ops/cash/export.csv'), {
+      credentials: 'include',
       headers: {
         ...getAuthHeaders(),
         'x-bot-id': currentActiveBotId,
@@ -2293,6 +2296,7 @@ export const controlApiClient = {
     }),
   downloadStudentFinanceCsv: async (): Promise<string> => {
     const res = await fetch(getApiUrl('/api/student/finance/export.csv'), {
+      credentials: 'include',
       headers: {
         ...getAuthHeaders(),
         'x-bot-id': currentActiveBotId,
@@ -2501,6 +2505,7 @@ export const controlApiClient = {
     }),
   exportPersonalVaultJson: async (): Promise<string> => {
     const res = await fetch(getApiUrl('/api/bot/vault/export'), {
+      credentials: 'include',
       headers: {
         ...getAuthHeaders(),
         'x-bot-id': currentActiveBotId,

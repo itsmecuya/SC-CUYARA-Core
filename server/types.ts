@@ -2607,6 +2607,7 @@ export interface RemotePairingChallengeInfo {
   pairingCode: string;
   qrDataUrl?: string | null;
   claimUrl?: string | null;
+  hostId?: string;
   deviceLabel: string;
   scope: RemotePermissionScope;
   botId?: string;
@@ -2622,6 +2623,7 @@ export interface RemotePairingChallengeInfo {
 
 export interface TrustedRemoteDeviceInfo {
   deviceId: string;
+  hostId?: string;
   deviceName: string;
   platform: string;
   browserHint: string;

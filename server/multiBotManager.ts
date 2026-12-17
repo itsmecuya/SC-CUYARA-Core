@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AiSettingsManager } from './aiSettingsManager.ts';
@@ -93,6 +94,7 @@ export class MultiBotManager {
   private readonly telemetryBus: CoreTelemetryBus;
   private readonly incidentTraceStore: IncidentTraceStore;
   private readonly runtimeIntelligence: RuntimeIntelligenceService;
+  private readonly hostInstanceUid: string;
   private lanDashboardController: LanDashboardController | null = null;
   private remoteControlManager: RemoteControlManager | null = null;
   private readonly tenantScopes = new Map<string, TenantScope>();
@@ -121,12 +123,15 @@ export class MultiBotManager {
     this.globalConfigPath = resolveSafeSubpath(this.storageRootDir, 'global-config.json');
     this.deviceContextPath = resolveSafeSubpath(this.storageRootDir, 'device-context.json');
 
+    this.hostInstanceUid = this.loadOrCreateHostInstanceUid();
     this.telemetryBus = new CoreTelemetryBus(this.storageRootDir);
     this.incidentTraceStore = new IncidentTraceStore(this.storageRootDir, {
       telemetryBus: this.telemetryBus,
     });
     this.userAuthManager = new UserAuthManager(this.storageRootDir);
+    this.userAuthManager.setHostIdResolver(() => this.hostInstanceUid);
     this.localOwnerSecurity = new LocalOwnerSecurityManager(this.storageRootDir);
+    this.localOwnerSecurity.setHostIdResolver(() => this.hostInstanceUid);
     this.sharedLogger = new StructuredBotLogger(200, { botId: 'global', botLabel: 'CUYARA Hub' });
     this.sharedSecretCrypto = new SecretCrypto(this.storageRootDir);
     this.sharedAiSettings = new AiSettingsManager(
@@ -641,6 +646,31 @@ export class MultiBotManager {
 
   getLanDashboardController(): LanDashboardController | null {
     return this.lanDashboardController;
+  }
+
+  private loadOrCreateHostInstanceUid(): string {
+    const uidPath = resolveSafeSubpath(this.storageRootDir, '.cuyara_host_uid');
+    try {
+      if (fs.existsSync(uidPath)) {
+        const existing = fs.readFileSync(uidPath, 'utf8').trim();
+        if (/^inst_[a-f0-9]{24,64}$/i.test(existing)) {
+          return existing;
+        }
+      }
+    } catch {
+      // Regenerate below if unreadable
+    }
+    const generated = `inst_${crypto.randomBytes(16).toString('hex')}`;
+    try {
+      fs.writeFileSync(uidPath, generated, { encoding: 'utf8', mode: 0o600 });
+    } catch {
+      // Non-fatal fallback
+    }
+    return generated;
+  }
+
+  getHostInstanceUid(): string {
+    return this.hostInstanceUid;
   }
 
   setRemoteControlManager(manager: RemoteControlManager | null): void {

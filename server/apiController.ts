@@ -26,6 +26,13 @@ import {
   normalizeRemoteScope,
   type RemoteControlManager,
 } from './remoteControlManager.ts';
+import {
+  CuyaraCookieSessionManager,
+  sanitizeCookieHostSegment,
+  validateCookieCsrfAndOrigin,
+  type CookieTargetContext,
+  type CuyaraCookieClaims,
+} from './cookieSession.ts';
 import type { RemoteTunnelClient } from './remoteTunnelClient.ts';
 import { SecretCryptoUnavailableError } from './secretCrypto.ts';
 import type { PublicUserAccount, UserRole } from './userAuthManager.ts';
@@ -105,6 +112,12 @@ interface AuthenticatedRequest extends Request {
   ownerSessionValid?: boolean;
   ownerReauthValid?: boolean;
   verifiedLocalLoopback?: boolean;
+  cookieClaims?: CuyaraCookieClaims | null;
+  cookieHadRaw?: boolean;
+  cookieNameUsed?: string;
+  remoteCookieUsed?: boolean;
+  ownerCookieUsed?: boolean;
+  userCookieUsed?: boolean;
 }
 
 function hasUntrustedProxyForwardHeaders(req: Request): boolean {
@@ -634,6 +647,8 @@ export function createBotApiRouter(
     remoteControl?: RemoteControlManager;
     remoteTunnelClient?: RemoteTunnelClient;
     internalRemoteTunnelSecret?: string;
+    cookieSessions?: CuyaraCookieSessionManager;
+    allowedOrigins?: Set<string>;
     getLifecycleStatus?: () => ApiServerLifecycleInfo;
     onSessionInvalidated?: (hint?: {
       ownerToken?: string;
@@ -671,6 +686,104 @@ export function createBotApiRouter(
   const internalRemoteTunnelSecret = String(options?.internalRemoteTunnelSecret ?? '').trim();
   const runtimeIntelligence = manager?.getRuntimeIntelligence() ?? null;
 
+  const storageDirForCookies =
+    manager?.getStorageRootDir() ?? path.resolve(process.cwd(), 'data');
+  const cookieSessions =
+    options?.cookieSessions ?? new CuyaraCookieSessionManager(storageDirForCookies);
+  const configuredAllowedOrigins = options?.allowedOrigins ?? new Set<string>();
+  const isProdEnv = process.env.NODE_ENV === 'production';
+
+  const buildCookieCtx = (req: AuthenticatedRequest): CookieTargetContext => {
+    const cfg = remoteControl?.getPublicRelayConfig();
+    return {
+      isRemoteClient: Boolean(req.isRemoteClient),
+      remoteTransport: req.remoteTransport ?? null,
+      hostId: cfg?.hostId ?? null,
+      allowLocalRelay: Boolean(cfg?.allowLocalRelay),
+      secureRequest: Boolean(req.secure),
+      originHeader: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+      refererHeader: typeof req.headers.referer === 'string' ? req.headers.referer : undefined,
+      forwardedProto:
+        typeof req.headers['x-forwarded-proto'] === 'string'
+          ? req.headers['x-forwarded-proto']
+          : undefined,
+    };
+  };
+
+  const resolveAllowedProxyOriginSet = (): Set<string> => {
+    const combined = new Set<string>(configuredAllowedOrigins);
+    if (remoteControl) {
+      for (const origin of remoteControl.getAllowedPublicProxyOrigins()) {
+        combined.add(origin);
+      }
+    }
+    return combined;
+  };
+
+  const enforceCookieCsrf = (req: AuthenticatedRequest, res: Response): boolean => {
+    const check = validateCookieCsrfAndOrigin(req, {
+      allowedProxyOrigins: resolveAllowedProxyOriginSet(),
+      allowedConfiguredOrigins: configuredAllowedOrigins,
+      trustProxy: Boolean(req.app?.get('trust proxy')),
+      allowLocalLoopback: !isProdEnv,
+    });
+    if (!check.ok) {
+      res.status(403).json({
+        error: check.reason || 'Permintaan lintas-origin tidak diizinkan.',
+        code: 'CSRF_ORIGIN_REJECTED',
+      });
+      return false;
+    }
+    return true;
+  };
+
+  const writeSessionCookie = (
+    req: AuthenticatedRequest,
+    res: Response,
+    nextClaims: {
+      rId?: string | null;
+      rVer?: number | null;
+      dId?: string | null;
+      oTok?: string | null;
+      uTok?: string | null;
+    }
+  ): void => {
+    const ctx = buildCookieCtx(req);
+    const headerVal = cookieSessions.buildSetCookieHeader(
+      {
+        hId: ctx.hostId ? sanitizeCookieHostSegment(ctx.hostId) : undefined,
+        rId: nextClaims.rId || undefined,
+        rVer: typeof nextClaims.rVer === 'number' ? nextClaims.rVer : undefined,
+        dId: nextClaims.dId || undefined,
+        oTok: nextClaims.oTok || undefined,
+        uTok: nextClaims.uTok || undefined,
+      },
+      ctx
+    );
+    res.setHeader('Set-Cookie', headerVal);
+  };
+
+  const preserveOrClearStaleCookie = (
+    req: AuthenticatedRequest,
+    res: Response,
+    opts?: { dropOwner?: boolean; dropUser?: boolean; dropRemote?: boolean }
+  ): void => {
+    if (!req.cookieHadRaw) return;
+    const prev = req.cookieClaims;
+    if (!prev || opts?.dropRemote) {
+      res.setHeader('Set-Cookie', cookieSessions.buildClearCookieHeader(buildCookieCtx(req)));
+      return;
+    }
+    const nextClaims = {
+      rId: prev.rId,
+      rVer: prev.rVer,
+      dId: prev.dId,
+      oTok: opts?.dropOwner ? undefined : prev.oTok,
+      uTok: opts?.dropUser ? undefined : prev.uTok,
+    };
+    writeSessionCookie(req, res, nextClaims);
+  };
+
   router.use((_req: Request, res: Response, next: NextFunction) => {
     if (!runtimeIntelligence) {
       next();
@@ -692,10 +805,24 @@ export function createBotApiRouter(
       startupDurationMs: 0,
     };
 
-  // Sliding-window rate limit for auth endpoints (25 req / 60s per IP)
+  // Sliding-window rate limit for auth endpoints (25 req / 60s per client key)
   const authRateMap = new Map<string, number[]>();
   const checkAuthRateLimit = (req: Request, res: Response): boolean => {
-    const key = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const authReq = req as AuthenticatedRequest;
+    const key = authReq.isRemoteClient
+      ? `remote:${crypto
+          .createHash('sha256')
+          .update(
+            String(
+              req.headers['x-cuyara-remote-client-ip'] ??
+                req.socket?.remoteAddress ??
+                req.ip ??
+                'remote'
+            )
+          )
+          .digest('hex')
+          .slice(0, 16)}`
+      : String(req.ip || req.socket?.remoteAddress || 'unknown');
     const now = Date.now();
     const hits = (authRateMap.get(key) ?? []).filter((ts) => now - ts < 60_000);
     if (hits.length >= 25) {
@@ -758,6 +885,21 @@ export function createBotApiRouter(
       : String(req.socket?.remoteAddress ?? 'remote');
     req.remoteClientIpHint = maskClientIpHint(rawRemoteIp);
 
+    const rawHeaderHostId =
+      typeof req.headers['x-cuyara-host-id'] === 'string'
+        ? req.headers['x-cuyara-host-id'].trim().toLowerCase()
+        : '';
+    const currentHostId = String(remoteControl?.getPublicRelayConfig()?.hostId ?? '')
+      .trim()
+      .toLowerCase();
+    if (rawHeaderHostId && currentHostId && rawHeaderHostId !== currentHostId) {
+      res.status(403).json({
+        error: 'Host ID pada permintaan tidak cocok dengan CUYARA Core host ini.',
+        code: 'HOST_ID_MISMATCH',
+      });
+      return;
+    }
+
     const isNonLoopbackDirectMainPort =
       !fromLanServer &&
       !isVerifiedTunneledRequest &&
@@ -786,6 +928,43 @@ export function createBotApiRouter(
         }
       }
     }
+
+    // Read host-bound encrypted HttpOnly cookie session
+    const cookieRes = cookieSessions.readFromRequest(req.headers.cookie, buildCookieCtx(req));
+    req.cookieNameUsed = cookieRes.cookieName;
+    req.cookieHadRaw = cookieRes.hadRawCookie;
+    let resolvedCookieClaims = cookieRes.claims;
+
+    if (req.isRemoteClient) {
+      if (remoteTokenCandidate && req.remoteDevice && resolvedCookieClaims?.rId) {
+        if (
+          resolvedCookieClaims.rId !== req.remoteDevice.deviceId ||
+          (typeof resolvedCookieClaims.rVer === 'number' &&
+            resolvedCookieClaims.rVer !== req.remoteDevice.tokenVersion)
+        ) {
+          // Stale or mismatched cookie belonging to a different remote device/version
+          resolvedCookieClaims = null;
+        }
+      } else if (!remoteTokenCandidate && !req.remoteDevice && resolvedCookieClaims?.rId && remoteControl) {
+        const verifiedCookieDevice = remoteControl.verifyActiveDeviceById(
+          resolvedCookieClaims.rId,
+          resolvedCookieClaims.rVer,
+          {
+            clientIp: rawRemoteIp,
+            transport: req.remoteTransport ?? 'REMOTE_DIRECT',
+            userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+          }
+        );
+        if (verifiedCookieDevice) {
+          req.remoteDevice = verifiedCookieDevice;
+          req.remoteCookieUsed = true;
+        } else {
+          resolvedCookieClaims = null;
+          res.setHeader('Set-Cookie', cookieSessions.buildClearCookieHeader(buildCookieCtx(req)));
+        }
+      }
+    }
+    req.cookieClaims = resolvedCookieClaims;
 
     if (req.method === 'GET' && (req.path === '/health' || req.path === '/remote/health')) {
       next();
@@ -891,6 +1070,7 @@ export function createBotApiRouter(
       }
 
       if (isRemoteClaimRoute) {
+        if (!enforceCookieCsrf(req, res)) return;
         if (!checkAuthRateLimit(req, res)) {
           return;
         }
@@ -899,11 +1079,23 @@ export function createBotApiRouter(
       }
 
       if (!req.remoteDevice) {
+        if (req.cookieHadRaw) {
+          res.setHeader('Set-Cookie', cookieSessions.buildClearCookieHeader(buildCookieCtx(req)));
+        }
         res.status(401).json({
           error: 'Token perangkat remote tidak valid, kedaluwarsa, atau telah dicabut.',
-          code: remoteTokenCandidate ? 'REMOTE_TOKEN_INVALID' : 'REMOTE_TOKEN_REQUIRED',
+          code: remoteTokenCandidate || req.cookieHadRaw ? 'REMOTE_TOKEN_INVALID' : 'REMOTE_TOKEN_REQUIRED',
         });
         return;
+      }
+
+      if (
+        !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
+        (req.remoteCookieUsed ||
+          (req.cookieHadRaw &&
+            (req.path.startsWith('/auth/') || req.path.startsWith('/security/owner/'))))
+      ) {
+        if (!enforceCookieCsrf(req, res)) return;
       }
 
       const rateKey = `remote:${req.remoteDevice.deviceId}:${req.remoteClientIpHint || 'remote'}`;
@@ -984,7 +1176,9 @@ export function createBotApiRouter(
         ? req.headers['x-cuyara-owner-token'].trim()
         : '';
     const ownerQuery = typeof req.query.ot === 'string' ? req.query.ot.trim() : '';
-    const ownerTokenCandidate = ownerHeader || ownerQuery;
+    const explicitOwnerToken = ownerHeader || ownerQuery;
+    const cookieOwnerToken = !explicitOwnerToken ? req.cookieClaims?.oTok || '' : '';
+    const ownerTokenCandidate = explicitOwnerToken || cookieOwnerToken;
     const reauthHeader =
       typeof req.headers['x-cuyara-owner-reauth'] === 'string'
         ? req.headers['x-cuyara-owner-reauth'].trim()
@@ -992,6 +1186,17 @@ export function createBotApiRouter(
 
     req.ownerSessionValid = ownerSecurity.isOwnerSessionValid(ownerTokenCandidate);
     req.ownerReauthValid = ownerSecurity.verifyReauth(reauthHeader).valid;
+    if (!explicitOwnerToken && cookieOwnerToken && req.ownerSessionValid) {
+      req.ownerCookieUsed = true;
+    }
+
+    if (
+      req.ownerCookieUsed &&
+      !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
+      !enforceCookieCsrf(req, res)
+    ) {
+      return;
+    }
 
     const isOwnerPublicRoute =
       (req.method === 'GET' && (req.path === '/health' || req.path === '/remote/health')) ||
@@ -1020,6 +1225,9 @@ export function createBotApiRouter(
     // Enforce Local Owner Lock on host device, LAN clients, and Remote internet clients when Owner PIN is configured
     if (ownerSecurity.isConfigured() && !isOwnerPublicRoute) {
       if (!req.ownerSessionValid) {
+        if (cookieOwnerToken) {
+          preserveOrClearStaleCookie(req, res, { dropOwner: true });
+        }
         res.status(401).json({
           error: 'Aplikasi terkunci. Masukkan PIN/kata sandi Owner lokal untuk melanjutkan.',
           code: 'OWNER_LOCKED',
@@ -1241,15 +1449,30 @@ export function createBotApiRouter(
     next();
   });
 
-  // Auth enforcement & Bearer/MediaTicket resolver (multi-user mode)
+  // Auth enforcement & Bearer/Cookie/MediaTicket resolver (multi-user mode)
   router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const bearer = extractBearerToken(req);
-    if (bearer && userAuth) {
-      const verified = userAuth.verifySessionTokenWithMeta(bearer);
+    const cookieUserToken = !bearer ? req.cookieClaims?.uTok || '' : '';
+    const sessionCandidate = bearer || cookieUserToken;
+    if (sessionCandidate && userAuth) {
+      const verified = userAuth.verifySessionTokenWithMeta(sessionCandidate);
       if (verified) {
         req.authUser = verified.user;
         req.authSessionSid = verified.sid;
+        if (!bearer && cookieUserToken) {
+          req.userCookieUsed = true;
+        }
+      } else if (!bearer && cookieUserToken && req.cookieClaims) {
+        req.cookieClaims = { ...req.cookieClaims, uTok: undefined };
       }
+    }
+
+    if (
+      req.userCookieUsed &&
+      !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
+      !enforceCookieCsrf(req, res)
+    ) {
+      return;
     }
 
     if (!req.authUser && req.method === 'GET' && userAuth && isMediaTicketPath(req.path)) {
@@ -1311,6 +1534,9 @@ export function createBotApiRouter(
       (req.method === 'POST' && req.path === '/bot/payments/webhook');
 
     if (!isPublicRoute && !req.authUser) {
+      if (req.cookieHadRaw && !req.authUser) {
+        preserveOrClearStaleCookie(req, res, { dropUser: true });
+      }
       res.status(401).json({
         error: 'Autentikasi diperlukan. Silakan login terlebih dahulu.',
       });
@@ -1349,6 +1575,22 @@ export function createBotApiRouter(
   });
 
   const requireAdmin = (req: AuthenticatedRequest, res: Response): boolean => {
+    if (req.remoteDevice && normalizeRemoteScope(req.remoteDevice.scope) !== 'REMOTE_ADMIN') {
+      res.status(403).json({
+        error: 'Akses ditolak: tindakan administratif ini memerlukan scope perangkat REMOTE_ADMIN.',
+        code: 'REMOTE_SCOPE_FORBIDDEN',
+        scope: req.remoteDevice.scope,
+      });
+      return false;
+    }
+    if (req.lanDashboardToken && normalizeLanScope(req.lanDashboardToken.scope) !== 'ADMIN_LAN') {
+      res.status(403).json({
+        error: 'Akses ditolak: tindakan administratif ini memerlukan scope token ADMIN_LAN.',
+        code: 'LAN_SCOPE_FORBIDDEN',
+        scope: req.lanDashboardToken.scope,
+      });
+      return false;
+    }
     if (userAuth?.isAuthEnforced() && req.authUser?.role !== 'ADMIN') {
       res.status(403).json({
         error: 'Akses ditolak: fitur ini hanya tersedia untuk Admin utama.',
@@ -1626,6 +1868,7 @@ export function createBotApiRouter(
 
   // --- Local Owner Security (PIN/Password, Re-Auth, Keystore-Backed Recovery) ---
   router.get('/security/owner/status', (req: AuthenticatedRequest, res: Response) => {
+    const cfgHostId = remoteControl?.getPublicRelayConfig()?.hostId ?? null;
     if (!ownerSecurity) {
       res.json({
         configured: false,
@@ -1650,6 +1893,7 @@ export function createBotApiRouter(
         remoteDeviceName: req.remoteDevice?.deviceName ?? null,
         remoteScope: req.remoteDevice?.scope ?? null,
         remoteTransport: req.remoteTransport ?? null,
+        remoteHostId: cfgHostId,
         remoteTokenExpiresAtMs: req.remoteDevice?.expiresAtMs ?? null,
         remoteTokenVersion: req.remoteDevice?.tokenVersion ?? null,
       });
@@ -1659,12 +1903,13 @@ export function createBotApiRouter(
       typeof req.headers['x-cuyara-owner-token'] === 'string'
         ? req.headers['x-cuyara-owner-token'].trim()
         : '';
+    const ownerCandidate = ownerHeader || req.cookieClaims?.oTok || '';
     const reauthHeader =
       typeof req.headers['x-cuyara-owner-reauth'] === 'string'
         ? req.headers['x-cuyara-owner-reauth'].trim()
         : '';
     res.json({
-      ...ownerSecurity.getStatus(ownerHeader, reauthHeader),
+      ...ownerSecurity.getStatus(ownerCandidate, reauthHeader),
       isLanClient: Boolean(req.isLanClient),
       lanTokenLabel: req.lanDashboardToken?.label ?? null,
       lanTokenExpiresAtMs: req.lanDashboardToken?.expiresAtMs ?? null,
@@ -1673,6 +1918,7 @@ export function createBotApiRouter(
       remoteDeviceName: req.remoteDevice?.deviceName ?? null,
       remoteScope: req.remoteDevice?.scope ?? null,
       remoteTransport: req.remoteTransport ?? null,
+      remoteHostId: cfgHostId,
       remoteTokenExpiresAtMs: req.remoteDevice?.expiresAtMs ?? null,
       remoteTokenVersion: req.remoteDevice?.tokenVersion ?? null,
     });
@@ -1695,6 +1941,10 @@ export function createBotApiRouter(
         displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
         pin: String(req.body?.pin ?? ''),
       });
+      writeSessionCookie(req, res, {
+        oTok: result.ownerToken,
+        uTok: req.cookieClaims?.uTok,
+      });
       res.json({ ok: true, ...result });
     } catch (err) {
       if (err instanceof SecretCryptoUnavailableError) {
@@ -1712,9 +1962,19 @@ export function createBotApiRouter(
       res.status(400).json({ error: 'Manajer keamanan Owner lokal tidak aktif.' });
       return;
     }
+    if ((req.cookieHadRaw || req.isRemoteClient) && !enforceCookieCsrf(req, res)) return;
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const result = ownerSecurity.unlockOwner(String(req.body?.pin ?? ''));
+      if (req.cookieClaims?.oTok && req.cookieClaims.oTok !== result.ownerToken) {
+        ownerSecurity.revokeToken(req.cookieClaims.oTok);
+      }
+      writeSessionCookie(req, res, {
+        rId: req.remoteDevice?.deviceId ?? req.cookieClaims?.rId,
+        rVer: req.remoteDevice?.tokenVersion ?? req.cookieClaims?.rVer,
+        oTok: result.ownerToken,
+        uTok: req.cookieClaims?.uTok,
+      });
       res.json({ ok: true, ...result });
     } catch (err) {
       if (err instanceof SecretCryptoUnavailableError) {
@@ -1728,22 +1988,35 @@ export function createBotApiRouter(
   });
 
   router.post('/security/owner/lock', (req: AuthenticatedRequest, res: Response) => {
+    if ((req.cookieHadRaw || req.isRemoteClient) && !enforceCookieCsrf(req, res)) return;
     const ownerHeader =
       typeof req.headers['x-cuyara-owner-token'] === 'string'
         ? req.headers['x-cuyara-owner-token'].trim()
         : '';
+    const cookieOwnerToken = req.cookieClaims?.oTok || '';
     const reauthHeader =
       typeof req.headers['x-cuyara-owner-reauth'] === 'string'
         ? req.headers['x-cuyara-owner-reauth'].trim()
         : '';
     if (ownerSecurity) {
-      ownerSecurity.revokeToken(ownerHeader);
-      ownerSecurity.revokeToken(reauthHeader);
+      if (ownerHeader) ownerSecurity.revokeToken(ownerHeader);
+      if (cookieOwnerToken && cookieOwnerToken !== ownerHeader) {
+        ownerSecurity.revokeToken(cookieOwnerToken);
+      }
+      if (reauthHeader) ownerSecurity.revokeToken(reauthHeader);
     }
+    const revokedToken = ownerHeader || cookieOwnerToken || undefined;
     options?.onSessionInvalidated?.({
-      ownerToken: ownerHeader || undefined,
+      ownerToken: revokedToken,
       reason: 'OWNER_LOCKED',
     });
+    if (req.cookieHadRaw || req.remoteDevice) {
+      writeSessionCookie(req, res, {
+        rId: req.remoteDevice?.deviceId ?? req.cookieClaims?.rId,
+        rVer: req.remoteDevice?.tokenVersion ?? req.cookieClaims?.rVer,
+        uTok: req.cookieClaims?.uTok,
+      });
+    }
     res.json({ ok: true });
   });
 
@@ -1787,6 +2060,10 @@ export function createBotApiRouter(
         displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
       });
       options?.onSessionInvalidated?.({ reason: 'OWNER_PIN_CHANGED' });
+      writeSessionCookie(req, res, {
+        oTok: result.ownerToken,
+        uTok: req.cookieClaims?.uTok,
+      });
       res.json({ ok: true, ...result });
     } catch (err) {
       if (err instanceof SecretCryptoUnavailableError) {
@@ -1850,6 +2127,10 @@ export function createBotApiRouter(
         isHostLoopback,
       });
       options?.onSessionInvalidated?.({ reason: 'OWNER_PIN_RECOVERED' });
+      writeSessionCookie(req, res, {
+        oTok: result.ownerToken,
+        uTok: req.cookieClaims?.uTok,
+      });
       res.json({ ok: true, ...result });
     } catch (err) {
       if (err instanceof SecretCryptoUnavailableError) {
@@ -2302,6 +2583,12 @@ export function createBotApiRouter(
       return;
     }
     try {
+      const expectedHostId =
+        typeof req.body?.hostId === 'string' && req.body.hostId.trim()
+          ? req.body.hostId.trim()
+          : typeof req.headers['x-cuyara-host-id'] === 'string' && req.headers['x-cuyara-host-id'].trim()
+            ? req.headers['x-cuyara-host-id'].trim()
+            : undefined;
       const claimed = remoteControl.claimPairingChallenge({
         pairingCode: String(req.body?.pairingCode ?? '').trim(),
         deviceName: typeof req.body?.deviceName === 'string' ? req.body.deviceName : undefined,
@@ -2309,7 +2596,14 @@ export function createBotApiRouter(
         userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
         transport: req.remoteTransport ?? 'REMOTE_DIRECT',
         ttlHours: typeof req.body?.ttlHours === 'number' ? req.body.ttlHours : undefined,
+        expectedHostId,
       });
+      if (req.isRemoteClient) {
+        writeSessionCookie(req, res, {
+          rId: claimed.device.deviceId,
+          rVer: claimed.device.tokenVersion,
+        });
+      }
       emitRemoteTelemetry(
         'REMOTE_PAIRING_CLAIMED',
         `Perangkat remote "${claimed.device.deviceName}" selesai pairing (${claimed.device.scope}).`,
@@ -2422,6 +2716,14 @@ export function createBotApiRouter(
         remoteTokenVersion: rotated.device.tokenVersion,
         reason: 'REMOTE_TOKEN_ROTATED',
       });
+      if (req.remoteDevice && targetDeviceId === req.remoteDevice.deviceId) {
+        writeSessionCookie(req, res, {
+          rId: rotated.device.deviceId,
+          rVer: rotated.device.tokenVersion,
+          oTok: req.cookieClaims?.oTok,
+          uTok: req.cookieClaims?.uTok,
+        });
+      }
       res.json({ ok: true, ...rotated });
     } catch (err) {
       sendRouteError(res, err, 400, 'Gagal merotasi token perangkat remote.');
@@ -2441,6 +2743,20 @@ export function createBotApiRouter(
   // --- Multi-User Auth & Admin Control ---
   router.get('/auth/status', (req: AuthenticatedRequest, res: Response) => {
     const ownerConfigured = Boolean(ownerSecurity?.isConfigured());
+    const cfgHostId = remoteControl?.getPublicRelayConfig()?.hostId ?? null;
+    const effectiveRole = req.remoteDevice
+      ? normalizeRemoteScope(req.remoteDevice.scope)
+      : req.lanDashboardToken
+        ? normalizeLanScope(req.lanDashboardToken.scope)
+        : req.authUser?.role ?? 'OWNER';
+    const remoteMeta = {
+      isRemoteClient: Boolean(req.isRemoteClient),
+      remoteDeviceId: req.remoteDevice?.deviceId ?? null,
+      remoteDeviceName: req.remoteDevice?.deviceName ?? null,
+      remoteScope: req.remoteDevice?.scope ?? null,
+      remoteHostId: cfgHostId,
+      effectiveRole,
+    };
     if (!userAuth) {
       res.json({
         authEnforced: false,
@@ -2453,6 +2769,7 @@ export function createBotApiRouter(
         localOwnerConfigured: ownerConfigured,
         localModePromptSetup: Boolean(ownerSecurity?.shouldPromptFirstRunSetup()),
         user: null,
+        ...remoteMeta,
       });
       return;
     }
@@ -2460,6 +2777,7 @@ export function createBotApiRouter(
       ...userAuth.getPublicStatus(req.authUser ?? null),
       localOwnerConfigured: ownerConfigured,
       localModePromptSetup: Boolean(ownerSecurity?.shouldPromptFirstRunSetup()),
+      ...remoteMeta,
     });
   });
 
@@ -2468,6 +2786,7 @@ export function createBotApiRouter(
       res.status(400).json({ error: 'Manajemen pengguna tidak aktif pada mode single runtime.' });
       return;
     }
+    if ((req.cookieHadRaw || req.isRemoteClient) && !enforceCookieCsrf(req, res)) return;
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const result = userAuth.bootstrapAdmin({
@@ -2490,7 +2809,7 @@ export function createBotApiRouter(
             pin: rawPin,
           });
         } catch (pinErr) {
-          // Non-fatal fallback: keep account even if PIN validation failed separately
+          writeSessionCookie(req, res, { uTok: result.token });
           res.status(200).json({
             ...result,
             pinSetupError: pinErr instanceof Error ? pinErr.message : 'Gagal membuat PIN lokal.',
@@ -2509,6 +2828,12 @@ export function createBotApiRouter(
           };
         }
       }
+      writeSessionCookie(req, res, {
+        rId: req.remoteDevice?.deviceId ?? req.cookieClaims?.rId,
+        rVer: req.remoteDevice?.tokenVersion ?? req.cookieClaims?.rVer,
+        oTok: pinSetup?.ownerToken,
+        uTok: result.token,
+      });
       res.json({
         ...result,
         ...(pinSetup
@@ -2531,6 +2856,7 @@ export function createBotApiRouter(
       res.status(400).json({ error: 'Manajemen pengguna tidak aktif.' });
       return;
     }
+    if ((req.cookieHadRaw || req.isRemoteClient) && !enforceCookieCsrf(req, res)) return;
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const result = userAuth.registerUser({
@@ -2538,6 +2864,12 @@ export function createBotApiRouter(
         displayName: typeof req.body?.displayName === 'string' ? req.body.displayName : undefined,
         password: String(req.body?.password ?? ''),
       });
+      if (!req.isRemoteClient) {
+        writeSessionCookie(req, res, {
+          oTok: req.cookieClaims?.oTok,
+          uTok: result.token,
+        });
+      }
       res.json(result);
     } catch (err) {
       res.status(403).json({ error: err instanceof Error ? err.message : 'Pendaftaran gagal.' });
@@ -2549,12 +2881,41 @@ export function createBotApiRouter(
       res.status(400).json({ error: 'Manajemen pengguna tidak aktif.' });
       return;
     }
+    if ((req.cookieHadRaw || req.isRemoteClient) && !enforceCookieCsrf(req, res)) return;
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const result = userAuth.login(
         String(req.body?.username ?? ''),
         String(req.body?.password ?? '')
       );
+      if (
+        req.remoteDevice &&
+        ((req.remoteDevice.issuedByUserId && result.user.id !== req.remoteDevice.issuedByUserId) ||
+          (!req.remoteDevice.issuedByUserId && result.user.role !== 'ADMIN'))
+      ) {
+        userAuth.revokeSessionToken(result.token);
+        res.status(403).json({
+          error: 'Akun pengguna tidak cocok dengan otorisasi perangkat remote ini.',
+          code: 'REMOTE_USER_MISMATCH',
+        });
+        return;
+      }
+      if (
+        req.lanDashboardToken &&
+        ((req.lanDashboardToken.issuedByUserId &&
+          result.user.id !== req.lanDashboardToken.issuedByUserId) ||
+          (!req.lanDashboardToken.issuedByUserId && result.user.role !== 'ADMIN'))
+      ) {
+        userAuth.revokeSessionToken(result.token);
+        res.status(403).json({
+          error: 'Akun pengguna tidak cocok dengan token LAN ini.',
+          code: 'LAN_USER_MISMATCH',
+        });
+        return;
+      }
+      if (req.cookieClaims?.uTok) {
+        userAuth.revokeSessionToken(req.cookieClaims.uTok);
+      }
       let ownerSess: { ownerToken: string; ownerExpiresAtMs: number } | null = null;
       if (
         result.user.role === 'ADMIN' &&
@@ -2565,6 +2926,14 @@ export function createBotApiRouter(
       ) {
         ownerSess = ownerSecurity.issueSessionForVerifiedPrimaryOwner();
       }
+      const nextOwnerTok =
+        ownerSess?.ownerToken || (req.ownerSessionValid ? req.cookieClaims?.oTok : undefined);
+      writeSessionCookie(req, res, {
+        rId: req.remoteDevice?.deviceId ?? req.cookieClaims?.rId,
+        rVer: req.remoteDevice?.tokenVersion ?? req.cookieClaims?.rVer,
+        oTok: nextOwnerTok,
+        uTok: result.token,
+      });
       res.json({
         ...result,
         ...(ownerSess ?? {}),
@@ -2581,17 +2950,37 @@ export function createBotApiRouter(
       });
       return;
     }
+    if ((req.cookieHadRaw || req.isRemoteClient) && !enforceCookieCsrf(req, res)) return;
     if (!checkAuthRateLimit(req, res)) return;
     try {
       const unlocked = ownerSecurity.unlockOwner(String(req.body?.pin ?? ''));
-      const ownerAccount =
+      if (req.cookieClaims?.oTok && req.cookieClaims.oTok !== unlocked.ownerToken) {
+        ownerSecurity.revokeToken(req.cookieClaims.oTok);
+      }
+      if (req.cookieClaims?.uTok && userAuth) {
+        userAuth.revokeSessionToken(req.cookieClaims.uTok);
+      }
+      const hostOwnerAccount =
         !req.isLanClient && !req.isRemoteClient && userAuth
           ? userAuth.issueTokenForVerifiedPrimaryOwner()
           : null;
+      // On verified Remote devices, bind the HttpOnly cookie session directly to the Admin owner
+      // WITHOUT exposing userAuth bearer token in JSON body (preserving scope isolation & existing tests).
+      const remoteCookieAccount =
+        req.isRemoteClient && req.remoteDevice && userAuth?.isAuthEnforced()
+          ? userAuth.issueTokenForVerifiedPrimaryOwner(req.remoteDevice.issuedByUserId || undefined)
+          : null;
+      const cookieUserToken = hostOwnerAccount?.token ?? remoteCookieAccount?.token;
+      writeSessionCookie(req, res, {
+        rId: req.remoteDevice?.deviceId ?? req.cookieClaims?.rId,
+        rVer: req.remoteDevice?.tokenVersion ?? req.cookieClaims?.rVer,
+        oTok: unlocked.ownerToken,
+        uTok: cookieUserToken,
+      });
       res.json({
         ok: true,
         ...unlocked,
-        ...(ownerAccount ? { user: ownerAccount.user, token: ownerAccount.token } : {}),
+        ...(hostOwnerAccount ? { user: hostOwnerAccount.user, token: hostOwnerAccount.token } : {}),
       });
     } catch (err) {
       if (err instanceof SecretCryptoUnavailableError) {
@@ -2701,6 +3090,10 @@ export function createBotApiRouter(
         newPassword,
         targetUsername
       );
+      writeSessionCookie(req, res, {
+        oTok: ownerTokens.ownerToken || req.cookieClaims?.oTok,
+        uTok: resetAcc.token,
+      });
       res.json({
         ok: true,
         ...resetAcc,
@@ -2719,15 +3112,41 @@ export function createBotApiRouter(
   });
 
   router.post('/auth/logout', (req: AuthenticatedRequest, res: Response) => {
+    if ((req.cookieHadRaw || req.isRemoteClient) && !enforceCookieCsrf(req, res)) return;
     const bearer = extractBearerToken(req);
+    const cookieUserTok = req.cookieClaims?.uTok || '';
     if (userAuth) {
-      userAuth.revokeSessionToken(bearer);
+      if (bearer) userAuth.revokeSessionToken(bearer);
+      if (cookieUserTok && cookieUserTok !== bearer) {
+        userAuth.revokeSessionToken(cookieUserTok);
+      }
     }
+    const headerOwnerTok =
+      typeof req.headers['x-cuyara-owner-token'] === 'string'
+        ? req.headers['x-cuyara-owner-token'].trim()
+        : '';
+    const cookieOwnerTok = req.cookieClaims?.oTok || '';
+    if (req.isRemoteClient && ownerSecurity) {
+      if (headerOwnerTok) ownerSecurity.revokeToken(headerOwnerTok);
+      if (cookieOwnerTok && cookieOwnerTok !== headerOwnerTok) {
+        ownerSecurity.revokeToken(cookieOwnerTok);
+      }
+    }
+    const revokedToken = bearer || cookieUserTok || undefined;
+    const revokedOwnerToken = req.isRemoteClient ? headerOwnerTok || cookieOwnerTok || undefined : undefined;
     options?.onSessionInvalidated?.({
-      userToken: bearer || undefined,
+      userToken: revokedToken,
+      ownerToken: revokedOwnerToken,
       userId: req.authUser?.id,
       reason: 'USER_LOGOUT',
     });
+    if (req.cookieHadRaw || req.remoteDevice) {
+      writeSessionCookie(req, res, {
+        rId: req.remoteDevice?.deviceId ?? req.cookieClaims?.rId,
+        rVer: req.remoteDevice?.tokenVersion ?? req.cookieClaims?.rVer,
+        ...(req.isRemoteClient ? {} : { oTok: req.cookieClaims?.oTok }),
+      });
+    }
     res.json({ ok: true });
   });
 

@@ -563,7 +563,7 @@ export default function App() {
       }
       backendReliability.markReady();
       if (status.user) {
-        await ensureMediaTicket(activeBotIdRef.current);
+        await ensureMediaTicket(activeBotIdRef.current, { allowCookieSession: true });
       }
       if (
         (status.user || ownerSec?.isRemoteClient || ownerSec?.isLanClient) &&
@@ -758,7 +758,7 @@ export default function App() {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         return;
       }
-      void ensureMediaTicket(activeBotIdRef.current);
+      void ensureMediaTicket(activeBotIdRef.current, { allowCookieSession: true });
     }, 4 * 60_000);
     return () => window.clearInterval(timer);
   }, [isMock, authUser]);
@@ -980,7 +980,7 @@ export default function App() {
         setActiveBotId(snap.activeBotId);
         controlApiClient.setActiveBotContext(snap.activeBotId);
         bridge.setActiveBotId(snap.activeBotId);
-        void ensureMediaTicket(snap.activeBotId);
+        void ensureMediaTicket(snap.activeBotId, { allowCookieSession: true });
       }
     } catch {
       // Single-runtime mode or backend offline
@@ -1177,7 +1177,21 @@ export default function App() {
       setWsConnected(false);
     }
 
-    if (!isMock && authStatus?.authEnforced && !authUser) {
+    const gateBlocked =
+      Boolean(lanTokenError) ||
+      Boolean(remoteTokenError) ||
+      Boolean(!isMock && getPendingRemotePairingCode() && !getRemoteToken()) ||
+      Boolean(isRemoteBrowserClient() && !getRemoteToken() && !ownerSecurity?.isRemoteClient) ||
+      Boolean(authStatus?.authEnforced && !authUser) ||
+      Boolean(
+        ownerSecurity &&
+          (ownerSecurity.lockFileUnreadable ||
+            ownerSecurity.storageMode === 'KEYSTORE_FAILED' ||
+            ownerSecurity.keystoreAvailable === false ||
+            (ownerSecurity.configured && ownerSecurity.locked))
+      );
+
+    if (!isMock && (authChecking || gateBlocked)) {
       return () => {
         mounted = false;
         unsubQr();
@@ -1200,14 +1214,25 @@ export default function App() {
       unsubReach?.();
       unsubWsConn?.();
     };
-  }, [authStatus?.authEnforced, authUser, bridge, isMock, refreshBridgeState, refreshMultiBots]);
+  }, [
+    authChecking,
+    authStatus?.authEnforced,
+    authUser,
+    bridge,
+    isMock,
+    lanTokenError,
+    ownerSecurity,
+    refreshBridgeState,
+    refreshMultiBots,
+    remoteTokenError,
+  ]);
 
   // Visibility-aware periodic dashboard & telemetry refresh when enabled
   useEffect(() => {
     if (!corePrefs.dashboardAutoRefresh || isMock || typeof window === 'undefined') {
       return;
     }
-    if (authStatus?.authEnforced && !authUser) return;
+    if (authChecking || (authStatus?.authEnforced && !authUser) || ownerSecurity?.locked) return;
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (!backendReachable) return;
@@ -1215,11 +1240,13 @@ export default function App() {
     }, 20_000);
     return () => window.clearInterval(timer);
   }, [
+    authChecking,
     authStatus?.authEnforced,
     authUser,
     backendReachable,
     corePrefs.dashboardAutoRefresh,
     isMock,
+    ownerSecurity?.locked,
     refreshBridgeState,
   ]);
 
@@ -1664,14 +1691,19 @@ export default function App() {
       // Ignore offline logout error
     }
     setSessionToken(null);
+    clearOwnerSecurityTokens();
     setAuthUser(null);
     setBotsSnapshot(null);
     setQrData(null);
     setLogs([]);
     setAuthStatus((prev) => (prev ? { ...prev, user: null } : prev));
+    setOwnerSecurity((prev) =>
+      prev && prev.configured ? { ...prev, locked: true, unlocked: false, reauthValid: false } : prev
+    );
     if (bridge instanceof WebBackendBotBridge) {
       bridge.reconnectRealtime();
     }
+    void refreshAuthStatus();
   };
 
   const handleLockLocalOwner = async () => {
@@ -1705,7 +1737,7 @@ export default function App() {
     (Boolean(lanTokenError) ||
       Boolean(remoteTokenError) ||
       pendingRemotePairingGate ||
-      (isRemoteBrowserClient() && !getRemoteToken()) ||
+      (isRemoteBrowserClient() && !getRemoteToken() && !ownerSecurity?.isRemoteClient) ||
       Boolean(authStatus?.authEnforced && !authUser) ||
       requiresLocalOwnerGate);
 
@@ -1729,7 +1761,11 @@ export default function App() {
           }
           onRefreshStatus={refreshAuthStatus}
           onOwnerUnlocked={() => {
-            void refreshAuthStatus().then(() => {
+            setOwnerSecurity((prev) =>
+              prev ? { ...prev, locked: false, unlocked: true } : prev
+            );
+            void refreshAuthStatus().then(async () => {
+              await ensureMediaTicket(activeBotIdRef.current, { allowCookieSession: true });
               if (bridge instanceof WebBackendBotBridge) {
                 bridge.reconnectRealtime();
               }
@@ -1749,7 +1785,7 @@ export default function App() {
                 : prev
             );
             void refreshAuthStatus().then(() =>
-              ensureMediaTicket(activeBotIdRef.current).then(() => {
+              ensureMediaTicket(activeBotIdRef.current, { allowCookieSession: true }).then(() => {
                 if (bridge instanceof WebBackendBotBridge) {
                   bridge.reconnectRealtime();
                 }

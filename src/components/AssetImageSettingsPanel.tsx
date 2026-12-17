@@ -68,8 +68,9 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
     try {
-      await ensureMediaTicket().catch(() => '');
+      await ensureMediaTicket(undefined, { allowCookieSession: true }).catch(() => '');
       const resp = await fetch(getApiUrl('/api/bot/assets'), {
+        credentials: 'include',
         headers: getAuthHeaders(),
       });
       if (!resp.ok) {
@@ -105,6 +106,7 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
       const url = (draftUrls[key] ?? '').trim();
       const resp = await fetch(getApiUrl(`/api/bot/assets/${encodeURIComponent(key)}`), {
         method: 'PUT',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ url }),
       });
@@ -135,6 +137,7 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
       const url = (draftUrls[key] ?? '').trim();
       const resp = await fetch(getApiUrl(`/api/bot/assets/${encodeURIComponent(key)}/test`), {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(url ? { url } : {}),
       });
@@ -178,6 +181,7 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
     try {
       const resp = await fetch(getApiUrl(`/api/bot/assets/${encodeURIComponent(key)}`), {
         method: 'DELETE',
+        credentials: 'include',
         headers: getAuthHeaders(),
       });
       const body = (await resp.json().catch(() => null)) as AssetConfigSnapshot & { error?: string };
@@ -227,6 +231,7 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
       });
       const resp = await fetch(getApiUrl(`/api/bot/assets/${encodeURIComponent(key)}/upload`), {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({
           imageBase64: dataUrl,
@@ -269,6 +274,7 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
     try {
       const resp = await fetch(getApiUrl('/api/bot/assets/restore-defaults'), {
         method: 'POST',
+        credentials: 'include',
         headers: getAuthHeaders(),
       });
       const body = (await resp.json().catch(() => null)) as AssetConfigSnapshot & { error?: string };
@@ -309,6 +315,7 @@ export function AssetImageSettingsPanel({ isId }: { isId: boolean }) {
     try {
       const resp = await fetch(getApiUrl(`/api/bot/assets/${encodeURIComponent(key)}/upload-default`), {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ force: false }),
       });

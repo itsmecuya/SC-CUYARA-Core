@@ -278,6 +278,7 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
     const corrId = createCorrelationId('ws');
     try {
       const statusRes = await fetch(getApiUrl('/api/auth/status'), {
+        credentials: 'include',
         headers: {
           'x-cuyara-request-id': corrId,
           ...getAuthHeaders(),
@@ -297,15 +298,16 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
         return { okToConnect: false, ticket: '', shouldRetry: false };
       }
       this.reliability.markReady();
-      const status = (await statusRes.json()) as { authEnforced?: boolean };
+      const status = (await statusRes.json()) as { authEnforced?: boolean; user?: unknown };
       if (!status.authEnforced) {
         return { okToConnect: true, ticket: '', shouldRetry: false };
       }
-      if (!token) {
+      if (!token && !status.user) {
         return { okToConnect: false, ticket: '', shouldRetry: false };
       }
       const ticketRes = await fetch(getApiUrl('/api/auth/ws-ticket'), {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'x-cuyara-request-id': corrId,
@@ -314,7 +316,18 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
         body: JSON.stringify({ botId: this.activeBotId }),
       });
       if (ticketRes.status === 401) {
-        notifyUnauthorized();
+        const errBody = (await ticketRes.json().catch(() => null)) as { code?: unknown; error?: unknown } | null;
+        const errCode = typeof errBody?.code === 'string' ? errBody.code : '';
+        const errMsg = typeof errBody?.error === 'string' ? errBody.error : undefined;
+        if (errCode === 'OWNER_LOCKED') {
+          notifyOwnerLocked();
+        } else if (errCode === 'DASHBOARD_TOKEN_REQUIRED') {
+          notifyDashboardTokenInvalid(errMsg);
+        } else if (errCode === 'REMOTE_TOKEN_REQUIRED' || errCode === 'REMOTE_TOKEN_INVALID') {
+          notifyRemoteTokenInvalid(errMsg);
+        } else {
+          notifyUnauthorized();
+        }
         return { okToConnect: false, ticket: '', shouldRetry: false };
       }
       if (!ticketRes.ok) {
@@ -656,6 +669,7 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
       try {
         const res = await fetch(getApiUrl(this.withBotQuery(url, requestBotId)), {
           ...fetchInit,
+          credentials: fetchInit.credentials ?? 'include',
           signal: controller.signal,
           headers: {
             'Content-Type': 'application/json',
@@ -695,7 +709,17 @@ export class WebBackendBotBridge implements BotRuntimeBridge {
           });
 
           if (res.status === 401 && classified.domain === 'AUTH') {
-            notifyUnauthorized();
+            if (errCode === 'OWNER_LOCKED') {
+              notifyOwnerLocked();
+            } else if (errCode === 'DASHBOARD_TOKEN_REQUIRED') {
+              notifyDashboardTokenInvalid(rawErrMsg);
+            } else if (errCode === 'REMOTE_TOKEN_REQUIRED' || errCode === 'REMOTE_TOKEN_INVALID') {
+              notifyRemoteTokenInvalid(rawErrMsg);
+            } else {
+              notifyUnauthorized();
+            }
+          } else if (res.status === 403 && errCode === 'REMOTE_DISABLED') {
+            notifyRemoteTokenInvalid(rawErrMsg);
           }
 
           if (classified.domain === 'BACKEND' && classified.affectsBackendReachability) {

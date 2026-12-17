@@ -32,6 +32,9 @@ export interface AuthStatusPayload {
   defaultMaxBotsPerUser: number;
   localOwnerConfigured?: boolean;
   localModePromptSetup?: boolean;
+  isRemoteClient?: boolean;
+  remoteHostId?: string | null;
+  effectiveRole?: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'USER' | null;
   user: AuthUserAccount | null;
 }
 
@@ -68,6 +71,7 @@ export interface LocalOwnerStatusPayload {
   remoteDeviceName?: string | null;
   remoteScope?: RemotePermissionScope | null;
   remoteTransport?: 'REMOTE_TUNNEL' | 'REMOTE_DIRECT' | null;
+  remoteHostId?: string | null;
   remoteTokenExpiresAtMs?: number | null;
   remoteTokenVersion?: number | null;
 }
@@ -912,15 +916,19 @@ export function onMediaTicketChange(listener: (ticket: string) => void): () => v
   };
 }
 
-export async function refreshMediaTicket(botId?: string): Promise<string> {
+export async function refreshMediaTicket(
+  botId?: string,
+  options?: { allowCookieSession?: boolean }
+): Promise<string> {
   const token = getSessionToken();
-  if (!token) {
+  if (!token && !options?.allowCookieSession && !isRemoteBrowserClient()) {
     inMemoryMediaTicket = '';
     return '';
   }
   try {
     const res = await fetch(getApiUrl('/api/auth/media-ticket'), {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...getAuthHeaders(),
@@ -942,7 +950,10 @@ export async function refreshMediaTicket(botId?: string): Promise<string> {
   return '';
 }
 
-export async function ensureMediaTicket(botId?: string): Promise<string> {
+export async function ensureMediaTicket(
+  botId?: string,
+  options?: { allowCookieSession?: boolean }
+): Promise<string> {
   if (
     inMemoryMediaTicket &&
     Date.now() < inMemoryMediaTicketExpiresAt - 60_000 &&
@@ -950,7 +961,7 @@ export async function ensureMediaTicket(botId?: string): Promise<string> {
   ) {
     return inMemoryMediaTicket;
   }
-  return refreshMediaTicket(botId);
+  return refreshMediaTicket(botId, options);
 }
 
 export function buildAuthenticatedMediaUrl(
@@ -1053,6 +1064,7 @@ export async function probeBackendHealth(
   try {
     const res = await fetch(getApiUrl('/api/health'), {
       method: 'GET',
+      credentials: 'include',
       signal: controller.signal,
       headers: {
         'x-cuyara-request-id': correlationId,

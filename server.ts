@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { createBotApiRouter, type ApiServerLifecycleInfo } from './server/apiController.ts';
+import { CuyaraCookieSessionManager } from './server/cookieSession.ts';
 import {
   detectLanIpv4Addresses,
   isLoopbackIp,
@@ -157,6 +158,7 @@ export async function startCuyaraServer(options?: {
   const userAuth = multiBotManager.getUserAuthManager();
   const ownerSecurity = multiBotManager.getLocalOwnerSecurity();
   const lanTokens = new LanDashboardTokenManager(multiBotManager.getStorageRootDir());
+  const cookieSessions = new CuyaraCookieSessionManager(multiBotManager.getStorageRootDir());
   const remoteControl = new RemoteControlManager(multiBotManager.getStorageRootDir());
   multiBotManager.setRemoteControlManager(remoteControl);
   const remoteRelayCfg = remoteControl.getPublicRelayConfig();
@@ -234,11 +236,12 @@ export async function startCuyaraServer(options?: {
 
     if (originAllowed) {
       res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Authorization, Content-Type, x-bot-id, x-cuyara-request-id, x-cuyara-local-token, x-cuyara-dashboard-token, x-cuyara-remote-token, x-cuyara-remote-transport, x-cuyara-owner-token, x-cuyara-owner-reauth'
+        'Authorization, Content-Type, x-bot-id, x-cuyara-request-id, x-cuyara-host-id, x-cuyara-csrf, x-cuyara-local-token, x-cuyara-dashboard-token, x-cuyara-remote-token, x-cuyara-remote-transport, x-cuyara-owner-token, x-cuyara-owner-reauth'
       );
     }
 
@@ -555,6 +558,8 @@ export async function startCuyaraServer(options?: {
       remoteControl,
       remoteTunnelClient,
       internalRemoteTunnelSecret,
+      cookieSessions,
+      allowedOrigins,
       onSessionInvalidated: (hint) => pruneUnauthorizedWsClients(hint),
       getLifecycleStatus: () => {
         supervisor.beatHeartbeat();
@@ -882,12 +887,34 @@ export async function startCuyaraServer(options?: {
         crypto.timingSafeEqual(tunnelHdrBuf, tunnelSecBuf)
     );
 
+    const wsSecFetchSite =
+      typeof request.headers['sec-fetch-site'] === 'string'
+        ? request.headers['sec-fetch-site'].trim().toLowerCase()
+        : '';
+    if (wsSecFetchSite === 'cross-site') {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     if (
-      !isVerifiedTunneledWs &&
       wsOrigin &&
       !isOriginAllowed(wsOrigin, wsHost) &&
-      !(forwardedHostRaw && isOriginAllowed(wsOrigin, forwardedHostRaw))
+      !(forwardedHostRaw && !isVerifiedTunneledWs && isOriginAllowed(wsOrigin, forwardedHostRaw))
     ) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const headerHostId =
+      typeof request.headers['x-cuyara-host-id'] === 'string'
+        ? request.headers['x-cuyara-host-id'].trim().toLowerCase()
+        : '';
+    const activeHostId = String(remoteControl.getPublicRelayConfig().hostId ?? '')
+      .trim()
+      .toLowerCase();
+    if (headerHostId && activeHostId && headerHostId !== activeHostId) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
@@ -923,6 +950,25 @@ export async function startCuyaraServer(options?: {
         Boolean(remoteTokenCandidate) ||
         !isLoopbackIp(request.socket?.remoteAddress));
 
+    const wsCookieRes = cookieSessions.readFromRequest(request.headers.cookie, {
+      isRemoteClient: isRemoteAttempt,
+      remoteTransport: isRemoteAttempt
+        ? isVerifiedTunneledWs
+          ? 'REMOTE_TUNNEL'
+          : 'REMOTE_DIRECT'
+        : null,
+      hostId: remoteControl.getPublicRelayConfig().hostId,
+      allowLocalRelay: remoteControl.getPublicRelayConfig().allowLocalRelay,
+      originHeader: wsOrigin || undefined,
+      refererHeader:
+        typeof request.headers.referer === 'string' ? request.headers.referer : undefined,
+      forwardedProto:
+        typeof request.headers['x-forwarded-proto'] === 'string'
+          ? request.headers['x-forwarded-proto']
+          : undefined,
+    });
+    let wsCookieClaims = wsCookieRes.claims;
+
     let verifiedRemoteDevice = null as ReturnType<RemoteControlManager['verifyRemoteToken']>;
     if (isRemoteAttempt) {
       if (!remoteControl.getPublicRelayConfig().enabled) {
@@ -933,13 +979,35 @@ export async function startCuyaraServer(options?: {
       const remoteIp = isVerifiedTunneledWs
         ? String(request.headers['x-cuyara-remote-client-ip'] ?? 'relay-client')
         : String(request.socket?.remoteAddress ?? 'remote');
-      verifiedRemoteDevice = remoteTokenCandidate
-        ? remoteControl.verifyRemoteToken(remoteTokenCandidate, {
+      if (remoteTokenCandidate) {
+        verifiedRemoteDevice = remoteControl.verifyRemoteToken(remoteTokenCandidate, {
+          clientIp: remoteIp,
+          transport: isVerifiedTunneledWs ? 'REMOTE_TUNNEL' : 'REMOTE_DIRECT',
+          userAgent: typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : null,
+        });
+        if (
+          verifiedRemoteDevice &&
+          wsCookieClaims?.rId &&
+          (wsCookieClaims.rId !== verifiedRemoteDevice.deviceId ||
+            (typeof wsCookieClaims.rVer === 'number' &&
+              wsCookieClaims.rVer !== verifiedRemoteDevice.tokenVersion))
+        ) {
+          wsCookieClaims = null;
+        }
+      } else if (wsCookieClaims?.rId) {
+        verifiedRemoteDevice = remoteControl.verifyActiveDeviceById(
+          wsCookieClaims.rId,
+          wsCookieClaims.rVer,
+          {
             clientIp: remoteIp,
             transport: isVerifiedTunneledWs ? 'REMOTE_TUNNEL' : 'REMOTE_DIRECT',
             userAgent: typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : null,
-          })
-        : null;
+          }
+        );
+        if (!verifiedRemoteDevice) {
+          wsCookieClaims = null;
+        }
+      }
       if (!verifiedRemoteDevice) {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
         socket.destroy();
@@ -977,7 +1045,7 @@ export async function startCuyaraServer(options?: {
           ? request.headers['x-cuyara-owner-token'].trim()
           : '';
       const ownerQuery = parsedUrl.searchParams.get('ot')?.trim() || '';
-      ownerTokenCandidate = ownerHeader || ownerQuery || null;
+      ownerTokenCandidate = ownerHeader || ownerQuery || wsCookieClaims?.oTok || null;
       if (!ownerSecurity.isOwnerSessionValid(ownerTokenCandidate)) {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
         socket.destroy();
@@ -1004,10 +1072,15 @@ export async function startCuyaraServer(options?: {
       const ticket = parsedUrl.searchParams.get('ticket');
       const authHeader = typeof request.headers.authorization === 'string' ? request.headers.authorization : '';
       const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const cookieUserToken = wsCookieClaims?.uTok || '';
 
       const ticketResult = ticket ? userAuth.verifyScopedTicket(ticket, 'ws') : null;
       const bearerUser = !ticketResult && bearer ? userAuth.verifySessionToken(bearer) : null;
-      const authedUser = ticketResult?.user ?? bearerUser ?? null;
+      const cookieUser =
+        !ticketResult && !bearerUser && cookieUserToken
+          ? userAuth.verifySessionToken(cookieUserToken)
+          : null;
+      const authedUser = ticketResult?.user ?? bearerUser ?? cookieUser ?? null;
 
       if (!authedUser) {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
@@ -1044,7 +1117,8 @@ export async function startCuyaraServer(options?: {
       }
       authedUserId = authedUser.id;
       authedUserRole = authedUser.role;
-      authedBearerToken = bearerUser && bearer ? bearer : null;
+      authedBearerToken =
+        bearerUser && bearer ? bearer : cookieUser && cookieUserToken ? cookieUserToken : null;
       ticketBotId = ticketResult?.botId?.trim() || null;
     }
 

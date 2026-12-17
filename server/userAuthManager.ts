@@ -46,6 +46,7 @@ export interface SessionTokenClaims {
   uid: string;
   username: string;
   role: UserRole;
+  hid?: string;
   iat: number;
   exp: number;
 }
@@ -54,6 +55,7 @@ export interface ScopedTicketClaims {
   uid: string;
   sid?: string;
   botId?: string;
+  hid?: string;
   purpose: 'ws' | 'media';
   iat: number;
   exp: number;
@@ -61,6 +63,7 @@ export interface ScopedTicketClaims {
 
 const USERNAME_REGEX = /^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$/;
 const DEFAULT_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const DUMMY_LOGIN_SALT = '00112233445566778899aabbccddeeff';
 
 function toBase64Url(input: Buffer | string): string {
   return Buffer.from(input)
@@ -102,6 +105,7 @@ export class UserAuthManager {
   private readonly revokedSids = new Map<string, number>();
   private users: StoredUserRecord[] = [];
   private policy: AuthPolicyFile;
+  private hostIdResolver: (() => string) | null = null;
 
   constructor(storageRootDir: string) {
     this.storageRootDir = path.resolve(storageRootDir);
@@ -114,6 +118,14 @@ export class UserAuthManager {
     this.policy = this.loadPolicy();
     this.users = this.loadUsers();
     this.loadRevokedSids();
+  }
+
+  setHostIdResolver(resolver: (() => string) | null): void {
+    this.hostIdResolver = resolver;
+  }
+
+  private resolveHostId(): string {
+    return String(this.hostIdResolver?.() ?? '').trim().toLowerCase();
   }
 
   private resolveSigningSecret(): Buffer {
@@ -489,28 +501,31 @@ export class UserAuthManager {
     }
 
     const rec = this.users.find((u) => u.username === username);
-    if (!rec) {
+    const salt = rec ? rec.passwordSalt : DUMMY_LOGIN_SALT;
+    const candidateHash = hashPasswordScrypt(password, salt);
+    const expectedHex = rec ? rec.passwordHash : candidateHash;
+    const a = Buffer.from(candidateHash, 'hex');
+    const b = Buffer.from(expectedHex, 'hex');
+    const passwordMatches = Boolean(rec) && a.length === b.length && crypto.timingSafeEqual(a, b);
+    if (!passwordMatches) {
       throw new Error('Username atau kata sandi salah.');
     }
-    if (rec.disabled) {
+    if (rec!.disabled) {
       throw new Error('Akun Anda sedang dinonaktifkan oleh Admin.');
     }
 
-    const candidateHash = hashPasswordScrypt(password, rec.passwordSalt);
-    const a = Buffer.from(candidateHash, 'hex');
-    const b = Buffer.from(rec.passwordHash, 'hex');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      throw new Error('Username atau kata sandi salah.');
-    }
-
-    return { user: this.toPublicUser(rec), token: this.issueSessionToken(rec) };
+    return { user: this.toPublicUser(rec!), token: this.issueSessionToken(rec!) };
   }
 
-  issueTokenForVerifiedPrimaryOwner(): { user: PublicUserAccount; token: string } | null {
-    const rec =
-      this.users.find((u) => u.id === 'admin' && !u.disabled) ??
-      this.users.find((u) => u.role === 'ADMIN' && !u.disabled) ??
-      null;
+  issueTokenForVerifiedPrimaryOwner(
+    preferredAdminUserId?: string
+  ): { user: PublicUserAccount; token: string } | null {
+    const cleanId = String(preferredAdminUserId ?? '').trim();
+    const rec = cleanId
+      ? this.users.find((u) => u.id === cleanId && u.role === 'ADMIN' && !u.disabled) ?? null
+      : this.users.find((u) => u.id === 'admin' && !u.disabled) ??
+        this.users.find((u) => u.role === 'ADMIN' && !u.disabled) ??
+        null;
     if (!rec) return null;
     return {
       user: this.toPublicUser(rec),
@@ -578,11 +593,13 @@ export class UserAuthManager {
 
   issueSessionToken(user: StoredUserRecord | PublicUserAccount): string {
     const now = Date.now();
+    const hid = this.resolveHostId();
     const claims: SessionTokenClaims = {
       sid: crypto.randomBytes(12).toString('hex'),
       uid: user.id,
       username: user.username,
       role: user.role,
+      ...(hid ? { hid } : {}),
       iat: now,
       exp: now + DEFAULT_TOKEN_TTL_MS,
     };
@@ -595,6 +612,8 @@ export class UserAuthManager {
     if (!token) return null;
     const claims = this.verifySignedPayload<SessionTokenClaims>(token, 'cuy1');
     if (!claims || !claims.uid || !claims.sid) return null;
+    const expectedHid = this.resolveHostId();
+    if (expectedHid && claims.hid !== expectedHid) return null;
     const now = Date.now();
     if (typeof claims.exp !== 'number' || now > claims.exp) return null;
     if (this.revokedSids.has(claims.sid)) return null;
@@ -626,11 +645,13 @@ export class UserAuthManager {
     ttlMs?: number;
   }): string {
     const now = Date.now();
+    const hid = this.resolveHostId();
     const ttlMs = Math.max(15_000, Math.min(10 * 60_000, params.ttlMs ?? 5 * 60_000));
     const claims: ScopedTicketClaims = {
       uid: params.uid,
       ...(params.sid ? { sid: params.sid } : {}),
       botId: params.botId,
+      ...(hid ? { hid } : {}),
       purpose: params.purpose,
       iat: now,
       exp: now + ttlMs,
@@ -645,6 +666,8 @@ export class UserAuthManager {
     if (!ticket) return null;
     const claims = this.verifySignedPayload<ScopedTicketClaims>(ticket, 'tkt1');
     if (!claims || claims.purpose !== expectedPurpose || !claims.uid) return null;
+    const expectedHid = this.resolveHostId();
+    if (expectedHid && claims.hid !== expectedHid) return null;
     const now = Date.now();
     if (typeof claims.exp !== 'number' || now > claims.exp) return null;
     if (claims.sid && this.revokedSids.has(claims.sid)) return null;
