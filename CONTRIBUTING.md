@@ -1,6 +1,6 @@
 # Contributing to CUYARA Core
 
-Thank you for your interest in **CUYARA Core** (`com.cuyara.core`), created and maintained by **SURYA ALFARIZKY (`@ITSME.CUYA`)**.
+Thank you for your interest in **CUYARA Core** (`com.cuyara.core`), **Created and Founded by SURYA ALFARIZKY (`@ITSME.CUYA`)**.
 
 ## Proprietary Licensing Notice
 CUYARA Core is **proprietary software** governed by the [CUYARA Core Proprietary License (CCPL v1.0)](LICENSE).  

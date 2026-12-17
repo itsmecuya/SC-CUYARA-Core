@@ -3,7 +3,7 @@
 On-device Android WhatsApp automation platform &amp; All-in-One Business Center (`com.cuyara.core`, `arm64-v8a`) built with React 19 + TypeScript + Tailwind CSS, Node.js/Express + WebSocket + `@whiskeysockets/baileys` 7.0.2, and a native Kotlin Android host (`BotForegroundService`, Javet `6.0.4`, FFmpegKit `8.1.9`, Bluetooth Classic SPP &amp; TCP 9100 ESC/POS bridge).
 
 > **Proprietary License Notice (`CCPL v1.0`):**  
-> **CUYARA Core** is proprietary software owned by **SURYA ALFARIZKY (`@ITSME.CUYA`)**. Public visibility of source code or release artifacts does **not** grant open-source rights to reuse, modify, decompile, commercially exploit, or redistribute this project. See [`LICENSE`](LICENSE) for full terms and [`NOTICE`](NOTICE) for third-party component attributions.
+> **CUYARA Core** is proprietary software — **Created and Founded by SURYA ALFARIZKY (`@ITSME.CUYA`)**. Public visibility of source code or release artifacts does **not** grant open-source rights to reuse, modify, decompile, commercially exploit, or redistribute this project. See [`LICENSE`](LICENSE) for full terms and [`NOTICE`](NOTICE) for third-party component attributions.
 >
 > **Strict Separation Policy:** `CUYARA Core` (`com.cuyara.core`, repos `itsmecuya/SC-CUYARA-Core` / `itsmecuya/CUYARA-Core`) is completely isolated from `CUYARA Lite` (`com.cuyara.lite`). Never share signing keystores, WhatsApp `auth_info_baileys` sessions, or user credentials between Core and Lite.
 >

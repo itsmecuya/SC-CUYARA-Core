@@ -216,6 +216,10 @@ Sebagai komitmen keterbukaan kepada pengguna, berikut status aktual setiap bagia
 | :---: | :---: |
 | ![Printer dan Invoice](assets/screenshots/business-printer.png) | ![Setelan Sistem](assets/screenshots/system-settings.png) |
 
+| Optimasi Latar Belakang (Izin Android) | &nbsp; |
+| :---: | :---: |
+| ![Optimasi Latar Belakang](assets/screenshots/background-optimization.png) | &nbsp; |
+
 </details>
 
 ---

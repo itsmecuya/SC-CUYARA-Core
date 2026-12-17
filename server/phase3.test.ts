@@ -128,7 +128,7 @@ test('MultiBotManager isolates sessions, honors initial defaults vs global inher
 });
 
 test('Sticker EXIF defaults match CUYARA brand spec and preserve payload across WebP injection', () => {
-  assert.equal(CUYARA_STICKER_EXIF_DEFAULTS.packName, 'CUYARA 08172300004 * SURYA ALFARIZKY @ITSME.CUYA');
+  assert.equal(CUYARA_STICKER_EXIF_DEFAULTS.packName, 'CUYARA Core * SURYA ALFARIZKY @ITSME.CUYA');
   assert.equal(CUYARA_STICKER_EXIF_DEFAULTS.packId, 'com.cuyara.core');
   assert.equal(CUYARA_STICKER_EXIF_DEFAULTS.publisher, 'CUYARA / @ITSME.CUYA');
 
@@ -136,7 +136,7 @@ test('Sticker EXIF defaults match CUYARA brand spec and preserve payload across 
   const withExif = injectWhatsAppStickerExif(rawWebp);
   const parsed = extractWhatsAppStickerExif(withExif);
   assert.ok(parsed);
-  assert.equal(parsed['sticker-pack-name'], 'CUYARA 08172300004 * SURYA ALFARIZKY @ITSME.CUYA');
+  assert.equal(parsed['sticker-pack-name'], 'CUYARA Core * SURYA ALFARIZKY @ITSME.CUYA');
   assert.equal(parsed['sticker-pack-id'], 'com.cuyara.core');
   assert.equal(parsed['sticker-pack-publisher'], 'CUYARA / @ITSME.CUYA');
 });

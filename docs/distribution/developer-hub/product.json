@@ -114,6 +114,11 @@
       "id": "system-settings",
       "src": "https://raw.githubusercontent.com/itsmecuya/CUYARA-Core/main/assets/screenshots/system-settings.png",
       "alt": "CUYARA Core runtime and notification settings"
+    },
+    {
+      "id": "background-optimization",
+      "src": "https://raw.githubusercontent.com/itsmecuya/CUYARA-Core/main/assets/screenshots/background-optimization.png",
+      "alt": "CUYARA Core background optimization and Android reliability permissions modal"
     }
   ],
   "links": {

@@ -38,7 +38,7 @@ import type { BotActivityStats } from './types.ts';
 
 export const CUYARA_STICKER_EXIF_DEFAULTS = {
   packId: 'com.cuyara.core',
-  packName: 'CUYARA 08172300004 * SURYA ALFARIZKY @ITSME.CUYA',
+  packName: 'CUYARA Core * SURYA ALFARIZKY @ITSME.CUYA',
   publisher: 'CUYARA / @ITSME.CUYA',
 } as const;
 

@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Info,
   RefreshCw,
+  Globe,
 } from 'lucide-react';
 import type { BotLanguage } from '../core/autoReadStoryTypes';
 import {
@@ -35,8 +36,7 @@ import { AppMark } from './AppMark';
 export const CUYARA_YOUTUBE_URL = 'https://www.youtube.com/@ITSME-CUYA';
 export const CUYARA_INSTAGRAM_URL = 'https://www.instagram.com/itsme.cuya/';
 export const CUYARA_GITHUB_PROFILE_URL = 'https://github.com/itsmecuya';
-export const CUYARA_WHATSAPP_URL =
-  'https://api.whatsapp.com/send?phone=628172300004&text=halo%20cuya%2C%20aku%20penguna%20aplikasi%20bot%20wa%20mu%20nih.%20CUYARAAA!!!';
+export const CUYARA_DEVELOPER_HUB_URL = 'https://itsmecuya.vercel.app/';
 export const CUYARA_SAWERIA_URL = 'https://saweria.co/halocuya';
 export const CUYARA_TRAKTEER_URL = 'https://trakteer.id/itsme.cuya';
 
@@ -182,25 +182,16 @@ export const AboutView: React.FC<AboutViewProps> = ({
               </svg>
             </a>
 
-            {/* WhatsApp */}
+            {/* Official Developer Hub */}
             <a
-              href={CUYARA_WHATSAPP_URL}
+              href={CUYARA_DEVELOPER_HUB_URL}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="WhatsApp"
-              title="WhatsApp"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] transition-all duration-150 hover:border-[#25D366] active:scale-[0.96]"
+              aria-label="Developer Hub"
+              title="Developer Hub (itsmecuya.vercel.app)"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#1E293B] bg-[#131D2E] text-[#F1F5F9] transition-all duration-150 hover:border-[#22D3EE] active:scale-[0.96]"
             >
-              <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-                <path
-                  fill="#25D366"
-                  d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.46 0 .09 5.37.09 11.97c0 2.11.55 4.17 1.6 5.98L0 24l6.21-1.63a11.93 11.93 0 0 0 5.85 1.49h.01c6.6 0 11.97-5.37 11.97-11.97 0-3.2-1.25-6.21-3.52-8.41z"
-                />
-                <path
-                  fill="#FFFFFF"
-                  d="M17.45 14.37c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.21 5.09 4.5.71.31 1.27.49 1.7.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"
-                />
-              </svg>
+              <Globe className="h-5 w-5 text-[#22D3EE]" aria-hidden="true" />
             </a>
 
             {/* GitHub */}

@@ -49,8 +49,8 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
   const [ownerNotifyNumberDraft, setOwnerNotifyNumberDraft] = useState(
     config.reconnectNotifyOwnerNumber ?? ''
   );
-  const [developerNotifyNumberDraft, setDeveloperNotifyNumberDraft] = useState(
-    config.reconnectNotifyDeveloperNumber ?? ''
+  const [additionalOwnersDraft, setAdditionalOwnersDraft] = useState(
+    (config.additionalOwnerNumbers ?? []).map((item) => item.number).join(', ')
   );
   const [notifySavedMsg, setNotifySavedMsg] = useState<string | null>(null);
 
@@ -66,9 +66,34 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
   const handleSaveReconnectTargets = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotifySavedMsg(null);
+    const existingByNumber = new Map(
+      (config.additionalOwnerNumbers ?? []).map((item) => [item.number.replace(/\D/g, ''), item])
+    );
+    const now = Date.now();
+    const parsedAdditionalOwners = Array.from(
+      new Set(
+        additionalOwnersDraft
+          .split(/[\s,;]+/)
+          .map((item) => item.replace(/\D/g, ''))
+          .filter((digits) => digits.length >= 7)
+      )
+    )
+      .slice(0, 10)
+      .map((number, idx) => {
+        const prev = existingByNumber.get(number);
+        return {
+          id: prev?.id ?? `owner_extra_${idx + 1}_${now}`,
+          number,
+          label: prev?.label ?? `Owner Tambahan ${idx + 1}`,
+          enabled: prev?.enabled ?? true,
+          createdAtMs: prev?.createdAtMs ?? now,
+          updatedAtMs: now,
+        };
+      });
+
     await applyBackendPatch({
       reconnectNotifyOwnerNumber: ownerNotifyNumberDraft.replace(/\D/g, ''),
-      reconnectNotifyDeveloperNumber: developerNotifyNumberDraft.replace(/\D/g, ''),
+      additionalOwnerNumbers: parsedAdditionalOwners,
     });
     setNotifySavedMsg(
       isId
@@ -418,41 +443,51 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
               </div>
 
               <div className="space-y-2.5 rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-4">
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#F1F5F9]">
-                    {isId ? 'Aktifkan Notifikasi Kontak Sekunder (Opsional)' : 'Notify Secondary Contact (Optional)'}
+                    {isId ? 'Nomor Owner Tambahan (Opsional)' : 'Additional Owner Numbers (Optional)'}
                   </span>
-                  <input
-                    type="checkbox"
-                    checked={config.reconnectNotifyDeveloperEnabled === true}
-                    onChange={(e) =>
-                      void applyBackendPatch({
-                        reconnectNotifyDeveloperEnabled: e.target.checked,
-                      })
+                  <CoreStatusTag
+                    tone={(config.additionalOwnerNumbers?.length ?? 0) > 0 ? 'emerald' : 'neutral'}
+                    label={
+                      (config.additionalOwnerNumbers?.length ?? 0) > 0
+                        ? `${config.additionalOwnerNumbers?.length ?? 0} aktif`
+                        : isId
+                        ? 'Kosong'
+                        : 'None'
                     }
-                    className="accent-[#10B981]"
                   />
-                </label>
+                </div>
                 <div>
                   <label
-                    htmlFor="cuyara-reconnect-dev-number"
+                    htmlFor="cuyara-reconnect-additional-owners"
                     className="mb-1 block text-[11px] font-medium text-[#94A3B8]"
                   >
                     {isId
-                      ? 'Nomor WhatsApp Sekunder / Admin Tambahan (kosong = nonaktif)'
-                      : 'Secondary / Admin WhatsApp Number (blank = disabled)'}
+                      ? 'Pisahkan dengan koma/spasi (maks. 10 nomor WhatsApp milik Anda)'
+                      : 'Comma/space separated (up to 10 WhatsApp numbers you own)'}
                   </label>
                   <input
-                    id="cuyara-reconnect-dev-number"
+                    id="cuyara-reconnect-additional-owners"
                     type="text"
-                    inputMode="numeric"
-                    value={developerNotifyNumberDraft}
-                    onChange={(e) => setDeveloperNotifyNumberDraft(e.target.value)}
-                    placeholder="628xxxxxxxxxx"
+                    value={additionalOwnersDraft}
+                    onChange={(e) => setAdditionalOwnersDraft(e.target.value)}
+                    placeholder="62812xxxxxxxx, 62857xxxxxxxx"
                     className="w-full rounded-lg border border-[#1E293B] bg-[#0E1523] px-3 py-2 font-mono text-xs text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#10B981] focus:outline-none"
                   />
                 </div>
               </div>
+            </div>
+
+            <div className="rounded-xl border border-[#1E293B] bg-[#070B12]/70 p-3.5 text-[11px] leading-relaxed text-[#94A3B8]">
+              <span className="font-semibold text-[#CBD5E1]">
+                {isId
+                  ? 'Transparansi Notifikasi Teknis Pengembang (SECURITY.md): '
+                  : 'Developer Technical Notification Disclosure (SECURITY.md): '}
+              </span>
+              {isId
+                ? 'Saat aktivasi, pemulihan, atau rekoneksi WhatsApp, sistem mengirim notifikasi metadata teknis minimum terdeduplikasi (Status Bot, Installation ID acak, label nomor bot, versi build, waktu WIB, serta durasi offline) sesuai kebijakan pengembang — tanpa isi chat, kontak, data toko POS, PIN/kata sandi, API key, file sesi, atau koordinat GPS.'
+                : 'On WhatsApp activation or recovery, the runtime sends a deduplicated minimum technical status notification (Bot state, random Installation ID, masked bot label, build version, WIB time, and offline duration) per developer policy — never chat contents, contacts, POS data, PINs, API keys, session credentials, or GPS coordinates.'}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
@@ -468,16 +503,15 @@ export const CoreSettingsPanel: React.FC<CoreSettingsPanelProps> = ({
               <CoreActionButton
                 type="button"
                 variant="ghost"
-                disabled={savingConfig}
+                disabled={savingConfig || (config.additionalOwnerNumbers?.length ?? 0) === 0}
                 onClick={() => {
-                  setDeveloperNotifyNumberDraft('');
+                  setAdditionalOwnersDraft('');
                   void applyBackendPatch({
-                    reconnectNotifyDeveloperEnabled: false,
-                    reconnectNotifyDeveloperNumber: '',
+                    additionalOwnerNumbers: [],
                   });
                 }}
               >
-                {isId ? 'Nonaktifkan Kontak Sekunder' : 'Disable Secondary Contact'}
+                {isId ? 'Kosongkan Owner Tambahan' : 'Clear Additional Owners'}
               </CoreActionButton>
             </div>
           </form>
